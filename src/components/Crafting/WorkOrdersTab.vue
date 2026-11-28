@@ -79,7 +79,7 @@
         <div
           v-for="wo in filteredOrders"
           :key="wo.quest_key"
-          class="flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
+          class="cv-row flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
           :class="{
             'border-l-2 border-l-green-500/50': wo.is_active,
             'border-l-2 border-l-blue-500/50': wo.is_in_inventory && !wo.is_active,

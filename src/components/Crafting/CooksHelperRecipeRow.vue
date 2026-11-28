@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
+    class="cv-row flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
     :class="{
       'border-l-2 border-l-accent-gold/50': isSelected,
     }">

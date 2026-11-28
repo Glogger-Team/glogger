@@ -1,3 +1,16 @@
 @layer utilities {
   /* Custom utilities can be added here as needed */
+
+  /* Offscreen row skip for long div-based lists (Work Orders, Cook's Helper).
+     `content-visibility: auto` lets the browser skip layout/paint of below-fold
+     rows when a hidden tab is shown again; `contain-intrinsic-size: auto <est>`
+     reserves roughly one row of space per skipped row (using the last rendered
+     size once measured) so scrollbars don't jump. Applied only to plain-div
+     rows — never to <tr> (table-row + content-visibility has historic bugs)
+     and never to sticky headers. Hidden tabs are display:none, so this only
+     affects the newly-shown tab's below-fold rows. */
+  .cv-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 44px;
+  }
 }
