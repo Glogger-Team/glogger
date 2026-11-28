@@ -9,16 +9,16 @@
              returns true whenever nextVNode.dirs is set — so every switch was forcing
              a full re-render of all 10 mounted tabs (the ~55ms longtask). Plain-element
              v-show flips only `display`, leaving hidden tabs untouched. -->
-        <div v-show="activeTab === 'quick-calc'"><QuickCalcTab v-if="visited.has('quick-calc')" /></div>
-        <div v-show="activeTab === 'projects'"><ProjectsTab v-if="visited.has('projects')" /></div>
-        <div v-show="activeTab === 'leveling'"><LevelingTab v-if="visited.has('leveling')" /></div>
-        <div v-show="activeTab === 'history'"><HistoryTab v-if="visited.has('history')" /></div>
-        <div v-show="activeTab === 'work-orders'"><WorkOrdersTab v-if="visited.has('work-orders')" /></div>
-        <div v-show="activeTab === 'cooks-helper'"><CooksHelperTab v-if="visited.has('cooks-helper')" /></div>
-        <div v-show="activeTab === 'brewery'"><BreweryTab v-if="visited.has('brewery')" /></div>
-        <div v-show="activeTab === 'skills'"><SkillsTab v-if="visited.has('skills')" /></div>
-        <div v-show="activeTab === 'recipe-book'"><RecipeBookTab v-if="visited.has('recipe-book')" /></div>
-        <div v-show="activeTab === 'dynamic-items'"><DynamicItemsTab v-if="visited.has('dynamic-items')" /></div>
+        <div v-show="activeTab === 'quick-calc'" class="h-full"><QuickCalcTab v-if="visited.has('quick-calc')" /></div>
+        <div v-show="activeTab === 'projects'" class="h-full"><ProjectsTab v-if="visited.has('projects')" /></div>
+        <div v-show="activeTab === 'leveling'" class="h-full"><LevelingTab v-if="visited.has('leveling')" /></div>
+        <div v-show="activeTab === 'history'" class="h-full"><HistoryTab v-if="visited.has('history')" /></div>
+        <div v-show="activeTab === 'work-orders'" class="h-full"><WorkOrdersTab v-if="visited.has('work-orders')" /></div>
+        <div v-show="activeTab === 'cooks-helper'" class="h-full"><CooksHelperTab v-if="visited.has('cooks-helper')" /></div>
+        <div v-show="activeTab === 'brewery'" class="h-full"><BreweryTab v-if="visited.has('brewery')" /></div>
+        <div v-show="activeTab === 'skills'" class="h-full"><SkillsTab v-if="visited.has('skills')" /></div>
+        <div v-show="activeTab === 'recipe-book'" class="h-full"><RecipeBookTab v-if="visited.has('recipe-book')" /></div>
+        <div v-show="activeTab === 'dynamic-items'" class="h-full"><DynamicItemsTab v-if="visited.has('dynamic-items')" /></div>
       </div>
     </div>
   </PaneLayout>
