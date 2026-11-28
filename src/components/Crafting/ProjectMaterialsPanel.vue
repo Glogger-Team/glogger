@@ -200,7 +200,7 @@
             <DataTable
               :columns="materialColumns"
               :rows="(sortedMaterials as unknown as Record<string, unknown>[])"
-              :row-key="(row) => String(row.key)"
+              :row-key="projectMaterialRowKey"
               compact
               :hoverable="false"
               :row-class="materialRowClass">
@@ -439,6 +439,12 @@ function materialRowClass(row: Record<string, unknown>): string {
   return props.pricingMode && (props.customerProvides[row.key as string] ?? 0) > 0
     ? "bg-accent-green/5"
     : "";
+}
+
+/** Stable row-key fn — an inline arrow would force DataTable to re-render all
+    rows on every parent render even with identical `rows`. */
+function projectMaterialRowKey(row: Record<string, unknown>): string {
+  return String(row.key);
 }
 
 interface CraftableItem {

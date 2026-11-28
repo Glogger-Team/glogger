@@ -338,7 +338,7 @@
           </div>
           <DataTable
             :columns="materialColumns"
-            :row-key="(row) => String(row.key)"
+            :row-key="levelingMaterialRowKey"
             compact
             :hoverable="false"
             :rows="(aggregatedMaterials as unknown as Record<string, unknown>[])">
@@ -455,6 +455,11 @@ const materialColumns: ColumnDef[] = [
   { key: "item_name", label: "Item", align: "left" },
   { key: "expected_quantity", label: "Qty", align: "right", width: "3.5rem", numeric: true },
 ];
+
+/** Stable row-key fn — see HistoryTab.historyRowKey for why this is not inline. */
+function levelingMaterialRowKey(row: Record<string, unknown>): string {
+  return String(row.key);
+}
 
 // Game state XP (for "use current" button)
 const gameStateXp = ref<number | null>(null);

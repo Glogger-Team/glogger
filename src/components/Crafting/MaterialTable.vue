@@ -2,7 +2,7 @@
   <DataTable
     :columns="columns"
     :rows="displayRows"
-    :row-key="(row) => String(row._key)"
+    :row-key="materialRowKey"
     compact
     :hoverable="false"
     :row-class="displayRowClass"
@@ -138,6 +138,12 @@ const displayRows = computed<Record<string, unknown>[]>(() => {
 
 function asRow(source: object, extra: Record<string, unknown>): Record<string, unknown> {
   return { ...source, ...extra } as unknown as Record<string, unknown>;
+}
+
+/** Stable row-key fn — an inline arrow would force DataTable to re-render all
+    rows on every parent render even with identical `rows`. */
+function materialRowKey(row: Record<string, unknown>): string {
+  return String(row._key);
 }
 
 function getCustomerProvides(mat: MaterialNeed): number {
