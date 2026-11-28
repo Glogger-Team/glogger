@@ -39,7 +39,7 @@
         <DataTable
           :columns="columns"
           :rows="recipeRows"
-          :row-key="(row) => String(row.recipe_key)"
+          :row-key="historyRowKey"
           compact
           :hoverable="false"
           empty-variant="compact"
@@ -142,6 +142,12 @@ const columns: ColumnDef[] = [
   { key: "skill_level_req", label: "Level", align: "right", width: "4rem" },
   { key: "completions", label: "Crafts", align: "right", width: "5rem", numeric: true },
 ];
+
+/** Stable row-key fn (a fresh inline arrow per render would force DataTable to
+    re-render all rows even when `rows` is referentially identical). */
+function historyRowKey(row: Record<string, unknown>): string {
+  return String(row.recipe_key);
+}
 
 /** Rows carry a 1-based display index so the first column can render it. */
 const recipeRows = computed(
