@@ -64,6 +64,7 @@ jobs:
       markdown: ${{ steps.filter.outputs.markdown }}
       frontend: ${{ steps.filter.outputs.frontend }}
       review: ${{ steps.filter.outputs.review }}
+      watchers: ${{ steps.filter.outputs.watchers }}
       parity_ipc: ${{ steps.filter.outputs.parity_ipc }}
       sql: ${{ steps.filter.outputs.sql }}
       migration_chain: ${{ steps.filter.outputs.migration_chain }}
@@ -110,6 +111,10 @@ jobs:
             review:
               - 'src-tauri/src/**/*.rs'
               - 'scripts/check-review-patterns.py'
+            watchers:
+              - 'src/**/*.vue'
+              - 'src/**/*.ts'
+              - 'scripts/check-watch-forms.py'
             parity_ipc:
               - 'src-tauri/src/**/*.rs'
               - 'scripts/check-tauri-ipc-parity.py'
@@ -564,11 +569,13 @@ jobs:
           GATE_FRONTEND: ${{ needs.changes.outputs.frontend }}
           GATE_GRIDS: ${{ needs.changes.outputs.grids }}
           GATE_REVIEW: ${{ needs.changes.outputs.review }}
+          GATE_WATCHERS: ${{ needs.changes.outputs.watchers }}
           GATE_PARITY_IPC: ${{ needs.changes.outputs.parity_ipc }}
         run: |
           echo "frontend=$GATE_FRONTEND"
           echo "grids=$GATE_GRIDS"
           echo "review=$GATE_REVIEW"
+          echo "watchers=$GATE_WATCHERS"
           echo "parity_ipc=$GATE_PARITY_IPC"
 
       - name: Setup Node
@@ -659,6 +666,26 @@ jobs:
             echo "review scope: ran"
           else
             echo "review scope: skipped (no src-tauri/src/** or gate script changed)"
+          fi
+
+      - name: Watcher-forms gate (single-getter-array watch)
+        # Same `mise run lint:watchers` slice (`lint:fast` commit set,
+        # also in push `lint`).
+        if: needs.changes.outputs.watchers == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        shell: bash
+        run: mise run lint:watchers
+
+      - name: Watcher-forms scope note
+        # Always-run note: skipped = exit 0 with note, never a job-level
+        # `if:` (keeps the check visible, not missing).
+        if: always()
+        env:
+          WATCHERS_SCOPE: ${{ needs.changes.outputs.watchers }}
+        run: |
+          if [ "$WATCHERS_SCOPE" = "true" ]; then
+            echo "watchers scope: ran"
+          else
+            echo "watchers scope: skipped (no src/** or gate script changed)"
           fi
 
       - name: SQL prepare gate (static SQL vs migrated schema)
