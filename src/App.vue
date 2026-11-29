@@ -40,7 +40,7 @@
               <InventoryWrapper :active-tab="activeSubTab" />
             </div>
             <div v-if="visited.has('crafting')" v-show="currentView === 'crafting'" class="h-full">
-              <CraftingView :active-tab="activeSubTab" />
+              <CraftingView :active-tab="activeSubTab" :active="currentView === 'crafting'" />
             </div>
             <div v-if="visited.has('economics')" v-show="currentView === 'economics'" class="h-full">
               <EconomicsView :active-tab="activeSubTab" :active="currentView === 'economics'" />

@@ -11,12 +11,12 @@
              v-show flips only `display`, leaving hidden tabs untouched. -->
         <div v-show="activeTab === 'quick-calc'" class="h-full"><QuickCalcTab v-if="visited.has('quick-calc')" /></div>
         <div v-show="activeTab === 'projects'" class="h-full"><ProjectsTab v-if="visited.has('projects')" /></div>
-        <div v-show="activeTab === 'leveling'" class="h-full"><LevelingTab v-if="visited.has('leveling')" /></div>
-        <div v-show="activeTab === 'history'" class="h-full"><HistoryTab v-if="visited.has('history')" /></div>
+        <div v-show="activeTab === 'leveling'" class="h-full"><LevelingTab v-if="visited.has('leveling')" :active="isActive && activeTab === 'leveling'" /></div>
+        <div v-show="activeTab === 'history'" class="h-full"><HistoryTab v-if="visited.has('history')" :active="isActive && activeTab === 'history'" /></div>
         <div v-show="activeTab === 'work-orders'" class="h-full"><WorkOrdersTab v-if="visited.has('work-orders')" /></div>
         <div v-show="activeTab === 'cooks-helper'" class="h-full"><CooksHelperTab v-if="visited.has('cooks-helper')" /></div>
         <div v-show="activeTab === 'brewery'" class="h-full"><BreweryTab v-if="visited.has('brewery')" /></div>
-        <div v-show="activeTab === 'skills'" class="h-full"><SkillsTab v-if="visited.has('skills')" /></div>
+        <div v-show="activeTab === 'skills'" class="h-full"><SkillsTab v-if="visited.has('skills')" :active="isActive && activeTab === 'skills'" /></div>
         <div v-show="activeTab === 'recipe-book'" class="h-full"><RecipeBookTab v-if="visited.has('recipe-book')" /></div>
         <div v-show="activeTab === 'dynamic-items'" class="h-full"><DynamicItemsTab v-if="visited.has('dynamic-items')" /></div>
       </div>
@@ -25,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from "vue";
+import { computed, reactive, watch } from "vue";
 import PaneLayout from "../Shared/PaneLayout.vue";
 import QuickCalcTab from "./QuickCalcTab.vue";
 import ProjectsTab from "./ProjectsTab.vue";
@@ -38,9 +38,15 @@ import SkillsTab from "./SkillsTab.vue";
 import RecipeBookTab from "./RecipeBookTab.vue";
 import DynamicItemsTab from "./DynamicItemsTab.vue";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   activeTab: string;
-}>();
+  active?: boolean;
+}>(), { active: true });
+
+// Top-level visibility ANDed with the local sub-tab below: a hidden Crafting
+// view leaves every child inactive even when its sub-tab is selected
+// (EconomicsView precedent).
+const isActive = computed(() => props.active !== false)
 
 // Keep-alive set (EconomicsView precedent): first visit mounts, later visits reuse.
 const visited = reactive(new Set<string>([props.activeTab]));
