@@ -5,7 +5,7 @@
       <button
         class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default"
         :disabled="loading"
-        @click="refresh">
+        @click="reloadFresh">
         {{ loading ? 'Loading...' : 'Refresh' }}
       </button>
     </div>
@@ -91,8 +91,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCraftingStore } from "../../stores/craftingStore";
+import { useGameStateStore } from "../../stores/gameStateStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import type { CraftingHistoryRecipe, SkillCraftingStats } from "../../types/crafting";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
@@ -105,6 +107,13 @@ import SkillInline from "../Shared/Skill/SkillInline.vue";
 
 const craftingStore = useCraftingStore();
 const settingsStore = useSettingsStore();
+const gameStateStore = useGameStateStore();
+
+// Inactive (v-show-hidden) instances skip listener-triggered reloads and
+// reload once on flip back to active (TimeboxedPanel precedent).
+const props = defineProps<{ active?: boolean }>();
+const isActive = computed(() => props.active !== false);
+let inactiveDirty = false;
 const loading = ref(false);
 const history = ref<CraftingHistoryRecipe[]>([]);
 const skillStats = ref<SkillCraftingStats[]>([]);
@@ -215,6 +224,70 @@ async function refresh() {
       settingsStore.settings.activeServerName === serverName
     )
       loading.value = false;
+}
+}
+
+// Live freshness (TimeboxedPanel precedent): the `recipes` domain covers
+// every write to the completions behind this tab — the RecipeUsed dispatch
+// arm (chat_status_dispatch.rs) and Character-report auto-imports
+// (coordinator.rs import_report_saved). No other domain moves completions,
+// so a listener on any other domain would reload without new data.
+// Reload through the store first: the emit fires before gameStateStore's own
+// listener finishes its invoke, so deriving straight from the store would
+// plant pre-event rows (one-event lag while visible). refreshDomain is
+// last-emit-wins, so the store's concurrent refresh stays correct
+// (NpcVendorSection precedent for awaiting it from a component).
+let reloadInFlight = false;
+let pendingReload = false;
+
+async function reloadFresh() {
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await gameStateStore.refreshDomain("recipes");
+    await refresh();
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
   }
 }
+
+function requestReload() {
+  if (!isActive.value) {
+    inactiveDirty = true;
+    return;
+  }
+  void reloadFresh();
+}
+
+// Unchanged-data revisits do zero work: the dirty flag gates the reload.
+watch(isActive, (active) => {
+  if (active && inactiveDirty) {
+    inactiveDirty = false;
+    void reloadFresh();
+  }
+});
+
+let unlisten: UnlistenFn | null = null;
+
+onMounted(async () => {
+  unlisten = await listen<string[]>("game-state-updated", (e) => {
+    if (e.payload.includes("recipes")) requestReload();
+  });
+});
+
+onBeforeUnmount(() => {
+  unlisten?.();
+});
 </script>

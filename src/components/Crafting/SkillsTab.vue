@@ -4,7 +4,13 @@
     :left-pane="{ title: 'Skills', defaultWidth: 220, minWidth: 160, maxWidth: 360 }">
     <template #left>
       <div class="flex flex-col gap-1 px-2 pb-2">
-        <div class="flex items-center justify-end px-1 pb-1">
+        <div class="flex items-center justify-between px-1 pb-1">
+          <button
+            class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default disabled:opacity-50 disabled:cursor-default"
+            :disabled="loading"
+            @click="reloadFresh">
+            {{ loading ? 'Loading...' : 'Refresh' }}
+          </button>
           <select v-model="sortMode" class="input text-xs w-24">
             <option value="alpha">A–Z</option>
             <option value="level">Level</option>
@@ -207,7 +213,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCraftingStore } from "../../stores/craftingStore";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
@@ -232,6 +239,11 @@ const settingsStore = useSettingsStore();
 const gameState = useGameStateStore();
 const marketStore = useMarketStore();
 
+// Inactive (v-show-hidden) instances skip listener-triggered reloads and
+// reload once on flip back to active (TimeboxedPanel precedent).
+const props = defineProps<{ active?: boolean }>();
+const isActive = computed(() => props.active !== false);
+let inactiveDirty = false;
 const loading = ref(false);
 const sortMode = ref<"alpha" | "level" | "crafts">("alpha");
 const selectedSkill = ref<string | null>(null);
@@ -766,4 +778,73 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
       materialsLoading.value = false;
   }
 }
+
+// Live freshness (TimeboxedPanel precedent): levels move on the `skills`
+// domain (LevelUp/XP-award dispatch arms, chat_status_dispatch.rs) and
+// completions move on the `recipes` domain (RecipeUsed arm); Character-
+// report auto-imports emit both (coordinator.rs import_report_saved). No
+// other domain feeds this tab's list, detail, or material summary, so a
+// listener on any other domain would reload without new data.
+// Reload through the store first: the emit fires before gameStateStore's own
+// listener finishes its invoke, so deriving straight from the store would
+// plant pre-event rows (one-event lag while visible). refreshDomain is
+// last-emit-wins, so the store's concurrent refresh stays correct
+// (NpcVendorSection precedent for awaiting it from a component).
+let reloadInFlight = false;
+let pendingReload = false;
+
+async function reloadFresh() {
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await Promise.all([
+      gameState.refreshDomain("skills"),
+      gameState.refreshDomain("recipes"),
+    ]);
+    await loadSkills();
+    if (selectedSkill.value) await selectSkill(selectedSkill.value);
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
+  }
+}
+
+function requestReload() {
+  if (!isActive.value) {
+    inactiveDirty = true;
+    return;
+  }
+  void reloadFresh();
+}
+
+// Unchanged-data revisits do zero work: the dirty flag gates the reload.
+watch(isActive, (active) => {
+  if (active && inactiveDirty) {
+    inactiveDirty = false;
+    void reloadFresh();
+  }
+});
+
+let unlisten: UnlistenFn | null = null;
+
+onMounted(async () => {
+  unlisten = await listen<string[]>("game-state-updated", (e) => {
+    if (e.payload.includes("skills") || e.payload.includes("recipes")) requestReload();
+  });
+});
+
+onBeforeUnmount(() => {
+  unlisten?.();
+});
 </script>

@@ -86,7 +86,15 @@
       <div
         v-if="state.selectedSkill && state.xpTable.length > 0"
         class="flex-1 flex flex-col gap-0.5">
-        <span class="text-text-dim text-xs">Planning: Lv {{ planningLevel }} → {{ planningLevel + 1 }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-text-dim text-xs">Planning: Lv {{ planningLevel }} → {{ planningLevel + 1 }}</span>
+          <button
+            class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default disabled:opacity-50 disabled:cursor-default"
+            :disabled="loading"
+            @click="reloadFresh">
+            {{ loading ? 'Loading...' : 'Refresh' }}
+          </button>
+        </div>
         <span class="text-text-primary text-xs font-semibold">
           {{ currentLevelXpAccumulated.toLocaleString() }} / {{ currentLevelXpNeeded.toLocaleString() }} XP
         </span>
@@ -361,7 +369,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { storeToRefs } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
 import { useGameDataStore } from "../../stores/gameDataStore";
@@ -382,6 +391,11 @@ const craftingStore = useCraftingStore();
 const settingsStore = useSettingsStore();
 const gameStateStore = useGameStateStore();
 
+// Inactive (v-show-hidden) instances skip listener-triggered reloads and
+// reload once on flip back to active (TimeboxedPanel precedent).
+const props = defineProps<{ active?: boolean }>();
+const isActive = computed(() => props.active !== false);
+let inactiveDirty = false;
 // ── Persistent state (lives in the store) ─────────────────────────────────
 
 const { levelingState: state } = storeToRefs(craftingStore);
@@ -1234,4 +1248,75 @@ async function onCreateProject() {
     creatingProject.value = false;
   }
 }
+
+// Live freshness (TimeboxedPanel precedent): the plan's level anchor moves on
+// the `skills` domain (LevelUp/XP-award dispatch arms, chat_status_dispatch.rs)
+// and recipe enrichment moves on the `recipes` domain (RecipeUsed arm);
+// Character-report auto-imports emit both (coordinator.rs import_report_saved).
+// No other domain feeds the level, XP table, or recipe list, so a listener on
+// any other domain would reload without new data.
+// Reload through the store first: the emit fires before gameStateStore's own
+// listener finishes its invoke, so reloadLevelForIdentity would otherwise read
+// pre-event rows (one-event lag while visible). refreshDomain is
+// last-emit-wins, so the store's concurrent refresh stays correct
+// (NpcVendorSection precedent for awaiting it from a component).
+// A pending character-switch reload owns the view: it fires on the new
+// game-state skills landing, which carries fresher rows than this event.
+let reloadInFlight = false;
+let pendingReload = false;
+
+async function reloadFresh() {
+  if (pendingIdentityReload) return;
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await Promise.all([
+      gameStateStore.refreshDomain("skills"),
+      gameStateStore.refreshDomain("recipes"),
+    ]);
+    await reloadLevelForIdentity();
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
+  }
+}
+
+function requestReload() {
+  if (!isActive.value) {
+    inactiveDirty = true;
+    return;
+  }
+  void reloadFresh();
+}
+
+// Unchanged-data revisits do zero work: the dirty flag gates the reload.
+watch(isActive, (active) => {
+  if (active && inactiveDirty) {
+    inactiveDirty = false;
+    void reloadFresh();
+  }
+});
+
+let unlisten: UnlistenFn | null = null;
+
+onMounted(async () => {
+  unlisten = await listen<string[]>("game-state-updated", (e) => {
+    if (e.payload.includes("skills") || e.payload.includes("recipes")) requestReload();
+  });
+});
+
+onBeforeUnmount(() => {
+  unlisten?.();
+});
 </script>
