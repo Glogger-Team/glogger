@@ -175,7 +175,10 @@ onMounted(() => refresh());
 // character's rows never render, then reload. An in-flight refresh for the old
 // identity drops its result via the post-await check inside refresh().
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     history.value = [];
     skillStats.value = [];

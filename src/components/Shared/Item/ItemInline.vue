@@ -79,7 +79,7 @@ async function loadData() {
 
 onMounted(loadData);
 
-watch(() => [props.reference, props.typeId], () => {
+watch([() => props.reference, () => props.typeId], () => {
   itemData.value = null;
   iconSrc.value = null;
   resolvedByName.value = false;

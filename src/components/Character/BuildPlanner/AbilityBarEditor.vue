@@ -276,7 +276,7 @@ watch(() => store.activeBar, () => {
   if (store.activeBar) loadAbilities()
 })
 
-watch(() => [store.activePreset?.skill_primary, store.activePreset?.skill_secondary], () => {
+watch([() => store.activePreset?.skill_primary, () => store.activePreset?.skill_secondary], () => {
   if (store.activeBar) loadAbilities()
 })
 

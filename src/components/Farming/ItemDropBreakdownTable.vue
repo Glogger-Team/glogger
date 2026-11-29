@@ -69,5 +69,5 @@ function fmtPct(rate: number): string {
   return pct >= 10 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`;
 }
 
-watch(() => [props.itemName, props.scope, props.combatSkills], load, { immediate: true });
+watch([() => props.itemName, () => props.scope, () => props.combatSkills], load, { immediate: true });
 </script>

@@ -563,7 +563,10 @@ onMounted(async () => {
 // reload for a superseded identity drops its result via the post-await checks.
 let pendingIdentityReload = false;
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     state.value.planLevels = [];
     state.value.currentLevel = 0;

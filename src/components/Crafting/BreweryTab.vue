@@ -322,7 +322,10 @@ onMounted(async () => {
 // character's discoveries never render, then reload. Brewing data itself is
 // global (CDN) and loads once; only discoveries are per-character.
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   async () => {
     store.discoveries = [];
     const character = settingsStore.settings.activeCharacterName;

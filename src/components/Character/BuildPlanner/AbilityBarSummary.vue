@@ -240,7 +240,7 @@ watch(() => store.presetAbilities, () => {
   resolveAbilityIcons()
 })
 
-watch(() => [store.activePreset?.skill_primary, store.activePreset?.skill_secondary], () => {
+watch([() => store.activePreset?.skill_primary, () => store.activePreset?.skill_secondary], () => {
   resolveAbilityIcons()
 })
 
