@@ -1251,7 +1251,7 @@ async function onCreateProject() {
 
 // Live freshness (TimeboxedPanel precedent): the plan's level anchor moves on
 // the `skills` domain (LevelUp/XP-award dispatch arms, chat_status_dispatch.rs)
-// and recipe enrichment moves on the `recipes` domain (RecipeUpdated arm);
+// and recipe enrichment moves on the `recipes` domain (RecipeUsed arm);
 // Character-report auto-imports emit both (coordinator.rs import_report_saved).
 // No other domain feeds the level, XP table, or recipe list, so a listener on
 // any other domain would reload without new data.
@@ -1262,13 +1262,34 @@ async function onCreateProject() {
 // (NpcVendorSection precedent for awaiting it from a component).
 // A pending character-switch reload owns the view: it fires on the new
 // game-state skills landing, which carries fresher rows than this event.
+let reloadInFlight = false;
+let pendingReload = false;
+
 async function reloadFresh() {
   if (pendingIdentityReload) return;
-  await Promise.all([
-    gameStateStore.refreshDomain("skills"),
-    gameStateStore.refreshDomain("recipes"),
-  ]);
-  await reloadLevelForIdentity();
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await Promise.all([
+      gameStateStore.refreshDomain("skills"),
+      gameStateStore.refreshDomain("recipes"),
+    ]);
+    await reloadLevelForIdentity();
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
+  }
 }
 
 function requestReload() {

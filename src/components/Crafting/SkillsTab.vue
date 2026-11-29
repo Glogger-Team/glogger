@@ -781,7 +781,7 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
 
 // Live freshness (TimeboxedPanel precedent): levels move on the `skills`
 // domain (LevelUp/XP-award dispatch arms, chat_status_dispatch.rs) and
-// completions move on the `recipes` domain (RecipeUpdated arm); Character-
+// completions move on the `recipes` domain (RecipeUsed arm); Character-
 // report auto-imports emit both (coordinator.rs import_report_saved). No
 // other domain feeds this tab's list, detail, or material summary, so a
 // listener on any other domain would reload without new data.
@@ -790,13 +790,34 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
 // plant pre-event rows (one-event lag while visible). refreshDomain is
 // last-emit-wins, so the store's concurrent refresh stays correct
 // (NpcVendorSection precedent for awaiting it from a component).
+let reloadInFlight = false;
+let pendingReload = false;
+
 async function reloadFresh() {
-  await Promise.all([
-    gameState.refreshDomain("skills"),
-    gameState.refreshDomain("recipes"),
-  ]);
-  await loadSkills();
-  if (selectedSkill.value) await selectSkill(selectedSkill.value);
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await Promise.all([
+      gameState.refreshDomain("skills"),
+      gameState.refreshDomain("recipes"),
+    ]);
+    await loadSkills();
+    if (selectedSkill.value) await selectSkill(selectedSkill.value);
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
+  }
 }
 
 function requestReload() {

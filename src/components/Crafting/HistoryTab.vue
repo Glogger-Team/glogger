@@ -5,7 +5,7 @@
       <button
         class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default"
         :disabled="loading"
-        @click="refresh">
+        @click="reloadFresh">
         {{ loading ? 'Loading...' : 'Refresh' }}
       </button>
     </div>
@@ -228,7 +228,7 @@ async function refresh() {
 }
 
 // Live freshness (TimeboxedPanel precedent): the `recipes` domain covers
-// every write to the completions behind this tab — the RecipeUpdated dispatch
+// every write to the completions behind this tab — the RecipeUsed dispatch
 // arm (chat_status_dispatch.rs) and Character-report auto-imports
 // (coordinator.rs import_report_saved). No other domain moves completions,
 // so a listener on any other domain would reload without new data.
@@ -237,9 +237,30 @@ async function refresh() {
 // plant pre-event rows (one-event lag while visible). refreshDomain is
 // last-emit-wins, so the store's concurrent refresh stays correct
 // (NpcVendorSection precedent for awaiting it from a component).
+let reloadInFlight = false;
+let pendingReload = false;
+
 async function reloadFresh() {
-  await gameStateStore.refreshDomain("recipes");
-  await refresh();
+  // Synchronous gate: no await precedes the flag set, so burst domain
+  // events and rapid manual Refresh clicks (which beat the :disabled
+  // window — `loading` flips only after the refreshDomain await) collapse
+  // to at most one running + one trailing pass. The trailing pass re-reads
+  // after the in-flight one lands, so no event rows are dropped.
+  if (reloadInFlight) {
+    pendingReload = true;
+    return;
+  }
+  reloadInFlight = true;
+  try {
+    await gameStateStore.refreshDomain("recipes");
+    await refresh();
+  } finally {
+    reloadInFlight = false;
+    if (pendingReload) {
+      pendingReload = false;
+      requestReload();
+    }
+  }
 }
 
 function requestReload() {
