@@ -85,7 +85,7 @@ export function useBuildCrossRef() {
 
   // Refresh when slot powers or abilities change
   watch(
-    () => [store.slotPowers.length, store.presetAbilities.length],
+    [() => store.slotPowers.length, () => store.presetAbilities.length],
     () => { refreshCrossRef() },
     { immediate: true },
   )

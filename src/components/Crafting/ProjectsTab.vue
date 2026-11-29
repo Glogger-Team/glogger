@@ -214,7 +214,10 @@ watch(() => store.activeGroupName, async (groupName) => {
 // old character's availability never renders, then re-resolve; the
 // resolveGeneration guard drops any in-flight resolve for the old identity.
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     projectMaterials.value = new Map();
     projectIntermediates.value = [];

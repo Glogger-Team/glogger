@@ -298,7 +298,10 @@ watch(includeInventoryScrolls, () => {
 // character's rows never render, then reload. An in-flight load for the old
 // identity drops its result via the post-await check inside loadWorkOrders().
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     workOrders.value = [];
     selectedKeys.value = [];

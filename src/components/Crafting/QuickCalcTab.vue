@@ -293,7 +293,10 @@ async function resolve() {
 // new identity, so the watcher owns the reset and the stale guard stays a
 // no-op. No auto re-run: re-check is one click under the current identity.
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     materialNeeds.value = [];
     checkingAvailability.value = false;

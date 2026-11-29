@@ -198,7 +198,10 @@ onMounted(() => {
 // checkAllMaterials under the current identity.
 let cooksReloadGen = 0
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     store.materialNeedsMap = new Map()
     // Release the spinner synchronously: a stale in-flight check's

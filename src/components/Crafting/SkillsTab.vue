@@ -522,7 +522,10 @@ onMounted(() => {
 // character's rows never render, then reload. An in-flight load for the old
 // identity drops its result via the post-await check inside loadSkills().
 watch(
-  () => [settingsStore.settings.activeCharacterName, settingsStore.settings.activeServerName],
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   () => {
     allStats.value = [];
     skillList.value = [];
