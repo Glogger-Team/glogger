@@ -26,6 +26,8 @@ Agent recipe (see AGENTS.md release row):
     # write /tmp/notes.txt (STE-flavored; the asd-ste100 skill's external
     # ste-lint.py reports 0 hard violations), then:
     python scripts/release.py vX.Y.Z --notes-file /tmp/notes.txt
+    # - or, when the human already approved finished prose (no triage):
+    python scripts/release.py vX.Y.Z --notes-prose /tmp/approved.md
     # merge the notes PR, then:
 """
 
@@ -337,6 +339,15 @@ def parse_args(argv=None):
         help="skip triage; require committed release-notes/<tag>.md and cut "
         "the tag (post-merge re-run path).",
     )
+    parser.add_argument(
+        "--notes-prose",
+        metavar="PATH",
+        default=None,
+        help="read approved release notes verbatim from PATH instead of "
+        "triaging (human-written prose path: skips draft rows and $EDITOR, "
+        "writes the file content as release-notes/<tag>.md). Mutually "
+        "exclusive with --notes-file/--yes/--dry-run.",
+    )
     return parser.parse_args(argv)
 
 
@@ -347,8 +358,10 @@ def resolve_tag(args, root):
             print(f"Usage: {__file__} vX.Y.Z (e.g. {__file__} v1.6.0)")
             return None
         return args.version
-    if args.notes_file is not None or args.tag_only:
-        print("Error: --notes-file/--tag-only require an explicit version")
+    if args.notes_file is not None or args.tag_only or args.notes_prose is not None:
+        print(
+            "Error: --notes-file/--tag-only/--notes-prose require an explicit version"
+        )
         return None
     script_dir = root / "scripts"
     suggestion = subprocess.run(
@@ -593,6 +606,44 @@ def triage_notes_file(rows, root, tag, prev_tag, notes_path):
     return 0
 
 
+def triage_notes_prose(root, tag, prose_path):
+    """Human-prose path: approved release notes verbatim, no triage rows."""
+    notes_file = root / "release-notes" / f"{tag}.md"
+    if notes_file.exists():
+        print(
+            f"Error: {notes_file} already exists in the worktree - refusing to re-triage."
+        )
+        print("Delete it to start triage over, or commit it and use --tag-only.")
+        return 1
+    try:
+        text = Path(prose_path).read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        print(f"Error: cannot read --notes-prose {prose_path}: {e}")
+        return 1
+    if not text.strip():
+        print(f"Error: --notes-prose {prose_path} is empty - tag not created.")
+        return 1
+    body = text.rstrip("\n") + "\n"
+    notes_dir = root / "release-notes"
+    notes_dir.mkdir(exist_ok=True)
+    notes_file = notes_dir / f"{tag}.md"
+    notes_file.write_text(body, encoding="utf-8", newline="\n")
+    git(["add", str(notes_file.relative_to(root))], root)
+    if not git(["status", "--porcelain", "--", str(notes_file)], root).stdout.strip():
+        print(f"Notes unchanged ({notes_file}); skipping commit")
+        return 0
+    noted = subprocess.run(
+        ["git", "commit", "-m", f"release: notes for {tag}", "--no-verify"],
+        cwd=root,
+        check=False,
+    )
+    if noted.returncode != 0:
+        print("Error: could not commit prose notes")
+        return 1
+    print(f"Wrote {notes_file} (verbatim prose from {prose_path})")
+    return 0
+
+
 def main():
     args = parse_args()
     # Repo root is the cwd, not the script's dir: agents may invoke a copy
@@ -604,8 +655,22 @@ def main():
     if args.notes_file is not None and args.yes:
         print("Error: --notes-file and --yes are mutually exclusive")
         return 1
-    if args.tag_only and (args.notes_file is not None or args.yes or args.dry_run):
-        print("Error: --tag-only takes no triage flags (--notes-file/--yes/--dry-run)")
+    if args.notes_prose is not None and (
+        args.notes_file is not None or args.yes or args.dry_run
+    ):
+        print(
+            "Error: --notes-prose takes no triage flags (--notes-file/--yes/--dry-run)"
+        )
+        return 1
+    if args.tag_only and (
+        args.notes_file is not None
+        or args.notes_prose is not None
+        or args.yes
+        or args.dry_run
+    ):
+        print(
+            "Error: --tag-only takes no triage flags (--notes-file/--notes-prose/--yes/--dry-run)"
+        )
         return 1
 
     if args.tag_only:
@@ -639,7 +704,13 @@ def main():
     prev_tag_global = prev_tag
     range_ref = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
 
-    rows = triage_draft_rows(range_ref, script_dir)
+    rows = []
+    if args.notes_prose is not None:
+        # Human-prose path: no draft rows, no editor, no triage.
+        if triage_notes_prose(root, tag, args.notes_prose) != 0:
+            return 1
+    else:
+        rows = triage_draft_rows(range_ref, script_dir)
     if args.dry_run:
         if args.notes_file is not None:
             print("Error: --dry-run renders drafts only; --notes-file is not consumed")
