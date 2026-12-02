@@ -7,6 +7,7 @@ export interface ToastAction {
   label: string;
   view: string;
   subTab?: string;
+  innerTab?: string;
 }
 
 export interface Toast {

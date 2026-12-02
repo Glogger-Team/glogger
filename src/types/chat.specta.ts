@@ -114,6 +114,7 @@ export type WatchNotifyConfig = {
 export type WatchRuleTriggered = {
 	rule_id: number,
 	rule_name: string,
+	auto_generated: boolean,
 	notify: WatchNotifyConfig,
 	channel: string | null,
 	sender: string | null,
