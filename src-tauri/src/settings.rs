@@ -67,6 +67,10 @@ pub struct AppSettings {
     /// OFF means zero session generation; persisted manual rules are unaffected.
     #[serde(default = "default_true")]
     pub auto_skillbook_watch_enabled: bool,
+    /// Play a sound when an auto-generated skillbook watch rule fires.
+    /// Off by default to preserve silent auto alerts; persisted across restarts.
+    #[serde(default)]
+    pub auto_skillbook_sound_enabled: bool,
 
     /// Mode-1 per-skill block-list (skill display names, case-insensitive).
     /// Blocked skills are skipped before CDN lookup during session generation.
@@ -388,6 +392,7 @@ impl Default for AppSettings {
             auto_update_game_data: true,
             watch_rules: Vec::new(),
             auto_skillbook_watch_enabled: true,
+            auto_skillbook_sound_enabled: false,
             auto_skillbook_blocked_skills: Vec::new(),
             auto_skillbook_dismissals: Vec::new(),
             setup_completed: false,

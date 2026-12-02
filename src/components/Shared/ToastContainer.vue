@@ -35,7 +35,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from "vue";
 import { useToastStore, type ToastType, type Toast } from "../../stores/toastStore";
-import { useViewNavigation } from "../../composables/useViewNavigation";
+import { useViewNavigation, pendingWatchwordTab } from "../../composables/useViewNavigation";
 
 const store = useToastStore();
 const { navigateToView } = useViewNavigation();
@@ -43,6 +43,7 @@ const { navigateToView } = useViewNavigation();
 function goToAction(toast: Toast) {
   if (!toast.action) return;
   store.dismiss(toast.id);
+  if (toast.action.innerTab === 'config') pendingWatchwordTab.value = 'config';
   navigateToView({ view: toast.action.view, subTab: toast.action.subTab });
 }
 

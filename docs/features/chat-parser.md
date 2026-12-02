@@ -199,7 +199,8 @@ Alert the user when incoming chat messages match configurable watch rules. Desig
 | `name` | `String` | User-defined label, e.g. "Flamestrike deals" |
 | `enabled` | `bool` | Toggle without deleting |
 | `channels` | `Option<Vec<String>>` | Channels to match (`None` = all channels) |
-| `conditions` | `Vec<WatchCondition>` | ALL conditions must match (AND logic) |
+| `conditions` | `Vec<WatchCondition>` | Conditions combined according to `match_mode` |
+| `match_mode` | `ConditionMatch` | `All` (AND) or `Any` (OR, default) |
 | `notify` | `WatchNotifyConfig` | How to alert the user |
 
 **WatchCondition variants:**
@@ -210,7 +211,7 @@ Alert the user when incoming chat messages match configurable watch rules. Desig
 | `ContainsItemLink(String)` | `"Strange Dirt"` | Match on item name within `[Item: ...]` links |
 | `FromSender(String)` | `"TraderJoe"` | Match on sender name |
 
-All conditions in a rule use **AND** logic — every condition must match for the rule to fire. Users create multiple rules for OR logic.
+Rules combine conditions with `match_mode`: `All` requires every condition, `Any` (the default) requires one. Rules are independent of each other.
 
 **Examples:**
 

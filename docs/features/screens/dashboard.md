@@ -52,7 +52,7 @@ Self-contained components that bind store data to shared components. Each is a t
 **Stores:**
 
 - `gameStateStore` — live session data (skills, inventory, activity feeds, world state, currencies)
-- `settingsStore` — watch rules (for Watchword Alerts widget)
+- `watchwordAlertStore` — session watch alerts (for Watchword Alerts widget)
 - `useStatehelmTracker` composable — gift tracking (for Statehelm Gifting widget; DARK with it)
 
 ### Component Hierarchy
@@ -126,7 +126,7 @@ Each widget is documented in its own file under `dashboard/`:
 | NPC favor ranks | `gameStateStore.favorByNpc` | Persistent (database) |
 | Inventory counts | `gameStateStore.ownedItemCounts` | Persistent + live (merged) |
 | Gift tracking | `useStatehelmTracker` composable | Persistent (database) |
-| Watch rule matches | `get_watch_rule_messages` Tauri command | Persistent (database) |
+| Session watch alerts | `watchwordAlertStore.recentAlerts` | Session (last 50, in-memory) |
 | Moon phase | `useMoonPhase` composable (calculated) | N/A (derived) |
 | Teleport codes | Hardcoded static data in widget | N/A (static reference) |
 | Mushroom data | Hardcoded static data + `useMoonPhase` | N/A (static + derived) |

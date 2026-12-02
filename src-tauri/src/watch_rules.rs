@@ -13,6 +13,7 @@ pub struct WatchRuleTriggered {
     #[specta(type = u32)]
     pub rule_id: u64,
     pub rule_name: String,
+    pub auto_generated: bool,
     pub notify: WatchNotifyConfig,
     pub channel: Option<String>,
     pub sender: Option<String>,
@@ -63,6 +64,7 @@ pub fn evaluate_rules(message: &ChatMessage, rules: &[WatchRule]) -> Vec<WatchRu
                 sender: message.sender.clone(),
                 message: message.message.clone(),
                 timestamp: message.timestamp.to_string(),
+                auto_generated: rule.source.as_deref() == Some(crate::skillbook_watch::AUTO_SKILLBOOK_SOURCE),
             });
         }
     }
@@ -177,6 +179,29 @@ mod tests {
             raw_text: format!("[Item: {}]", name),
             item_name: name.to_string(),
         }
+    }
+
+    #[test]
+    fn auto_badge_uses_rule_source_not_name() {
+        let msg = make_message(
+            "Trade",
+            "Seller",
+            "check [Item: Sword Basics]",
+            vec![item_link("Sword Basics")],
+        );
+        let condition = vec![WatchCondition::ContainsItemLink("Sword Basics".into())];
+        let mut manual = make_rule(1, condition.clone(), None);
+        manual.name = "Skillbook: Sword Basics".to_string();
+        let manual_hits = evaluate_rules(&msg, &[manual]);
+        assert_eq!(manual_hits.len(), 1);
+        assert!(!manual_hits[0].auto_generated);
+
+        let mut auto = make_rule(2, condition, None);
+        auto.name = "Skillbook: Sword Basics".to_string();
+        auto.source = Some(crate::skillbook_watch::AUTO_SKILLBOOK_SOURCE.to_string());
+        let auto_hits = evaluate_rules(&msg, &[auto]);
+        assert_eq!(auto_hits.len(), 1);
+        assert!(auto_hits[0].auto_generated);
     }
 
     // ── ContainsText tests ──────────────────────────────────────────

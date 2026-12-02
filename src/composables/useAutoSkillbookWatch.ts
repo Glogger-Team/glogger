@@ -129,6 +129,7 @@ export function useAutoSkillbookWatch() {
       ownedNames,
       dismissedNames: s.autoSkillbookDismissals,
       existingNames,
+      soundEnabled: s.autoSkillbookSoundEnabled ?? false,
       enabled: s.autoSkillbookWatchEnabled,
       nextId: Date.now(),
     });
@@ -202,6 +203,7 @@ export function useAutoSkillbookWatch() {
         settingsStore.settings.activeCharacterName,
         settingsStore.settings.activeServerName,
         settingsStore.settings.autoSkillbookWatchEnabled,
+        settingsStore.settings.autoSkillbookSoundEnabled,
         settingsStore.settings.autoSkillbookBlockedSkills,
         settingsStore.settings.autoSkillbookDismissals,
         settingsStore.settings.watchRules,
@@ -215,9 +217,14 @@ export function useAutoSkillbookWatch() {
   // ── Persisted controls (the only persisted pieces besides manual rules)
 
   const autoWatchEnabled = computed(() => settingsStore.settings.autoSkillbookWatchEnabled);
+  const autoSoundEnabled = computed(() => settingsStore.settings.autoSkillbookSoundEnabled ?? false);
 
   async function setAutoWatchEnabled(on: boolean): Promise<void> {
     await settingsStore.updateSettings({ autoSkillbookWatchEnabled: on });
+  }
+
+  async function setAutoSoundEnabled(on: boolean): Promise<void> {
+    await settingsStore.updateSettings({ autoSkillbookSoundEnabled: on });
   }
 
   const blockedSkills = computed(() => settingsStore.settings.autoSkillbookBlockedSkills);
@@ -261,6 +268,8 @@ export function useAutoSkillbookWatch() {
     initAutoWatch,
     autoWatchEnabled,
     setAutoWatchEnabled,
+    autoSoundEnabled,
+    setAutoSoundEnabled,
     blockedSkills,
     setBlockedSkills,
     dismissals,

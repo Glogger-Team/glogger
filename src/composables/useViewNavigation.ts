@@ -22,8 +22,11 @@ export function useViewNavigation() {
   return { navigateToView };
 }
 
-/** Pending watchword rule ID to navigate to — set by the widget, consumed by WatchwordsView */
-export const pendingWatchwordRuleId = ref<number | null>(null);
+/** Pending watch alert ID to navigate to — set by the dashboard widget, consumed by WatchwordsView's recent list. */
+export const pendingWatchwordAlertId = ref<number | null>(null);
+
+/** Inner tab to open in Watchwords — set by the Configure toast action, consumed by WatchwordsView. */
+export const pendingWatchwordTab = ref<'recent' | 'config' | null>(null);
 
 /** Pending skill name to select — set by search navigation, consumed by SkillsScreen */
 export const pendingSkillSelection = ref<string | null>(null)

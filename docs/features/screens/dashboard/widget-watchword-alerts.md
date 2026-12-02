@@ -2,13 +2,11 @@
 
 **ID:** `watchword-detections` | **Default size:** Medium | **Component:** `widgets/WatchwordDetectionsWidget.vue`
 
-Compact feed of recent watchword matches across all enabled rules:
-- Each entry shows: timestamp, rule name badge (gold tag), sender, and message text (truncated)
-- Fetches up to 10 matches per enabled rule, merges all, sorts by timestamp, displays most recent 15
-- Summary footer with total match count and active rule count
-- Empty states for "no rules configured" and "no matches found"
-- Clicking a match row navigates to Chat > Watchwords with that rule selected
+Compact feed of the current session's watch alerts, shared with the Watchwords tab:
 
-Matches are fetched on mount via `invoke('get_watch_rule_messages', { ruleId, limit, offset })` for each enabled rule in `settingsStore.settings.watchRules`.
+- Each entry shows timestamp, rule name badge, sender, and message text. Item links in the message are clickable and open the item.
+- Shows up to 15 most recent alerts from `watchwordAlertStore.recentAlerts`; newest first, capped at 50 per session.
+- Clicking a row navigates to `Chat > Watchwords` and selects that exact alert in the **Recent alerts** list by its id.
+- Empty state explains that alerts appear as rules fire; footer gives the session alert count.
 
-**Data source:** `settingsStore.settings.watchRules` (rules), `get_watch_rule_messages` Tauri command (matches from database).
+**Data source:** `watchwordAlertStore.recentAlerts` (in-memory session history of every `watch-rule-triggered` event, including auto-generated skillbook rules).

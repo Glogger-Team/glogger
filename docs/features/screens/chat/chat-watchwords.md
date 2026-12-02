@@ -2,34 +2,24 @@
 
 ## Overview
 
-Rule-based chat monitoring with configurable alerts. Create rules that match messages by text content, item links, or sender name, and get notified via toast popups, sounds, or message highlighting.
+The Watchwords tab has two peer views. **Recent alerts** is the default and shows the session's watch matches. **Configure** holds both manual and auto rule setup side by side.
 
-## How It Works
+## Recent alerts
 
-### Rule Management
-- **Create/Edit/Delete** watch rules with descriptive names
-- **Enable/Disable** individual rules without deleting them
-- **Channel scope** — restrict a rule to specific channels or apply it to all
+- Every `watch-rule-triggered` event is appended here, newest first, for the current session; only the 50 most recent are retained. Manual and auto rules both appear; auto-generated rule hits carry an `auto` badge.
+- Each row shows the rule name, channel, timestamp, sender, and the matched message. Item links inside the message are clickable and open the item.
+- Clicking a row selects and highlights that exact alert. **Clear** empties the session list.
+- The dashboard **Watchword Alerts** widget reads the same store. Clicking a widget row opens this tab with that specific alert selected.
 
-### Match Conditions
+Startup catch-up and manual log scans evaluate the same rules, so historical matches can appear with their original timestamps and are sorted into place.
 
-Each rule has one or more conditions:
-- **ContainsText** — case-insensitive search in message body and item link names
-- **ContainsItemLink** — match against item link names only
-- **FromSender** — exact sender name match (case-insensitive)
+## Configure
 
-### Match Logic
-- **AND mode** — all conditions must match
-- **OR mode** — any condition triggers the rule
+The two configuration areas get equal width:
 
-### Notification Options
-- **Toast popup** — notification banner when a match is found
-- **Sound alert** — audio notification
-- **Message highlighting** — visual highlight on matching messages in chat views
-
-### Rule Preview
-Select a rule to see all historical messages that match it, loaded via `get_watch_rule_messages()`.
+- **Manual watch rules** (left): create, edit, enable, and delete persisted rules; select a rule to preview its historical chat matches. Rules support `ContainsText`, `ContainsItemLink`, and `FromSender` conditions combined with `Any` (OR) or `All` (AND), an optional channel scope, and toast / sound / highlight notification flags.
+- **Auto-watch skillbooks** (right): master toggle, **Play sound for auto alerts**, **Refresh**, future-skill picker, trained-skill block list, and dismissed-book restore. These generate ephemeral session rules for books the active character could still learn; the master toggle, sound toggle, block list, and dismissals persist.
 
 ## Storage
 
-Watch rules persist in `settingsStore` (app settings file), not the database.
+Manual watch rules and auto preferences persist in the app settings file, not the database. Recent alerts are session-only memory in `watchwordAlertStore`; the dashboard widget uses that same list rather than querying manual rules from the database.

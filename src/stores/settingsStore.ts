@@ -17,6 +17,7 @@ export interface AppSettings {
   autoUpdateGameData: boolean;
   watchRules: WatchRule[];
   autoSkillbookWatchEnabled: boolean;
+  autoSkillbookSoundEnabled: boolean;
   autoSkillbookBlockedSkills: string[];
   autoSkillbookDismissals: string[];
   setupCompleted: boolean;
@@ -64,6 +65,7 @@ interface BackendSettings {
   auto_update_game_data: boolean;
   watch_rules: WatchRule[];
   auto_skillbook_watch_enabled: boolean;
+  auto_skillbook_sound_enabled: boolean;
   auto_skillbook_blocked_skills: string[];
   auto_skillbook_dismissals: string[];
   setup_completed: boolean;
@@ -112,6 +114,7 @@ function toBackendSettings(settings: AppSettings): BackendSettings {
     auto_update_game_data: settings.autoUpdateGameData,
     watch_rules: settings.watchRules,
     auto_skillbook_watch_enabled: settings.autoSkillbookWatchEnabled,
+    auto_skillbook_sound_enabled: settings.autoSkillbookSoundEnabled,
     auto_skillbook_blocked_skills: settings.autoSkillbookBlockedSkills,
     auto_skillbook_dismissals: settings.autoSkillbookDismissals,
     setup_completed: settings.setupCompleted,
@@ -231,6 +234,7 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
     autoUpdateGameData: settings.auto_update_game_data ?? true,
     watchRules: settings.watch_rules ?? [],
     autoSkillbookWatchEnabled: settings.auto_skillbook_watch_enabled ?? true,
+    autoSkillbookSoundEnabled: settings.auto_skillbook_sound_enabled ?? false,
     autoSkillbookBlockedSkills: settings.auto_skillbook_blocked_skills ?? [],
     autoSkillbookDismissals: settings.auto_skillbook_dismissals ?? [],
     setupCompleted: settings.setup_completed ?? false,
@@ -280,6 +284,7 @@ function getDefaultSettings(): AppSettings {
     autoUpdateGameData: true,
     watchRules: [],
     autoSkillbookWatchEnabled: true,
+    autoSkillbookSoundEnabled: false,
     autoSkillbookBlockedSkills: [],
     autoSkillbookDismissals: [],
     setupCompleted: false,
@@ -355,7 +360,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
     if (!loaded) return;
-    settings.value = loaded;
+    settings.value = { ...getDefaultSettings(), ...loaded };
     applyFontFamily(settings.value.uiFontFamily);
     applyFontSize(settings.value.uiFontSize);
     applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);

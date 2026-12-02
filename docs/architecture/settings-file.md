@@ -5,6 +5,7 @@
 Application settings are stored in a local JSON file managed by the Rust backend. The Vue frontend communicates with Rust via Tauri `invoke` commands to read and write settings. Settings are never stored in `localStorage`.
 
 **Key properties:**
+
 - **Portable** - Easy to back up or transfer between machines
 - **Inspectable** - View and edit with any text editor
 - **Rust-authoritative** - The Rust `SettingsManager` is the single source of truth; the Vue store is a synchronized mirror
@@ -14,7 +15,8 @@ Application settings are stored in a local JSON file managed by the Rust backend
 The settings file is created automatically at:
 
 **Windows:**
-```
+
+```text
 %APPDATA%\com.glogger.dev\settings.json
 ```
 
@@ -43,6 +45,7 @@ The exact path is displayed at the bottom of the Settings page in the app.
 | `auto_tail_player_log` | boolean | `false` | Auto-start Player.log tailing on startup |
 | `auto_load_last_character` | boolean | `true` | Restore last active character on startup |
 | `auto_watch_reports` | boolean | `true` | Auto-watch Reports folder for new character exports |
+| `auto_skillbook_sound_enabled` | boolean | `false` | Play a sound when auto-generated skillbook watch rules fire |
 | `report_watch_interval_seconds` | number | `5` | How often to check the Reports folder (seconds) |
 | `auto_check_game_data` | boolean | `true` | Auto-check for new CDN game data versions |
 | `auto_update_game_data` | boolean | `true` | Auto-update CDN data when new version found |
@@ -96,7 +99,7 @@ The file uses **snake_case** field names. The Vue frontend uses **camelCase** eq
 
 ### Architecture
 
-```
+```text
 settings.json <--> SettingsManager (Rust) <--> Tauri Commands <--> settingsStore (Vue)
                     [source of truth]          [IPC bridge]        [reactive mirror]
 ```
@@ -136,6 +139,7 @@ The JSON file and Rust struct use **snake_case**. The Vue `AppSettings` interfac
 - `fromBackendSettings(settings)` - snake_case -> camelCase (after receiving from Rust)
 
 When adding a new setting, you must update all three places:
+
 1. `AppSettings` struct in `settings.rs` (with `#[serde(default)]` for backwards compatibility)
 2. `BackendSettings` interface + `AppSettings` interface in `settingsStore.ts`
 3. Both conversion functions (`toBackendSettings` / `fromBackendSettings`)
@@ -210,20 +214,24 @@ When transferring to another machine, update `game_data_path` to match the new m
 ## Troubleshooting
 
 ### Settings Not Saving
+
 - Check file permissions on the app data directory
 - Check disk space
 - Check antivirus (some block writes to AppData)
 - View console logs for error messages from `save_settings`
 
 ### Settings Reset on Startup
+
 - File may be deleted by antivirus
 - File may have JSON syntax errors (Rust will fail to parse and fall back to defaults)
 - File permissions may prevent reading
 
 ### Can't Find Settings File
+
 - Open the app, go to Settings — the full path is displayed at the bottom
 - Or open Windows Run (Win+R) and type: `%APPDATA%\com.glogger.dev`
 
 ### Invalid JSON Errors
+
 - Validate at [JSONLint](https://jsonlint.com/)
 - Or delete the file entirely to reset to defaults (the app will recreate it)

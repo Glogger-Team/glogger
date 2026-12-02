@@ -36,6 +36,11 @@ export type AppSettings = {
 	 */
 	auto_skillbook_watch_enabled?: boolean,
 	/**
+	 *  Play a sound when an auto-generated skillbook watch rule fires.
+	 *  Off by default to preserve silent auto alerts; persisted across restarts.
+	 */
+	auto_skillbook_sound_enabled?: boolean,
+	/**
 	 *  Mode-1 per-skill block-list (skill display names, case-insensitive).
 	 *  Blocked skills are skipped before CDN lookup during session generation.
 	 */

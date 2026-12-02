@@ -145,12 +145,14 @@ pub fn apply_dismissals(books: Vec<SkillbookInfo>, dismissed_names: &[String]) -
 }
 
 /// Build one auto watch rule per book: `ContainsItemLink` on the exact book
-/// name (chat item links render as `[Item: <name>]`), toast + highlight, no
-/// sound. Books already covered by `existing_names` (lowercased condition
-/// values of current manual rules) are skipped so regeneration never duplicates.
+/// name (chat item links render as `[Item: <name>]`), toast + highlight, and
+/// sound per `sound_enabled`. Books already covered by the lowercased
+/// condition values of current manual rules are skipped, so regeneration
+/// never duplicates.
 pub fn build_auto_skillbook_rules(
     books: &[SkillbookInfo],
     existing_names: &[String],
+    sound_enabled: bool,
     next_id: u64,
 ) -> Vec<WatchRule> {
     let existing: HashSet<String> = existing_names.iter().map(|n| n.to_lowercase()).collect();
@@ -166,7 +168,7 @@ pub fn build_auto_skillbook_rules(
             match_mode: ConditionMatch::Any,
             conditions: vec![WatchCondition::ContainsItemLink(book.name.clone())],
             notify: WatchNotifyConfig {
-                sound: false,
+                sound: sound_enabled,
                 toast: true,
                 highlight: true,
             },
@@ -180,9 +182,10 @@ pub fn build_auto_skillbook_rules(
 /// remaining book.
 ///
 /// `existing_names` should be the condition values of the caller's persisted
-/// (manual) rules so the same book never double-fires; `next_id` seeds rule
-/// ids (`Date.now()` from the caller, matching the manual editor). Pure over
-/// `&GameData` so generation determinism is pinnable without IPC or a DB.
+/// (manual) rules so the same book never double-fires; `sound_enabled` sets
+/// `notify.sound` on generated rules; `next_id` seeds rule ids (`Date.now()`
+/// from the caller, matching the manual editor). Pure over `&GameData` so
+/// generation determinism is pinnable without IPC or a DB.
 #[allow(clippy::too_many_arguments)]
 pub fn suggest_inner(
     skills: &[String],
@@ -191,6 +194,7 @@ pub fn suggest_inner(
     owned_names: &[String],
     dismissed_names: &[String],
     existing_names: &[String],
+    sound_enabled: bool,
     enabled: bool,
     next_id: u64,
     data: &GameData,
@@ -204,7 +208,7 @@ pub fn suggest_inner(
     let lists: Vec<Vec<SkillbookInfo>> = skills.iter().map(|s| books_for_skill(data, s)).collect();
     let learnable = filter_learnable_books(merge_books(lists), known_abilities, owned_names);
     let learnable = apply_dismissals(learnable, dismissed_names);
-    build_auto_skillbook_rules(&learnable, existing_names, next_id)
+    build_auto_skillbook_rules(&learnable, existing_names, sound_enabled, next_id)
 }
 
 /// Book name carried by an auto rule name (`"Skillbook: <book>"` — the
@@ -244,6 +248,7 @@ pub async fn suggest_auto_skillbook_rules(
     owned_names: Vec<String>,
     dismissed_names: Vec<String>,
     existing_names: Vec<String>,
+    sound_enabled: bool,
     enabled: bool,
     next_id: u64,
     state: State<'_, GameDataState>,
@@ -256,6 +261,7 @@ pub async fn suggest_auto_skillbook_rules(
         &owned_names,
         &dismissed_names,
         &existing_names,
+        sound_enabled,
         enabled,
         next_id,
         &data,
@@ -380,7 +386,7 @@ mod tests {
     fn build_rules_mark_source_and_skip_existing() {
         let books = filter_learnable_books(fixture_books(), &[], &[]);
         // Pretend "Sword Basics" is already covered by a current auto rule.
-        let rules = build_auto_skillbook_rules(&books, &["sword basics".to_string()], 9000);
+        let rules = build_auto_skillbook_rules(&books, &["sword basics".to_string()], false, 9000);
         assert_eq!(rules.len(), 2);
         for (i, rule) in rules.iter().enumerate() {
             assert_eq!(rule.id, 9000 + i as u64);
@@ -400,6 +406,15 @@ mod tests {
     }
 
     #[test]
+    fn sound_flag_controls_auto_rule_notify() {
+        let books = filter_learnable_books(fixture_books(), &[], &[]);
+        let silent = build_auto_skillbook_rules(&books, &[], false, 9000);
+        assert!(silent.iter().all(|r| !r.notify.sound));
+        let audible = build_auto_skillbook_rules(&books, &[], true, 9000);
+        assert!(audible.iter().all(|r| r.notify.sound && r.notify.toast && r.notify.highlight));
+    }
+
+    #[test]
     fn build_rules_empty_when_everything_filtered() {
         let books = filter_learnable_books(
             fixture_books(),
@@ -411,7 +426,7 @@ mod tests {
             &[],
         );
         assert!(books.is_empty());
-        assert!(build_auto_skillbook_rules(&books, &[], 1).is_empty());
+        assert!(build_auto_skillbook_rules(&books, &[], false, 1).is_empty());
     }
 
     #[test]
@@ -425,7 +440,7 @@ mod tests {
             &["ability_100".to_string()],
             &["Unarmed Basics".to_string()],
         );
-        let rules = build_auto_skillbook_rules(&learnable, &[], 42);
+        let rules = build_auto_skillbook_rules(&learnable, &[], false, 42);
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].id, 42);
         assert_eq!(rules[0].name, "Skillbook: Sword Advanced");
@@ -440,6 +455,7 @@ mod tests {
         owned: Vec<String>,
         dismissed: Vec<String>,
         existing: Vec<String>,
+        sound_enabled: bool,
         enabled: bool,
         next_id: u64,
     }
@@ -461,6 +477,7 @@ mod tests {
             &args.owned,
             &args.dismissed,
             &args.existing,
+            args.sound_enabled,
             args.enabled,
             args.next_id,
             data,
@@ -474,6 +491,20 @@ mod tests {
         assert_eq!(suggest_with(&data, &args).len(), 1);
         args.enabled = false;
         assert!(suggest_with(&data, &args).is_empty());
+    }
+
+    #[test]
+    fn suggest_preserves_sound_setting() {
+        let data = stub_data();
+        let mut args = suggest_args();
+        args.sound_enabled = true;
+        let rules = suggest_with(&data, &args);
+        assert_eq!(rules.len(), 1);
+        assert!(rules[0].notify.sound);
+        args.sound_enabled = false;
+        let silent = suggest_with(&data, &args);
+        assert_eq!(silent.len(), 1);
+        assert!(!silent[0].notify.sound);
     }
 
     #[test]
