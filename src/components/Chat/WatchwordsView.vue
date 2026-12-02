@@ -7,14 +7,14 @@
         :class="activeTab === 'recent'
           ? 'bg-surface-elevated border-accent-gold/50 text-accent-gold'
           : 'bg-transparent border-transparent text-text-muted hover:text-text-secondary'"
-        @click="activeTab = 'recent'"
+        @click="switchTab('recent')"
       >Recent alerts</button>
       <button
         class="px-3 py-1.5 rounded text-sm cursor-pointer transition-all border"
         :class="activeTab === 'config'
           ? 'bg-surface-elevated border-accent-gold/50 text-accent-gold'
           : 'bg-transparent border-transparent text-text-muted hover:text-text-secondary'"
-        @click="activeTab = 'config'"
+        @click="switchTab('config')"
       >Configure</button>
       <span class="ml-auto text-xs text-text-muted">{{ alertStore.sessionAlertCount }} alert{{ alertStore.sessionAlertCount === 1 ? '' : 's' }} this session</span>
       <button
@@ -392,6 +392,11 @@ function setAlertRef(id: number, el: unknown) {
 function selectAlert(id: number) {
   alertNotice.value = ''
   selectedAlertId.value = id
+}
+
+function switchTab(tab: 'recent' | 'config') {
+  alertNotice.value = ''
+  activeTab.value = tab
 }
 
 function itemLinksFor(message: string) {

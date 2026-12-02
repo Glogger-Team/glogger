@@ -11,13 +11,13 @@ The Watchwords tab has two peer views. **Recent alerts** is the default and show
 - Clicking a row selects and highlights that exact alert. **Clear** empties the session list.
 - The dashboard **Watchword Alerts** widget reads the same store. Clicking a widget row opens this tab with that specific alert selected.
 
-Startup catch-up and manual log scans evaluate the same rules, so historical matches can appear with their original timestamps and are sorted into place.
+Manual rules are evaluated during startup catch-up and manual scans; the ephemeral auto set is installed after game-state load, so auto matches begin with later scans and live polling.
 
 ## Configure
 
 The two configuration areas get equal width:
 
-- **Manual watch rules** (left): create, edit, enable, and delete persisted rules; select a rule to preview its historical chat matches. Rules support `ContainsText`, `ContainsItemLink`, and `FromSender` conditions combined with `Any` (OR) or `All` (AND), an optional channel scope, and toast / sound / highlight notification flags.
+- **Manual watch rules** (left): create, edit, and delete persisted rules; select a rule to preview its historical chat matches. Rules support `ContainsText`, `ContainsItemLink`, and `FromSender` conditions combined with `Any` (OR) or `All` (AND), an optional channel scope, and toast / sound / highlight notification flags.
 - **Auto-watch skillbooks** (right): master toggle, **Play sound for auto alerts**, **Refresh**, future-skill picker, trained-skill block list, and dismissed-book restore. These generate ephemeral session rules for books the active character could still learn; the master toggle, sound toggle, block list, and dismissals persist.
 
 ## Storage

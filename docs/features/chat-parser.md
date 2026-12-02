@@ -235,8 +235,8 @@ Rules combine conditions with `match_mode`: `All` requires every condition, `Any
 1. New message parsed during tailing
 2. For each enabled watch rule:
    - Check if message channel matches rule's channel filter
-   - Evaluate all conditions against the message
-   - If all match → emit a `watch-rule-triggered` event to the frontend with rule ID + message
+   - Evaluate the rule's conditions per `match_mode` (`Any`: any condition; `All`: every condition)
+   - If the mode's predicate passes → emit a `watch-rule-triggered` event to the frontend with rule ID + message
 3. Frontend displays notification per the rule's `WatchNotifyConfig`
 
 ### 10. Chat Search
