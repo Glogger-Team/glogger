@@ -715,22 +715,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation
     const targetSlots = new Set(selections.map(s => s.equip_slot))
 
-    // Set the base item for each chosen slot.
-    for (const { equip_slot, item } of selections) {
-      await invoke("set_build_preset_slot_item", {
-        input: {
-          preset_id: presetId,
-          equip_slot,
-          item_id: item.item_id,
-          item_name: item.item_name,
-          slot_level: item.slot_level,
-          slot_rarity: item.slot_rarity,
-          is_crafted: item.is_crafted,
-          is_masterwork: false,
-        },
-      })
-    }
-
     // Rebuild the full mod list: keep mods on untouched slots, replace the
     // chosen slots' mods with the selected item's powers.
     const newMods: BuildPresetModInput[] = presetMods.value
@@ -753,6 +737,25 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         })
       })
     }
+
+    // Set the base item for each chosen slot.
+    for (const { equip_slot, item } of selections) {
+      if (!isCurrent(generationAtStart, presetId)) return 0
+      await invoke("set_build_preset_slot_item", {
+        input: {
+          preset_id: presetId,
+          equip_slot,
+          item_id: item.item_id,
+          item_name: item.item_name,
+          slot_level: item.slot_level,
+          slot_rarity: item.slot_rarity,
+          is_crafted: item.is_crafted,
+          is_masterwork: false,
+        },
+      })
+    }
+
+    if (!isCurrent(generationAtStart, presetId)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
 
     // Reload slot items (+ resolve icons/keywords) and mods from the DB.
