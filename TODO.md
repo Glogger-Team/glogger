@@ -34,6 +34,12 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 - [ ] Nightmare cave challenge door tracker — **report-gated.** The `ProcessAddEffects`/`ProcessRemoveEffects`/`ProcessUpdateEffectName` log path is dead, but the replacement is a static identifier, not a stream: a challenge-door ID in fixtures, CDN, or a report. Effect/CDN fixture research stays actionable (`effect_12602-12608` Spawn-Premonition family, `effects.json`); Letters of Authority via inventory reports.
   - **Unblocks when:** a challenge-door identifier appears in fixtures, CDN, or a report. **Effort: Large (research + implementation) | Impact: Medium (niche but useful)**
 
+- [ ] Gift planner: exclude items marked as part of an in-game loadout — **report-gated.** The game marks gear belonging to a loadout, but no export carries that membership: all 30 Character/inventory report JSONs checked 2026-12-03 have 0 `loadout`/`outfit` markers; CDN `items.json` has no loadout or named-set id (8 prose `outfit` hits only). The current matcher filters by rarity floor and matches item name/keywords (`cdn_commands.rs:6541-6643`); armor material keywords (`ClothArmor`/`LeatherArmor`/`MetalArmor`/`OrganicArmor`, `buildPlanner.ts:346-354`) are a different concept and must NOT be used as a proxy.
+  - **Unblocks when:** a loadout-membership field appears in the Character/inventory export (or CDN item data). Desired shape: a gift-planner toggle that excludes items marked as loadout gear.
+  - **Effort: Small-Medium (toggle + matcher filter) + unknown (game-side) | Impact: Medium (avoids gifting gear the player wants to keep)**
+  - **Suspects:** `src-tauri/src/cdn_commands.rs` (`match_storage_gifts`, `plan_statehelm_gifts`), `src/composables/useStatehelmPlanner.ts`, `src/components/Character/StatehelmView.vue`, `src/types/cdn.specta.ts` (`ItemInfo`, `StatehelmGiftMatch`).
+  - **Status 2026-12-03:** user chose WAIT over approximations (global armor-material skip or glogger build-preset `build_preset_slot_items` exclusion) until the export carries the marker.
+
 ## Dropped with the log (no report path — dead unless the game re-emits)
 
 - Per-attacker damage on a specific monster (other players' outgoing attacks were never logged: 215 own / 1 pet / 0 other). Reverted build is the template if a source ever appears.
