@@ -738,9 +738,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
+    // Every write below targets the captured presetId in its own committed
+    // transaction: aborting between slot upserts or before the mod replacement
+    // would leave that preset half-applied, so only the final UI write is gated.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
-      if (!isCurrent(generationAtStart, presetId)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -755,7 +757,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    if (!isCurrent(generationAtStart, presetId)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
 
     // Reload slot items (+ resolve icons/keywords) and mods from the DB.
