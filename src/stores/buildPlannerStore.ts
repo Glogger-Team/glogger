@@ -52,6 +52,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6)
 
+  // Incremented whenever the active character changes, so in-flight loads from
+  // the previous identity are discarded instead of overwriting the new one.
+  let generation = 0
+
+  function isCurrent(generationAtStart: number, presetId?: number): boolean {
+    return generationAtStart === generation && (presetId === undefined || activePreset.value?.id === presetId)
+  }
+
   // ── Computed ──────────────────────────────────────────────────────────────
 
   function getCharacterId(): string {
@@ -219,14 +227,35 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  /** Drop all per-character state synchronously on a character switch. */
+  function clearForCharacter() {
+    generation++
+    presets.value = []
+    activePreset.value = null
+    presetMods.value = []
+    slotItems.value = []
+    presetAbilities.value = []
+    slotCpRecipes.value = []
+    selectedSlot.value = null
+    activeBar.value = null
+    slotPowers.value = []
+    resolvedSlotItems.value = {}
+    availableCpRecipes.value = []
+    loadingCpRecipes.value = false
+    loadingPowers.value = false
+  }
+
   async function loadCombatSkills() {
     if (combatSkills.value.length > 0) return
     combatSkills.value = await invoke<SkillInfo[]>("get_combat_skills")
   }
 
   async function loadPresets() {
+    const generationAtStart = generation
     const characterId = getCharacterId()
-    presets.value = await invoke<BuildPreset[]>("get_build_presets", { characterId })
+    const result = await invoke<BuildPreset[]>("get_build_presets", { characterId })
+    if (generationAtStart !== generation || characterId !== getCharacterId()) return
+    presets.value = result
   }
 
   async function createPreset(name: string, skillPrimary?: string, skillSecondary?: string) {
@@ -277,12 +306,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     selectedSlot.value = null
     activeBar.value = null
     slotPowers.value = []
+    const generationAtStart = generation
     const [mods, items, abilities, cpRecipes] = await Promise.all([
       invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId: preset.id }),
       invoke<BuildPresetSlotItem[]>("get_build_preset_slot_items", { presetId: preset.id }),
       invoke<BuildPresetAbility[]>("get_build_preset_abilities", { presetId: preset.id }),
       invoke<BuildPresetCpRecipe[]>("get_build_preset_cp_recipes", { presetId: preset.id }),
     ])
+    if (generationAtStart !== generation) return
     presetMods.value = mods
     slotItems.value = items
     presetAbilities.value = abilities
@@ -293,6 +324,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function updatePreset(updates: Partial<BuildPreset>) {
     if (!activePreset.value) return
+    const generationAtStart = generation
+    const presetId = activePreset.value.id
     const input = {
       id: activePreset.value.id,
       name: updates.name ?? activePreset.value.name,
@@ -305,6 +338,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       notes: updates.notes ?? activePreset.value.notes,
     }
     await invoke("update_build_preset", { input })
+    if (!isCurrent(generationAtStart, presetId) || !activePreset.value) return
     // Update local state
     Object.assign(activePreset.value, updates)
     await loadPresets()
@@ -345,19 +379,22 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return
     }
     loadingPowers.value = true
+    const generationAtStart = generation
     try {
       const level = getSlotLevel(selectedSlot.value)
-      slotPowers.value = await invoke<SlotTsysPower[]>("get_tsys_powers_for_slot", {
+      const powers = await invoke<SlotTsysPower[]>("get_tsys_powers_for_slot", {
         skillPrimary: getSlotSkillPrimary(selectedSlot.value),
         skillSecondary: getSlotSkillSecondary(selectedSlot.value),
         equipSlot: selectedSlot.value,
         targetLevel: level,
       })
+      if (!isCurrent(generationAtStart)) return
+      slotPowers.value = powers
     } catch (e) {
       console.error("[buildPlanner] Failed to load slot powers:", e)
-      slotPowers.value = []
+      if (isCurrent(generationAtStart)) slotPowers.value = []
     } finally {
-      loadingPowers.value = false
+      if (isCurrent(generationAtStart)) loadingPowers.value = false
     }
   }
 
@@ -487,6 +524,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Persist all mods to the database */
   async function saveMods() {
     if (!activePreset.value) return
+    const generationAtStart = generation
+    const presetId = activePreset.value.id
     const modsInput: BuildPresetModInput[] = presetMods.value.map(m => ({
       equip_slot: m.equip_slot,
       power_name: m.power_name,
@@ -495,13 +534,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       sort_order: m.sort_order,
     }))
     await invoke("set_build_preset_mods", {
-      presetId: activePreset.value.id,
+      presetId,
       mods: modsInput,
     })
     // Reload to get server-assigned IDs
-    presetMods.value = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
-      presetId: activePreset.value.id,
+    const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
+      presetId,
     })
+    if (!isCurrent(generationAtStart, presetId)) return
+    presetMods.value = mods
   }
 
   /** When skills or level change, reload available powers for selected slot */
@@ -518,14 +559,19 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       resolvedSlotItems.value = {}
       return
     }
-    slotItems.value = await invoke<BuildPresetSlotItem[]>("get_build_preset_slot_items", {
-      presetId: activePreset.value.id,
+    const generationAtStart = generation
+    const presetId = activePreset.value.id
+    const items = await invoke<BuildPresetSlotItem[]>("get_build_preset_slot_items", {
+      presetId,
     })
+    if (!isCurrent(generationAtStart, presetId)) return
+    slotItems.value = items
     await resolveSlotItemData()
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
   async function resolveSlotItemData() {
+    const generationAtStart = generation
     const resolved: Record<string, ItemInfo> = {}
     for (const si of slotItems.value) {
       if (si.item_id === 0) continue
@@ -540,6 +586,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
+    if (!isCurrent(generationAtStart)) return
     resolvedSlotItems.value = resolved
   }
 
@@ -665,23 +712,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function applyEquippedGear(selections: EquippedSelection[]): Promise<number> {
     if (!activePreset.value || selections.length === 0) return 0
     const presetId = activePreset.value.id
+    const generationAtStart = generation
     const targetSlots = new Set(selections.map(s => s.equip_slot))
-
-    // Set the base item for each chosen slot.
-    for (const { equip_slot, item } of selections) {
-      await invoke("set_build_preset_slot_item", {
-        input: {
-          preset_id: presetId,
-          equip_slot,
-          item_id: item.item_id,
-          item_name: item.item_name,
-          slot_level: item.slot_level,
-          slot_rarity: item.slot_rarity,
-          is_crafted: item.is_crafted,
-          is_masterwork: false,
-        },
-      })
-    }
 
     // Rebuild the full mod list: keep mods on untouched slots, replace the
     // chosen slots' mods with the selected item's powers.
@@ -705,11 +737,32 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         })
       })
     }
+
+    // Every write below targets the captured presetId in its own committed
+    // transaction: aborting between slot upserts or before the mod replacement
+    // would leave that preset half-applied, so only the final UI write is gated.
+    // Set the base item for each chosen slot.
+    for (const { equip_slot, item } of selections) {
+      await invoke("set_build_preset_slot_item", {
+        input: {
+          preset_id: presetId,
+          equip_slot,
+          item_id: item.item_id,
+          item_name: item.item_name,
+          slot_level: item.slot_level,
+          slot_rarity: item.slot_rarity,
+          is_crafted: item.is_crafted,
+          is_masterwork: false,
+        },
+      })
+    }
+
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
 
     // Reload slot items (+ resolve icons/keywords) and mods from the DB.
     await loadSlotItems()
-    presetMods.value = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
+    const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
+    if (isCurrent(generationAtStart, presetId)) presetMods.value = mods
 
     return selections.length
   }
@@ -785,6 +838,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Persist abilities for a specific bar (preserves slot_position values) */
   async function saveBarAbilities(bar: string) {
     if (!activePreset.value) return
+    const generationAtStart = generation
+    const presetId = activePreset.value.id
     const barAbilities = presetAbilities.value
       .filter(a => a.bar === bar)
       .sort((a, b) => a.slot_position - b.slot_position)
@@ -797,15 +852,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }))
 
     await invoke("set_build_preset_abilities", {
-      presetId: activePreset.value.id,
+      presetId,
       bar,
       abilities: input,
     })
 
     // Reload to get server-assigned IDs
-    presetAbilities.value = await invoke<BuildPresetAbility[]>("get_build_preset_abilities", {
-      presetId: activePreset.value.id,
+    const abilities = await invoke<BuildPresetAbility[]>("get_build_preset_abilities", {
+      presetId,
     })
+    if (!isCurrent(generationAtStart, presetId)) return
+    presetAbilities.value = abilities
   }
 
   // ── CP Recipe Actions ───────────────────────────────────────────────────
@@ -816,12 +873,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return
     }
     loadingCpRecipes.value = true
+    const generationAtStart = generation
     try {
-      availableCpRecipes.value = await invoke<CpRecipeOption[]>("get_cp_recipes_for_slot", {
+      const recipes = await invoke<CpRecipeOption[]>("get_cp_recipes_for_slot", {
         equipSlot: selectedSlot.value,
       })
+      if (!isCurrent(generationAtStart)) return
+      availableCpRecipes.value = recipes
     } finally {
-      loadingCpRecipes.value = false
+      if (isCurrent(generationAtStart)) loadingCpRecipes.value = false
     }
   }
 
@@ -849,6 +909,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function saveCpRecipes() {
     if (!activePreset.value || !selectedSlot.value) return
+    const generationAtStart = generation
+    const presetId = activePreset.value.id
     const slotRecipes = slotCpRecipes.value
       .filter(r => r.equip_slot === selectedSlot.value)
       .map((r, i) => ({
@@ -862,15 +924,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       }))
 
     await invoke("set_build_preset_cp_recipes", {
-      presetId: activePreset.value.id,
+      presetId,
       equipSlot: selectedSlot.value,
       recipes: slotRecipes,
     })
 
     // Reload to get server-assigned IDs
-    slotCpRecipes.value = await invoke<BuildPresetCpRecipe[]>("get_build_preset_cp_recipes", {
-      presetId: activePreset.value.id,
+    const recipes = await invoke<BuildPresetCpRecipe[]>("get_build_preset_cp_recipes", {
+      presetId,
     })
+    if (!isCurrent(generationAtStart, presetId)) return
+    slotCpRecipes.value = recipes
   }
 
   return {
@@ -905,6 +969,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Actions
     loadCombatSkills,
     loadPresets,
+    clearForCharacter,
     createPreset,
     clonePreset,
     exportPreset,

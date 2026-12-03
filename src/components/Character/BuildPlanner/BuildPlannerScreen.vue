@@ -49,8 +49,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useBuildPlannerStore } from '../../../stores/buildPlannerStore'
+import { useSettingsStore } from '../../../stores/settingsStore'
 import EmptyState from '../../Shared/EmptyState.vue'
 import ModalDialog from '../../Shared/ModalDialog.vue'
 import PaneLayout from '../../Shared/PaneLayout.vue'
@@ -61,6 +62,7 @@ import BuildSummary from './BuildSummary.vue'
 import GlobalModSearch from './GlobalModSearch.vue'
 
 const store = useBuildPlannerStore()
+const settings = useSettingsStore()
 const showCreate = ref(false)
 
 async function handleCreate(name: string) {
@@ -68,7 +70,8 @@ async function handleCreate(name: string) {
   await store.createPreset(name)
 }
 
-onMounted(async () => {
+async function reloadForCharacter() {
+  store.clearForCharacter()
   await Promise.all([
     store.loadCombatSkills(),
     store.loadPresets(),
@@ -77,5 +80,14 @@ onMounted(async () => {
   if (!store.activePreset && store.presets.length > 0) {
     await store.selectPreset(store.presets[0])
   }
-})
+}
+
+onMounted(reloadForCharacter)
+
+watch(
+  [() => settings.settings.activeCharacterName, () => settings.settings.activeServerName],
+  () => {
+    void reloadForCharacter()
+  },
+)
 </script>
