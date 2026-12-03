@@ -2,12 +2,12 @@
   <PaneLayout screen-key="character">
   <div class="flex flex-col gap-4 h-full min-h-0">
     <!-- Skills: unified skill view (manages its own scroll) -->
-    <template v-if="activeTab === 'skills'">
-      <SkillsScreen />
-    </template>
+    <div v-show="activeTab === 'skills'" class="h-full min-h-0">
+      <SkillsScreen v-if="visited.has('skills')" />
+    </div>
 
     <!-- Stats: character report data (skills, stats, currencies) -->
-    <div v-else-if="activeTab === 'stats'" class="flex-1 flex flex-col gap-3 min-h-0">
+    <div v-if="visited.has('stats')" v-show="activeTab === 'stats'" :key="statsIdentityKey" class="flex-1 flex flex-col gap-3 min-h-0">
       <!-- Header row -->
       <div class="flex items-center justify-between shrink-0">
         <div class="flex items-center gap-4">
@@ -101,51 +101,52 @@
     </div>
 
     <!-- NPCs -->
-    <template v-else-if="activeTab === 'npcs'">
-      <NpcsScreen />
-    </template>
+    <div v-show="activeTab === 'npcs'" class="h-full min-h-0">
+      <NpcsScreen v-if="visited.has('npcs')" />
+    </div>
 
     <!-- Quests -->
-    <template v-else-if="activeTab === 'quests'">
-      <QuestsScreen />
-    </template>
+    <div v-show="activeTab === 'quests'" class="h-full min-h-0">
+      <QuestsScreen v-if="visited.has('quests')" />
+    </div>
 
-    <!-- Deaths -->
-    <template v-else-if="activeTab === 'deaths'">
+    <!-- Deaths: mount-load-only (no identity watcher); keep mount-only -->
+    <template v-if="activeTab === 'deaths'">
       <DeathsView />
     </template>
 
-    <!-- Gourmand -->
-    <template v-else-if="activeTab === 'gourmand'">
+    <!-- Gourmand: mount-load-only (no identity watcher); keep mount-only -->
+    <template v-if="activeTab === 'gourmand'">
       <GourmandView />
     </template>
 
     <!-- Statehelm -->
-    <template v-else-if="activeTab === 'statehelm'">
-      <StatehelmView />
-    </template>
+    <div v-show="activeTab === 'statehelm'" class="h-full min-h-0">
+      <StatehelmView v-if="visited.has('statehelm')" />
+    </div>
 
-    <!-- Build Planner -->
-    <template v-else-if="activeTab === 'build-planner'">
+    <!-- Build Planner: mount-only — nested dialogs teleport to body, so v-show would leave them visible over other tabs. -->
+    <template v-if="activeTab === 'build-planner'">
       <BuildPlannerScreen />
     </template>
 
     <!-- Account Overview -->
-    <template v-else-if="activeTab === 'account'">
+    <div v-show="activeTab === 'account'" class="flex flex-col h-full min-h-0">
       <!-- The pane itself is `overflow-hidden`, so AggregateView's grids need this to be
            the nearest scrollport: without it the content is clipped and the sticky
            headers cannot pin (DataTable never owns scrolling). -->
-      <div class="flex-1 min-h-0 overflow-auto">
+      <div v-if="visited.has('account')" class="flex-1 min-h-0 overflow-auto">
         <AggregateView />
       </div>
-    </template>
+    </div>
   </div>
   </PaneLayout>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted, reactive, watch } from 'vue'
 import { useCharacterStore } from '../../stores/characterStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { formatDateTimeFull } from '../../composables/useTimestamp'
 import PaneLayout from '../Shared/PaneLayout.vue'
 import EmptyState from '../Shared/EmptyState.vue'
@@ -164,11 +165,16 @@ import ReportStatsSection from './ReportStatsSection.vue'
 import ComputedStatsCard from './ComputedStatsCard.vue'
 import PlayerAttributesCard from './PlayerAttributesCard.vue'
 
-defineProps<{
+const props = defineProps<{
   activeTab: string;
 }>();
 
+const visited = reactive(new Set<string>([props.activeTab]))
+watch(() => props.activeTab, (tab) => { visited.add(tab) })
+
 const store = useCharacterStore()
+const settingsStore = useSettingsStore()
+const statsIdentityKey = computed(() => `${settingsStore.settings.activeCharacterName ?? ''}@${settingsStore.settings.activeServerName ?? ''}`)
 
 function onSnapshotChange(event: Event) {
   const id = Number((event.target as HTMLSelectElement).value)
