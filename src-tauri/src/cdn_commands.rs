@@ -6500,6 +6500,7 @@ pub struct StatehelmGiftMatch {
     pub desire: String,
     pub pref: f32,
     pub match_type: String,
+    pub rarity: Option<String>,
 }
 
 /// One aggregated storage row feeding the matcher.
@@ -6508,6 +6509,7 @@ struct StorageRow {
     item_name: String,
     item_type_id: Option<u32>,
     stack_size: i32,
+    rarity: Option<String>,
 }
 
 /// Rank for giftability: Love (1) outranks Like (0); anything else is
@@ -6520,12 +6522,27 @@ fn desire_rank(desire: &str) -> Option<u8> {
     }
 }
 
+/// Rank a stored rarity for the gift floor. Exact-case arms mirror
+/// `db::build_planner_commands::rarity_rank`; `None` and unknown values are
+/// Common (0), so rows without a known rarity never clear a positive floor.
+fn rarity_rank(rarity: Option<&str>) -> u8 {
+    match rarity {
+        Some("Uncommon") => 1,
+        Some("Rare") => 2,
+        Some("Exceptional") => 3,
+        Some("Epic") => 4,
+        Some("Legendary") => 5,
+        _ => 0, // Common / missing / unrecognised
+    }
+}
+
 /// Pure matcher: cross-reference aggregated vault rows with the NPC favor
 /// reverse indices. Kept free of Tauri state so unit tests can drive it.
 fn match_storage_gifts(
     data: &GameData,
     wanted: &std::collections::HashSet<String>,
     rows: Vec<StorageRow>,
+    rarity_floor: u8,
 ) -> Vec<StatehelmGiftMatch> {
     // Best candidate per (vault, item, npc): Love outranks Like, then pref.
     let mut best: std::collections::HashMap<(String, String, String), StatehelmGiftMatch> =
@@ -6562,6 +6579,7 @@ fn match_storage_gifts(
             desire: desire.to_string(),
             pref,
             match_type,
+            rarity: row.rarity.clone(),
         };
         match best.get(&key) {
             Some(prev) => {
@@ -6578,6 +6596,11 @@ fn match_storage_gifts(
     };
 
     for row in &rows {
+        // Floor filtering happens before favor lookup, dedup and ranking;
+        // the same rank helper drives the command's one-time floor conversion.
+        if rarity_rank(row.rarity.as_deref()) < rarity_floor {
+            continue;
+        }
         // Prefer the numeric type id (exact); fall back to the exact-name
         // index. Unresolvable rows are skipped — the frontend never sees them.
         let item = match row.item_type_id {
@@ -6649,6 +6672,7 @@ pub async fn plan_statehelm_gifts(
     character_name: String,
     server_name: String,
     npc_keys: Vec<String>,
+    rarity_floor: String,
     db: State<'_, DbPool>,
     state: State<'_, GameDataState>,
 ) -> Result<Vec<StatehelmGiftMatch>, String> {
@@ -6656,15 +6680,29 @@ pub async fn plan_statehelm_gifts(
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
+    let floor = rarity_rank(Some(rarity_floor.as_str()));
     // rusqlite handles are `!Send`: finish all DB work in this block so
     // nothing borrow-linked to the connection lives across the await below.
     let rows: Vec<StorageRow> = {
         let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
         let mut stmt = conn
             .prepare(
-                "SELECT vault_key, item_name, item_type_id, SUM(stack_size)
-             FROM game_state_storage WHERE character_name = ?1 AND server_name = ?2
-             GROUP BY vault_key, item_name, item_type_id",
+                "SELECT vault_key, item_name, item_type_id, SUM(stack_size),
+                        CASE MAX(CASE rarity
+                            WHEN 'Uncommon' THEN 1
+                            WHEN 'Rare' THEN 2
+                            WHEN 'Exceptional' THEN 3
+                            WHEN 'Epic' THEN 4
+                            WHEN 'Legendary' THEN 5
+                            ELSE 0 END)
+                            WHEN 5 THEN 'Legendary'
+                            WHEN 4 THEN 'Epic'
+                            WHEN 3 THEN 'Exceptional'
+                            WHEN 2 THEN 'Rare'
+                            WHEN 1 THEN 'Uncommon'
+                            ELSE 'Common' END
+                 FROM game_state_storage WHERE character_name = ?1 AND server_name = ?2
+                 GROUP BY vault_key, item_name, item_type_id",
             )
             .map_err(|e| format!("Query error: {e}"))?;
         stmt.query_map(rusqlite::params![character_name, server_name], |row| {
@@ -6673,6 +6711,7 @@ pub async fn plan_statehelm_gifts(
                 item_name: row.get(1)?,
                 item_type_id: row.get::<_, Option<i64>>(2)?.map(|id| id as u32),
                 stack_size: row.get(3)?,
+                rarity: row.get(4)?,
             })
         })
         .map_err(|e| format!("Query error: {e}"))?
@@ -6681,12 +6720,12 @@ pub async fn plan_statehelm_gifts(
     };
 
     let data = state.read().await;
-    Ok(match_storage_gifts(&data, &wanted, rows))
+    Ok(match_storage_gifts(&data, &wanted, rows, floor))
 }
 
 #[cfg(test)]
 mod plan_statehelm_gifts_tests {
-    use super::{match_storage_gifts, StorageRow};
+    use super::{StorageRow, match_storage_gifts, rarity_rank};
     use crate::game_data::{GameData, ItemInfo, NpcInfo};
     use std::collections::{HashMap, HashSet};
 
@@ -6761,6 +6800,22 @@ mod plan_statehelm_gifts_tests {
                 ("NPC_B".to_string(), "Like".to_string(), 12.0),
             ],
         )]);
+        // Six rarity-labelled trinkets, all Loved by NPC_A, for floor tests.
+        for (id, name) in [
+            (10u32, "Common Trinket"),
+            (11, "Uncommon Trinket"),
+            (12, "Rare Trinket"),
+            (13, "Exceptional Trinket"),
+            (14, "Epic Trinket"),
+            (15, "Legendary Trinket"),
+        ] {
+            data.items.insert(id, item(id, name, &[]));
+            data.item_name_index.insert(name.to_string(), id);
+            data.npc_favor_by_item_name.insert(
+                name.to_lowercase(),
+                vec![("NPC_A".to_string(), "Love".to_string(), 10.0)],
+            );
+        }
         data
     }
 
@@ -6768,12 +6823,19 @@ mod plan_statehelm_gifts_tests {
         keys.iter().map(|s| s.to_string()).collect()
     }
 
-    fn row(vault: &str, name: &str, type_id: Option<u32>, stack: i32) -> StorageRow {
+    fn row(
+        vault: &str,
+        name: &str,
+        type_id: Option<u32>,
+        stack: i32,
+        rarity: Option<&str>,
+    ) -> StorageRow {
         StorageRow {
             vault_key: vault.to_string(),
             item_name: name.to_string(),
             item_type_id: type_id,
             stack_size: stack,
+            rarity: rarity.map(|s| s.to_string()),
         }
     }
 
@@ -6781,10 +6843,10 @@ mod plan_statehelm_gifts_tests {
     fn love_outranks_like_and_hate_is_dropped() {
         let data = fixture();
         let rows = vec![
-            row("V1", "Garlic", Some(7), 3),
-            row("V1", "Red Rose", Some(9), 1),
+            row("V1", "Garlic", Some(7), 3, None),
+            row("V1", "Red Rose", Some(9), 1, None),
         ];
-        let got = match_storage_gifts(&data, &wanted(&["NPC_A", "NPC_B"]), rows);
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A", "NPC_B"]), rows, 0);
         // Garlic→A (Love), Garlic→B (Like), Rose→B (Like); Rose→A is Hate.
         assert_eq!(got.len(), 3);
         assert_eq!(got[0].npc_key, "NPC_A");
@@ -6796,10 +6858,10 @@ mod plan_statehelm_gifts_tests {
     fn unrequested_npcs_and_unknown_items_are_skipped() {
         let data = fixture();
         let rows = vec![
-            row("V1", "Garlic", Some(7), 1),
-            row("V1", "Mystery Meat", None, 2),
+            row("V1", "Garlic", Some(7), 1, None),
+            row("V1", "Mystery Meat", None, 2, None),
         ];
-        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows);
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows, 0);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].npc_key, "NPC_A");
         assert_eq!(got[0].item_name, "Garlic");
@@ -6808,8 +6870,8 @@ mod plan_statehelm_gifts_tests {
     #[test]
     fn name_fallback_resolves_by_exact_name_without_type_id() {
         let data = fixture();
-        let rows = vec![row("V2", "Garlic", None, 1)];
-        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows);
+        let rows = vec![row("V2", "Garlic", None, 1, None)];
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows, 0);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].vault_key, "V2");
     }
@@ -6817,8 +6879,8 @@ mod plan_statehelm_gifts_tests {
     #[test]
     fn empty_wanted_list_matches_nothing() {
         let data = fixture();
-        let rows = vec![row("V1", "Garlic", Some(7), 1)];
-        assert!(match_storage_gifts(&data, &wanted(&[]), rows).is_empty());
+        let rows = vec![row("V1", "Garlic", Some(7), 1, None)];
+        assert!(match_storage_gifts(&data, &wanted(&[]), rows, 0).is_empty());
     }
 
     #[test]
@@ -6827,13 +6889,82 @@ mod plan_statehelm_gifts_tests {
         // Same item + same NPC in two vaults ties on desire/pref/npc/item —
         // only the vault_key tiebreak keeps the output deterministic.
         let rows = vec![
-            row("V2", "Garlic", Some(7), 1),
-            row("V1", "Garlic", Some(7), 1),
+            row("V2", "Garlic", Some(7), 1, None),
+            row("V1", "Garlic", Some(7), 1, None),
         ];
-        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows);
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows, 0);
         assert_eq!(got.len(), 2);
         let vaults: Vec<&str> = got.iter().map(|m| m.vault_key.as_str()).collect();
         assert_eq!(vaults, vec!["V1", "V2"]);
+    }
+
+    #[test]
+    fn epic_floor_keeps_epic_and_legendary_only() {
+        let data = fixture();
+        let rows = vec![
+            row("V1", "Common Trinket", Some(10), 1, Some("Common")),
+            row("V1", "Uncommon Trinket", Some(11), 1, Some("Uncommon")),
+            row("V1", "Rare Trinket", Some(12), 1, Some("Rare")),
+            row(
+                "V1",
+                "Exceptional Trinket",
+                Some(13),
+                1,
+                Some("Exceptional"),
+            ),
+            row("V1", "Epic Trinket", Some(14), 1, Some("Epic")),
+            row("V1", "Legendary Trinket", Some(15), 1, Some("Legendary")),
+        ];
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), rows, rarity_rank(Some("Epic")));
+        let names: Vec<&str> = got.iter().map(|m| m.item_name.as_str()).collect();
+        assert_eq!(names, vec!["Epic Trinket", "Legendary Trinket"]);
+        assert!(
+            got.iter()
+                .all(|m| matches!(m.rarity.as_deref(), Some("Epic") | Some("Legendary")))
+        );
+    }
+
+    #[test]
+    fn missing_and_unknown_rarity_rank_as_common() {
+        assert_eq!(rarity_rank(None), 0);
+        assert_eq!(rarity_rank(Some("Common")), 0);
+        assert_eq!(rarity_rank(Some("Mythic")), 0);
+        let data = fixture();
+        let make_rows = || {
+            vec![
+                row("V1", "Common Trinket", Some(10), 1, None),
+                row("V1", "Uncommon Trinket", Some(11), 1, Some("Mythic")),
+            ]
+        };
+        assert!(match_storage_gifts(&data, &wanted(&["NPC_A"]), make_rows(), 4).is_empty());
+        let got = match_storage_gifts(&data, &wanted(&["NPC_A"]), make_rows(), 0);
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|m| rarity_rank(m.rarity.as_deref()) == 0));
+    }
+
+    #[test]
+    fn rarity_floor_preserves_desire_and_pref_ordering() {
+        let data = fixture();
+        let make_rows = || {
+            vec![
+                row("V1", "Garlic", Some(7), 3, Some("Epic")),
+                row("V1", "Red Rose", Some(9), 1, Some("Legendary")),
+            ]
+        };
+        for floor in [0, 4] {
+            let got = match_storage_gifts(&data, &wanted(&["NPC_A", "NPC_B"]), make_rows(), floor);
+            assert_eq!(got.len(), 3);
+            assert_eq!(
+                (got[0].npc_key.as_str(), got[0].desire.as_str()),
+                ("NPC_A", "Love"),
+            );
+            let likes: Vec<&str> = got
+                .iter()
+                .filter(|m| m.desire == "Like")
+                .map(|m| m.item_name.as_str())
+                .collect();
+            assert_eq!(likes, vec!["Garlic", "Red Rose"]);
+        }
     }
 }
 

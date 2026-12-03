@@ -191,11 +191,9 @@
           Matches vault items against gift preferences (Love first, then Like) and assigns each
           stack to the highest-benefit NPC with weekly gifts remaining. Uncheck NPCs to exclude them.
         </p>
-        <!-- Planner-tab NPC filters: tier cutoff (affects the search keys) and
-          has-gifts (display-only, needs matches). The gear-quality floor select
-          was removed (TODO: "Gift-planner quality floor needs per-item rarity
-          in matcher output", gift-rank handoff #403, BLOCKED on backend shape)
-          — restore it here when matcher rows carry rarity. -->
+        <!-- Planner-tab NPC filters: tier cutoff (affects the search keys),
+          has-gifts (display-only, needs matches), and the gear-quality floor
+          sent to the matcher. -->
         <div v-if="giftableStatuses.length > 0" class="flex items-center gap-4 flex-wrap text-xs">
           <label class="flex items-center gap-1.5 text-text-secondary">
             Hide at/above
@@ -209,17 +207,27 @@
             </select>
           </label>
           <label
+            class="flex items-center gap-1.5 text-text-secondary"
+            title="Minimum rarity for matched vault gifts (Epic by default)">
+            Gear quality
+            <select
+              v-model="planner.rarityFloor.value"
+              class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary cursor-pointer">
+              <option value="Common">Common</option>
+              <option value="Uncommon">Uncommon</option>
+              <option value="Rare">Rare</option>
+              <option value="Exceptional">Exceptional</option>
+              <option value="Epic">Epic</option>
+              <option value="Legendary">Legendary</option>
+            </select>
+          </label>
+          <label
             class="flex items-center gap-1 text-text-secondary cursor-pointer"
             title="Hides NPCs with no matched vault gifts; applies once a search has run">
             <input type="checkbox" v-model="plannerHideZeroMatch" class="accent-accent-gold" />
             Only NPCs with vault matches
           </label>
         </div>
-        <p v-if="giftableStatuses.length > 0" class="text-xs text-text-dim">
-          Gear-quality filtering is unavailable: the planner matcher output carries no rarity —
-          vault rows have no rarity column and the CDN item record has none either (rarity is a
-          per-inventory-instance field). Wiring it needs a backend change.
-        </p>
         <div v-if="plannerCandidates.length > 0 && plannerVisibleStatuses.length === 0" class="text-xs text-text-dim">
           No listed NPC has matched vault gifts — uncheck “Only NPCs with vault matches” or run a new search.
         </div>

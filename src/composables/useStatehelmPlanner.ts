@@ -17,6 +17,7 @@ export interface StatehelmGiftMatch {
   desire: string
   pref: number
   match_type: string
+  rarity: string | null
 }
 
 /** A match claimed by the greedy assignment for one NPC. */
@@ -109,6 +110,8 @@ export function useStatehelmPlanner() {
    *  the search keys but never renders as an unchecked box. */
   const planningHiddenNpcKeys = ref<Set<string>>(new Set())
   const matches = ref<StatehelmGiftMatch[]>([])
+  /** Minimum item rarity for vault matches; the backend applies a true floor. */
+  const rarityFloor = ref('Epic')
   const loading = ref(false)
   const error = ref('')
   const route = ref<PlannedRoute | null>(null)
@@ -205,6 +208,7 @@ export function useStatehelmPlanner() {
         characterName: character,
         serverName: server,
         npcKeys: keys,
+        rarityFloor: rarityFloor.value,
       })
     } catch (e) {
       error.value = String(e)
@@ -212,6 +216,12 @@ export function useStatehelmPlanner() {
       loading.value = false
     }
   }
+
+  // A changed floor replaces the result set. Not immediate: mounting the view
+  // must not fire an extra IPC call, and loadMatches also clears the route.
+  watch([() => rarityFloor.value], () => {
+    void loadMatches()
+  })
 
   async function planRoute() {
     route.value = null
@@ -271,6 +281,7 @@ export function useStatehelmPlanner() {
     loading,
     error,
     loadMatches,
+    rarityFloor,
     route,
     planning,
     routeError,

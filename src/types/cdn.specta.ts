@@ -717,6 +717,7 @@ export type StatehelmGiftMatch = {
 	desire: string,
 	pref: number | null,
 	match_type: string,
+	rarity: string | null,
 };
 
 export type StorageVaultDetail = {
