@@ -343,6 +343,7 @@ function giftGroupRows(g: VaultGiftGroup): Record<string, unknown>[] {
 // True once a vault search has completed — distinguishes "not searched yet"
 // from "searched, no matches" for the empty state.
 const plannerLoaded = ref(false)
+let searchGeneration = 0
 // NPCs eligible for planning, independent of the planner's exclusion set so
 // an excluded NPC stays visible and can be re-included.
 const giftableStatuses = computed(() =>
@@ -350,7 +351,10 @@ const giftableStatuses = computed(() =>
 )
 
 async function searchVaultGifts() {
-  plannerLoaded.value = await planner.loadMatches()
+  const generation = ++searchGeneration
+  const won = await planner.loadMatches()
+  if (generation !== searchGeneration) return
+  plannerLoaded.value = won
 }
 
 // Gear quality changes go through the view's search flow so `plannerLoaded`
