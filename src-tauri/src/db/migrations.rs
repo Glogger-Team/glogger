@@ -7570,6 +7570,16 @@ mod tests {
     }
     #[test]
     fn migration_v106_replays_npc_favor_details_fill_only() {
+        type FavorRow = (
+            i64,
+            String,
+            Option<f64>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+        );
+
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE character_snapshots (
@@ -7598,15 +7608,7 @@ mod tests {
         )
         .unwrap();
         migration_v106_npc_favor_details_replay(&c).unwrap();
-        let rows: Vec<(
-            i64,
-            String,
-            Option<f64>,
-            Option<i64>,
-            Option<String>,
-            Option<String>,
-            Option<i64>,
-        )> = c
+        let rows: Vec<FavorRow> = c
             .prepare(
                 "SELECT snapshot_id, npc_key, favor, councils_spent_at_vendor,
                         vendor_reset_time, player_notes, gifts_this_week
