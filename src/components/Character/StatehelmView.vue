@@ -354,6 +354,11 @@ async function searchVaultGifts() {
   plannerLoaded.value = true
 }
 
+// Gear quality changes go through the view's search flow so `plannerLoaded`
+// still marks a completed search (By Gift stock counts, empty state, zero-match filter).
+watch([() => planner.rarityFloor.value], () => {
+  void searchVaultGifts()
+})
 function togglePlannerNpc(npcKey: string) {
   planner.toggleExcluded(npcKey)
   plannerLoaded.value = false

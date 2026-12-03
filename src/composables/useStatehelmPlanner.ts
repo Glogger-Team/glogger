@@ -193,35 +193,40 @@ export function useStatehelmPlanner() {
 
   const assignedNpcKeys = computed(() => [...new Set(assignments.value.map((a) => a.match.npc_key))])
 
+  // Generation guard (shape from useChatRequestGuard): a rapid floor change can
+  // start a second load before the first IPC resolves. Only the newest call
+  // may write matches, error, or the loading flag.
+  let loadGeneration = 0
   async function loadMatches() {
+    const generation = ++loadGeneration
     const character = settingsStore.settings.activeCharacterName
     const server = settingsStore.settings.activeServerName
     const keys = needingGifts.value.map((s) => s.npc.key)
     matches.value = []
     route.value = null
     routeError.value = ''
-    if (!character || !server || keys.length === 0) return
+    if (!character || !server || keys.length === 0) {
+      if (generation === loadGeneration) loading.value = false
+      return
+    }
     loading.value = true
     error.value = ''
     try {
-      matches.value = await invoke<StatehelmGiftMatch[]>('plan_statehelm_gifts', {
+      const rows = await invoke<StatehelmGiftMatch[]>('plan_statehelm_gifts', {
         characterName: character,
         serverName: server,
         npcKeys: keys,
         rarityFloor: rarityFloor.value,
       })
+      if (generation !== loadGeneration) return
+      matches.value = rows
     } catch (e) {
+      if (generation !== loadGeneration) return
       error.value = String(e)
     } finally {
-      loading.value = false
+      if (generation === loadGeneration) loading.value = false
     }
   }
-
-  // A changed floor replaces the result set. Not immediate: mounting the view
-  // must not fire an extra IPC call, and loadMatches also clears the route.
-  watch([() => rarityFloor.value], () => {
-    void loadMatches()
-  })
 
   async function planRoute() {
     route.value = null
