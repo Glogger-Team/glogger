@@ -6544,8 +6544,8 @@ fn match_storage_gifts(
     rows: Vec<StorageRow>,
     rarity_floor: u8,
 ) -> Vec<StatehelmGiftMatch> {
-    // Best candidate per (vault, item, npc): Love outranks Like, then pref.
-    let mut best: std::collections::HashMap<(String, String, String), StatehelmGiftMatch> =
+    // Best candidate per (vault, item, npc, rarity): Love outranks Like, then pref.
+    let mut best: std::collections::HashMap<(String, String, String, Option<String>), StatehelmGiftMatch> =
         std::collections::HashMap::new();
     let mut consider = |row: &StorageRow,
                         item_name: &str,
@@ -6568,6 +6568,7 @@ fn match_storage_gifts(
             row.vault_key.clone(),
             item_name.to_string(),
             npc_key.to_string(),
+            row.rarity.clone(),
         );
         let candidate = StatehelmGiftMatch {
             item_name: item_name.to_string(),
@@ -6654,11 +6655,11 @@ fn match_storage_gifts(
             )
             .then(a.npc_name.cmp(&b.npc_name))
             .then(a.item_name.cmp(&b.item_name))
-            // Total order over the (vault, item, npc) dedup key: without it
-            // same-item/same-NPC rows in two vaults tie on all four keys and
-            // `best.into_values()` (fresh HashMap seed per call) leaves them
-            // in random order across invocations.
+            // Total order over the (vault, item, npc, rarity) dedup key:
+            // a fresh HashMap seed per call otherwise leaves equal rows in
+            // random order across invocations.
             .then(a.vault_key.cmp(&b.vault_key))
+            .then(a.rarity.cmp(&b.rarity))
     });
     out
 }
@@ -6666,7 +6667,7 @@ fn match_storage_gifts(
 /// Cross-reference the character's seeded vault rows (`game_state_storage`,
 /// written by both the character-report and inventory import paths) with NPC
 /// gift preferences for the requested NPC keys. Returns one match per
-/// (vault, item, NPC) with the best desire/pref when several prefs hit.
+/// (vault, item, NPC, rarity) with the best desire/pref when several prefs hit.
 #[tauri::command]
 pub async fn plan_statehelm_gifts(
     character_name: String,
@@ -6687,22 +6688,22 @@ pub async fn plan_statehelm_gifts(
         let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
         let mut stmt = conn
             .prepare(
-                "SELECT vault_key, item_name, item_type_id, SUM(stack_size),
-                        CASE MAX(CASE rarity
-                            WHEN 'Uncommon' THEN 1
-                            WHEN 'Rare' THEN 2
-                            WHEN 'Exceptional' THEN 3
-                            WHEN 'Epic' THEN 4
-                            WHEN 'Legendary' THEN 5
-                            ELSE 0 END)
-                            WHEN 5 THEN 'Legendary'
-                            WHEN 4 THEN 'Epic'
-                            WHEN 3 THEN 'Exceptional'
-                            WHEN 2 THEN 'Rare'
-                            WHEN 1 THEN 'Uncommon'
-                            ELSE 'Common' END
-                 FROM game_state_storage WHERE character_name = ?1 AND server_name = ?2
-                 GROUP BY vault_key, item_name, item_type_id",
+                "WITH normalized AS (
+                    SELECT vault_key, item_name, item_type_id, stack_size,
+                           CASE rarity
+                               WHEN 'Uncommon' THEN 'Uncommon'
+                               WHEN 'Rare' THEN 'Rare'
+                               WHEN 'Exceptional' THEN 'Exceptional'
+                               WHEN 'Epic' THEN 'Epic'
+                               WHEN 'Legendary' THEN 'Legendary'
+                               ELSE 'Common'
+                           END AS rarity
+                      FROM game_state_storage
+                     WHERE character_name = ?1 AND server_name = ?2
+                 )
+                 SELECT vault_key, item_name, item_type_id, SUM(stack_size), rarity
+                   FROM normalized
+                  GROUP BY vault_key, item_name, item_type_id, rarity",
             )
             .map_err(|e| format!("Query error: {e}"))?;
         stmt.query_map(rusqlite::params![character_name, server_name], |row| {
@@ -6965,6 +6966,27 @@ mod plan_statehelm_gifts_tests {
                 .collect();
             assert_eq!(likes, vec!["Garlic", "Red Rose"]);
         }
+    }
+
+    #[test]
+    fn same_item_rarity_stacks_stay_separate() {
+        let data = fixture();
+        let make_rows = || vec![
+            row("V1", "Garlic", Some(7), 2, Some("Common")),
+            row("V1", "Garlic", Some(7), 3, Some("Epic")),
+        ];
+        let epic = match_storage_gifts(&data, &wanted(&["NPC_A"]), make_rows(), 4);
+        assert_eq!(epic.len(), 1);
+        assert_eq!(epic[0].rarity.as_deref(), Some("Epic"));
+        assert_eq!(epic[0].stack_size, 3);
+
+        let all = match_storage_gifts(&data, &wanted(&["NPC_A"]), make_rows(), 0);
+        assert_eq!(all.len(), 2);
+        let stacks: Vec<(&str, i32)> = all
+            .iter()
+            .map(|m| (m.rarity.as_deref().unwrap_or("?"), m.stack_size))
+            .collect();
+        assert_eq!(stacks, vec![("Common", 2), ("Epic", 3)]);
     }
 }
 

@@ -14,8 +14,8 @@ import assert from 'node:assert/strict'
 import { computed, nextTick, ref, watch } from 'vue'
 import { assignGifts, buildPickupStops } from './statehelmPlannerLogic.ts'
 
-function match(vault: string, item: string, npc: string, desire = 'Love', pref = 10) {
-  return { vault_key: vault, item_name: item, npc_key: npc, desire, pref }
+function match(vault: string, item: string, npc: string, desire = 'Love', pref = 10, rarity: string | null = 'Common') {
+  return { vault_key: vault, item_name: item, npc_key: npc, desire, pref, rarity }
 }
 
 describe('P2-2: same-area vaults each surface a pickup stop', () => {
@@ -69,5 +69,15 @@ describe('P2-1: recounts invalidate the plan', () => {
     await nextTick()
     assert.equal(assignments.value.length, 0)
     assert.equal(route.value, null)
+  })
+
+  it('keeps separate rarity stacks of the same vault item', () => {
+    const matches = [
+      match('V1', 'Garlic', 'NPC_A', 'Love', 20, 'Common'),
+      match('V1', 'Garlic', 'NPC_A', 'Love', 10, 'Epic'),
+    ]
+    const assigned = assignGifts(matches, { NPC_A: 2 }, new Set())
+    assert.equal(assigned.length, 2)
+    assert.deepEqual(assigned.map((m) => m.rarity), ['Common', 'Epic'])
   })
 })

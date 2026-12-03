@@ -13,6 +13,7 @@ export interface MatchInput {
   npc_key: string
   desire: string
   pref: number
+  rarity: string | null
 }
 
 /** Love (1) outranks Like (0); anything else is unassignable (-1). */
@@ -24,8 +25,8 @@ export function desireRank(desire: string): number {
 
 /**
  * Greedy assignment over backend-ordered matches (Love first, higher pref
- * first): each (vault, item) stack goes to the highest-benefit NPC that
- * still has weekly gifts remaining and is not excluded. Never exceeds the
+ * first): each (vault, item, rarity) stack goes to the highest-benefit NPC
+ * that still has weekly gifts remaining and is not excluded. Never exceeds the
  * given remaining counts. Pure: never mutates its inputs.
  */
 export function assignGifts<M extends MatchInput>(
@@ -40,7 +41,7 @@ export function assignGifts<M extends MatchInput>(
     if (excluded.has(m.npc_key)) continue
     if (desireRank(m.desire) < 0) continue
     if ((left[m.npc_key] ?? 0) <= 0) continue
-    const itemKey = JSON.stringify([m.vault_key, m.item_name])
+    const itemKey = JSON.stringify([m.vault_key, m.item_name, m.rarity ?? 'Common'])
     if (claimedItems.has(itemKey)) continue
     claimedItems.add(itemKey)
     left[m.npc_key] = (left[m.npc_key] ?? 0) - 1

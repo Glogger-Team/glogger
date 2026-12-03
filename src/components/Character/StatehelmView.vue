@@ -333,7 +333,7 @@ const giftGroupColumns: ColumnDef[] = [
 ]
 function giftGroupRows(g: VaultGiftGroup): Record<string, unknown>[] {
   return g.assignments.map((a) => ({
-    key: `${a.match.npc_key}|${a.match.item_name}`,
+    key: `${a.match.npc_key}|${a.match.item_name}|${a.match.rarity ?? 'Common'}`,
     item: a.match.item_name,
     stack: a.match.stack_size,
     for: a.match.npc_name,
@@ -350,8 +350,7 @@ const giftableStatuses = computed(() =>
 )
 
 async function searchVaultGifts() {
-  await planner.loadMatches()
-  plannerLoaded.value = true
+  plannerLoaded.value = await planner.loadMatches()
 }
 
 // Gear quality changes go through the view's search flow so `plannerLoaded`

@@ -197,7 +197,7 @@ export function useStatehelmPlanner() {
   // start a second load before the first IPC resolves. Only the newest call
   // may write matches, error, or the loading flag.
   let loadGeneration = 0
-  async function loadMatches() {
+  async function loadMatches(): Promise<boolean> {
     const generation = ++loadGeneration
     const character = settingsStore.settings.activeCharacterName
     const server = settingsStore.settings.activeServerName
@@ -207,7 +207,7 @@ export function useStatehelmPlanner() {
     routeError.value = ''
     if (!character || !server || keys.length === 0) {
       if (generation === loadGeneration) loading.value = false
-      return
+      return false
     }
     loading.value = true
     error.value = ''
@@ -218,11 +218,13 @@ export function useStatehelmPlanner() {
         npcKeys: keys,
         rarityFloor: rarityFloor.value,
       })
-      if (generation !== loadGeneration) return
+      if (generation !== loadGeneration) return false
       matches.value = rows
+      return true
     } catch (e) {
-      if (generation !== loadGeneration) return
+      if (generation !== loadGeneration) return false
       error.value = String(e)
+      return false
     } finally {
       if (generation === loadGeneration) loading.value = false
     }
