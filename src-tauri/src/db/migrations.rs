@@ -551,6 +551,10 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         migration_v104_quest_accept_ledger(conn)?;
         super::record_migration(conn, 104)?;
     }
+    if current_version < 105 {
+        migration_v105_storage_item_rarity(conn)?;
+        super::record_migration(conn, 105)?;
+    }
 
     tx.commit()?;
     Ok(())
@@ -2150,6 +2154,80 @@ fn migration_v104_quest_accept_ledger(conn: &Connection) -> Result<()> {
             COALESCE(source_line_id, ''));
         CREATE INDEX IF NOT EXISTS idx_quest_accepts_char_ts
             ON quest_accepts(character_name, server_name, accepted_at);",
+    )?;
+    Ok(())
+}
+
+/// Migration V105: carry item rarity on `game_state_storage` rows.
+///
+/// The storage seed writers copy rarity from `character_snapshot_items`, but
+/// rows written before that field was seeded have no way to recover it from
+/// the game state alone. Fill the new nullable column from the snapshot
+/// history, matching on character/server/vault/item name/item type. Several
+/// snapshots can describe the same stack; the newest one with a known rarity
+/// wins (timestamp, then item id), so the backfill is deterministic. Rows
+/// that already carry a value are never overwritten — a later import or a
+/// manual correction stays authoritative.
+fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
+    let has_storage: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_state_storage')",
+            [],
+            |r| r.get(0),
+        )?;
+    if !has_storage {
+        return Ok(());
+    }
+
+    // Direct re-runs (and already-migrated fixture DBs) must not re-add it.
+    let has_column: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_state_storage') WHERE name = 'rarity')",
+            [],
+            |r| r.get(0),
+        )?;
+    if !has_column {
+        conn.execute("ALTER TABLE game_state_storage ADD COLUMN rarity TEXT", [])?;
+    }
+
+    let has_snapshots: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshot_items')
+                AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_item_snapshots')",
+            [],
+            |r| r.get(0),
+        )?;
+    if !has_snapshots {
+        return Ok(());
+    }
+
+    conn.execute(
+        "UPDATE game_state_storage AS gss
+            SET rarity = (
+                SELECT csi.rarity
+                  FROM character_snapshot_items AS csi
+                  JOIN character_item_snapshots AS cis ON cis.id = csi.item_snapshot_id
+                 WHERE cis.character_name = gss.character_name
+                   AND cis.server_name = gss.server_name
+                   AND csi.storage_vault = gss.vault_key
+                   AND csi.item_name = gss.item_name
+                   AND csi.type_id = gss.item_type_id
+                   AND csi.rarity IS NOT NULL
+                 ORDER BY cis.snapshot_timestamp DESC, csi.id DESC
+                 LIMIT 1
+            )
+          WHERE gss.rarity IS NULL
+            AND EXISTS (
+                SELECT 1 FROM character_snapshot_items AS csi
+                  JOIN character_item_snapshots AS cis ON cis.id = csi.item_snapshot_id
+                 WHERE cis.character_name = gss.character_name
+                   AND cis.server_name = gss.server_name
+                   AND csi.storage_vault = gss.vault_key
+                   AND csi.item_name = gss.item_name
+                   AND csi.type_id = gss.item_type_id
+                   AND csi.rarity IS NOT NULL
+            )",
+        [],
     )?;
     Ok(())
 }
@@ -5407,13 +5485,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            104,
+            105,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 104);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 105);
     }
 
     #[test]
@@ -5527,8 +5605,8 @@ mod tests {
                 .unwrap();
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
                 .unwrap()
-                .filter_map(|r| r.ok())
-                .collect()
+                .collect::<Result<_, _>>()
+                .unwrap()
         };
         assert_eq!(rows, vec![(Some(true), None), (None, None), (None, Some(7))], "Nth entry fills Nth row across valueless gaps");
     }
@@ -5588,7 +5666,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 104 (full chain
+        // Chain wiring: full run_migrations head must be 105 (full chain
         // through the v85/v86 drops + v87 hire reclassification + v88 hire-owner stamp + v89 stall dupe collapse + v90 same-batch collapse + v91 VIP JSON logging + v92 farming-session character + v93 chat NULL-sender dedup + v94 kill-loot receipt identity + v95 dead-schema drop + v96 ledger source-line id + v97 favor source-line id + v98 timestamp space contract + v99 kill-loot link-table drop + v100 player-prev loot_added drop + v101 XP award ledger + v102 garden history drop + v103 council event ledger + v104 quest accept ledger). Repair: a
         // divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -5597,7 +5675,7 @@ mod tests {
         let head: i64 = c
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(head, 104, "migration chain head");
+        assert_eq!(head, 105, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -6924,6 +7002,136 @@ mod tests {
         // Absent table (minimal fixtures) stays a no-op.
         let bare = Connection::open_in_memory().unwrap();
         migration_v102_drop_garden_almanac_history(&bare).unwrap();
+    }
+
+    #[test]
+    fn v105_adds_nullable_storage_rarity_and_backfills_from_snapshot() {
+        // Pre-v105 shape: storage without rarity, two item snapshots for the
+        // same key with different rarities, plus cross-character/server rows.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE character_item_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TEXT NOT NULL,
+                raw_json TEXT NOT NULL
+             );
+             CREATE TABLE character_snapshot_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_snapshot_id INTEGER NOT NULL,
+                type_id INTEGER NOT NULL,
+                storage_vault TEXT NOT NULL DEFAULT '',
+                is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                stack_size INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                rarity TEXT
+             );
+             CREATE TABLE game_state_storage (
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                vault_key TEXT NOT NULL,
+                instance_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                item_type_id INTEGER,
+                stack_size INTEGER NOT NULL DEFAULT 1,
+                last_confirmed_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'log',
+                PRIMARY KEY (character_name, server_name, vault_key, instance_id)
+             );
+             INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice','Dreva','2026-01-01 00:00:00','{}'),
+                    ('Alice','Dreva','2026-02-01 00:00:00','{}');
+             INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, storage_vault, is_in_inventory, stack_size, item_name, rarity)
+             VALUES (1,10,'Vault',0,1,'Gift','Rare'),
+                    (2,10,'Vault',0,1,'Gift','Epic'),
+                    (1,11,'Vault',0,1,'Manual','Uncommon'),
+                    (2,11,'Vault',0,1,'Manual','Legendary'),
+                    (2,12,'Vault',0,1,'NoRarity',NULL),
+                    (2,13,'',0,1,'InventoryOnly','Mythic');
+             INSERT INTO game_state_storage
+                (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
+             VALUES ('Alice','Dreva','Vault',1,'Gift',10,'2026-01-01','log'),
+                    ('Alice','Dreva','Vault',2,'Manual',11,'2026-01-01','log'),
+                    ('Alice','Dreva','Vault',3,'NoRarity',12,'2026-01-01','log'),
+                    ('Alice','Dreva','Vault',4,'NoMatch',99,'2026-01-01','log'),
+                    ('Bob','Dreva','Vault',1,'Gift',10,'2026-01-01','log'),
+                    ('Alice','Other','Vault',1,'Gift',10,'2026-01-01','log');",
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&c).unwrap();
+
+        let (coltype, nullable): (String, bool) = c
+            .query_row(
+                "SELECT type, \"notnull\" = 0 FROM pragma_table_info('game_state_storage')
+                 WHERE name = 'rarity'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(coltype, "TEXT", "rarity lands as TEXT");
+        assert!(nullable, "rarity must stay nullable");
+        let rows: Vec<(String, String, String, Option<String>)> = c
+            .prepare(
+                "SELECT character_name, server_name, item_name, rarity
+                 FROM game_state_storage
+                 ORDER BY character_name, server_name, instance_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("Alice".into(), "Dreva".into(), "Gift".into(), Some("Epic".into())),
+                ("Alice".into(), "Dreva".into(), "Manual".into(), Some("Legendary".into())),
+                ("Alice".into(), "Dreva".into(), "NoRarity".into(), None),
+                ("Alice".into(), "Dreva".into(), "NoMatch".into(), None),
+                ("Alice".into(), "Other".into(), "Gift".into(), None),
+                ("Bob".into(), "Dreva".into(), "Gift".into(), None),
+            ],
+            "newest snapshot wins deterministically; match char/server/vault/name/type"
+        );
+
+        // Fill-only: a value already on the row wins, new NULL rows backfill.
+        c.execute(
+            "UPDATE game_state_storage SET rarity = 'ManualOverride' WHERE item_name = 'Manual'",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO game_state_storage
+                (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
+             VALUES ('Alice','Dreva','Vault',5,'Gift',10,'2026-01-02','log')",
+            [],
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&c).unwrap();
+        let manual: Option<String> = c
+            .query_row(
+                "SELECT rarity FROM game_state_storage WHERE item_name = 'Manual'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(manual.as_deref(), Some("ManualOverride"), "existing values survive");
+        let fresh: Option<String> = c
+            .query_row(
+                "SELECT rarity FROM game_state_storage
+                 WHERE character_name = 'Alice' AND instance_id = 5",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(fresh.as_deref(), Some("Epic"), "new NULL rows still backfill");
+
+        // Absent tables (minimal fixtures) stay no-ops.
+        let bare = Connection::open_in_memory().unwrap();
+        migration_v105_storage_item_rarity(&bare).unwrap();
     }
 }
 

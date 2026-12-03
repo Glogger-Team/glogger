@@ -397,32 +397,34 @@ pub fn import_inventory_report_internal(
 
         let mut storage_query = conn
             .prepare(
-                "SELECT storage_vault, type_id, item_name, stack_size
+                "SELECT storage_vault, type_id, item_name, stack_size, rarity
              FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0",
+             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+             ORDER BY id",
             )
             .map_err(|e| format!("Failed to prepare storage query: {e}"))?;
 
         let mut storage_insert = conn.prepare(
-            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'snapshot')"
+            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, rarity, last_confirmed_at, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'snapshot')"
         ).map_err(|e| format!("Failed to prepare storage insert: {e}"))?;
 
-        let storage_rows: Vec<(String, i64, String, i64)> = storage_query
+        let storage_rows: Vec<(String, i64, String, i64, Option<String>)> = storage_query
             .query_map(rusqlite::params![snapshot_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(|e| format!("Failed to query storage items: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("Failed to read storage item rows: {e}"))?;
 
         let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        for (i, (vault_key, type_id, item_name, stack_size)) in storage_rows.iter().enumerate() {
+        for (i, (vault_key, type_id, item_name, stack_size, rarity)) in storage_rows.iter().enumerate() {
             let synthetic_id = -(i as i64 + 1);
             storage_insert
                 .execute(rusqlite::params![
@@ -433,6 +435,7 @@ pub fn import_inventory_report_internal(
                     item_name,
                     type_id,
                     stack_size,
+                    rarity.as_deref(),
                     now,
                 ])
                 .map_err(|e| format!("Failed to insert storage item: {e}"))?;
@@ -476,8 +479,8 @@ pub fn import_inventory_report_internal(
                 ))
             })
             .map_err(|e| format!("Failed to query inventory items: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("Failed to read inventory item rows: {e}"))?;
 
         // Use negative synthetic IDs offset from storage to avoid collisions
         let inv_offset = storage_rows.len() as i64;
@@ -878,6 +881,74 @@ mod tests {
     }
 
     #[test]
+    fn import_propagates_rarity_into_game_state_storage() {
+        let db = pool();
+
+        let result = import_inventory_report_internal(&db, FIXTURE).expect("import fixture");
+        assert!(!result.was_duplicate);
+
+        let conn = db.get().expect("read conn");
+        let snapshot_id: i64 = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("item snapshot row");
+
+        // The seed writer numbers twin stacks (same vault/name/type) by id;
+        // number them the same way here so differing twin rarities pair up.
+        let mismatches: i64 = conn
+            .query_row(
+                "WITH snap AS (
+                    SELECT storage_vault, type_id, item_name, rarity,
+                           ROW_NUMBER() OVER (
+                             PARTITION BY storage_vault, type_id, item_name ORDER BY id
+                           ) AS rn
+                    FROM character_snapshot_items
+                    WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+                 )
+                 SELECT COUNT(*) FROM game_state_storage AS gss
+                 JOIN snap ON snap.storage_vault = gss.vault_key
+                          AND snap.type_id = gss.item_type_id
+                          AND snap.item_name = gss.item_name
+                          AND snap.rn = -gss.instance_id
+                 WHERE gss.character_name = 'TestPlayer' AND gss.server_name = 'Dreva'
+                   AND COALESCE(gss.rarity, '<null>') != COALESCE(snap.rarity, '<null>')",
+                [snapshot_id],
+                |row| row.get(0),
+            )
+            .expect("rarity comparison");
+        assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
+
+        let (rared, legendary): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*) FILTER (WHERE rarity IS NOT NULL),
+                        COUNT(*) FILTER (WHERE rarity = 'Legendary')
+                 FROM game_state_storage
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("rarity counts");
+        assert!(rared > 0, "fixture has rare storage items");
+        assert!(legendary > 0, "fixture has legendary storage items");
+
+        let spot: String = conn
+            .query_row(
+                "SELECT rarity FROM game_state_storage
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                   AND vault_key = 'Saddlebag' AND item_name = 'Acidic Hand Drum'
+                   AND item_type_id = 54002",
+                [],
+                |row| row.get(0),
+            )
+            .expect("fixture spot row");
+        assert_eq!(spot, "Uncommon", "fixture rarity survives into storage");
+    }
+
+    #[test]
     fn import_clears_legacy_log_inventory_rows() {
         // Legacy `source = 'log'` placeholders are Player.log-era rows with
         // no live writer; a fresh snapshot must not leave them beside their
@@ -1120,8 +1191,8 @@ mod tests {
                 .expect("stmt");
             stmt.query_map([], |row| row.get(0))
                 .expect("rows")
-                .filter_map(|r| r.ok())
-                .collect()
+                .collect::<Result<_, _>>()
+                .expect("collect rows")
         };
         assert_eq!(vals, vec![Some(true), Some(false)], "Nth entry fills Nth row");
     }
@@ -1169,8 +1240,8 @@ mod tests {
                 .expect("stmt");
             stmt.query_map([], |row| row.get(0))
                 .expect("rows")
-                .filter_map(|r| r.ok())
-                .collect()
+                .collect::<Result<_, _>>()
+                .expect("collect rows")
         };
         assert_eq!(vals, vec![None], "surviving twin must stay NULL, not mistagged");
     }
