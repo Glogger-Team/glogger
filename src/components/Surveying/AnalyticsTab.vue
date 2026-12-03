@@ -150,7 +150,11 @@ function onSelectType(payload: { map: string; area: string | null }) {
 }
 
 async function refresh() {
+  const previous = store.analytics
   await store.refreshAnalytics()
+  // refreshAnalytics swallows IPC failures; an unchanged ref means the
+  // watcher will not fire, so refresh the calculator directly on that path.
+  if (store.analytics === previous) calcRef.value?.reload()
 }
 
 onMounted(async () => {
