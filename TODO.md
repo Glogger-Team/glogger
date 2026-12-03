@@ -33,9 +33,6 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Status 2026-11-27 (#407):** single book-stale banner + per-row overdue notes shipped for both almanac widgets (B SHIP, zero findings) — Phase 1 (`garden_plots` source, `get_garden_plots` command, widget tab) still open; entry stays open.
 - [ ] Nightmare cave challenge door tracker — **report-gated.** The `ProcessAddEffects`/`ProcessRemoveEffects`/`ProcessUpdateEffectName` log path is dead, but the replacement is a static identifier, not a stream: a challenge-door ID in fixtures, CDN, or a report. Effect/CDN fixture research stays actionable (`effect_12602-12608` Spawn-Premonition family, `effects.json`); Letters of Authority via inventory reports.
   - **Unblocks when:** a challenge-door identifier appears in fixtures, CDN, or a report. **Effort: Large (research + implementation) | Impact: Medium (niche but useful)**
-- [ ] Gift-planner quality floor needs per-item rarity in matcher output (gift-rank handoff #403 — BLOCKED on backend shape, no trigger): the Planner tab carries a disabled gear-quality select (Epic default) that cannot filter because `StatehelmGiftMatch` rows carry no rarity — rarity exists only as a per-inventory-instance field (`inventory.specta.ts`), and the matcher works off vault rows. Wiring it needs a backend change (carry rarity through match output or join at render). Do NOT invent rarity client-side. Revisit when the matcher can provide it.
-  - **Effort: Small-Medium | Impact: Medium (weekly gift value — avoids wasting the 5 slots on low-value turn-ins)**
-  - **Suspects:** `src-tauri/src/cdn_commands.rs` (`match_storage_gifts`, `StatehelmGiftMatch`), `src/components/Character/StatehelmView.vue` (disabled floor select)
 
 ## Dropped with the log (no report path — dead unless the game re-emits)
 
@@ -96,7 +93,7 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Suspects:** `docs/plans/interactive-maps.md` (spec; no code exists yet).
   - **Effort: Large (mostly frontend) | Impact: High**
 
-> See "Blocked on VIP export fields": Statehelm favor planner entry above — re-validated 2026-11-24 as a wiring task (vault rows seeded from exports; planner consumes nothing yet), no longer report-gated.
+> See "UI backlog": Gift-planner quality floor entry (re-scoped 2026-12-02) — re-validated 2026-11-24 as a wiring task (vault rows seeded from exports; planner consumes nothing yet), no longer report-gated.
 
 - [ ] Trip zone-graph edge coverage vs live game data (slice handoff 2026-11-26, #391): zone adjacency edges spot-checked vs CDN samples with pins, but full edge coverage still needs live game verification.
   - **Effort: Small | Impact: Low-Medium (routing correctness)**
@@ -138,6 +135,12 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 ## UI backlog
 
+- [ ] Gift-planner quality floor — **re-scoped 2026-12-02: in-repo projection gap, not blocked.** Rarity arrives in the Character export and is persisted at `character_snapshot_items.rarity` (`src-tauri/src/db/migrations.rs:3781`, `src-tauri/src/db/inventory_commands.rs:341,369`), but is dropped when rows are seeded into `game_state_storage` (`src-tauri/src/db/migrations.rs:4116-4129`; writers `src-tauri/src/db/inventory_commands.rs:407-429`, `src-tauri/src/db/character_commands.rs:1053-1085`) — the only table the matcher reads. Work: carry rarity through the storage column and both writers, into `StorageRow`/`StatehelmGiftMatch` and the matcher `GROUP BY` (`src-tauri/src/cdn_commands.rs:6505-6512,6492-6503,6663-6678`), regenerate specta bindings, then restore the floor select (`src/components/Character/StatehelmView.vue:193-199`). CDN item records carry no rarity (`src-tauri/src/game_data/items.rs:44-68`); the DB export data is the source, never client-side invention.
+  - **Original text (2026-11-17):** - [ ] Gift-planner quality floor needs per-item rarity in matcher output (gift-rank handoff #403 — BLOCKED on backend shape, no trigger): the Planner tab carries a disabled gear-quality select (Epic default) that cannot filter because `StatehelmGiftMatch` rows carry no rarity — rarity exists only as a per-inventory-instance field (`inventory.specta.ts`), and the matcher works off vault rows. Wiring it needs a backend change (carry rarity through match output or join at render). Do NOT invent rarity client-side. Revisit when the matcher can provide it.
+    - **Effort: Small-Medium | Impact: Medium (weekly gift value — avoids wasting the 5 slots on low-value turn-ins)**
+    - **Suspects:** `src-tauri/src/cdn_commands.rs` (`match_storage_gifts`, `StatehelmGiftMatch`), `src/components/Character/StatehelmView.vue` (disabled floor select)
+  - **Effort: Medium | Impact: Medium (weekly gift value — avoids wasting the 5 slots on low-value turn-ins)**
+  - **Suspects:** `src-tauri/src/db/migrations.rs:3781,4116`, `src-tauri/src/db/inventory_commands.rs:341,369,407-429`, `src-tauri/src/db/character_commands.rs:1053-1085`, `src-tauri/src/cdn_commands.rs:6505-6512,6663-6678`, `src/components/Character/StatehelmView.vue:193-199`, `src/composables/useStatehelmPlanner.ts:9-19`, `src/types/cdn.specta.ts`
 - [ ] Windows-GNU test binaries still unmanifested (no in-tree trigger — residual from #298): the committed embed is MSVC-gated (`/MANIFESTINPUT` is link.exe syntax), so GNU test binaries keep the old v5-fallback shape. Unchanged behavior (already unmanifested pre-fix); needs a GNU trigger (a GNU test run hitting comctl) before touching.
   - **Suspects:** `src-tauri/build.rs` (`is_windows_msvc` gate).
 
