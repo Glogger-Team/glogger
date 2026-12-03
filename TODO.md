@@ -46,11 +46,12 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 ## Cross-cutting
 
-- [ ] Ingestion architecture: no shared schema contract for Tauri event payloads (no specta/ts-rs/typeshare). Coordinator is a manual dispatch hub; history tables exist per-domain except `game_state_*`. Future re-source designs belong here.
-  - **Effort: Medium | Impact: Medium (reliability)**
-  - **Suspects:** `src-tauri/src/coordinator.rs` (dispatch hub), `src/types/` (hand-mirrored payloads), `src/stores/gameStateStore.ts` (`game-state-updated` handler).
-  - **Status 2026-11-26:** pilot landed #380 (specta derives on words_of_power payloads + checked-in wordsOfPower.specta.ts + freshness pin); full-domain rollout landed #384 + importer swap landed #390 (both B/Red-team/Closeout clean, importer backlog DONE and entry closed) — entry stays open ONLY for the game_state_* history-table gap.
-  - **Status 2026-11-27 (#410):** plan landed (`docs/plans/timeseries-history-plan.md`, B clean) — all 8 domains dispositioned point-in-time, councils ledger designed with the wealth view as trigger; entry stays open ONLY for future breakout.
+- [x] DONE in tree (verified 2026-12-03) — ingestion architecture entry closed: specta contract rollout landed (#380 pilot, #384 full domain, #390 importer swap); time-series plan #410 dispositioned all eight game_state_* domains point-in-time with no new tables; the sole fired trigger (council wealth history + v103 council_events ledger) shipped in #416 and #424. No slice remains; future re-source work gets a fresh TODO when a trigger appears.
+  - **Original text:** - [ ] Ingestion architecture: no shared schema contract for Tauri event payloads (no specta/ts-rs/typeshare). Coordinator is a manual dispatch hub; history tables exist per-domain except `game_state_*`. Future re-source designs belong here.
+    - **Effort: Medium | Impact: Medium (reliability)**
+    - **Suspects:** `src-tauri/src/coordinator.rs` (dispatch hub), `src/types/` (hand-mirrored payloads), `src/stores/gameStateStore.ts` (`game-state-updated` handler).
+    - **Status 2026-11-26:** pilot landed #380 (specta derives on words_of_power payloads + checked-in wordsOfPower.specta.ts + freshness pin); full-domain rollout landed #384 + importer swap landed #390 (both B/Red-team/Closeout clean, importer backlog DONE and entry closed) — entry stays open ONLY for the game_state_* history-table gap.
+    - **Status 2026-11-27 (#410):** plan landed (`docs/plans/timeseries-history-plan.md`, B clean) — all 8 domains dispositioned point-in-time, councils ledger designed with the wealth view as trigger; entry stays open ONLY for future breakout.
 
 - [ ] UI/UX standardization: Table sweep done — **42 instances across 33 files** (`ux-standards.md` checklist owns it; was 36 — kill-only ledger removed the Farming Sources report. Batch-1 removed the MarketView stall-observations table and the orphan LiveInventoryTab table; stall inventory rework removed the Recently Sold Out table; +3 Combat view tables; +3 Arena widget record/tips tables; +1 StatehelmView gift-planner table; +3 TimeboxedPanel window tables). Remaining: heading-class standardization (`typography-audit.md`); color Tier 3 leftovers DONE 2026-11-09 except the `text-[10px]` scale decision — chart tooltip chrome reads theme tokens at runtime now (phase 1), so this is static-audit residue on inline color styles.
   - **Effort: Medium (iterative) | Impact: Medium**
