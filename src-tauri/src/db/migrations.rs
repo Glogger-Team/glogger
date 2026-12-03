@@ -2168,7 +2168,27 @@ fn migration_v104_quest_accept_ledger(conn: &Connection) -> Result<()> {
 /// wins (timestamp, then item id), so the backfill is deterministic. Rows
 /// that already carry a value are never overwritten — a later import or a
 /// manual correction stays authoritative.
+/// Existing installs that passed v1 never received `character_snapshot_items.rarity`;
+/// add it here before any read, independent of whether storage exists.
 fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
+    let has_items_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshot_items')",
+            [],
+            |r| r.get(0),
+        )?;
+    if has_items_table {
+        let has_snapshot_rarity: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('character_snapshot_items') WHERE name = 'rarity')",
+                [],
+                |r| r.get(0),
+            )?;
+        if !has_snapshot_rarity {
+            conn.execute("ALTER TABLE character_snapshot_items ADD COLUMN rarity TEXT", [])?;
+        }
+    }
+
     let has_storage: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_state_storage')",
@@ -3856,7 +3876,6 @@ fn migration_v1_unified_schema(conn: &Connection) -> Result<()> {
             stack_size INTEGER NOT NULL,
             value INTEGER,
             item_name TEXT NOT NULL,
-            rarity TEXT,
             slot TEXT,
             level INTEGER,
             is_crafted BOOLEAN NOT NULL DEFAULT 0,
@@ -7135,6 +7154,113 @@ mod tests {
         // Absent tables (minimal fixtures) stay no-ops.
         let bare = Connection::open_in_memory().unwrap();
         migration_v105_storage_item_rarity(&bare).unwrap();
+    }
+
+    #[test]
+    fn v105_adds_snapshot_rarity_column_on_legacy_db_and_backfills() {
+        // Legacy shape: snapshot items predate rarity, and storage has no
+        // rarity either. The backfill must add the snapshot column before it
+        // reads csi.rarity.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE character_item_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TEXT NOT NULL,
+                raw_json TEXT NOT NULL
+             );
+             CREATE TABLE character_snapshot_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_snapshot_id INTEGER NOT NULL,
+                type_id INTEGER NOT NULL,
+                storage_vault TEXT NOT NULL DEFAULT '',
+                is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                stack_size INTEGER NOT NULL,
+                item_name TEXT NOT NULL
+             );
+             CREATE TABLE game_state_storage (
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                vault_key TEXT NOT NULL,
+                instance_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                item_type_id INTEGER,
+                stack_size INTEGER NOT NULL DEFAULT 1,
+                last_confirmed_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'log',
+                PRIMARY KEY (character_name, server_name, vault_key, instance_id)
+             );
+             INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('T','Dreva','2026-01-01 00:00:00','{}');
+             INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, storage_vault, is_in_inventory, stack_size, item_name)
+             VALUES (1,10,'Vault',0,1,'Gift');
+             INSERT INTO game_state_storage
+                (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
+             VALUES ('T','Dreva','Vault',1,'Gift',10,'2026-01-01','log');",
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&c).unwrap();
+
+        let coltype: String = c
+            .query_row(
+                "SELECT type FROM pragma_table_info('character_snapshot_items')
+                 WHERE name = 'rarity'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(coltype, "TEXT", "legacy snapshot tables gain nullable rarity");
+
+        // The newly added column is readable by the backfill.
+        c.execute(
+            "UPDATE character_snapshot_items SET rarity = 'Epic' WHERE item_name = 'Gift'",
+            [],
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&c).unwrap();
+        let rarity: Option<String> = c
+            .query_row(
+                "SELECT rarity FROM game_state_storage WHERE item_name = 'Gift'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rarity.as_deref(), Some("Epic"), "backfill reads the added column");
+
+        // Snapshots without any storage table still gain the column.
+        let bare = Connection::open_in_memory().unwrap();
+        bare.execute_batch(
+            "CREATE TABLE character_item_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TEXT NOT NULL,
+                raw_json TEXT NOT NULL
+             );
+             CREATE TABLE character_snapshot_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_snapshot_id INTEGER NOT NULL,
+                type_id INTEGER NOT NULL,
+                storage_vault TEXT NOT NULL DEFAULT '',
+                is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                stack_size INTEGER NOT NULL,
+                item_name TEXT NOT NULL
+             );",
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&bare).unwrap();
+        let cols: i64 = bare
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('character_snapshot_items')
+                 WHERE name = 'rarity'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(cols, 1, "snapshot column lands even with no storage table");
     }
 }
 

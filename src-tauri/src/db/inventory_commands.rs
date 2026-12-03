@@ -289,7 +289,8 @@ pub fn import_inventory_report_internal(
                      SET is_augmented = COALESCE(is_augmented, ?1),
                          dye_count = COALESCE(dye_count, ?2),
                          inscription = COALESCE(inscription, ?3),
-                         inscriber = COALESCE(inscriber, ?4)
+                         inscriber = COALESCE(inscriber, ?4),
+                         rarity = COALESCE(rarity, ?9)
                      WHERE id = (
                          SELECT id FROM character_snapshot_items
                          WHERE item_snapshot_id = ?5 AND type_id = ?6 AND storage_vault = ?7
@@ -320,6 +321,7 @@ pub fn import_inventory_report_internal(
                         item.type_id,
                         item.storage_vault,
                         offset,
+                        item.rarity.as_deref(),
                     ])
                     .map_err(|e| format!("Failed to backfill item {}: {e}", item.name))?;
             }
@@ -1251,6 +1253,55 @@ mod tests {
                 .expect("collect rows")
         };
         assert_eq!(vals, vec![None], "surviving twin must stay NULL, not mistagged");
+    }
+
+    #[test]
+    fn duplicate_import_backfill_fills_null_rarity_without_clobbering() {
+        let db = pool();
+        let dir = std::env::temp_dir().join(format!(
+            "inv_rarity_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
+        std::fs::write(
+            &path,
+            r#"{"Character":"T","ServerName":"Dreva","Timestamp":"2026-01-01 00:00:00","Report":"Storage","ReportVersion":1,"Items":[
+                {"TypeID":9,"StorageVault":"V","StackSize":1,"Value":1,"Name":"NullRarity","Rarity":"Rare"},
+                {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"KeptRarity","Rarity":"Epic"}
+            ]}"#,
+        )
+        .expect("write report");
+        import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute("UPDATE character_snapshot_items SET rarity = NULL", [])
+                .expect("null rarity");
+            conn.execute(
+                "UPDATE character_snapshot_items SET rarity = 'Uncommon' WHERE item_name = 'KeptRarity'",
+                [],
+            )
+            .expect("seed non-null rarity");
+        }
+        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        assert!(r.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT item_name, rarity FROM character_snapshot_items ORDER BY item_name")
+            .expect("stmt")
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("collect rows");
+        assert_eq!(
+            rows,
+            vec![
+                ("KeptRarity".to_string(), Some("Uncommon".to_string())),
+                ("NullRarity".to_string(), Some("Rare".to_string())),
+            ],
+            "duplicate import fills NULL rarity but never overwrites a known value"
+        );
     }
 
     #[test]
