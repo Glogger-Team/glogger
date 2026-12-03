@@ -1287,27 +1287,32 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("item snapshot row");
-        let mismatches: i64 = conn
+        let (joined, storage_rows, mismatches): (i64, i64, i64) = conn
             .query_row(
                 "WITH snap AS (
                     SELECT storage_vault, type_id, item_name, rarity,
-                           ROW_NUMBER() OVER (
-                             PARTITION BY storage_vault, type_id, item_name ORDER BY id
-                           ) AS rn
+                           ROW_NUMBER() OVER (ORDER BY id) AS rn
                     FROM character_snapshot_items
                     WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+                 ), paired AS (
+                    SELECT gss.rarity AS stored, snap.rarity AS snapshotted
+                    FROM game_state_storage AS gss
+                    JOIN snap ON snap.storage_vault = gss.vault_key
+                             AND snap.type_id = gss.item_type_id
+                             AND snap.item_name = gss.item_name
+                             AND snap.rn = -gss.instance_id
+                    WHERE gss.character_name = ?2 AND gss.server_name = ?3
                  )
-                 SELECT COUNT(*) FROM game_state_storage AS gss
-                 JOIN snap ON snap.storage_vault = gss.vault_key
-                          AND snap.type_id = gss.item_type_id
-                          AND snap.item_name = gss.item_name
-                          AND snap.rn = -gss.instance_id
-                 WHERE gss.character_name = ?2 AND gss.server_name = ?3
-                   AND COALESCE(gss.rarity, '<null>') != COALESCE(snap.rarity, '<null>')",
+                 SELECT (SELECT COUNT(*) FROM paired),
+                        (SELECT COUNT(*) FROM game_state_storage
+                          WHERE character_name = ?2 AND server_name = ?3),
+                        (SELECT COUNT(*) FROM paired
+                          WHERE COALESCE(stored, '<null>') != COALESCE(snapshotted, '<null>'))",
                 rusqlite::params![snapshot_id, report.character, report.server_name],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .expect("rarity comparison");
+        assert_eq!(joined, storage_rows, "every storage row pairs with its snapshot row");
         assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
 
         let rows: Vec<(String, Option<String>)> = conn
