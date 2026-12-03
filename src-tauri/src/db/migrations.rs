@@ -2191,6 +2191,66 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
         }
     }
 
+    // Old importers parsed no Rarity, so upgraded snapshots hold NULLs even
+    // though their raw_json still carries the values. Replay each stored
+    // report with v81's ordinal matching before the storage backfill reads
+    // these rows. One-time cost is bounded by the stored snapshots.
+    let has_snapshots: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshot_items')
+                AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_item_snapshots')",
+            [],
+            |r| r.get(0),
+        )?;
+    if has_snapshots {
+        let snapshots: Vec<(i64, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id, raw_json FROM character_item_snapshots WHERE raw_json IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        for (snapshot_id, raw_json) in snapshots {
+            let parsed: serde_json::Value = match serde_json::from_str(&raw_json) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let items = match parsed.get("Items").and_then(|v| v.as_array()) {
+                Some(items) => items,
+                None => continue,
+            };
+            let mut ordinals: std::collections::HashMap<(i64, String), i64> =
+                std::collections::HashMap::new();
+            for item in items {
+                let type_id = match item.get("TypeID").and_then(|v| v.as_i64()) {
+                    Some(id) => id,
+                    None => continue,
+                };
+                let vault = item.get("StorageVault").and_then(|v| v.as_str()).unwrap_or("");
+                let key = (type_id, vault.to_string());
+                let ordinal = ordinals.entry(key).or_insert(0);
+                let offset = *ordinal;
+                // Increment for every entry, even one with no Rarity, so the
+                // Nth entry keeps matching the Nth stored row as in v81.
+                *ordinal += 1;
+                let rarity = match item.get("Rarity").and_then(|v| v.as_str()) {
+                    Some(r) => r,
+                    None => continue,
+                };
+                conn.execute(
+                    "UPDATE character_snapshot_items
+                        SET rarity = COALESCE(rarity, ?1)
+                      WHERE id = (
+                          SELECT id FROM character_snapshot_items
+                           WHERE item_snapshot_id = ?2 AND type_id = ?3 AND storage_vault = ?4
+                           ORDER BY id LIMIT 1 OFFSET ?5
+                      )",
+                    rusqlite::params![rarity, snapshot_id, type_id, vault, offset],
+                )?;
+            }
+        }
+    }
+
     let has_storage: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_state_storage')",
@@ -2212,13 +2272,6 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
         conn.execute("ALTER TABLE game_state_storage ADD COLUMN rarity TEXT", [])?;
     }
 
-    let has_snapshots: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshot_items')
-                AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_item_snapshots')",
-            [],
-            |r| r.get(0),
-        )?;
     if !has_snapshots {
         return Ok(());
     }
@@ -7347,6 +7400,97 @@ mod tests {
                 (-2, Some("Epic".to_string())),
             ],
             "each twin instance keeps its own snapshot rarity"
+        );
+    }
+
+    #[test]
+    fn v105_replays_rarity_from_stored_raw_json() {
+        // Old importers never parsed Rarity, so every snapshot row starts
+        // NULL even though the stored report still carries it.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            r#"CREATE TABLE character_item_snapshots (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   character_name TEXT NOT NULL,
+                   server_name TEXT NOT NULL,
+                   snapshot_timestamp TEXT NOT NULL,
+                   raw_json TEXT NOT NULL
+               );
+               CREATE TABLE character_snapshot_items (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   item_snapshot_id INTEGER NOT NULL,
+                   type_id INTEGER NOT NULL,
+                   storage_vault TEXT NOT NULL DEFAULT '',
+                   is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                   stack_size INTEGER NOT NULL,
+                   item_name TEXT NOT NULL,
+                   rarity TEXT
+               );
+               CREATE TABLE game_state_storage (
+                   character_name TEXT NOT NULL,
+                   server_name TEXT NOT NULL,
+                   vault_key TEXT NOT NULL,
+                   instance_id INTEGER NOT NULL,
+                   item_name TEXT NOT NULL,
+                   item_type_id INTEGER,
+                   stack_size INTEGER NOT NULL DEFAULT 1,
+                   last_confirmed_at TEXT NOT NULL,
+                   source TEXT NOT NULL DEFAULT 'log',
+                   PRIMARY KEY (character_name, server_name, vault_key, instance_id)
+               );
+               INSERT INTO character_item_snapshots
+                   (character_name, server_name, snapshot_timestamp, raw_json)
+               VALUES ('T','Dreva','2026-01-01 00:00:00','{"Items":[
+                   {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"Gift","Rarity":"Epic"},
+                   {"TypeID":11,"StorageVault":"V","StackSize":1,"Value":1,"Name":"Kept","Rarity":"Legendary"},
+                   {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"NoRarity"}
+               ]}');
+               INSERT INTO character_snapshot_items
+                   (item_snapshot_id, type_id, storage_vault, is_in_inventory, stack_size, item_name, rarity)
+               VALUES (1,10,'V',0,1,'Gift',NULL),
+                      (1,11,'V',0,1,'Kept','Uncommon'),
+                      (1,10,'V',0,1,'NoRarity',NULL);
+               INSERT INTO game_state_storage
+                   (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
+               VALUES ('T','Dreva','V',-1,'Gift',10,'2026-01-01','snapshot'),
+                      ('T','Dreva','V',-2,'Kept',11,'2026-01-01','snapshot'),
+                      ('T','Dreva','V',-3,'NoRarity',10,'2026-01-01','log');"#,
+        )
+        .unwrap();
+        migration_v105_storage_item_rarity(&c).unwrap();
+
+        let snapshot: Vec<(String, Option<String>)> = c
+            .prepare("SELECT item_name, rarity FROM character_snapshot_items ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            snapshot,
+            vec![
+                ("Gift".to_string(), Some("Epic".to_string())),
+                ("Kept".to_string(), Some("Uncommon".to_string())),
+                ("NoRarity".to_string(), None),
+            ],
+            "raw_json replay fills NULL snapshot rarity but keeps known values"
+        );
+
+        let storage: Vec<(i64, Option<String>)> = c
+            .prepare("SELECT instance_id, rarity FROM game_state_storage ORDER BY instance_id DESC")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            storage,
+            vec![
+                (-1, Some("Epic".to_string())),
+                (-2, Some("Uncommon".to_string())),
+                (-3, None),
+            ],
+            "storage backfill sees the replayed snapshot rarity"
         );
     }
 }
