@@ -556,6 +556,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 105)?;
     }
 
+    if current_version < 106 {
+        migration_v106_npc_favor_details_replay(conn)?;
+        super::record_migration(conn, 106)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -2320,6 +2325,76 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
             )",
         [],
     )?;
+    Ok(())
+}
+
+/// Migration V106: replay VIP NPC favor details from stored report JSON.
+///
+/// V76 added these four columns without a backfill; re-importing a duplicate
+/// character report returns early, so pre-V76 new-format reports would carry
+/// NULLs forever. Replay each affected snapshot's own `NPCs` object, filling
+/// only NULL cells. `gifts_this_week` is owned by the V91 backfill and is
+/// deliberately untouched. Minimal fixtures without either table are skipped;
+/// malformed JSON or a missing `NPCs` object skip only that snapshot, while
+/// SQLite errors propagate.
+fn migration_v106_npc_favor_details_replay(conn: &Connection) -> Result<()> {
+    let has_tables: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshots')
+                AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_npc_favor')",
+            [],
+            |r| r.get(0),
+        )?;
+    if !has_tables {
+        return Ok(());
+    }
+
+    let pending: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT cs.id, cs.raw_json FROM character_snapshots cs
+             JOIN character_npc_favor cnf ON cnf.snapshot_id = cs.id
+             WHERE (cnf.favor IS NULL OR cnf.councils_spent_at_vendor IS NULL
+                    OR cnf.vendor_reset_time IS NULL OR cnf.player_notes IS NULL)
+               AND cs.raw_json IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for (snapshot_id, raw_json) in pending {
+        let parsed: serde_json::Value = match serde_json::from_str(&raw_json) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let npcs = match parsed.get("NPCs").and_then(|v| v.as_object()) {
+            Some(npcs) => npcs,
+            None => continue,
+        };
+        for (npc_key, npc) in npcs {
+            let favor = npc.get("Favor").and_then(|v| v.as_f64());
+            let councils = npc
+                .get("CouncilsSpent")
+                .or_else(|| npc.get("CouncilsSpentAtVendor"))
+                .and_then(|v| v.as_i64());
+            let vendor_reset = npc.get("VendorResetTime").and_then(|v| v.as_str());
+            let player_notes = npc.get("PlayerNotes").and_then(|v| v.as_str());
+            if favor.is_none()
+                && councils.is_none()
+                && vendor_reset.is_none()
+                && player_notes.is_none()
+            {
+                continue;
+            }
+            conn.execute(
+                "UPDATE character_npc_favor
+                    SET favor = COALESCE(favor, ?1),
+                        councils_spent_at_vendor = COALESCE(councils_spent_at_vendor, ?2),
+                        vendor_reset_time = COALESCE(vendor_reset_time, ?3),
+                        player_notes = COALESCE(player_notes, ?4)
+                  WHERE snapshot_id = ?5 AND npc_key = ?6",
+                rusqlite::params![favor, councils, vendor_reset, player_notes, snapshot_id, npc_key],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -5575,13 +5650,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            105,
+            106,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 105);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 106);
     }
 
     #[test]
@@ -5710,7 +5785,7 @@ mod tests {
         let head: i64 = c
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(head, 105, "migration chain head");
+        assert_eq!(head, 106, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5756,8 +5831,8 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 105 (full chain
-        // through the v85/v86 drops + v87 hire reclassification + v88 hire-owner stamp + v89 stall dupe collapse + v90 same-batch collapse + v91 VIP JSON logging + v92 farming-session character + v93 chat NULL-sender dedup + v94 kill-loot receipt identity + v95 dead-schema drop + v96 ledger source-line id + v97 favor source-line id + v98 timestamp space contract + v99 kill-loot link-table drop + v100 player-prev loot_added drop + v101 XP award ledger + v102 garden history drop + v103 council event ledger + v104 quest accept ledger). Repair: a
+        // Chain wiring: full run_migrations head must be 106 (full chain
+        // through the v85/v86 drops + v87 hire reclassification + v88 hire-owner stamp + v89 stall dupe collapse + v90 same-batch collapse + v91 VIP JSON logging + v92 farming-session character + v93 chat NULL-sender dedup + v94 kill-loot receipt identity + v95 dead-schema drop + v96 ledger source-line id + v97 favor source-line id + v98 timestamp space contract + v99 kill-loot link-table drop + v100 player-prev loot_added drop + v101 XP award ledger + v102 garden history drop + v103 council event ledger + v104 quest accept ledger + v105 storage-item rarity + v106 NPC favor-detail replay). Repair: a
         // divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
         let c = Connection::open_in_memory().unwrap();
@@ -5765,7 +5840,7 @@ mod tests {
         let head: i64 = c
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(head, 105, "migration chain head");
+        assert_eq!(head, 106, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -7491,6 +7566,93 @@ mod tests {
                 (-3, None),
             ],
             "storage backfill sees the replayed snapshot rarity"
+        );
+    }
+    #[test]
+    fn migration_v106_replays_npc_favor_details_fill_only() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE character_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                raw_json TEXT NOT NULL
+            );
+            INSERT INTO character_snapshots (raw_json) VALUES
+                ('{\"NPCs\":{\"Elune\":{\"Favor\":42.5,\"CouncilsSpent\":3,\"VendorResetTime\":\"2026-10-21T12:00:00\",\"PlayerNotes\":\"eluned\"},\"Raina\":{\"Favor\":7,\"CouncilsSpentAtVendor\":2,\"PlayerNotes\":\"raina\"},\"Bendith\":{}}}'),
+                ('not-json'),
+                ('{\"Other\":{}}');
+            CREATE TABLE character_npc_favor (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_id INTEGER NOT NULL,
+                npc_key TEXT NOT NULL,
+                favor REAL,
+                councils_spent_at_vendor INTEGER,
+                vendor_reset_time TEXT,
+                player_notes TEXT,
+                gifts_this_week INTEGER
+            );
+            INSERT INTO character_npc_favor
+                (snapshot_id, npc_key, favor, gifts_this_week)
+            VALUES (1, 'Elune', 42, 4), (1, 'Raina', NULL, NULL),
+                   (1, 'Bendith', NULL, NULL), (2, 'Elune', NULL, NULL),
+                   (3, 'Elune', NULL, NULL);",
+        )
+        .unwrap();
+        migration_v106_npc_favor_details_replay(&c).unwrap();
+        let rows: Vec<(
+            i64,
+            String,
+            Option<f64>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+        )> = c
+            .prepare(
+                "SELECT snapshot_id, npc_key, favor, councils_spent_at_vendor,
+                        vendor_reset_time, player_notes, gifts_this_week
+                 FROM character_npc_favor ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    1,
+                    "Elune".into(),
+                    Some(42.0),
+                    Some(3),
+                    Some("2026-10-21T12:00:00".into()),
+                    Some("eluned".into()),
+                    Some(4),
+                ),
+                (
+                    1,
+                    "Raina".into(),
+                    Some(7.0),
+                    Some(2),
+                    None,
+                    Some("raina".into()),
+                    None,
+                ),
+                (1, "Bendith".into(), None, None, None, None, None),
+                (2, "Elune".into(), None, None, None, None, None),
+                (3, "Elune".into(), None, None, None, None, None),
+            ],
+            "fill-only replay: JSON keys fill NULL cells; existing values, absent keys, malformed JSON and missing NPCs survive"
         );
     }
 }
