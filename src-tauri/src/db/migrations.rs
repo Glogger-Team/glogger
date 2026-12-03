@@ -2211,7 +2211,7 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
                    AND cis.server_name = gss.server_name
                    AND csi.storage_vault = gss.vault_key
                    AND csi.item_name = gss.item_name
-                   AND csi.type_id = gss.item_type_id
+                   AND csi.type_id IS gss.item_type_id
                    AND csi.rarity IS NOT NULL
                  ORDER BY cis.snapshot_timestamp DESC, csi.id DESC
                  LIMIT 1
@@ -2224,7 +2224,7 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
                    AND cis.server_name = gss.server_name
                    AND csi.storage_vault = gss.vault_key
                    AND csi.item_name = gss.item_name
-                   AND csi.type_id = gss.item_type_id
+                   AND csi.type_id IS gss.item_type_id
                    AND csi.rarity IS NOT NULL
             )",
         [],
@@ -7020,7 +7020,7 @@ mod tests {
              CREATE TABLE character_snapshot_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_snapshot_id INTEGER NOT NULL,
-                type_id INTEGER NOT NULL,
+                type_id INTEGER,
                 storage_vault TEXT NOT NULL DEFAULT '',
                 is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
                 stack_size INTEGER NOT NULL,
@@ -7050,7 +7050,8 @@ mod tests {
                     (1,11,'Vault',0,1,'Manual','Uncommon'),
                     (2,11,'Vault',0,1,'Manual','Legendary'),
                     (2,12,'Vault',0,1,'NoRarity',NULL),
-                    (2,13,'',0,1,'InventoryOnly','Mythic');
+                    (2,13,'',0,1,'InventoryOnly','Mythic'),
+                    (2,NULL,'Vault',0,1,'NullTypeGift','Epic');
              INSERT INTO game_state_storage
                 (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
              VALUES ('Alice','Dreva','Vault',1,'Gift',10,'2026-01-01','log'),
@@ -7058,7 +7059,8 @@ mod tests {
                     ('Alice','Dreva','Vault',3,'NoRarity',12,'2026-01-01','log'),
                     ('Alice','Dreva','Vault',4,'NoMatch',99,'2026-01-01','log'),
                     ('Bob','Dreva','Vault',1,'Gift',10,'2026-01-01','log'),
-                    ('Alice','Other','Vault',1,'Gift',10,'2026-01-01','log');",
+                    ('Alice','Other','Vault',1,'Gift',10,'2026-01-01','log'),
+                    ('Alice','Dreva','Vault',5,'NullTypeGift',NULL,'2026-01-01','log');",
         )
         .unwrap();
         migration_v105_storage_item_rarity(&c).unwrap();
@@ -7091,6 +7093,7 @@ mod tests {
                 ("Alice".into(), "Dreva".into(), "Manual".into(), Some("Legendary".into())),
                 ("Alice".into(), "Dreva".into(), "NoRarity".into(), None),
                 ("Alice".into(), "Dreva".into(), "NoMatch".into(), None),
+                ("Alice".into(), "Dreva".into(), "NullTypeGift".into(), Some("Epic".into())),
                 ("Alice".into(), "Other".into(), "Gift".into(), None),
                 ("Bob".into(), "Dreva".into(), "Gift".into(), None),
             ],
@@ -7106,7 +7109,7 @@ mod tests {
         c.execute(
             "INSERT INTO game_state_storage
                 (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
-             VALUES ('Alice','Dreva','Vault',5,'Gift',10,'2026-01-02','log')",
+             VALUES ('Alice','Dreva','Vault',6,'Gift',10,'2026-01-02','log')",
             [],
         )
         .unwrap();
@@ -7122,7 +7125,7 @@ mod tests {
         let fresh: Option<String> = c
             .query_row(
                 "SELECT rarity FROM game_state_storage
-                 WHERE character_name = 'Alice' AND instance_id = 5",
+                 WHERE character_name = 'Alice' AND instance_id = 6",
                 [],
                 |r| r.get(0),
             )
