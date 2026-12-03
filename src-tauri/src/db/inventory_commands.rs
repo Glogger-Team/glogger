@@ -325,6 +325,39 @@ pub fn import_inventory_report_internal(
                     ])
                     .map_err(|e| format!("Failed to backfill item {}: {e}", item.name))?;
             }
+            // A same-timestamp re-import can be the first file carrying
+            // rarity for legacy storage rows. Fill only NULL storage values,
+            // pairing by the same synthetic instance id the seed writer used.
+            conn.execute(
+                "WITH snap AS (
+                    SELECT storage_vault, type_id, item_name, rarity,
+                           ROW_NUMBER() OVER (PARTITION BY item_snapshot_id ORDER BY id) AS rn
+                      FROM character_snapshot_items
+                     WHERE item_snapshot_id = ?3 AND storage_vault != '' AND is_in_inventory = 0
+                 )
+                 UPDATE game_state_storage AS gss
+                    SET rarity = (
+                        SELECT snap.rarity FROM snap
+                         WHERE snap.rn = -gss.instance_id
+                           AND snap.storage_vault = gss.vault_key
+                           AND snap.type_id IS gss.item_type_id
+                           AND snap.item_name = gss.item_name
+                           AND snap.rarity IS NOT NULL
+                    )
+                  WHERE gss.character_name = ?1 AND gss.server_name = ?2
+                    AND gss.rarity IS NULL
+                    AND EXISTS (
+                        SELECT 1 FROM snap
+                         WHERE snap.rn = -gss.instance_id
+                           AND snap.storage_vault = gss.vault_key
+                           AND snap.type_id IS gss.item_type_id
+                           AND snap.item_name = gss.item_name
+                           AND snap.rarity IS NOT NULL
+                    )",
+                rusqlite::params![report.character, report.server_name, snapshot_id],
+            )
+            .map_err(|e| format!("Failed to backfill storage rarity: {e}"))?;
+
             return Ok(InventoryImportResult {
                 character_name: report.character.clone(),
                 server_name: report.server_name.clone(),
@@ -1301,6 +1334,60 @@ mod tests {
                 ("NullRarity".to_string(), Some("Rare".to_string())),
             ],
             "duplicate import fills NULL rarity but never overwrites a known value"
+        );
+    }
+
+    #[test]
+    fn duplicate_import_refills_storage_rarity_by_instance() {
+        let db = pool();
+        let dir = std::env::temp_dir().join(format!(
+            "inv_storage_rarity_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
+        std::fs::write(
+            &path,
+            r#"{"Character":"T","ServerName":"Dreva","Timestamp":"2026-01-01 00:00:00","Report":"Storage","ReportVersion":1,"Items":[
+                {"TypeID":9,"StorageVault":"V","StackSize":1,"Value":1,"Name":"EpicStack","Rarity":"Epic"},
+                {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"KeptStack","Rarity":"Legendary"}
+            ]}"#,
+        )
+        .expect("write report");
+        import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute("UPDATE character_snapshot_items SET rarity = NULL", [])
+                .expect("null snapshot rarity");
+            conn.execute(
+                "UPDATE game_state_storage SET rarity = NULL WHERE item_name = 'EpicStack'",
+                [],
+            )
+            .expect("null storage rarity");
+            conn.execute(
+                "UPDATE game_state_storage SET rarity = 'Uncommon' WHERE item_name = 'KeptStack'",
+                [],
+            )
+            .expect("seed kept storage rarity");
+        }
+        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        assert!(r.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT item_name, rarity FROM game_state_storage ORDER BY item_name")
+            .expect("stmt")
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("collect rows");
+        assert_eq!(
+            rows,
+            vec![
+                ("EpicStack".to_string(), Some("Epic".to_string())),
+                ("KeptStack".to_string(), Some("Uncommon".to_string())),
+            ],
+            "reimport refills NULL storage rarity but leaves known values alone"
         );
     }
 
