@@ -191,11 +191,9 @@
           Matches vault items against gift preferences (Love first, then Like) and assigns each
           stack to the highest-benefit NPC with weekly gifts remaining. Uncheck NPCs to exclude them.
         </p>
-        <!-- Planner-tab NPC filters: tier cutoff (affects the search keys) and
-          has-gifts (display-only, needs matches). The gear-quality floor select
-          was removed (TODO: "Gift-planner quality floor needs per-item rarity
-          in matcher output", gift-rank handoff #403, BLOCKED on backend shape)
-          — restore it here when matcher rows carry rarity. -->
+        <!-- Planner-tab NPC filters: tier cutoff (affects the search keys),
+          has-gifts (display-only, needs matches), and the gear-quality floor
+          sent to the matcher. -->
         <div v-if="giftableStatuses.length > 0" class="flex items-center gap-4 flex-wrap text-xs">
           <label class="flex items-center gap-1.5 text-text-secondary">
             Hide at/above
@@ -209,17 +207,27 @@
             </select>
           </label>
           <label
+            class="flex items-center gap-1.5 text-text-secondary"
+            title="Minimum rarity for matched vault gifts (Epic by default)">
+            Gear quality
+            <select
+              v-model="planner.rarityFloor.value"
+              class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary cursor-pointer">
+              <option value="Common">Common</option>
+              <option value="Uncommon">Uncommon</option>
+              <option value="Rare">Rare</option>
+              <option value="Exceptional">Exceptional</option>
+              <option value="Epic">Epic</option>
+              <option value="Legendary">Legendary</option>
+            </select>
+          </label>
+          <label
             class="flex items-center gap-1 text-text-secondary cursor-pointer"
             title="Hides NPCs with no matched vault gifts; applies once a search has run">
             <input type="checkbox" v-model="plannerHideZeroMatch" class="accent-accent-gold" />
             Only NPCs with vault matches
           </label>
         </div>
-        <p v-if="giftableStatuses.length > 0" class="text-xs text-text-dim">
-          Gear-quality filtering is unavailable: the planner matcher output carries no rarity —
-          vault rows have no rarity column and the CDN item record has none either (rarity is a
-          per-inventory-instance field). Wiring it needs a backend change.
-        </p>
         <div v-if="plannerCandidates.length > 0 && plannerVisibleStatuses.length === 0" class="text-xs text-text-dim">
           No listed NPC has matched vault gifts — uncheck “Only NPCs with vault matches” or run a new search.
         </div>
@@ -325,7 +333,7 @@ const giftGroupColumns: ColumnDef[] = [
 ]
 function giftGroupRows(g: VaultGiftGroup): Record<string, unknown>[] {
   return g.assignments.map((a) => ({
-    key: `${a.match.npc_key}|${a.match.item_name}`,
+    key: `${a.match.npc_key}|${a.match.item_name}|${a.match.rarity ?? 'Common'}`,
     item: a.match.item_name,
     stack: a.match.stack_size,
     for: a.match.npc_name,
@@ -335,6 +343,7 @@ function giftGroupRows(g: VaultGiftGroup): Record<string, unknown>[] {
 // True once a vault search has completed — distinguishes "not searched yet"
 // from "searched, no matches" for the empty state.
 const plannerLoaded = ref(false)
+let searchGeneration = 0
 // NPCs eligible for planning, independent of the planner's exclusion set so
 // an excluded NPC stays visible and can be re-included.
 const giftableStatuses = computed(() =>
@@ -342,10 +351,17 @@ const giftableStatuses = computed(() =>
 )
 
 async function searchVaultGifts() {
-  await planner.loadMatches()
-  plannerLoaded.value = true
+  const generation = ++searchGeneration
+  const won = await planner.loadMatches()
+  if (generation !== searchGeneration) return
+  plannerLoaded.value = won
 }
 
+// Gear quality changes go through the view's search flow so `plannerLoaded`
+// still marks a completed search (By Gift stock counts, empty state, zero-match filter).
+watch([() => planner.rarityFloor.value], () => {
+  void searchVaultGifts()
+})
 function togglePlannerNpc(npcKey: string) {
   planner.toggleExcluded(npcKey)
   plannerLoaded.value = false
@@ -568,17 +584,17 @@ function giftDesireRank(desire: string): number {
 // item name (the backend's `npc_favor_by_item_name` key); a "keyword:K" row
 // lands on the group of that NPC's winning preference containing K (highest
 // desire rank, then pref — the backend's `best` dedup order). The count is
-// distinct physical stock: rows for the same (vault, item) pair share one
-// stack_size (SQL GROUP BY), so the pair contributes once per group no matter
-// how many NPCs of that group want it. A stack wanted under two different
-// gifts still counts toward both groups — it is available for either.
+// distinct physical stock: SQL groups rows per (vault, item, type, rarity),
+// so each rarity stack contributes once per group no matter how many NPCs of
+// that group want it. A stack wanted under two different gifts still counts
+// toward both groups — it is available for either.
 // Empty until the planner runs (see `plannerLoaded`): unknown groups keep
 // alphabetical position.
 const giftStockCounts = computed<Map<string, number>>(() => {
   const out = new Map<string, number>()
-  // Physical stock already attributed: `${groupKey} ${vault_key} ${item}`.
-  // One backend row exists per (vault, item, NPC), so a stack wanted by N
-  // NPCs of the same group counts once, not N times.
+  // Physical stock already attributed: `${groupKey} ${vault_key} ${item} ${rarity}`.
+  // One backend row exists per (vault, item, NPC, rarity), so a stack wanted by N
+  // NPCs of the same group counts once per rarity, not N times.
   const seen = new Set<string>()
   if (!plannerLoaded.value) return out
   for (const m of planner.matches.value) {
@@ -602,7 +618,7 @@ const giftStockCounts = computed<Map<string, number>>(() => {
       groupKey = best?.key ?? null
     }
     if (!groupKey) continue
-    const pair = `${groupKey} ${m.vault_key} ${m.item_name.toLowerCase()}`
+    const pair = `${groupKey} ${m.vault_key} ${m.item_name.toLowerCase()} ${(m.rarity ?? 'Common').toLowerCase()}`
     if (seen.has(pair)) continue
     seen.add(pair)
     out.set(groupKey, (out.get(groupKey) ?? 0) + Math.max(0, m.stack_size))

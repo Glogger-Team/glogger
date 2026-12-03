@@ -17,6 +17,7 @@ export interface StatehelmGiftMatch {
   desire: string
   pref: number
   match_type: string
+  rarity: string | null
 }
 
 /** A match claimed by the greedy assignment for one NPC. */
@@ -109,6 +110,8 @@ export function useStatehelmPlanner() {
    *  the search keys but never renders as an unchecked box. */
   const planningHiddenNpcKeys = ref<Set<string>>(new Set())
   const matches = ref<StatehelmGiftMatch[]>([])
+  /** Minimum item rarity for vault matches; the backend applies a true floor. */
+  const rarityFloor = ref('Epic')
   const loading = ref(false)
   const error = ref('')
   const route = ref<PlannedRoute | null>(null)
@@ -190,26 +193,40 @@ export function useStatehelmPlanner() {
 
   const assignedNpcKeys = computed(() => [...new Set(assignments.value.map((a) => a.match.npc_key))])
 
-  async function loadMatches() {
+  // Generation guard (shape from useChatRequestGuard): a rapid floor change can
+  // start a second load before the first IPC resolves. Only the newest call
+  // may write matches, error, or the loading flag.
+  let loadGeneration = 0
+  async function loadMatches(): Promise<boolean> {
+    const generation = ++loadGeneration
     const character = settingsStore.settings.activeCharacterName
     const server = settingsStore.settings.activeServerName
     const keys = needingGifts.value.map((s) => s.npc.key)
     matches.value = []
     route.value = null
     routeError.value = ''
-    if (!character || !server || keys.length === 0) return
+    if (!character || !server || keys.length === 0) {
+      if (generation === loadGeneration) loading.value = false
+      return false
+    }
     loading.value = true
     error.value = ''
     try {
-      matches.value = await invoke<StatehelmGiftMatch[]>('plan_statehelm_gifts', {
+      const rows = await invoke<StatehelmGiftMatch[]>('plan_statehelm_gifts', {
         characterName: character,
         serverName: server,
         npcKeys: keys,
+        rarityFloor: rarityFloor.value,
       })
+      if (generation !== loadGeneration) return false
+      matches.value = rows
+      return true
     } catch (e) {
+      if (generation !== loadGeneration) return false
       error.value = String(e)
+      return false
     } finally {
-      loading.value = false
+      if (generation === loadGeneration) loading.value = false
     }
   }
 
@@ -271,6 +288,7 @@ export function useStatehelmPlanner() {
     loading,
     error,
     loadMatches,
+    rarityFloor,
     route,
     planning,
     routeError,

@@ -289,7 +289,8 @@ pub fn import_inventory_report_internal(
                      SET is_augmented = COALESCE(is_augmented, ?1),
                          dye_count = COALESCE(dye_count, ?2),
                          inscription = COALESCE(inscription, ?3),
-                         inscriber = COALESCE(inscriber, ?4)
+                         inscriber = COALESCE(inscriber, ?4),
+                         rarity = COALESCE(rarity, ?9)
                      WHERE id = (
                          SELECT id FROM character_snapshot_items
                          WHERE item_snapshot_id = ?5 AND type_id = ?6 AND storage_vault = ?7
@@ -320,9 +321,43 @@ pub fn import_inventory_report_internal(
                         item.type_id,
                         item.storage_vault,
                         offset,
+                        item.rarity.as_deref(),
                     ])
                     .map_err(|e| format!("Failed to backfill item {}: {e}", item.name))?;
             }
+            // A same-timestamp re-import can be the first file carrying
+            // rarity for legacy storage rows. Fill only NULL storage values,
+            // pairing by the same synthetic instance id the seed writer used.
+            conn.execute(
+                "WITH snap AS (
+                    SELECT storage_vault, type_id, item_name, rarity,
+                           ROW_NUMBER() OVER (PARTITION BY item_snapshot_id ORDER BY id) AS rn
+                      FROM character_snapshot_items
+                     WHERE item_snapshot_id = ?3 AND storage_vault != '' AND is_in_inventory = 0
+                 )
+                 UPDATE game_state_storage AS gss
+                    SET rarity = (
+                        SELECT snap.rarity FROM snap
+                         WHERE snap.rn = -gss.instance_id
+                           AND snap.storage_vault = gss.vault_key
+                           AND snap.type_id IS gss.item_type_id
+                           AND snap.item_name = gss.item_name
+                           AND snap.rarity IS NOT NULL
+                    )
+                  WHERE gss.character_name = ?1 AND gss.server_name = ?2
+                    AND gss.rarity IS NULL
+                    AND EXISTS (
+                        SELECT 1 FROM snap
+                         WHERE snap.rn = -gss.instance_id
+                           AND snap.storage_vault = gss.vault_key
+                           AND snap.type_id IS gss.item_type_id
+                           AND snap.item_name = gss.item_name
+                           AND snap.rarity IS NOT NULL
+                    )",
+                rusqlite::params![report.character, report.server_name, snapshot_id],
+            )
+            .map_err(|e| format!("Failed to backfill storage rarity: {e}"))?;
+
             return Ok(InventoryImportResult {
                 character_name: report.character.clone(),
                 server_name: report.server_name.clone(),
@@ -397,32 +432,34 @@ pub fn import_inventory_report_internal(
 
         let mut storage_query = conn
             .prepare(
-                "SELECT storage_vault, type_id, item_name, stack_size
+                "SELECT storage_vault, type_id, item_name, stack_size, rarity
              FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0",
+             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+             ORDER BY id",
             )
             .map_err(|e| format!("Failed to prepare storage query: {e}"))?;
 
         let mut storage_insert = conn.prepare(
-            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'snapshot')"
+            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, rarity, last_confirmed_at, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'snapshot')"
         ).map_err(|e| format!("Failed to prepare storage insert: {e}"))?;
 
-        let storage_rows: Vec<(String, i64, String, i64)> = storage_query
+        let storage_rows: Vec<(String, i64, String, i64, Option<String>)> = storage_query
             .query_map(rusqlite::params![snapshot_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(|e| format!("Failed to query storage items: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("Failed to read storage item rows: {e}"))?;
 
         let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        for (i, (vault_key, type_id, item_name, stack_size)) in storage_rows.iter().enumerate() {
+        for (i, (vault_key, type_id, item_name, stack_size, rarity)) in storage_rows.iter().enumerate() {
             let synthetic_id = -(i as i64 + 1);
             storage_insert
                 .execute(rusqlite::params![
@@ -433,6 +470,7 @@ pub fn import_inventory_report_internal(
                     item_name,
                     type_id,
                     stack_size,
+                    rarity.as_deref(),
                     now,
                 ])
                 .map_err(|e| format!("Failed to insert storage item: {e}"))?;
@@ -476,8 +514,8 @@ pub fn import_inventory_report_internal(
                 ))
             })
             .map_err(|e| format!("Failed to query inventory items: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("Failed to read inventory item rows: {e}"))?;
 
         // Use negative synthetic IDs offset from storage to avoid collisions
         let inv_offset = storage_rows.len() as i64;
@@ -878,6 +916,81 @@ mod tests {
     }
 
     #[test]
+    fn import_propagates_rarity_into_game_state_storage() {
+        let db = pool();
+
+        let result = import_inventory_report_internal(&db, FIXTURE).expect("import fixture");
+        assert!(!result.was_duplicate);
+
+        let conn = db.get().expect("read conn");
+        let snapshot_id: i64 = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("item snapshot row");
+
+        // The writer enumerates this exact filtered SELECT (ORDER BY id)
+        // globally: instance_id = -(i + 1). Mirror that global row number,
+        // and assert every storage row pairs, or the mismatch check is
+        // vacuous.
+        let (joined, storage_rows, mismatches): (i64, i64, i64) = conn
+            .query_row(
+                "WITH snap AS (
+                    SELECT storage_vault, type_id, item_name, rarity,
+                           ROW_NUMBER() OVER (ORDER BY id) AS rn
+                    FROM character_snapshot_items
+                    WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+                 ), paired AS (
+                    SELECT gss.rarity AS stored, snap.rarity AS snapshotted
+                    FROM game_state_storage AS gss
+                    JOIN snap ON snap.storage_vault = gss.vault_key
+                             AND snap.type_id = gss.item_type_id
+                             AND snap.item_name = gss.item_name
+                             AND snap.rn = -gss.instance_id
+                    WHERE gss.character_name = 'TestPlayer' AND gss.server_name = 'Dreva'
+                 )
+                 SELECT (SELECT COUNT(*) FROM paired),
+                        (SELECT COUNT(*) FROM game_state_storage
+                          WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'),
+                        (SELECT COUNT(*) FROM paired
+                          WHERE COALESCE(stored, '<null>') != COALESCE(snapshotted, '<null>'))",
+                [snapshot_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("rarity comparison");
+        assert_eq!(joined, storage_rows, "every storage row pairs with its snapshot row");
+        assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
+
+        let (rared, legendary): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*) FILTER (WHERE rarity IS NOT NULL),
+                        COUNT(*) FILTER (WHERE rarity = 'Legendary')
+                 FROM game_state_storage
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("rarity counts");
+        assert!(rared > 0, "fixture has rare storage items");
+        assert!(legendary > 0, "fixture has legendary storage items");
+
+        let spot: String = conn
+            .query_row(
+                "SELECT rarity FROM game_state_storage
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                   AND vault_key = 'Saddlebag' AND item_name = 'Acidic Hand Drum'
+                   AND item_type_id = 54002",
+                [],
+                |row| row.get(0),
+            )
+            .expect("fixture spot row");
+        assert_eq!(spot, "Uncommon", "fixture rarity survives into storage");
+    }
+
+    #[test]
     fn import_clears_legacy_log_inventory_rows() {
         // Legacy `source = 'log'` placeholders are Player.log-era rows with
         // no live writer; a fresh snapshot must not leave them beside their
@@ -1120,8 +1233,8 @@ mod tests {
                 .expect("stmt");
             stmt.query_map([], |row| row.get(0))
                 .expect("rows")
-                .filter_map(|r| r.ok())
-                .collect()
+                .collect::<Result<_, _>>()
+                .expect("collect rows")
         };
         assert_eq!(vals, vec![Some(true), Some(false)], "Nth entry fills Nth row");
     }
@@ -1169,10 +1282,113 @@ mod tests {
                 .expect("stmt");
             stmt.query_map([], |row| row.get(0))
                 .expect("rows")
-                .filter_map(|r| r.ok())
-                .collect()
+                .collect::<Result<_, _>>()
+                .expect("collect rows")
         };
         assert_eq!(vals, vec![None], "surviving twin must stay NULL, not mistagged");
+    }
+
+    #[test]
+    fn duplicate_import_backfill_fills_null_rarity_without_clobbering() {
+        let db = pool();
+        let dir = std::env::temp_dir().join(format!(
+            "inv_rarity_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
+        std::fs::write(
+            &path,
+            r#"{"Character":"T","ServerName":"Dreva","Timestamp":"2026-01-01 00:00:00","Report":"Storage","ReportVersion":1,"Items":[
+                {"TypeID":9,"StorageVault":"V","StackSize":1,"Value":1,"Name":"NullRarity","Rarity":"Rare"},
+                {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"KeptRarity","Rarity":"Epic"}
+            ]}"#,
+        )
+        .expect("write report");
+        import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute("UPDATE character_snapshot_items SET rarity = NULL", [])
+                .expect("null rarity");
+            conn.execute(
+                "UPDATE character_snapshot_items SET rarity = 'Uncommon' WHERE item_name = 'KeptRarity'",
+                [],
+            )
+            .expect("seed non-null rarity");
+        }
+        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        assert!(r.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT item_name, rarity FROM character_snapshot_items ORDER BY item_name")
+            .expect("stmt")
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("collect rows");
+        assert_eq!(
+            rows,
+            vec![
+                ("KeptRarity".to_string(), Some("Uncommon".to_string())),
+                ("NullRarity".to_string(), Some("Rare".to_string())),
+            ],
+            "duplicate import fills NULL rarity but never overwrites a known value"
+        );
+    }
+
+    #[test]
+    fn duplicate_import_refills_storage_rarity_by_instance() {
+        let db = pool();
+        let dir = std::env::temp_dir().join(format!(
+            "inv_storage_rarity_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
+        std::fs::write(
+            &path,
+            r#"{"Character":"T","ServerName":"Dreva","Timestamp":"2026-01-01 00:00:00","Report":"Storage","ReportVersion":1,"Items":[
+                {"TypeID":9,"StorageVault":"V","StackSize":1,"Value":1,"Name":"EpicStack","Rarity":"Epic"},
+                {"TypeID":10,"StorageVault":"V","StackSize":1,"Value":1,"Name":"KeptStack","Rarity":"Legendary"}
+            ]}"#,
+        )
+        .expect("write report");
+        import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute("UPDATE character_snapshot_items SET rarity = NULL", [])
+                .expect("null snapshot rarity");
+            conn.execute(
+                "UPDATE game_state_storage SET rarity = NULL WHERE item_name = 'EpicStack'",
+                [],
+            )
+            .expect("null storage rarity");
+            conn.execute(
+                "UPDATE game_state_storage SET rarity = 'Uncommon' WHERE item_name = 'KeptStack'",
+                [],
+            )
+            .expect("seed kept storage rarity");
+        }
+        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        assert!(r.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT item_name, rarity FROM game_state_storage ORDER BY item_name")
+            .expect("stmt")
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("collect rows");
+        assert_eq!(
+            rows,
+            vec![
+                ("EpicStack".to_string(), Some("Epic".to_string())),
+                ("KeptStack".to_string(), Some("Uncommon".to_string())),
+            ],
+            "reimport refills NULL storage rarity but leaves known values alone"
+        );
     }
 
     #[test]

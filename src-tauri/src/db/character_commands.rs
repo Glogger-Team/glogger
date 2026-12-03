@@ -1047,32 +1047,34 @@ fn seed_game_state_from_snapshot(
     if let Some(snapshot_id) = latest_snapshot_id {
         let mut storage_query = conn
             .prepare(
-                "SELECT storage_vault, type_id, item_name, stack_size
+                "SELECT storage_vault, type_id, item_name, stack_size, rarity
              FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0",
+             WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+             ORDER BY id",
             )
             .map_err(|e| format!("Failed to prepare storage query: {e}"))?;
 
         let mut storage_insert = conn.prepare(
-            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'snapshot')"
+            "INSERT INTO game_state_storage (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, rarity, last_confirmed_at, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'snapshot')"
         ).map_err(|e| format!("Failed to prepare storage insert: {e}"))?;
 
         // Snapshot items don't have real instance IDs, so generate synthetic ones per vault
-        let rows: Vec<(String, i64, String, i64)> = storage_query
+        let rows: Vec<(String, i64, String, i64, Option<String>)> = storage_query
             .query_map(rusqlite::params![snapshot_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(|e| format!("Failed to query storage items: {e}"))?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("Failed to read storage item rows: {e}"))?;
 
-        for (i, (vault_key, type_id, item_name, stack_size)) in rows.iter().enumerate() {
+        for (i, (vault_key, type_id, item_name, stack_size, rarity)) in rows.iter().enumerate() {
             // Use negative synthetic instance IDs to avoid collision with real ones
             let synthetic_id = -(i as i64 + 1);
             storage_insert
@@ -1084,6 +1086,7 @@ fn seed_game_state_from_snapshot(
                     item_name,
                     type_id,
                     stack_size,
+                    rarity.as_deref(),
                     ts,
                 ])
                 .map_err(|e| format!("Failed to insert storage item: {e}"))?;
@@ -1238,6 +1241,102 @@ mod tests {
             )
             .expect("total count");
         assert_eq!(stored, expected, "every fixture ability persisted");
+    }
+
+    #[test]
+    fn character_report_import_propagates_rarity_into_game_state_storage() {
+        let db = pool();
+
+        let game_data = empty_game_data();
+        let raw = std::fs::read_to_string(FIXTURE).expect("fixture raw");
+        let report: CharacterReport = serde_json::from_str(&raw).expect("parse fixture");
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO character_item_snapshots
+                    (character_name, server_name, snapshot_timestamp, raw_json)
+                 VALUES (?1, ?2, ?3, '{}')",
+                rusqlite::params![report.character, report.server_name, report.timestamp],
+            )
+            .expect("seed item snapshot");
+            let snapshot_id = conn.last_insert_rowid();
+            for (vault, name, type_id, rarity) in [
+                ("Vault", "Gift A", 1001, Some("Epic")),
+                ("Vault", "Gift B", 1002, Some("Legendary")),
+                ("Vault", "Plain", 1003, None),
+            ] {
+                conn.execute(
+                    "INSERT INTO character_snapshot_items
+                        (item_snapshot_id, type_id, storage_vault, is_in_inventory,
+                         stack_size, item_name, rarity)
+                     VALUES (?1, ?2, ?3, 0, 1, ?4, ?5)",
+                    rusqlite::params![snapshot_id, type_id, vault, name, rarity],
+                )
+                .expect("seed snapshot item");
+            }
+        }
+
+        import_character_report_internal(&db, FIXTURE, &game_data).expect("import fixture");
+
+        let conn = db.get().expect("read conn");
+        let snapshot_id: i64 = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots
+                 WHERE character_name = ?1 AND server_name = ?2",
+                rusqlite::params![report.character, report.server_name],
+                |row| row.get(0),
+            )
+            .expect("item snapshot row");
+        let (joined, storage_rows, mismatches): (i64, i64, i64) = conn
+            .query_row(
+                "WITH snap AS (
+                    SELECT storage_vault, type_id, item_name, rarity,
+                           ROW_NUMBER() OVER (ORDER BY id) AS rn
+                    FROM character_snapshot_items
+                    WHERE item_snapshot_id = ?1 AND storage_vault != '' AND is_in_inventory = 0
+                 ), paired AS (
+                    SELECT gss.rarity AS stored, snap.rarity AS snapshotted
+                    FROM game_state_storage AS gss
+                    JOIN snap ON snap.storage_vault = gss.vault_key
+                             AND snap.type_id = gss.item_type_id
+                             AND snap.item_name = gss.item_name
+                             AND snap.rn = -gss.instance_id
+                    WHERE gss.character_name = ?2 AND gss.server_name = ?3
+                 )
+                 SELECT (SELECT COUNT(*) FROM paired),
+                        (SELECT COUNT(*) FROM game_state_storage
+                          WHERE character_name = ?2 AND server_name = ?3),
+                        (SELECT COUNT(*) FROM paired
+                          WHERE COALESCE(stored, '<null>') != COALESCE(snapshotted, '<null>'))",
+                rusqlite::params![snapshot_id, report.character, report.server_name],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("rarity comparison");
+        assert_eq!(joined, storage_rows, "every storage row pairs with its snapshot row");
+        assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
+
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare(
+                "SELECT item_name, rarity FROM game_state_storage
+                 WHERE character_name = ?1 AND server_name = ?2 ORDER BY item_name",
+            )
+            .expect("storage query")
+            .query_map(
+                rusqlite::params![report.character, report.server_name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("storage rows")
+            .collect::<Result<_, _>>()
+            .expect("collect storage rows");
+        assert_eq!(
+            rows,
+            vec![
+                ("Gift A".to_string(), Some("Epic".to_string())),
+                ("Gift B".to_string(), Some("Legendary".to_string())),
+                ("Plain".to_string(), None),
+            ],
+            "character report seed writes snapshot rarity verbatim"
+        );
     }
 
     #[test]
