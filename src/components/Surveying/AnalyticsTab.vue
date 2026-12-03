@@ -103,7 +103,7 @@
 // The store's `analytics` cache is the single source of truth for the
 // center views; the calculator has its own cache via a separate
 // backend command (`survey_tracker_item_cost_analysis`).
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import PaneLayout from '../Shared/PaneLayout.vue'
 import AnalyticsNav, { type AnalyticsView } from './AnalyticsNav.vue'
 import AnalyticsOverviewView from './AnalyticsOverviewView.vue'
@@ -116,6 +116,13 @@ const store = useSurveyTrackerStore()
 
 const view = ref<AnalyticsView>({ kind: 'overview' })
 const calcRef = ref<InstanceType<typeof ItemCostCalculator> | null>(null)
+
+// The calculator reads a separate backend command but must follow the
+// analytics cache whenever a store action replaces it (including under
+// keep-alive, where its mount hook will not run again).
+watch([() => store.analytics], () => {
+  calcRef.value?.reload()
+})
 
 const hasData = computed(() => (store.analytics?.total_uses ?? 0) > 0)
 
@@ -144,8 +151,6 @@ function onSelectType(payload: { map: string; area: string | null }) {
 
 async function refresh() {
   await store.refreshAnalytics()
-  // Calculator pulls from a different backend command, so refresh both.
-  calcRef.value?.reload()
 }
 
 onMounted(async () => {
