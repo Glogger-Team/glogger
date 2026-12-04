@@ -29,6 +29,22 @@
       </div>
     </div>
 
+    <!-- Status filter -->
+    <div class="flex items-center gap-2 flex-wrap">
+      <button
+        v-for="option in statusOptions"
+        :key="option.value"
+        :class="[
+          'text-[0.65rem] px-2 py-0.5 rounded border cursor-pointer transition-colors',
+          statusFilter === option.value
+            ? 'bg-accent-gold/20 border-accent-gold/40 text-accent-gold'
+            : 'bg-transparent border-border-light text-text-muted hover:text-text-primary',
+        ]"
+        @click="statusFilter = option.value">
+        {{ option.label }} ({{ statusCounts[option.value] }})
+      </button>
+    </div>
+
     <!-- Skill filter -->
     <div v-if="availableSkills.length > 0" class="flex items-center gap-2 flex-wrap">
       <button
@@ -39,7 +55,7 @@
             : 'bg-transparent border-border-light text-text-muted hover:text-text-primary',
         ]"
         @click="selectedSkill = null">
-        All ({{ workOrders.length }})
+        All ({{ statusFilteredOrders.length }})
       </button>
       <button
         v-for="skill in availableSkills"
@@ -62,6 +78,7 @@
       </div>
 
       <EmptyState v-else-if="workOrders.length === 0" variant="panel" primary="No work orders found" secondary="Import a Character report first." />
+      <EmptyState v-else-if="filteredOrders.length === 0" variant="panel" primary="No work orders match these filters" secondary="Try another status or skill filter." />
 
       <div v-else class="flex flex-col gap-1.5">
         <!-- Select all for project creation -->
@@ -214,10 +231,36 @@ const selectedSkill = ref<string | null>(null);
 const selectedKeys = ref<string[]>([]);
 const creatingProject = ref(false);
 const groupBy = ref<"board" | "none">("board");
+const statusFilter = ref<"open" | "completed" | "all">("open");
+const statusOptions: { value: "open" | "completed" | "all"; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "completed", label: "Completed" },
+  { value: "all", label: "All" },
+];
+
+function isOpenOrder(wo: EnrichedWorkOrder): boolean {
+  return wo.is_in_inventory || !wo.is_completed;
+}
+
+const statusFilteredOrders = computed(() => {
+  if (statusFilter.value === "open") return workOrders.value.filter(isOpenOrder);
+  if (statusFilter.value === "completed") return workOrders.value.filter((wo) => !isOpenOrder(wo));
+  return workOrders.value;
+});
+const skillFilteredOrders = computed(() => {
+  if (!selectedSkill.value) return workOrders.value;
+  return workOrders.value.filter((wo) => workOrderSkillLabel(wo.craft_skill) === selectedSkill.value);
+});
+
+const statusCounts = computed(() => ({
+  open: skillFilteredOrders.value.filter(isOpenOrder).length,
+  completed: skillFilteredOrders.value.filter((wo) => !isOpenOrder(wo)).length,
+  all: skillFilteredOrders.value.length,
+}));
 
 const availableSkills = computed(() => {
   const counts = new Map<string, number>();
-  for (const wo of workOrders.value) {
+  for (const wo of statusFilteredOrders.value) {
     const skill = workOrderSkillLabel(wo.craft_skill);
     counts.set(skill, (counts.get(skill) ?? 0) + 1);
   }
@@ -227,8 +270,8 @@ const availableSkills = computed(() => {
 });
 
 const filteredOrders = computed(() => {
-  if (!selectedSkill.value) return workOrders.value;
-  return workOrders.value.filter((wo) => workOrderSkillLabel(wo.craft_skill) === selectedSkill.value);
+  if (!selectedSkill.value) return statusFilteredOrders.value;
+  return statusFilteredOrders.value.filter((wo) => workOrderSkillLabel(wo.craft_skill) === selectedSkill.value);
 });
 
 const groupedOrders = computed<{ label: string; orders: EnrichedWorkOrder[] }[]>(() => {
@@ -295,6 +338,7 @@ async function loadWorkOrders() {
     workOrders.value = rows;
     selectedKeys.value = [];
     selectedSkill.value = null;
+    statusFilter.value = "open";
   } catch (e) {
     error.value = String(e);
     console.error("[crafting] Failed to load work orders:", e);
@@ -346,6 +390,10 @@ watch(includeInventoryScrolls, () => {
   loadWorkOrders();
 });
 
+watch(statusFilter, () => {
+  selectedKeys.value = [];
+});
+
 // Character switch: clear synchronously under the new identity so the previous
 // character's rows never render, then reload. An in-flight load for the old
 // identity drops its result via the post-await check inside loadWorkOrders().
@@ -358,6 +406,7 @@ watch(
     workOrders.value = [];
     selectedKeys.value = [];
     selectedSkill.value = null;
+    statusFilter.value = "open";
     void loadWorkOrders();
   },
 );
