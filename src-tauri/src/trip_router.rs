@@ -580,7 +580,7 @@ fn station_from_description(desc: &str) -> Option<String> {
 }
 
 /// The Scripted `Deliver to <NPC>` objective names the turn-in board NPC.
-/// Mirrors `parseWorkOrderBoard` in `QuestsScreen.vue` — the two must agree
+/// Mirrors `parseWorkOrderBoard` in `src/utils/questDisplay.ts` — the two must agree
 /// on which objective carries the NPC.
 fn deliver_to_npc(raw: &serde_json::Value) -> Option<String> {
     const PREFIX: &str = "deliver to ";

@@ -126,7 +126,7 @@ import EmptyState from '../Shared/EmptyState.vue'
 import QuestListPanel from './QuestListPanel.vue'
 import QuestDetailPanel from './QuestDetailPanel.vue'
 import WorkOrdersTodoPanel from './WorkOrdersTodoPanel.vue'
-import { getQuestDisplayName, formatReuseTime } from '../../utils/questDisplay'
+import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'uncompleted' | 'repeatables' | 'completed'
 
@@ -157,26 +157,6 @@ function toQuestInfo(key: string): QuestInfo {
 
 function isRepeatable(q: QuestInfo): boolean {
   return !!(q.raw?.ReuseTime_Minutes || q.raw?.ReuseTime_Days)
-}
-
-// Every work order has a fixed turn-in board (1 of 9). The NPC comes from the
-// Scripted "Deliver to X" objective; the location is parsed from the flavor
-// Description ("…to X in/on/at <Location>."). Verified to cover all 1,299 WOs.
-function parseWorkOrderBoard(raw: QuestInfo['raw']): { npc: string | null; location: string | null } {
-  if (!raw) return { npc: null, location: null }
-  let npc: string | null = null
-  const scripted = raw.Objectives?.find(
-    o => o.Type === 'Scripted' && /deliver to/i.test(o.Description ?? ''),
-  )
-  if (scripted?.Description) npc = scripted.Description.replace(/^deliver to\s*/i, '').trim() || null
-
-  let location: string | null = null
-  const m = (raw.Description ?? '').match(/\bto (.+?) (?:in|on|at) (.+?)\.(?:\s|$)/)
-  if (m) {
-    npc = npc ?? m[1].trim()
-    location = m[2].replace(/^the /, '').trim()
-  }
-  return { npc, location }
 }
 
 // ── Quest keys grouped by the category stored in the character snapshot ────────

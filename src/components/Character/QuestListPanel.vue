@@ -13,6 +13,7 @@
         class="px-2 py-1.5 bg-surface-base border border-border-default rounded text-xs text-text-primary cursor-pointer">
         <option value="category">By Type</option>
         <option value="area">By Area</option>
+        <option value="board">By Board</option>
         <option value="npc">By NPC</option>
         <option value="level">By Level</option>
         <option value="keyword">By Keyword</option>
@@ -35,12 +36,12 @@
         <div
           v-if="group.label"
           class="sticky top-0 z-10 bg-surface-base px-2 py-1 text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-elevated cursor-pointer flex items-center gap-1"
-          @click="toggleGroup(group.label)">
-          <span class="text-[0.6rem]">{{ collapsedGroups.has(group.label) ? '\u25B6' : '\u25BC' }}</span>
+          @click="toggleGroup(collapseKey(group.label))">
+          <span class="text-[0.6rem]">{{ collapsedGroups.has(collapseKey(group.label)) ? '\u25B6' : '\u25BC' }}</span>
           {{ group.label }} ({{ group.quests.length }})
         </div>
 
-        <template v-if="!group.label || !collapsedGroups.has(group.label)">
+        <template v-if="!group.label || !collapsedGroups.has(collapseKey(group.label))">
           <div
             v-for="row in group.quests"
             :key="row.key"
@@ -84,7 +85,7 @@
 import { ref, computed } from 'vue'
 import type { QuestInfo } from '../../types/gameData'
 import type { GameStateSkill, GameStateFavor } from '../../types/gameState'
-import { getQuestDisplayName, getQuestLevel, getQuestArea, extractNpcDisplayFromFavorPath } from '../../utils/questDisplay'
+import { getQuestDisplayName, getQuestLevel, getQuestArea, extractNpcDisplayFromFavorPath, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 interface QuestRow {
   key: string
@@ -95,6 +96,7 @@ interface QuestRow {
   first_keyword: string | null
   category: string
   is_work_order: boolean
+  board_location: string | null
 }
 
 interface QuestGroup {
@@ -115,7 +117,7 @@ defineEmits<{
 }>()
 
 const filter = ref('')
-const groupBy = ref<'category' | 'area' | 'npc' | 'level' | 'keyword' | 'none'>('area')
+const groupBy = ref<'category' | 'area' | 'board' | 'npc' | 'level' | 'keyword' | 'none'>('area')
 const sortBy = ref<'name' | 'level'>('name')
 const collapsedGroups = ref(new Set<string>())
 
@@ -125,6 +127,8 @@ function toggleGroup(label: string) {
   else next.add(label)
   collapsedGroups.value = next
 }
+
+function collapseKey(label: string) { return `${groupBy.value}:${label}` }
 
 function categoryLabel(category: string): string {
   switch (category) {
@@ -164,6 +168,9 @@ const allRows = computed<QuestRow[]>(() => {
   return props.quests.map(quest => {
     const favorNpc = quest.raw?.FavorNpc
     const category = props.questCategories?.get(quest.internal_name) ?? 'active'
+    const isWorkOrder = category === 'work_order' || category === 'completed_work_order'
+      || !!quest.raw?.WorkOrderSkill
+      || (quest.raw?.Keywords ?? []).includes('WorkOrder')
     return {
       key: quest.internal_name,
       display_name: getQuestDisplayName(quest),
@@ -172,7 +179,8 @@ const allRows = computed<QuestRow[]>(() => {
       favor_npc_display: favorNpc ? extractNpcDisplayFromFavorPath(favorNpc) : null,
       first_keyword: quest.raw?.Keywords?.[0] ?? null,
       category,
-      is_work_order: category === 'work_order' || !!quest.raw?.WorkOrderSkill,
+      is_work_order: isWorkOrder,
+      board_location: isWorkOrder ? parseWorkOrderBoard(quest.raw).location : null,
     }
   })
 })
@@ -247,6 +255,9 @@ const groupedQuests = computed<QuestGroup[]>(() => {
     switch (groupBy.value) {
       case 'area':
         key = row.area ?? 'Unknown Area'
+        break
+      case 'board':
+        key = row.board_location ?? 'No Board'
         break
       case 'npc':
         key = row.favor_npc_display ?? 'No NPC'

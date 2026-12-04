@@ -12,6 +12,26 @@ export function getQuestArea(quest: QuestInfo): string | null {
   return quest.raw?.DisplayedLocation ?? null
 }
 
+// Every work order has a fixed turn-in board (1 of 9). The NPC comes from the
+// Scripted "Deliver to X" objective; the location is parsed from the flavor
+// Description ("…to X in/on/at <Location>."). Verified to cover all 1,299 WOs.
+export function parseWorkOrderBoard(raw: QuestInfo['raw']): { npc: string | null; location: string | null } {
+  if (!raw) return { npc: null, location: null }
+  let npc: string | null = null
+  const scripted = raw.Objectives?.find(
+    o => o.Type === 'Scripted' && /deliver to/i.test(o.Description ?? ''),
+  )
+  if (scripted?.Description) npc = scripted.Description.replace(/^deliver to\s*/i, '').trim() || null
+
+  let location: string | null = null
+  const m = (raw.Description ?? '').match(/\bto (.+?) (?:in|on|at) (.+?)\.(?:\s|$)/)
+  if (m) {
+    npc = npc ?? m[1].trim()
+    location = m[2].replace(/^the /, '').trim()
+  }
+  return { npc, location }
+}
+
 export function getObjectiveTypeDisplay(type: string): string {
   const typeMap: Record<string, string> = {
     Kill: 'Kill',
