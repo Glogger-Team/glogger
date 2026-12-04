@@ -156,7 +156,6 @@ const viewTabs: Partial<Record<AppView, SubTab[]>> = {
     { id: "projects", label: "Projects" },
     { id: "leveling", label: "Leveling" },
     { id: "history", label: "History" },
-    { id: "work-orders", label: "Work Orders" },
     { id: "cooks-helper", label: "Cook's Helper" },
     { id: "brewery", label: "Brewery" },
     { id: "skills", label: "Skills" },

@@ -13,7 +13,6 @@
         <div v-show="activeTab === 'projects'" class="h-full"><ProjectsTab v-if="visited.has('projects')" /></div>
         <div v-show="activeTab === 'leveling'" class="h-full"><LevelingTab v-if="visited.has('leveling')" :active="isActive && activeTab === 'leveling'" /></div>
         <div v-show="activeTab === 'history'" class="h-full"><HistoryTab v-if="visited.has('history')" :active="isActive && activeTab === 'history'" /></div>
-        <div v-show="activeTab === 'work-orders'" class="h-full"><WorkOrdersTab v-if="visited.has('work-orders')" /></div>
         <div v-show="activeTab === 'cooks-helper'" class="h-full"><CooksHelperTab v-if="visited.has('cooks-helper')" /></div>
         <div v-show="activeTab === 'brewery'" class="h-full"><BreweryTab v-if="visited.has('brewery')" /></div>
         <div v-show="activeTab === 'skills'" class="h-full"><SkillsTab v-if="visited.has('skills')" :active="isActive && activeTab === 'skills'" /></div>
@@ -31,7 +30,6 @@ import QuickCalcTab from "./QuickCalcTab.vue";
 import ProjectsTab from "./ProjectsTab.vue";
 import LevelingTab from "./LevelingTab.vue";
 import HistoryTab from "./HistoryTab.vue";
-import WorkOrdersTab from "./WorkOrdersTab.vue";
 import CooksHelperTab from "./CooksHelperTab.vue";
 import BreweryTab from "./BreweryTab.vue";
 import SkillsTab from "./SkillsTab.vue";

@@ -53,6 +53,8 @@
       <WorkOrdersTodoPanel
         v-if="activeTab === 'work_orders_todo'"
         :orders="workOrderTodos" />
+      <!-- Work Orders tab: full-width enriched panel with board grouping -->
+      <WorkOrdersPanel v-else-if="activeTab === 'work_orders'" />
       <!-- Repeatable-cooldown foundation (own layout: reuse durations, no timestamps) -->
       <div v-else-if="activeTab === 'repeatables'" class="flex gap-3 flex-1 min-h-0">
         <div class="w-80 shrink-0 flex flex-col min-h-0 gap-2">
@@ -126,6 +128,7 @@ import EmptyState from '../Shared/EmptyState.vue'
 import QuestListPanel from './QuestListPanel.vue'
 import QuestDetailPanel from './QuestDetailPanel.vue'
 import WorkOrdersTodoPanel from './WorkOrdersTodoPanel.vue'
+import WorkOrdersPanel from './WorkOrdersPanel.vue'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'uncompleted' | 'repeatables' | 'completed'
@@ -275,7 +278,6 @@ const tabs = computed(() => [
 const currentTabQuests = computed<QuestInfo[]>(() => {
   switch (activeTab.value) {
     case 'active': return activeQuestList.value
-    case 'work_orders': return workOrderList.value
     case 'completed': return completedQuestList.value
     case 'uncompleted': return uncompletedList.value
     case 'repeatables': return repeatableList.value
@@ -288,9 +290,6 @@ const currentTabCategories = computed(() => {
   switch (activeTab.value) {
     case 'active':
       for (const k of activeKeys.value) m.set(k, 'active')
-      break
-    case 'work_orders':
-      for (const r of workOrderRows.value) m.set(r.quest_key, r.category)
       break
     case 'completed':
       for (const k of completedKeys.value) m.set(k, 'completed')

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-4 h-[calc(100vh-200px)]">
+  <div class="flex flex-col gap-4 h-full">
     <!-- Header -->
     <div class="flex items-center justify-between">
       <h3 class="dialog-title m-0">Work Orders</h3>
@@ -10,6 +10,16 @@
             type="checkbox"
             class="accent-accent-gold" />
           Include inventory scrolls
+        </label>
+        <label class="flex items-center gap-2 text-text-dim text-xs">
+          Group:
+          <select
+            v-model="groupBy"
+            class="bg-surface-base border border-border-light rounded px-1.5 py-0.5 text-text-primary text-xs">
+            <option value="area">By Area</option>
+            <option value="board">By Board</option>
+            <option value="none">No Grouping</option>
+          </select>
         </label>
         <button
           class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2.5 py-1 hover:text-text-primary"
@@ -75,75 +85,89 @@
           </button>
         </div>
 
-        <!-- Work order rows -->
-        <div
-          v-for="wo in filteredOrders"
-          :key="wo.quest_key"
-          class="cv-row flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
-          :class="{
-            'border-l-2 border-l-green-500/50': wo.is_active,
-            'border-l-2 border-l-blue-500/50': wo.is_in_inventory && !wo.is_active,
-          }">
-          <!-- Checkbox -->
-          <input
-            v-model="selectedKeys"
-            type="checkbox"
-            :value="wo.quest_key"
-            class="accent-accent-gold shrink-0"
-            :disabled="!wo.recipe_id" />
-
-          <!-- Status badge -->
-          <span
-            v-if="wo.is_active"
-            class="text-green-400 text-[0.6rem] font-semibold shrink-0 w-14">
-            ACTIVE
-          </span>
-          <span
-            v-else-if="wo.is_in_inventory"
-            class="text-blue-400 text-[0.6rem] font-semibold shrink-0 w-14">
-            SCROLL
-          </span>
-          <span
-            v-else-if="wo.is_completed"
-            class="text-text-muted text-[0.6rem] shrink-0 w-14">
-            done
-          </span>
-          <span v-else class="w-14 shrink-0" />
-
-          <!-- Item & quantity -->
-          <div class="flex items-center gap-1.5 min-w-0 flex-1">
-            <ItemInline v-if="wo.item_name" :reference="wo.item_name" />
-            <span v-else class="text-text-dim">{{ wo.name }}</span>
-            <span class="text-text-primary font-mono shrink-0">×{{ wo.quantity }}</span>
+        <!-- Work order rows, grouped by area, board, or left flat -->
+        <template v-for="group in groupedOrders" :key="group.label || 'all'">
+          <div
+            v-if="group.label"
+            class="sticky top-0 z-10 bg-surface-base text-text-dim text-[0.65rem] font-semibold px-3 py-1 border-b border-border-light">
+            {{ group.label }} ({{ group.orders.length }})
           </div>
+          <div
+            v-for="wo in group.orders"
+            :key="wo.quest_key"
+            class="cv-row flex items-center gap-3 px-3 py-2 bg-surface-base border border-surface-elevated rounded text-xs group"
+            :class="{
+              'border-l-2 border-l-green-500/50': wo.is_active,
+              'border-l-2 border-l-blue-500/50': wo.is_in_inventory && !wo.is_active,
+            }">
+            <!-- Checkbox -->
+            <input
+              v-model="selectedKeys"
+              type="checkbox"
+              :value="wo.quest_key"
+              class="accent-accent-gold shrink-0"
+              :disabled="!wo.recipe_id" />
 
-          <!-- Craft skill -->
-          <SkillInline
-            v-if="wo.craft_skill"
-            :reference="wo.craft_skill"
-            :show-icon="true"
-            class="shrink-0 text-[0.65rem]" />
-
-          <!-- Rewards -->
-          <div class="flex items-center gap-2 shrink-0 ml-auto">
-            <span v-if="wo.industry_xp > 0" class="text-accent-gold text-[0.65rem]">
-              {{ wo.industry_xp.toLocaleString() }} XP
-            </span>
-            <span v-if="wo.gold_reward > 0" class="text-yellow-400 text-[0.65rem]">
-              {{ wo.gold_reward.toLocaleString() }}g
-            </span>
-          </div>
-
-          <!-- Recipe link -->
-          <div class="shrink-0 w-5">
+            <!-- Status badge -->
             <span
-              v-if="!wo.recipe_id"
-              class="text-text-muted/50 text-[0.6rem]"
-              title="No matching recipe found">
-              ?
+              v-if="wo.is_active"
+              class="text-green-400 text-[0.6rem] font-semibold shrink-0 w-14">
+              ACTIVE
             </span>
+            <span
+              v-else-if="wo.is_in_inventory"
+              class="text-blue-400 text-[0.6rem] font-semibold shrink-0 w-14">
+              SCROLL
+            </span>
+            <span
+              v-else-if="wo.is_completed"
+              class="text-text-muted text-[0.6rem] shrink-0 w-14">
+              done
+            </span>
+            <span v-else class="w-14 shrink-0" />
+
+            <!-- Item & quantity -->
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <ItemInline v-if="wo.item_name" :reference="wo.item_name" />
+              <span v-else class="text-text-dim">{{ wo.name }}</span>
+              <span class="text-text-primary font-mono shrink-0">×{{ wo.quantity }}</span>
+            </div>
+
+            <!-- Craft skill -->
+            <SkillInline
+              v-if="wo.craft_skill"
+              :reference="wo.craft_skill"
+              :show-icon="true"
+              class="shrink-0 text-[0.65rem]" />
+
+            <!-- Turn-in board -->
+            <div
+              class="w-24 shrink-0 truncate text-text-dim text-[0.65rem]"
+              :title="[wo.board_location, wo.board_npc].filter(Boolean).join(' — ') || undefined">
+              {{ wo.board_location }}
+            </div>
+
+            <!-- Rewards -->
+            <div class="flex items-center gap-2 shrink-0 ml-auto">
+              <span v-if="wo.industry_xp > 0" class="text-accent-gold text-[0.65rem]">
+                {{ wo.industry_xp.toLocaleString() }} XP
+              </span>
+              <span v-if="wo.gold_reward > 0" class="text-yellow-400 text-[0.65rem]">
+                {{ wo.gold_reward.toLocaleString() }}g
+              </span>
+            </div>
+
+            <!-- Recipe link -->
+            <div class="shrink-0 w-5">
+              <span
+                v-if="!wo.recipe_id"
+                class="text-text-muted/50 text-[0.6rem]"
+                title="No matching recipe found">
+                ?
+              </span>
+            </div>
           </div>
-        </div>
+        </template>
 
         <!-- Industry totals -->
         <div v-if="filteredOrders.length > 0" class="flex items-center gap-4 mt-2 px-3 py-2 bg-surface-elevated rounded text-xs border border-border-light">
@@ -184,6 +208,7 @@ const includeInventoryScrolls = ref(false);
 const selectedSkill = ref<string | null>(null);
 const selectedKeys = ref<string[]>([]);
 const creatingProject = ref(false);
+const groupBy = ref<"area" | "board" | "none">("area");
 
 const availableSkills = computed(() => {
   const counts = new Map<string, number>();
@@ -199,6 +224,30 @@ const availableSkills = computed(() => {
 const filteredOrders = computed(() => {
   if (!selectedSkill.value) return workOrders.value;
   return workOrders.value.filter((wo) => (wo.craft_skill ?? "Unknown") === selectedSkill.value);
+});
+
+const groupedOrders = computed<{ label: string; orders: EnrichedWorkOrder[] }[]>(() => {
+  const rows = filteredOrders.value;
+  if (groupBy.value === "none") return [{ label: "", orders: rows }];
+
+  const groupMap = new Map<string, EnrichedWorkOrder[]>();
+  for (const wo of rows) {
+    const key = groupBy.value === "area"
+      ? (wo.area ?? "Unknown Area")
+      : (wo.board_location ?? "No Board");
+    if (!groupMap.has(key)) groupMap.set(key, []);
+    groupMap.get(key)!.push(wo);
+  }
+
+  // Catch-all buckets ("Unknown Area", "No Board", …) always sort to the bottom.
+  return [...groupMap.entries()]
+    .sort(([a], [b]) => {
+      const aCatch = a.startsWith("Unknown") || a.startsWith("No ") || a === "Other";
+      const bCatch = b.startsWith("Unknown") || b.startsWith("No ") || b === "Other";
+      if (aCatch !== bCatch) return aCatch ? 1 : -1;
+      return a.localeCompare(b);
+    })
+    .map(([label, orders]) => ({ label, orders }));
 });
 
 const selectedCount = computed(() => selectedKeys.value.length);
