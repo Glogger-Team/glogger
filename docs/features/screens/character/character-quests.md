@@ -104,6 +104,7 @@ Grouping options (default By Area):
 
 - **By Type** — snapshot/derived category in `CATEGORY_ORDER`: Active, Work Order, Done (`completed_work_order`), Completed, Available, Repeatable.
 - **By Area** — groups by `DisplayedLocation`.
+- **By Board** — for work orders, groups by the turn-in location parsed from the quest description; non-work-order quests fall into `No Board` (sorted last).
 - **By NPC** — groups by the quest's `FavorNpc`.
 - **By Level** — 10-level buckets (1-10, 11-20, ..., 71-80, 80+).
 - **By Keyword** — groups by first keyword.
