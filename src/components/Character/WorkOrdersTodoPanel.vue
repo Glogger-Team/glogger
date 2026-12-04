@@ -129,8 +129,13 @@
         </span>
 
         <!-- Craft skill -->
+        <span
+          v-if="workOrderSkillLabel(wo.craft_skill) === 'Gathering'"
+          class="shrink-0 text-[0.65rem] text-text-secondary truncate max-w-28">
+          Gathering
+        </span>
         <SkillInline
-          v-if="richItems && wo.craft_skill"
+          v-else-if="richItems && wo.craft_skill"
           :reference="wo.craft_skill"
           :show-icon="true"
           class="shrink-0 text-[0.65rem] w-28"
@@ -174,6 +179,7 @@ import { useCraftingStore } from '../../stores/craftingStore'
 import type { WorkOrderTodo } from '../../types/crafting'
 import ItemInline from '../Shared/Item/ItemInline.vue'
 import SkillInline from '../Shared/Skill/SkillInline.vue'
+import { workOrderSkillLabel } from '../../utils/questDisplay'
 
 const props = defineProps<{ orders: WorkOrderTodo[] }>()
 
@@ -199,7 +205,7 @@ function pillClass(active: boolean) {
 const availableSkills = computed(() => {
   const counts = new Map<string, number>()
   for (const wo of props.orders) {
-    const s = wo.craft_skill ?? 'Unknown'
+    const s = workOrderSkillLabel(wo.craft_skill)
     counts.set(s, (counts.get(s) ?? 0) + 1)
   }
   return [...counts.entries()]
@@ -220,7 +226,7 @@ const availableBoards = computed(() => {
 
 const filteredOrders = computed(() => {
   let rows = props.orders
-  if (selectedSkill.value) rows = rows.filter(wo => (wo.craft_skill ?? 'Unknown') === selectedSkill.value)
+  if (selectedSkill.value) rows = rows.filter(wo => workOrderSkillLabel(wo.craft_skill) === selectedSkill.value)
   if (selectedBoard.value) rows = rows.filter(wo => wo.board_location === selectedBoard.value)
   const f = filterText.value.trim().toLowerCase()
   if (f) {
