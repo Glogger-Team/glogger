@@ -16,7 +16,6 @@
           <select
             v-model="groupBy"
             class="bg-surface-base border border-border-light rounded px-1.5 py-0.5 text-text-primary text-xs">
-            <option value="area">By Area</option>
             <option value="board">By Board</option>
             <option value="none">No Grouping</option>
           </select>
@@ -85,7 +84,7 @@
           </button>
         </div>
 
-        <!-- Work order rows, grouped by area, board, or left flat -->
+        <!-- Work order rows, grouped by board, or left flat -->
         <template v-for="group in groupedOrders" :key="group.label || 'all'">
           <div
             v-if="group.label"
@@ -208,7 +207,7 @@ const includeInventoryScrolls = ref(false);
 const selectedSkill = ref<string | null>(null);
 const selectedKeys = ref<string[]>([]);
 const creatingProject = ref(false);
-const groupBy = ref<"area" | "board" | "none">("area");
+const groupBy = ref<"board" | "none">("board");
 
 const availableSkills = computed(() => {
   const counts = new Map<string, number>();
@@ -232,14 +231,12 @@ const groupedOrders = computed<{ label: string; orders: EnrichedWorkOrder[] }[]>
 
   const groupMap = new Map<string, EnrichedWorkOrder[]>();
   for (const wo of rows) {
-    const key = groupBy.value === "area"
-      ? (wo.area ?? "Unknown Area")
-      : (wo.board_location ?? "No Board");
+    const key = wo.board_location ?? "No Board";
     if (!groupMap.has(key)) groupMap.set(key, []);
     groupMap.get(key)!.push(wo);
   }
 
-  // Catch-all buckets ("Unknown Area", "No Board", …) always sort to the bottom.
+  // Catch-all bucket ("No Board") always sorts to the bottom.
   return [...groupMap.entries()]
     .sort(([a], [b]) => {
       const aCatch = a.startsWith("Unknown") || a.startsWith("No ") || a === "Other";

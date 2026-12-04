@@ -30,7 +30,7 @@ import type {
   WorkOrderTodo,
   LevelingPlanLevel,
 } from "../types/crafting";
-import { parseWorkOrderBoard, getQuestArea } from "../utils/questDisplay";
+import { parseWorkOrderBoard } from "../utils/questDisplay";
 import type { RecipeInfo } from "../types/gameData/recipes";
 import type { ItemInfo } from "../types/gameData/items";
 import type { PlayerEvent } from "../types/playerEvents";
@@ -1586,7 +1586,6 @@ export const useCraftingStore = defineStore("crafting", () => {
         is_in_inventory: inventoryQuestKeys.has(questKey),
         board_location: board.location,
         board_npc: board.npc,
-        area: getQuestArea(quest),
         recipe_id: recipeId,
         recipe_name: recipeName,
       });
