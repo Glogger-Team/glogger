@@ -30,10 +30,9 @@ Character state comes from the selected snapshot; quest details come from the CD
 └──────────────────────────────────┴──────────────────────────────┘
 ```
 
-- Header shows the active character and server, plus a tab bar with per-tab counts.
+- Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders and Uncompleted WOs each render a dedicated full-width panel.
 - Empty state when no snapshot is selected: import a character report to see quests.
 - Loading state while the CDN quest list is still empty for a selected snapshot.
-- Four tabs share a two-panel layout (quest list + detail). The Uncompleted WOs tab replaces it with its own backlog layout.
 - Hint banner on the Completed and Uncompleted tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
 
 ## Data Sources
@@ -71,14 +70,14 @@ A repeatable work order can appear in both the active and completed export array
 | Tab | Key | Contents |
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
-| Work Orders | `work_orders` | Snapshot work-order rows (`work_order` + `completed_work_order`, deduped); per-row badge keeps its own category (`Work Order` vs `Done`) |
+| Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board-area grouping, and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
 | Completed | `completed` | Snapshot rows with category `completed`, resolved to CDN details |
 
 Per-tab category map (`currentTabQuests` / `currentTabCategories`):
 
-- Active maps each key to `active`; Work Orders maps each key to its snapshot category; Completed maps each key to `completed`.
+- Active maps each key to `active`; Completed maps each key to `completed`.
 - Uncompleted maps each quest to `repeatable` when `isRepeatable` is true, else `available`.
 - Switching tabs clears the selected quest when the selection is absent from the new tab.
 
@@ -94,7 +93,7 @@ Any quest with a `ReuseTime_Minutes` or `ReuseTime_Days` CDN field counts as rep
 
 ### QuestsScreen (`src/components/Character/QuestsScreen.vue`)
 
-Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the five tab lists above, and renders either the `WorkOrdersTodoPanel` (Uncompleted WOs tab) or the quest list + detail panels (all other tabs).
+Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the tab lists above, and renders `WorkOrdersPanel` (Work Orders), `WorkOrdersTodoPanel` (Uncompleted WOs), or the quest list + detail panels (other tabs).
 
 ### QuestListPanel (`src/components/Character/QuestListPanel.vue`)
 
@@ -116,6 +115,10 @@ Sorting options (default Name):
 - **Level** (ascending, nulls last).
 
 Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
+
+### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
+
+Full-width panel for the Work Orders tab, moved here from Crafting. Loads active and completed snapshot orders plus optional inventory scrolls via `craftingStore.getWorkOrders`, enriched with item, recipe, rewards, board location/NPC, and area. Skill pills, inventory-scroll toggle, ACTIVE/SCROLL/done badges, multi-select with Create Project, and Industry XP/gold totals are preserved. Grouping options: By Area (default), By Board (no-board rows last), and No Grouping; sticky headers show per-group counts. Crafting → Work Orders was removed.
 
 ### WorkOrdersTodoPanel (`src/components/Character/WorkOrdersTodoPanel.vue`)
 

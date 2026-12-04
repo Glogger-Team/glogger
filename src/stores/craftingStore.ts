@@ -30,6 +30,7 @@ import type {
   WorkOrderTodo,
   LevelingPlanLevel,
 } from "../types/crafting";
+import { parseWorkOrderBoard, getQuestArea } from "../utils/questDisplay";
 import type { RecipeInfo } from "../types/gameData/recipes";
 import type { ItemInfo } from "../types/gameData/items";
 import type { PlayerEvent } from "../types/playerEvents";
@@ -1493,8 +1494,12 @@ export const useCraftingStore = defineStore("crafting", () => {
     const activeSet = new Set(snapshot.active);
     const completedSet = new Set(snapshot.completed);
 
-    // Collect all quest keys to enrich
-    const questKeys = [...snapshot.active];
+    // Collect all quest keys to enrich: active wins over completed when a
+    // repeatable order appears in both export arrays.
+    const questKeys = [...activeSet];
+    for (const key of completedSet) {
+      if (!activeSet.has(key)) questKeys.push(key);
+    }
 
     // If including inventory scrolls, look up work order items from inventory/storage
     const inventoryQuestKeys = new Set<string>();
@@ -1505,8 +1510,8 @@ export const useCraftingStore = defineStore("crafting", () => {
           // bestow_quest is the quest InternalName (e.g. "Toolcrafting_GrandShapingHammers")
           const questInternalName = item.bestow_quest;
           if (!activeSet.has(questInternalName)) {
-            questKeys.push(questInternalName);
             inventoryQuestKeys.add(questInternalName);
+            if (!completedSet.has(questInternalName)) questKeys.push(questInternalName);
           }
         }
       }
@@ -1518,6 +1523,7 @@ export const useCraftingStore = defineStore("crafting", () => {
       const quest = await gameData.resolveQuest(questKey);
       if (!quest) continue;
       const raw = quest.raw;
+      const board = parseWorkOrderBoard(raw);
 
       // Only process actual work orders
       if (!raw.Keywords?.includes("WorkOrder")) continue;
@@ -1576,16 +1582,21 @@ export const useCraftingStore = defineStore("crafting", () => {
         gold_reward: goldReward,
         industry_level_req: industryLevelReq,
         is_active: activeSet.has(questKey),
-        is_completed: completedSet.has(questKey),
+        is_completed: completedSet.has(questKey) && !activeSet.has(questKey),
         is_in_inventory: inventoryQuestKeys.has(questKey),
+        board_location: board.location,
+        board_npc: board.npc,
+        area: getQuestArea(quest),
         recipe_id: recipeId,
         recipe_name: recipeName,
       });
     }
 
-    // Sort: active first, then by craft skill, then by name
+    // Sort: active first, then inventory scrolls, then completed, then craft skill, then name.
     results.sort((a, b) => {
-      if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+      const aRank = a.is_active ? 0 : a.is_in_inventory ? 1 : a.is_completed ? 2 : 3;
+      const bRank = b.is_active ? 0 : b.is_in_inventory ? 1 : b.is_completed ? 2 : 3;
+      if (aRank !== bRank) return aRank - bRank;
       const skillCmp = (a.craft_skill ?? "").localeCompare(b.craft_skill ?? "");
       if (skillCmp !== 0) return skillCmp;
       return a.name.localeCompare(b.name);
