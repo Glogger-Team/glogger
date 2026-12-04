@@ -130,11 +130,17 @@
 
         <!-- Craft skill -->
         <SkillInline
-          v-if="wo.craft_skill"
+          v-if="richItems && wo.craft_skill"
           :reference="wo.craft_skill"
           :show-icon="true"
           class="shrink-0 text-[0.65rem] w-28"
           @click.stop />
+        <span
+          v-else-if="wo.craft_skill"
+          class="shrink-0 text-[0.65rem] text-text-secondary truncate max-w-28"
+          :title="wo.craft_skill">
+          {{ wo.craft_skill }}
+        </span>
 
         <!-- Rewards -->
         <div class="flex items-center gap-2 shrink-0 ml-auto w-28 justify-end">
