@@ -70,7 +70,7 @@ A repeatable work order can appear in both the active and completed export array
 | Tab | Key | Contents |
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
-| Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board-area grouping, and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
+| Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
 | Completed | `completed` | Snapshot rows with category `completed`, resolved to CDN details |
@@ -118,7 +118,7 @@ Text filter matches quest name, area, favor NPC, first keyword, internal name, o
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 
-Full-width panel for the Work Orders tab, moved here from Crafting. Loads active and completed snapshot orders plus optional inventory scrolls via `craftingStore.getWorkOrders`, enriched with item, recipe, rewards, board location/NPC, and area. Skill pills, inventory-scroll toggle, ACTIVE/SCROLL/done badges, multi-select with Create Project, and Industry XP/gold totals are preserved. Grouping options: By Area (default), By Board (no-board rows last), and No Grouping; sticky headers show per-group counts. Crafting → Work Orders was removed.
+Full-width panel for the Work Orders tab, moved here from Crafting. Loads active and completed snapshot orders plus optional inventory scrolls via `craftingStore.getWorkOrders`, enriched with item, recipe, rewards, board location/NPC. Skill pills, inventory-scroll toggle, ACTIVE/SCROLL/done badges, multi-select with Create Project, and Industry XP/gold totals are preserved. Grouping options: By Board (default) and No Grouping; sticky headers show per-group counts. Crafting → Work Orders was removed.
 
 ### WorkOrdersTodoPanel (`src/components/Character/WorkOrdersTodoPanel.vue`)
 

@@ -362,8 +362,6 @@ export interface EnrichedWorkOrder {
   board_location: string | null
   /** Turn-in board NPC (parsed from quest scripted objective) */
   board_npc: string | null
-  /** Display area from quest data */
-  area: string | null
   /** Recipe that produces the required item (if found) */
   recipe_id: number | null
   recipe_name: string | null
