@@ -118,7 +118,7 @@ Text filter matches quest name, area, favor NPC, first keyword, internal name, o
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 
-Full-width panel for the Work Orders tab, moved here from Crafting. Loads active and completed snapshot orders plus optional inventory scrolls via `craftingStore.getWorkOrders`, enriched with item, recipe, rewards, board location/NPC. Skill pills, inventory-scroll toggle, ACTIVE/SCROLL/done badges, multi-select with Create Project, and Industry XP/gold totals are preserved. Grouping options: By Board (default) and No Grouping; sticky headers show per-group counts. Crafting → Work Orders was removed.
+Full-width panel for the Work Orders tab, moved here from Crafting. Loads active and completed snapshot orders plus optional inventory scrolls via `craftingStore.getWorkOrders`, enriched with item, recipe, rewards, board location/NPC. Skill pills, inventory-scroll toggle, ACTIVE/SCROLL/done badges, multi-select with Create Project, and Industry XP/gold totals are preserved. The `Unknown` work-order skill is displayed as `Gathering` in the skill pills and order rows. Grouping options: By Board (default) and No Grouping; sticky headers show per-group counts. Crafting → Work Orders was removed.
 
 ### WorkOrdersTodoPanel (`src/components/Character/WorkOrdersTodoPanel.vue`)
 

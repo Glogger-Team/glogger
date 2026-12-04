@@ -123,3 +123,9 @@ export function extractNpcDisplayFromFavorPath(favorNpc: string): string {
   const key = extractNpcKeyFromFavorPath(favorNpc)
   return key.replace(/^NPC_/, '').replace(/_/g, ' ')
 }
+
+/** Work orders with an unknown skill are all fetch/gather tasks, not crafts. */
+export function workOrderSkillLabel(craftSkill: string | null | undefined): string {
+  if (!craftSkill || craftSkill === 'Unknown') return 'Gathering'
+  return craftSkill
+}

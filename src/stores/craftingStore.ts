@@ -30,7 +30,7 @@ import type {
   WorkOrderTodo,
   LevelingPlanLevel,
 } from "../types/crafting";
-import { parseWorkOrderBoard } from "../utils/questDisplay";
+import { parseWorkOrderBoard, workOrderSkillLabel } from "../utils/questDisplay";
 import type { RecipeInfo } from "../types/gameData/recipes";
 import type { ItemInfo } from "../types/gameData/items";
 import type { PlayerEvent } from "../types/playerEvents";
@@ -1596,7 +1596,7 @@ export const useCraftingStore = defineStore("crafting", () => {
       const aRank = a.is_active ? 0 : a.is_in_inventory ? 1 : a.is_completed ? 2 : 3;
       const bRank = b.is_active ? 0 : b.is_in_inventory ? 1 : b.is_completed ? 2 : 3;
       if (aRank !== bRank) return aRank - bRank;
-      const skillCmp = (a.craft_skill ?? "").localeCompare(b.craft_skill ?? "");
+      const skillCmp = workOrderSkillLabel(a.craft_skill).localeCompare(workOrderSkillLabel(b.craft_skill));
       if (skillCmp !== 0) return skillCmp;
       return a.name.localeCompare(b.name);
     });

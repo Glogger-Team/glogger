@@ -133,8 +133,13 @@
             </div>
 
             <!-- Craft skill -->
+            <span
+              v-if="workOrderSkillLabel(wo.craft_skill) === 'Gathering'"
+              class="shrink-0 text-[0.65rem] text-text-secondary">
+              Gathering
+            </span>
             <SkillInline
-              v-if="wo.craft_skill"
+              v-else-if="wo.craft_skill"
               :reference="wo.craft_skill"
               :show-icon="true"
               class="shrink-0 text-[0.65rem]" />
@@ -196,6 +201,7 @@ import EmptyState from "../Shared/EmptyState.vue";
 import SkeletonLoader from "../Shared/SkeletonLoader.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
+import { workOrderSkillLabel } from "../../utils/questDisplay";
 
 const settingsStore = useSettingsStore();
 const craftingStore = useCraftingStore();
@@ -212,7 +218,7 @@ const groupBy = ref<"board" | "none">("board");
 const availableSkills = computed(() => {
   const counts = new Map<string, number>();
   for (const wo of workOrders.value) {
-    const skill = wo.craft_skill ?? "Unknown";
+    const skill = workOrderSkillLabel(wo.craft_skill);
     counts.set(skill, (counts.get(skill) ?? 0) + 1);
   }
   return [...counts.entries()]
@@ -222,7 +228,7 @@ const availableSkills = computed(() => {
 
 const filteredOrders = computed(() => {
   if (!selectedSkill.value) return workOrders.value;
-  return workOrders.value.filter((wo) => (wo.craft_skill ?? "Unknown") === selectedSkill.value);
+  return workOrders.value.filter((wo) => workOrderSkillLabel(wo.craft_skill) === selectedSkill.value);
 });
 
 const groupedOrders = computed<{ label: string; orders: EnrichedWorkOrder[] }[]>(() => {
