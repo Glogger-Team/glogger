@@ -1,12 +1,13 @@
 # Pre-commit config: local hooks only, zero upstream repos.
 #
-# Every entry is `repo: local` calling a mise slice task, so there is
-# nothing to pin and nothing that can drift from CI — the check list and
-# every tool version live in exactly one place (`mise.toml`), which
-# `.github/workflows/lint.yml` invokes too. Whole-suite reruns
-# (`pass_filenames: false`): the commands are repo-wide scopes
-# (scripts/, .github/), and a second per-file scope definition would be
-# new drift surface.
+# Hook entrypoints call mise slices, so there is no hook-level tool
+# version to pin — versions and task membership live in `mise.toml`,
+# which `.github/workflows/lint.yml` also invokes. CI repeats some
+# commands with explicit `--base` (the sanctioned invocation
+# difference); `commit-prefix` calls its script directly because
+# commit-msg hooks receive the message filename as an argument.
+# Whole-suite reruns (`pass_filenames: false`): the mise slices are
+# repo-wide, and a second per-file scope definition would be drift.
 
 fail_fast: true
 

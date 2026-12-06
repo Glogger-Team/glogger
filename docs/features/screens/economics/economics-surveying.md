@@ -4,8 +4,8 @@ Survey tracker built on the provenance pipeline. Three sub-tabs (Session, Sessio
 
 For the full design rationale and history of the rewrite, see:
 
-- [item-provenance-overhaul.md](../../../archive/plans/item-provenance-overhaul.md) — parent plan (completed)
-- [survey-tracker-rewrite.md](../../../archive/plans/survey-tracker-rewrite.md) — Phase 5 plan (completed)
+- [item-provenance-overhaul.md](../../../archive/plans/item-provenance-overhaul.md) — parent plan (completed; historical file/command references)
+- [survey-tracker-rewrite.md](../../../archive/plans/survey-tracker-rewrite.md) — Phase 5 plan (completed; historical file/command references)
 - [survey-mechanics.md](../../../architecture/survey-mechanics.md) — Basic / Motherlode / Multihit behavior
 
 ## Architecture
@@ -19,7 +19,6 @@ For the full design rationale and history of the rewrite, see:
 - `multihit_state.rs` — DB-backed open multihit nodes (survives restart)
 - `commands.rs` — all `survey_tracker_*` Tauri commands (status, start/end, detail, historical, analytics, notes, delete)
 - `types.rs` — `SurveySession`, `SurveyUse`, `SurveyUseKind`, `SurveyUseStatus`
-- `replay_tests.rs` — integration tests against paired log datasets
 
 **Frontend:**
 
@@ -155,11 +154,11 @@ Follows the app-wide conventions in [time.md](../../../architecture/time.md). Al
 
 ### Session bounds are computed from events, not wall-clock
 
-`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end, auto-end on crafting-count match, or the dual-log replay equivalent), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
+`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
 
 This matters for two cases:
 
 - **Live**: bounds are slightly tighter — they reflect when real activity started/stopped rather than when the user clicked the button.
-- **Replay / old-log reparse**: `Utc::now()` is meaningless, so the recompute is what produces correct historical bounds. The replay path additionally sets a `base_date` override on `GameStateManager` and `SurveySessionAggregator` so `HH:MM:SS` Player.log times get stamped with the replayed date during event ingestion. The auto-end path now passes the current event's timestamp (derived from the log via `to_utc`) as the fallback instead of wall-clock `Utc::now()`, preventing multi-day gaps when replaying old logs.
+- **Replay / old-log reparse**: `Utc::now()` is meaningless, so recompute bounds from event timestamps (`survey_uses.used_at` / `item_transactions.timestamp`), with wall-clock only as fallback. The dual-log replay was retired — only the chat path is replayed (`src-tauri/src/replay.rs`) — and neither `GameStateManager` nor `SurveySessionAggregator` exposes a `base_date` override.
 
 Users can manually override start/end times via inline editing in `TimeBreakdownPanel.vue` (pencil icon). Overrides are stored in `user_started_at`/`user_ended_at` and take precedence over the auto-derived times in all duration calculations (both frontend display and `historical_session_rows` `duration_seconds`).

@@ -36,7 +36,7 @@ Core structure, patterns, and standards used across the app.
 - [toast-system.md](architecture/toast-system.md) — Toast notification system: store, composable, container component, types, and usage guidelines.
 - [time.md](architecture/time.md) — Time & timestamp standards: UTC storage, timezone offset detection, display modes, formatting API, and rules.
 - [time-handling-audit.md](architecture/time-handling-audit.md) — Time handling audit: codebase-wide consistency check against time standards, findings and recommendations.
-- [pipeline-structure.md](architecture/pipeline-structure.md) — Data pipeline architecture: CDN ingestion, player data flow, 4-bucket game state scoping, coordinator design.
+- [pipeline-structure.md](architecture/pipeline-structure.md) — Historical pipeline note (2026-11): CDN ingestion and the retired dual-log pipeline; not the current chat-authoritative design.
 - [capture-analysis-results.md](architecture/capture-analysis-results.md) — Devtools capture analysis: observed log events, parseable data formats, and feature opportunities identified from live gameplay captures.
 - [widget-sizing-audit.md](architecture/widget-sizing-audit.md) — Dashboard widget sizing audit: per-widget height inventory, grid system analysis, inconsistencies, and proposed standards.
 - [reconciliation-contract.md](architecture/reconciliation-contract.md) — Dual-write convention: per-domain anchor/delta/conflict/re-anchor declarations for session-baseline vs absolute-counter tracking, with verification shape and worked example.
@@ -93,7 +93,7 @@ Per-screen documentation organized by view.
 ### Inventory
 
 - [inventory.md](features/screens/inventory.md) — Inventory screen: architecture, component hierarchy, vault capacity models.
-  - [inventory-live.md](features/screens/inventory/inventory-live.md) — Live Inventory tab: real-time tracking from player log.
+  - [inventory-live.md](features/screens/inventory/inventory-live.md) — (Removed, historical) Live Inventory tab; the emitting Player.log pipeline is gone, so the view is frozen history.
   - [inventory-snapshots.md](features/screens/inventory/inventory-snapshots.md) — Storage reports tab: point-in-time browsing from Export Storage as JSON (Settings → VIP).
   - [inventory-vaults.md](features/screens/inventory/inventory-vaults.md) — Storage Vault Database tab: area-grouped vault browser with capacity tracking.
 
@@ -154,6 +154,15 @@ Per-screen documentation organized by view.
 
 - [help.md](features/screens/help.md) — Help screen: tabbed reference hub with About, setup guide, changelog (GitHub releases), known issues, and PG News.
 
+## Research and Benchmarks
+
+- [research/](research/) — Live-test findings and the game-interaction hard-line reference.
+- [benchmarks/](benchmarks/) — Parallel benchmark prompts, results, status, and harness notes.
+
+## Agent Guides
+
+- [agents/](agents/) — Issue tracker conventions, triage-label vocabulary, and glossary/ADR workflow.
+
 ## Plans
 
 Active implementation plans and feature designs.
@@ -165,7 +174,7 @@ Active implementation plans and feature designs.
 
 ## Archive
 
-Completed plans are moved to `archive/plans/` for reference. These features are fully implemented with corresponding feature/screen docs.
+Completed plans are moved to `archive/plans/` for reference. Historical files may still name retired commands or deleted code; check live docs before relying on them.
 
 - [stall-tracker-implementation.md](archive/plans/stall-tracker-implementation.md)
 - [survey-tracker-rewrite.md](archive/plans/survey-tracker-rewrite.md)
@@ -180,14 +189,13 @@ Utility scripts in `scripts/`.
 
 - `analyze_capture.py` — Analyze a debug capture JSON file: ProcessXxx type inventory, noise classification, combat summary, chat extraction, state diff. Run `python scripts/analyze_capture.py --help` for options.
 - `extract_cdn_schemas.py` — Extract field schemas from CDN JSON files.
-- `bump-version.py` — Bump app version across Cargo.toml, tauri.conf.json, tauri.experimental.conf.json, and package.json.
+- `bump-version.py` — Bump app version across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `tauri.release.conf.json`, `tauri.experimental.conf.json`, `src-tauri/Cargo.toml` and (best-effort) `Cargo.lock`.
 - `minimize-player-log.py` — Strip noise lines from a raw Player.log for smaller test fixtures.
 
 ## Samples
 
-Sample data files for development and testing (gitignored).
+Sample data paths. `docs/samples/` is local and gitignored; `docs/CDN-full-examples/` and `test_data/` are tracked.
 
-- `samples/CDN-full-examples/` — Complete CDN JSON samples.
-- `samples/character-export-samples/` — Character export JSON examples.
-- `samples/player-log-samples/` — Player.log excerpts for parser testing.
-- `samples/devtolsCaptures/` — Debug capture JSON files for analysis and feature discovery.
+- `docs/CDN-full-examples/` — Tracked complete CDN JSON samples.
+- `test_data/` — Sanitized log fixtures used by the Rust tests.
+- `docs/samples/` — Local gitignored downloads/captures; create as needed (not tracked).

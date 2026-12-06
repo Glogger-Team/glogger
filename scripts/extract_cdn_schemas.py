@@ -93,12 +93,12 @@ def main():
     parser = argparse.ArgumentParser(description="Extract CDN JSON field schemas")
     parser.add_argument(
         "--input",
-        default="docs/samples/CDN-full-examples",
+        default="docs/CDN-full-examples",
         help="Directory containing CDN JSON files",
     )
     parser.add_argument(
         "--output",
-        default="docs/reference/cdn-field-schemas.json",
+        default="docs/architecture/cdn-field-schemas.json",
         help="Output JSON file path",
     )
     args = parser.parse_args()

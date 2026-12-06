@@ -15,7 +15,11 @@ The app is built from source inside the Flatpak sandbox:
   (GNOME runtimes EOL ~a year after release — 47 died 2025-10-15, 48 died
   2026-03-24; when the current one EOLs, bump the manifest, the CI container
   image in `flatpak.yml`, and the SDK-extension branches below together)
-- **SDK extensions:** `rust-stable`, `node22`
+- **SDK extensions:** `rust-stable` and `node24`, pinned to
+  `org.freedesktop.Sdk.Extension.node24//25.08` (which installs to
+  `/usr/lib/sdk/node24`); Node 24 matches `package.json`'s `engines.node >=24`.
+  The npm sources are regenerated in CI from `package-lock.json`, so no
+  generated file needs a version bump.
 - **Frontend:** Vue built with `npm run build` → `dist/`
 - **Backend:** Tauri/Rust binary built with `cargo build --release`
 - Assets are embedded and served from `tauri://localhost` (no runtime web server)
@@ -54,7 +58,7 @@ flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/fl
 flatpak install --user -y flathub \
   org.gnome.Platform//50 org.gnome.Sdk//50 \
   org.freedesktop.Sdk.Extension.rust-stable//25.08 \
-  org.freedesktop.Sdk.Extension.node22//25.08
+  org.freedesktop.Sdk.Extension.node24//25.08
 ```
 
 Generate the offline caches and build:
@@ -134,7 +138,7 @@ Flatpak picks it up too.
 
 Built and ran successfully as a Flatpak on Debian 13 (x11, NVIDIA 550):
 
-```
+```text
 glogger v0.9.1 starting up
 Database initialized
 Game data ready: v470 — 10730 items, 182 skills, 4427 recipes, 338 npcs, ...
@@ -143,3 +147,10 @@ First-time setup — entering setup wizard
 
 The setup wizard rendering confirms the Vue frontend loads from the embedded
 assets — not just the Rust backend booting.
+
+2026-12-05: the `node24//25.08` extension was also verified with CI's pinned
+`flatpak-github-actions:gnome-50` container on Ubuntu 26.04 — offline source
+generation, `flatpak-builder` build/install, and an Xvfb launch that reached
+the setup wizard and the game-data-ready log (v492). The container needed
+`/etc/machine-id`, `--disable-rofiles-fuse`, and a world-writable source mount;
+those were host-environment fixes, not manifest changes.

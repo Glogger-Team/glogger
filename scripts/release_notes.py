@@ -705,25 +705,37 @@ def run_tests():
     if kept != []:
         print(f"FAIL empty entries: got {kept}")
         failures += 1
-    # Trailer fidelity (sections_for bypasses humanize for trailer text).
+    # Synthetic commit records exercise the real generator import and
+    # sections_for path without git tags/history; a broken import raises.
     import importlib.util as _ilu
+    from pathlib import Path as _Path
 
     spec = _ilu.spec_from_file_location(
-        "gen",
-        str(
-            __import__("pathlib").Path(__file__).resolve().parent
-            / "generate-changelog.py"
-        ),
+        "gen", str(_Path(__file__).resolve().parent / "generate-changelog.py")
     )
     gen = _ilu.module_from_spec(spec)
     spec.loader.exec_module(gen)
-    try:
-        feats, impvs, fixes = gen.sections_for("v1.11.0..HEAD")
-    except SystemExit:
-        print("FAIL sections_for exited (missing range?)")
+    feat_entry = ("feat", "feat: add shiny widget")
+    synthetic_records = [
+        ("feat: add shiny widget", [], [feat_entry]),
+        ("feat: add shiny widget", [], [feat_entry]),  # dedup
+        ("impv(scope): polish dial", [], [("impv", "impv(scope): polish dial")]),
+        (
+            "fix: stop crash",
+            ["Release-Note: Crashes are gone."],
+            [("fix", "Crashes are gone.")],
+        ),
+    ]
+    gen.commit_records = lambda _range_ref: iter(synthetic_records)
+    sections = gen.sections_for("synthetic-range")
+    if sections != (
+        ["- Add shiny widget"],
+        ["- scope: Polish dial"],
+        ["- Crashes are gone."],
+    ):
+        print(f"FAIL synthetic sections_for: got {sections}")
         failures += 1
-        return failures
-    _ = (feats, impvs, fixes)  # smoke: import + generator path intact
+    # Trailer fidelity (sections_for bypasses humanize for trailer text):
     kept = visible_entries(
         "fix: thing",
         ["Release-Note: fix: clearer errors."],

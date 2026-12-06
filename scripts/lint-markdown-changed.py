@@ -31,6 +31,7 @@ import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 
 def in_scope(path: str) -> bool:
@@ -100,6 +101,10 @@ def main() -> int:
         "uncommitted worktree changes (worktree content would mask "
         "the committed content being pushed)",
     )
+    # Every path below (git output, file checks, linter args) is repo-root
+    # relative: anchor once so a call from another cwd cannot silently
+    # narrow the scope to zero files and pass green.
+    os.chdir(Path(__file__).resolve().parent.parent)
     args = parser.parse_args()
 
     if args.push:

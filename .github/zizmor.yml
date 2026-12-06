@@ -1,6 +1,6 @@
 # zizmor configuration: https://docs.zizmor.sh/configuration/
-# Ignores live here, not as inline comments on SHA-pinned `uses:` lines,
-# so Dependabot can keep rewriting the version comment.
+# File-wide ignores live here; one-off ignores are inline comments in the
+# workflow (never on the `# vX.Y.Z` line, so Dependabot can rewrite it).
 rules:
   cache-poisoning:
     # Release caches stay on deliberately (linux build is ~30 min without
@@ -9,9 +9,3 @@ rules:
     # trigger that could let an untrusted run poison either cache.
     ignore:
       - release.yml
-  artipacked:
-    # sync-dev-version must push its chore/version-sync-* branch, so its
-    # checkout keeps the credential (persist-credentials defaults true).
-    # Every other checkout in release.yml/flatpak.yml sets false.
-    ignore:
-      - release.yml:570

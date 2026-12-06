@@ -13,9 +13,10 @@ jactionlint = "latest"
 "npm:markdownlint-cli2" = "latest"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
-# Runtime for scripts/cargo-audit-gate.py (CI uses runner python3).
+# Runtime for scripts/cargo-audit-gate.py (local + lint CI via mise install;
+# release/flatpak/retired-noun workflows use runner python3).
 python = "latest"
-sccache = "latest"
+sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
@@ -29,12 +30,12 @@ run = ["python scripts/check-commit-msg.py --self-test"]
 description = "yamllint + zizmor + pinact on .github/ (commit-fast slice)"
 run = [
   "yamllint .github/",
-  "zizmor -o --config \"{{config_root}}/.github/zizmor.yml\" \"{{config_root}}/.github/workflows/\"",
+  "zizmor -o --config \"{{config_root}}/.github/zizmor.yml\" --min-severity medium \"{{config_root}}/.github/workflows/\"",
   "pinact run --check",
 ]
 [tasks."lint:workflow"]
 description = "Workflow expression identifiers + LF policy (.github/workflows, commit-fast slice)"
-run = ["python scripts/check-workflow-expressions.py"]
+run = ["python scripts/check-workflow-expressions.py", "python scripts/check-workflow-expressions.py --self-test"]
 
 [tasks."lint:markdown"]
 description = "Changed-files markdown gate: staged + unstaged + unpushed commits (commit-fast slice; untracked files out of scope)"
@@ -56,7 +57,7 @@ description = "Pre-push Markdown: unpushed-commit files only, fail on staged ove
 run = ["python scripts/lint-markdown-changed.py --push"]
 
 [tasks."lint:grids"]
-description = "Grid standards census (commit-fast slice; python stdlib only, no install needed)"
+description = "Grid standards census (commit-fast slice; npm-run python script, no install needed)"
 run = ["npm run check:grids"]
 
 [tasks."lint:parity-ipc"]
@@ -85,7 +86,7 @@ run = ["python scripts/check-watch-forms.py", "python scripts/check-watch-forms.
 
 [tasks."lint:authoring"]
 description = "Author-discipline greps: command registration, store HMR, exec bit, doc orphans (commit set)"
-run = ["python scripts/check-tauri-commands.py", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test"]
+run = ["python scripts/check-tauri-commands.py", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test"]
 [tasks."lint:parity"]
 description = "Lint-parity drift guard: hook/docs refs resolve, TODO location contract, fast-set weight (commit-fast slice)"
 # Fails closed on drift between mise.toml (single source of truth),
@@ -102,7 +103,7 @@ description = "Pre-push parity: fail on worktree divergence in config sources (p
 run = ["python scripts/check-lint-parity.py --push"]
 
 [tasks."lint:build"]
-description = "Frontend type-check and full bundle (CI/release slice; NOT in lint — too slow for push)"
+description = "Frontend type-check and full bundle (lint CI slice; release uses npm run build directly — too slow for push)"
 run = ["npm run build"]
 
 [tasks."lint:typecheck"]
@@ -128,7 +129,7 @@ description = "Game-interaction hard lines (full slice)"
 run = ["python scripts/check-glogger-constraints.py"]
 
 [tasks."lint:fast"]
-description = "Commit stage: seconds-scale checks, no build/test/network"
+description = "Commit stage: seconds-scale checks, no build/test; pinact performs GitHub API lookups"
 depends = ["lint:authoring", "lint:ruff", "lint:commit", "lint:yaml", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]

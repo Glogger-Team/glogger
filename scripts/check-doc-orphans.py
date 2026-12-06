@@ -1470,6 +1470,87 @@ def self_test() -> int:
         "C3 split span attributes its start line",
         any(f.endswith("split.md:3: stale-channel") for f in _split_hits),
     )
+    # Changed-set path: a synthetic git repo keeps collect_changed_rs and
+    # removed-def extraction away from the live tree. One removed def is
+    # truly orphaned (red); its sibling keeps a live definition (green).
+    import contextlib
+    import io
+
+    def clean_env(**extra: str) -> dict[str, str]:
+        # Strip the outer hook's GIT_* context before driving a scratch repo.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(extra)
+        return env
+
+    with tempfile.TemporaryDirectory() as changed_repo:
+        repo_root = Path(changed_repo)
+        src_dir = repo_root / "src-tauri" / "src" / "db"
+        docs_dir = repo_root / "docs"
+        src_dir.mkdir(parents=True)
+        docs_dir.mkdir()
+        (src_dir / "retired.rs").write_text(
+            "pub struct RetiredWidget {\n    pub id: i64,\n}\n\n"
+            "pub fn use_retired() {}\n",
+            encoding="utf-8",
+        )
+        (src_dir / "kept.rs").write_text(
+            "pub struct KeptWidget {\n    pub id: i64,\n}\n", encoding="utf-8"
+        )
+        (src_dir / "live.rs").write_text(
+            "pub struct KeptWidget {\n    pub id: i64,\n}\n", encoding="utf-8"
+        )
+        (docs_dir / "orphans.md").write_text(
+            "`RetiredWidget` was retired. `KeptWidget` remains.\n", encoding="utf-8"
+        )
+        commit_env = clean_env(
+            GIT_AUTHOR_NAME="t",
+            GIT_AUTHOR_EMAIL="t@t",
+            GIT_COMMITTER_NAME="t",
+            GIT_COMMITTER_EMAIL="t@t",
+        )
+        for command in (
+            ["git", "init", "-q"],
+            ["git", "add", "."],
+            ["git", "commit", "-qm", "init"],
+        ):
+            subprocess.run(
+                command, cwd=repo_root, env=commit_env, check=True, capture_output=True
+            )
+        (src_dir / "retired.rs").write_text("pub fn remaining() {}\n", encoding="utf-8")
+        (src_dir / "kept.rs").write_text(
+            "pub fn remaining_kept() {}\n", encoding="utf-8"
+        )
+        previous_root = ROOT
+        previous_cwd = Path.cwd()
+        previous_argv = sys.argv
+        previous_env = dict(os.environ)
+        for key in [k for k in os.environ if k.startswith("GIT_")]:
+            del os.environ[key]
+        changed_out = io.StringIO()
+        changed_err = io.StringIO()
+        try:
+            globals()["ROOT"] = repo_root
+            sys.argv = ["check-doc-orphans.py"]
+            with (
+                contextlib.redirect_stdout(changed_out),
+                contextlib.redirect_stderr(changed_err),
+            ):
+                changed_code = main()
+        finally:
+            globals()["ROOT"] = previous_root
+            sys.argv = previous_argv
+            os.chdir(previous_cwd)
+            os.environ.clear()
+            os.environ.update(previous_env)
+    check(
+        "changed-set gate orphans removed def",
+        changed_code == 1 and "RetiredWidget" in changed_out.getvalue(),
+    )
+    check(
+        "changed-set gate spares live sibling",
+        "KeptWidget" not in changed_out.getvalue()
+        and "scanned 2 changed .rs files" in changed_err.getvalue(),
+    )
     return 1 if failures else 0
 
 
