@@ -15,21 +15,39 @@ use std::path::Path;
 const LOOKBACK_BYTES: u64 = 1024 * 1024;
 
 
-pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, u64>, String> {
+#[derive(Debug, Clone)]
+pub struct Cursor {
+    pub position: u64,
+    /// File creation (or modified) stamp; a changed stamp means rotation,
+    /// even when the new file has already grown past the stored position.
+    pub identity: Option<String>,
+}
+
+pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cursor>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT file_path, last_position FROM backfill_cursors WHERE backfill = ?1",
+            "SELECT file_path, last_position, file_identity FROM backfill_cursors WHERE backfill = ?1",
         )
         .map_err(|e| format!("backfill cursor query prepare: {e}"))?;
     let rows = stmt
         .query_map(params![backfill], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
         })
         .map_err(|e| format!("backfill cursor query: {e}"))?;
     let mut out = HashMap::new();
     for row in rows {
-        let (path, position) = row.map_err(|e| format!("backfill cursor row: {e}"))?;
-        out.insert(path, position.max(0) as u64);
+        let (path, position, identity) = row.map_err(|e| format!("backfill cursor row: {e}"))?;
+        out.insert(
+            path,
+            Cursor {
+                position: position.max(0) as u64,
+                identity,
+            },
+        );
     }
     Ok(out)
 }
@@ -40,37 +58,69 @@ pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, u6
 pub fn save_all(
     conn: &Connection,
     backfill: &str,
-    positions: &[(String, u64)],
+    positions: &[(String, u64, String)],
 ) -> Result<(), String> {
     let mut stmt = conn
         .prepare(
-            "INSERT INTO backfill_cursors (backfill, file_path, last_position)
-             VALUES (?1, ?2, ?3)
+            "INSERT INTO backfill_cursors (backfill, file_path, last_position, file_identity)
+             VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(backfill, file_path)
-             DO UPDATE SET last_position = excluded.last_position",
+             DO UPDATE SET last_position = excluded.last_position,
+                           file_identity = excluded.file_identity",
         )
         .map_err(|e| format!("backfill cursor upsert prepare: {e}"))?;
-    for (path, position) in positions {
+    for (path, position, identity) in positions {
         let position = i64::try_from(*position).unwrap_or(i64::MAX);
-        stmt.execute(params![backfill, path, position])
+        stmt.execute(params![backfill, path, position, identity])
             .map_err(|e| format!("backfill cursor upsert: {e}"))?;
     }
     Ok(())
 }
 
-/// Bytes to parse for one file plus the cursor to persist afterwards.
+fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
+    time.ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis().to_string())
+}
+
+/// Stable across appends (the head of the file is unchanged) but changes when
+/// the log is replaced or rewritten from the start.
+fn file_identity(path: &Path) -> String {
+    let created = stamp(std::fs::metadata(path).and_then(|m| m.created()));
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    if let Ok(mut file) = File::open(path) {
+        let mut head = [0u8; 4096];
+        if let Ok(n) = file.read(&mut head) {
+            for byte in &head[..n] {
+                hash ^= *byte as u64;
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    format!("{hash:x}:{}", created.unwrap_or_default())
+}
+
+/// Bytes to parse for one file, the cursor to persist, and the file identity.
 ///
-/// `None` means there is no new complete line. A file that shrank restarts at
-/// 0, matching the watcher rotation rule. The returned window starts at the
-/// lookback boundary; callers parse whole lines only (idempotent writes make
-/// replaying lookback rows harmless).
-pub fn read_window(path: &Path, saved: u64) -> Result<Option<(Vec<u8>, u64)>, String> {
+/// `None` means there is no new complete line. Rotation (changed identity or
+/// shrunken file) restarts at 0; the returned window starts at the lookback
+/// boundary so a per-file tracker still sees intros before the saved byte.
+pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, String)>, String> {
     let mut file = File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    let size = file
+    let meta = file
         .metadata()
-        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?
-        .len();
-    let start = if size < saved { 0 } else { saved };
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    let identity = file_identity(path);
+    let size = meta.len();
+    let rotated = saved
+        .identity
+        .as_deref()
+        .is_some_and(|old| !old.is_empty() && old != identity);
+    let start = if rotated || size < saved.position {
+        0
+    } else {
+        saved.position
+    };
     if start >= size {
         return Ok(None);
     }
@@ -83,7 +133,9 @@ pub fn read_window(path: &Path, saved: u64) -> Result<Option<(Vec<u8>, u64)>, St
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
 
     // Skip the partial line at the lookback boundary, then stop at the last
-    // complete line so a game mid-write is never consumed.
+    // complete line so a game mid-write is never consumed. A truncate between
+    // metadata() and read_to_end() shortens buf: checked indexing skips that
+    // file rather than panicking, and its cursor stays put for the next run.
     let skip = if read_from > 0 {
         match buf.iter().position(|&b| b == b'\n') {
             Some(pos) => pos + 1,
@@ -93,21 +145,25 @@ pub fn read_window(path: &Path, saved: u64) -> Result<Option<(Vec<u8>, u64)>, St
         0
     };
     let delta_offset = (start - read_from) as usize;
-    let tail = &buf[delta_offset..];
+    let Some(tail) = buf.get(delta_offset..) else {
+        return Ok(None);
+    };
     let Some(last_nl) = tail.iter().rposition(|&b| b == b'\n') else {
         return Ok(None);
     };
     let usable_end = delta_offset + last_nl + 1;
     let new_position = start + (usable_end - delta_offset) as u64;
-    Ok(Some((buf[skip..usable_end].to_vec(), new_position)))
+    Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
+    use std::time::Duration;
 
     #[test]
-    fn read_window_skips_unchanged_file_and_restarts_after_shrink() {
+    fn cursor_skips_unchanged_restarts_on_shrink_and_rotation() {
         let dir = std::env::temp_dir().join(format!(
             "glogger-backfill-cursor-test-{}",
             std::process::id()
@@ -115,14 +171,64 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Chat-26-12-06.log");
         std::fs::write(&path, "a\nb\n").unwrap();
-        let (bytes, pos) = read_window(&path, 0).unwrap().unwrap();
+        let (bytes, pos, identity) = read_window(&path, &Cursor { position: 0, identity: None })
+            .unwrap()
+            .unwrap();
         assert_eq!(bytes, b"a\nb\n");
         assert_eq!(pos, 4);
-        assert!(read_window(&path, pos).unwrap().is_none());
+        let cursor = Cursor {
+            position: pos,
+            identity: Some(identity.clone()),
+        };
+        assert!(read_window(&path, &cursor).unwrap().is_none());
+
+        thread::sleep(Duration::from_millis(5));
         std::fs::write(&path, "c\n").unwrap();
-        let (bytes, pos) = read_window(&path, pos).unwrap().unwrap();
+        let (bytes, pos, identity2) = read_window(&path, &cursor).unwrap().unwrap();
         assert_eq!(bytes, b"c\n");
         assert_eq!(pos, 2);
+
+        // Rotation replaces the file: a new created stamp forces byte 0 even
+        // when the replacement has already grown past the old cursor.
+        thread::sleep(Duration::from_millis(10));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "z\n".repeat(5000)).unwrap();
+        let rotated = Cursor {
+            position: pos,
+            identity: Some(identity2.clone()),
+        };
+        let (bytes, _, new_identity) = read_window(&path, &rotated).unwrap().unwrap();
+        assert!(bytes.starts_with(b"z\n"), "rotation must restart at byte 0");
+        assert_ne!(new_identity, identity2);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lookback_window_is_line_aligned_and_advances_only_the_new_bytes() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-backfill-lookback-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Chat-26-12-06.log");
+        let content = "x\n".repeat(600_000);
+        std::fs::write(&path, content.as_bytes()).unwrap();
+        let (_, end, identity) = read_window(&path, &Cursor { position: 0, identity: None })
+            .unwrap()
+            .unwrap();
+        let saved = end - 100;
+        let (bytes, new_position, _) = read_window(
+            &path,
+            &Cursor {
+                position: saved,
+                identity: Some(identity),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(bytes.len() > 100, "lookback must be included");
+        assert_eq!(new_position, end);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

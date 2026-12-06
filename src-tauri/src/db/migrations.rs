@@ -5202,6 +5202,7 @@ fn migration_v107_backfill_cursors(conn: &Connection) -> Result<()> {
             backfill TEXT NOT NULL,
             file_path TEXT NOT NULL,
             last_position INTEGER NOT NULL DEFAULT 0,
+            file_identity TEXT,
             PRIMARY KEY (backfill, file_path)
          );",
     )

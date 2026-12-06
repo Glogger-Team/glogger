@@ -186,7 +186,7 @@ After the app is interactive:
 
 Phase-level timings are always on: `startup_log!` stamps each startup phase to stderr with millisecond timestamps, and the frontend `log()` command feeds the same stream. Capturing stderr from a launch gives a phase breakdown with no code change.
 
-Function-level timings are opt-in. Set `GLOGGER_STARTUP_PROFILE=1` in the environment before launching to emit `[PROFILE]` lines for the full-history chat-login scan, the catch-up poll and its Player.log/chat delta spans, cursor persistence, each startup backfill, and the auto-purge check. With the variable unset, no clock is read and no extra line is emitted.
+Function-level timings are opt-in. Set `GLOGGER_STARTUP_PROFILE=1` in the environment before launching to emit `[PROFILE]` lines for the full-history chat-login scan, the catch-up poll and its Player.log/chat delta spans, cursor persistence, each startup backfill, and the auto-purge check when auto-purge is enabled (off by default). With the variable unset, no clock is read and no extra line is emitted.
 
 ## Error Handling
 

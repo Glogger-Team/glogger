@@ -268,8 +268,9 @@ static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Run the historical ChatLogs backfills off the startup critical path.
 ///
-/// Every step is idempotent (unique indexes / delete-by-word) and emits its
-/// domain when rows change. Steps stay sequential: concurrent per-file
+/// Backfill steps are idempotent (unique indexes / delete-by-word); the five
+/// domain backfills emit their domain when rows change, while the unlinked-gain
+/// sweep logs its count only. Steps stay sequential: concurrent per-file
 /// transactions used to starve each other's 5s busy_timeout.
 fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle) {
     if BACKFILLS_STARTED

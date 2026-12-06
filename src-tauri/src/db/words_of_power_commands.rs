@@ -396,7 +396,7 @@ pub fn backfill_used_words_from_chat_logs(
             .map_err(|e| format!("Database connection error: {e}"))?;
         backfill_cursors::load_all(&conn, "words-of-power")?
     };
-    let mut positions: Vec<(String, u64)> = Vec::new();
+    let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut deleted = 0usize;
     for entry in std::fs::read_dir(&dir)
         .map_err(|e| format!("Failed to read ChatLogs dir: {e}"))?
@@ -415,11 +415,20 @@ pub fn backfill_used_words_from_chat_logs(
         }
 
         let key = path.to_string_lossy().into_owned();
-        let saved = cursors.get(&key).copied().unwrap_or(0);
-        let Some((bytes, new_position)) = backfill_cursors::read_window(&path, saved)? else {
-            continue;
-        };
-        positions.push((key, new_position));
+        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
+            position: 0,
+            identity: None,
+        });
+        let (bytes, new_position, identity) =
+            match backfill_cursors::read_window(&path, &saved) {
+                Ok(Some(window)) => window,
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("[backfill] skipping {}: {e}", path.display());
+                    continue;
+                }
+            };
+        positions.push((key, new_position, identity));
 
         // Parse first, writer second; replayed lookback deletes are idempotent.
         let text = String::from_utf8_lossy(&bytes);
