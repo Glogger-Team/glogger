@@ -328,7 +328,9 @@ def check_fast_depends() -> int:
     body = fast_stanza_body()
     if body is None:
         return 2
-    if not re.search(r"^depends\s*=", body, re.MULTILINE):
+    if not re.search(r"^depends\s*=", body, re.MULTILINE) or re.search(
+        r"^run\s*=", body, re.MULTILINE
+    ):
         print(
             "lint-parity: lint:fast must use a parallel `depends` list "
             "(sequential `run` races tree walks against src-tauri builds)"

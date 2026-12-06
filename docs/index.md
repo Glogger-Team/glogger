@@ -194,8 +194,8 @@ Utility scripts in `scripts/`.
 
 ## Samples
 
-Sample data paths. `samples/` is local and gitignored; `docs/CDN-full-examples/` and `test_data/` are tracked.
+Sample data paths. `docs/samples/` is local and gitignored; `docs/CDN-full-examples/` and `test_data/` are tracked.
 
 - `docs/CDN-full-examples/` — Tracked complete CDN JSON samples.
 - `test_data/` — Sanitized log fixtures used by the Rust tests.
-- `samples/` — Local gitignored downloads/captures; create as needed (not tracked).
+- `docs/samples/` — Local gitignored downloads/captures; create as needed (not tracked).

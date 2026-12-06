@@ -43,9 +43,10 @@ coverage now lives in the normal unit tests (`cargo test --lib survey`).
 
 ## Commit Message Conventions
 
-We use prefixed commit messages for changelog generation. The enforced prefixes
-are `feat:`, `fix:`, `impv:`, `docs:`, `test:`, and `build:`; `release:` and
-`Merge` commits are exempt (`scripts/check-commit-msg.py`).
+We use prefixed commit messages for changelog generation. The recognized
+prefixes are `feat:`, `fix:`, `impv:`, `docs:`, `test:`, and `build:`;
+`scripts/check-commit-msg.py` warns (it does not block) on other prefixes,
+and `release:`/`Merge` commits are exempt from the warning.
 
 Examples:
 

@@ -154,11 +154,11 @@ Follows the app-wide conventions in [time.md](../../../architecture/time.md). Al
 
 ### Session bounds are computed from events, not wall-clock
 
-`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end, auto-end on crafting-count match, or the dual-log replay equivalent), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
+`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
 
 This matters for two cases:
 
 - **Live**: bounds are slightly tighter — they reflect when real activity started/stopped rather than when the user clicked the button.
-- **Replay / old-log reparse**: `Utc::now()` is meaningless, so recompute from event timestamps (the auto-end path uses the current event's `to_utc` timestamp instead of wall-clock `Utc::now()`). The dual-log replay was retired — only the chat path is replayed (`src-tauri/src/replay.rs`) — and neither `GameStateManager` nor `SurveySessionAggregator` exposes a `base_date` override.
+- **Replay / old-log reparse**: `Utc::now()` is meaningless, so recompute bounds from event timestamps (`survey_uses.used_at` / `item_transactions.timestamp`), with wall-clock only as fallback. The dual-log replay was retired — only the chat path is replayed (`src-tauri/src/replay.rs`) — and neither `GameStateManager` nor `SurveySessionAggregator` exposes a `base_date` override.
 
 Users can manually override start/end times via inline editing in `TimeBreakdownPanel.vue` (pencil icon). Overrides are stored in `user_started_at`/`user_ended_at` and take precedence over the auto-derived times in all duration calculations (both frontend display and `historical_session_rows` `duration_seconds`).

@@ -219,9 +219,21 @@ def check_env_refs(path: Path, text: str) -> list[str]:
     job_env: set[str] = set()
     step_env: set[str] = set()
     block_vars: set[str] = set()
+    lines = text.splitlines()
+
+    def step_declares_later(start: int, name: str) -> bool:
+        # YAML mapping order is irrelevant: `env:` may follow `run:` in a step.
+        for follow in lines[start : start + 40]:
+            if STEP_START_RE.match(follow) or JOB_RE.match(follow):
+                break
+            m = STEP_ENV_RE.match(follow)
+            if m and m.group(1) == name:
+                return True
+        return False
+
     in_jobs = False
     mode = ""
-    for i, line in enumerate(text.splitlines(), start=1):
+    for i, line in enumerate(lines, start=1):
         if re.match(r"^jobs:\s*$", line):
             in_jobs = True
             mode = ""
@@ -271,6 +283,8 @@ def check_env_refs(path: Path, text: str) -> list[str]:
             mode = ""
         if mode == "run":
             if line.startswith("          ") or not line.strip():
+                if line.lstrip().startswith("#"):
+                    continue
                 m = LOCAL_ASSIGN_RE.match(line)
                 if m:
                     block_vars.add(m.group(1))
@@ -279,6 +293,8 @@ def check_env_refs(path: Path, text: str) -> list[str]:
                     if var in declared or var in BUILTIN_ENV:
                         continue
                     if var.startswith(("GITHUB_", "RUNNER_")):
+                        continue
+                    if step_declares_later(i, var):
                         continue
                     findings.append(
                         f"workflow-expressions: {path.name}:{i}: ${var} used "
@@ -318,7 +334,21 @@ jobs:
     if check_env_refs(probe, fixed):
         print("workflow-expressions self-test: declared variable reported as missing")
         return 1
-    print("workflow-expressions self-test: 2/2 passed")
+    late_env = (
+        fixed
+        + """      - name: env-after-run
+        run: |
+          echo "$LATE_VALUE"
+        env:
+          LATE_VALUE: yes
+"""
+    )
+    if check_env_refs(probe, late_env):
+        print(
+            "workflow-expressions self-test: env declared after run reported as missing"
+        )
+        return 1
+    print("workflow-expressions self-test: 3/3 passed")
     return 0
 
 
