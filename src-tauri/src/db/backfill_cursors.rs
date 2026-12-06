@@ -108,8 +108,10 @@ fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
         .map(|d| d.as_millis().to_string())
 }
 
-/// Fingerprint of a fixed prefix plus the creation stamp: stable across
-/// appends, changed when the log is replaced or rewritten from the start.
+/// Fingerprint of a fixed prefix plus the creation stamp. Stable across
+/// appends once the file is at least 128 bytes; shorter files may change
+/// identity as they grow (the first run then re-reads them; inserts are
+/// idempotent). Replaced or rewritten files change identity.
 fn file_identity(path: &Path) -> String {
     let created = stamp(std::fs::metadata(path).and_then(|m| m.created())).unwrap_or_default();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -271,17 +273,18 @@ mod tests {
             .unwrap()
             .unwrap();
         std::fs::write(&path, format!("{initial}b\n")).unwrap();
-        let (bytes, new_position, _) = read_window(
+        let (bytes, new_position, next_identity) = read_window(
             &path,
             &Cursor {
                 position,
-                identity: Some(identity),
+                identity: Some(identity.clone()),
             },
         )
         .unwrap()
         .unwrap();
         assert!(bytes.ends_with(b"b\n"), "new bytes must be in the window");
         assert_eq!(new_position, (initial.len() + 2) as u64);
+        assert_eq!(next_identity, identity, "append must not reset the cursor");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
