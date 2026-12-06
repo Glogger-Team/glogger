@@ -39,8 +39,10 @@ mod zone_graph;
 
 use chrono::Local;
 use std::sync::{Arc, Mutex};
+use db::DbPool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use tauri::{Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::RwLock;
 use startup_profile::StartupTimer;
 
@@ -259,6 +261,99 @@ macro_rules! startup_log {
 #[tauri::command]
 fn log_startup(message: String) {
     startup_log!("{}", message);
+}
+
+/// One-shot per-process guard for the deferred backfill chain.
+static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
+
+/// Run the historical ChatLogs backfills off the startup critical path.
+///
+/// Every step is idempotent (unique indexes / delete-by-word) and emits its
+/// domain when rows change. Steps stay sequential: concurrent per-file
+/// transactions used to starve each other's 5s busy_timeout.
+fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle) {
+    if BACKFILLS_STARTED
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _chain = StartupTimer::start("backfill chain (all steps)");
+        {
+            let _t = StartupTimer::start("backfill: combat wisdom");
+            match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
+                Ok(0) => {}
+                Ok(n) => {
+                    startup_log!("Combat Wisdom backfill: {} new award(s)", n);
+                    ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
+                }
+                Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
+            }
+        }
+        {
+            let _t = StartupTimer::start("backfill: roulette");
+            match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
+                Ok(0) => {}
+                Ok(n) => {
+                    startup_log!("Roulette backfill: {} new spin(s)", n);
+                    ah.emit("game-state-updated", vec!["roulette"]).ok();
+                }
+                Err(e) => eprintln!("Roulette backfill failed: {e}"),
+            }
+        }
+        {
+            let _t = StartupTimer::start("backfill: arena");
+            match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
+                Ok(0) => {}
+                Ok(n) => {
+                    startup_log!("Arena backfill: {} new match(es)", n);
+                    ah.emit("game-state-updated", vec!["arena"]).ok();
+                }
+                Err(e) => eprintln!("Arena backfill failed: {e}"),
+            }
+        }
+        {
+            let _t = StartupTimer::start("backfill: poems");
+            match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah) {
+                Ok(n) => {
+                    startup_log!("Poem backfill: {} new poem(s)", n);
+                }
+                Err(e) => eprintln!("Poem backfill failed: {e}"),
+            }
+        }
+        {
+            let _t = StartupTimer::start("backfill: words of power");
+            match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp) {
+                Ok(0) => {}
+                Ok(n) => {
+                    startup_log!("Words of Power backfill: {} used word(s) removed", n);
+                    ah.emit("game-state-updated", vec!["words_of_power"]).ok();
+                }
+                Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
+            }
+        }
+        {
+            let _t = StartupTimer::start("unlinked-gain sweep");
+            match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
+                Ok(0) => {}
+                Ok(n) => {
+                    startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
+                }
+                Err(e) => eprintln!("Unlinked-gain sweep failed: {e}"),
+            }
+        }
+    });
+}
+
+/// Frontend calls this once, after the startup checklist marks the app ready.
+#[tauri::command]
+fn run_startup_backfills(
+    settings: State<'_, Arc<SettingsManager>>,
+    db: State<'_, DbPool>,
+    app: AppHandle,
+) {
+    spawn_startup_backfills(settings.inner().clone(), db.inner().clone(), app);
 }
 
 /// For experimental builds: seed the data directory from the release install.
@@ -556,93 +651,11 @@ pub fn run() {
                 app_handle.clone(),
             );
 
-            // Step 5d: One-shot backfills from the historical ChatLogs — Combat
-            // Wisdom awards, casino roulette outcomes, arena fights, and spoken
-            // words of power. All idempotent (unique indexes / delete-by-word).
-            //
-            // These run SEQUENTIALLY in one spawned task, in cheap-first order.
-            // Each uses per-file BEGIN IMMEDIATE transactions; running them
-            // concurrently starves the losers — four backfills doing
-            // back-to-back per-file transactions leave ~microsecond gaps, and
-            // SQLite's busy handler can't land in one, so the other BEGINs hit
-            // their 5s busy_timeout (observed in startup logs). Serializing
-            // them removes the contention entirely; the scans also share file
-            // cache. Catch-up/chat polling still interleaves fine (its bursts
-            // are short and its writers wait, not starve).
-            {
-                let sm = settings_manager.clone();
-                let dbp = db_pool.clone();
-                let ah = app_handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _chain = StartupTimer::start("backfill chain (all steps)");
-                    {
-                        let _t = StartupTimer::start("backfill: combat wisdom");
-                        match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
-                            Ok(0) => {}
-                            Ok(n) => {
-                                startup_log!("Combat Wisdom backfill: {} new award(s)", n);
-                                ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
-                            }
-                            Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
-                        }
-                    }
-                    {
-                        let _t = StartupTimer::start("backfill: roulette");
-                        match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
-                            Ok(0) => {}
-                            Ok(n) => {
-                                startup_log!("Roulette backfill: {} new spin(s)", n);
-                                ah.emit("game-state-updated", vec!["roulette"]).ok();
-                            }
-                            Err(e) => eprintln!("Roulette backfill failed: {e}"),
-                        }
-                    }
-                    {
-                        let _t = StartupTimer::start("backfill: arena");
-                        match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
-                            Ok(0) => {}
-                            Ok(n) => {
-                                startup_log!("Arena backfill: {} new match(es)", n);
-                                ah.emit("game-state-updated", vec!["arena"]).ok();
-                            }
-                            Err(e) => eprintln!("Arena backfill failed: {e}"),
-                        }
-                    }
-                    {
-                        let _t = StartupTimer::start("backfill: poems");
-                        match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah)
-                        {
-                            Ok(n) => {
-                                startup_log!("Poem backfill: {} new poem(s)", n);
-                            }
-                            Err(e) => eprintln!("Poem backfill failed: {e}"),
-                        }
-                    }
-                    {
-                        let _t = StartupTimer::start("backfill: words of power");
-                        match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp)
-                        {
-                            Ok(0) => {}
-                            Ok(n) => {
-                                startup_log!("Words of Power backfill: {} used word(s) removed", n);
-                                ah.emit("game-state-updated", vec!["words_of_power"]).ok();
-                            }
-                            Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
-                        }
-                    }
-                    {
-                        let _t = StartupTimer::start("unlinked-gain sweep");
-                        match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
-                            Ok(0) => {}
-                            Ok(n) => {
-                                startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
-                            }
-                            Err(e) => eprintln!("Unlinked-gain sweep failed: {e}"),
-                        }
-                    }
-                });
-
-            }
+            // Step 5d (deferred): the one-shot ChatLogs/Player.log backfills
+            // used to be spawned here, where their full-history scans competed
+            // with the frontend's awaited catch-up poll for the single writer.
+            // `run_startup_backfills` now starts them after the app is ready;
+            // see `spawn_startup_backfills` for the chain and its ordering.
 
             // Step 5e: Auto-purge old user data on startup, if enabled in
             // settings. Bounds unbounded growth of the big append-only tables
@@ -735,6 +748,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Startup diagnostics
             log_startup,
+            // Deferred startup backfills (after the frontend checklist)
+            run_startup_backfills,
             // Log replay (manual upload)
             replay_chat_log,
             // Combat Wisdom tracking

@@ -1,10 +1,10 @@
 use super::word_of_power_catalog;
 use super::DbPool;
+use super::backfill_cursors;
 use crate::chat_parser::{parse_chat_line, parse_chat_log_filename};
 use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
 use crate::settings::SettingsManager;
 use serde::{Deserialize, Serialize};
-use std::io::BufRead;
 use std::sync::Arc;
 use tauri::State;
 
@@ -390,6 +390,13 @@ pub fn backfill_used_words_from_chat_logs(
     // The WRITER CONNECTION is scoped per file as well: checkout only when a
     // file is about to be processed, drop it right after the commit, so
     // live-ingest writers can interleave between files.
+    let cursors = {
+        let conn = db
+            .get()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        backfill_cursors::load_all(&conn, "words-of-power")?
+    };
+    let mut positions: Vec<(String, u64)> = Vec::new();
     let mut deleted = 0usize;
     for entry in std::fs::read_dir(&dir)
         .map_err(|e| format!("Failed to read ChatLogs dir: {e}"))?
@@ -407,18 +414,19 @@ pub fn backfill_used_words_from_chat_logs(
             continue;
         }
 
-        let Ok(file) = std::fs::File::open(&path) else {
+        let key = path.to_string_lossy().into_owned();
+        let saved = cursors.get(&key).copied().unwrap_or(0);
+        let Some((bytes, new_position)) = backfill_cursors::read_window(&path, saved)? else {
             continue;
         };
-        // PARSE FIRST, WRITER SECOND: the writer must not sit held while the
-        // file is read and parsed — collect the used words, then acquire the
-        // writer only around the delete transaction. Deletes are idempotent,
-        // so collecting first then deleting loses nothing.
+        positions.push((key, new_position));
+
+        // Parse first, writer second; replayed lookback deletes are idempotent.
+        let text = String::from_utf8_lossy(&bytes);
         let used: Vec<String> = {
-            let reader = std::io::BufReader::new(file);
             let mut out = Vec::new();
-            for line in reader.lines().map_while(Result::ok) {
-                let Some(msg) = parse_chat_line(&line) else {
+            for line in text.lines() {
+                let Some(msg) = parse_chat_line(line) else {
                     continue;
                 };
                 if let Some(ChatStatusEvent::WordOfPowerUsed { word, .. }) =
@@ -446,6 +454,16 @@ pub fn backfill_used_words_from_chat_logs(
         drop(conn); // release the writer before the next file
     }
 
+    if !positions.is_empty() {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        backfill_cursors::save_all(&tx, "words-of-power", &positions)?;
+        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+    }
     Ok(deleted)
 }
 
