@@ -16,7 +16,7 @@ glogger has three build channels, each with an isolated app data directory so th
 - **Data dir:** `%APPDATA%/glogger.Release/`
 - **Window title:** `glogger v{version}` (production) / `glogger beta v{version}` (pre-1.0)
 - **How to build:** `npm run tauri:build`
-- **CI workflow:** `.github/workflows/release.yml` (manual dispatch)
+- **CI workflow:** `.github/workflows/release.yml` (tag push `v*` or manual dispatch)
 - **Published to:** `glogger` GitHub repo (Releases)
 - **Auto-updater:** Yes — checks `glogger` releases for `latest.json`
 
@@ -26,8 +26,8 @@ glogger has three build channels, each with an isolated app data directory so th
 - **Data dir:** `%APPDATA%/glogger.Experimental/`
 - **Window title:** `glogger v{version} EXPERIMENTAL`
 - **How to build:** `npm run tauri:build:experimental`
-- **CI workflow:** `.github/workflows/experimental.yml` (manual dispatch)
-- **Published to:** `glogger` GitHub repo (pre-releases)
+- **CI workflow:** none — Experimental builds are local-only; no `experimental.yml` exists.
+- **Published to:** nowhere via CI (manual sharing only)
 - **Auto-updater:** Disabled — testers download manually
 
 ### Data seeding behavior

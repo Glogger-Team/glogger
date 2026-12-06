@@ -9,7 +9,7 @@ Brief description of what this PR does and why.
 
 ## Testing
 
-- [ ] `cargo test` passes
+- [ ] `cargo test --lib` passes
 - [ ] `npm run build` succeeds
 - [ ] Tested the change in the running app (if applicable)
 

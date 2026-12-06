@@ -15,7 +15,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
+`gh` infers the repo from `git remote -v` for read-only commands. Never rely on
+that inference for writes: pass `-R <owner>/<repo>` explicitly (see below).
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so every mutating `gh` command in this file (`create`, `comment`, `edit --add-label/--remove-label`, `close`) must pass `-R <owner>/<repo>` explicitly; if a command defaults the repo instead, verify and pin the target with `gh repo view --json nameWithOwner` before the first write of the session and confirm it with the user if it is not their repo.
 

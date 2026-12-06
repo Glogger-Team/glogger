@@ -5,7 +5,7 @@ Thanks for your interest in contributing to glogger! This document covers everyt
 ## Prerequisites
 
 - [Git](https://git-scm.com/downloads)
-- [Node.js LTS](https://nodejs.org) (22+)
+- [Node.js 24+](https://nodejs.org) (LTS; `package.json` engines require `>=24`)
 - [Rust + rustup](https://rustup.rs) + Visual Studio C++ build tools (Windows)
 - [npm](https://www.npmjs.com/) (comes with Node.js)
 
@@ -31,7 +31,7 @@ See [docs/index.md](docs/index.md) for a full documentation map.
 
 ## Running Tests
 
-**Rust unit tests** (fast, 717 passing):
+**Rust unit tests** (fast; count comes from the command output):
 
 ```bash
 cd src-tauri
@@ -43,12 +43,9 @@ coverage now lives in the normal unit tests (`cargo test --lib survey`).
 
 ## Commit Message Conventions
 
-We use prefixed commit messages for changelog generation:
-
-- `feat:` — New feature or capability
-- `fix:` — Bug fix
-- `impv:` — Improvement to an existing feature
-- `release:` — Release commits (auto-generated, don't use manually)
+We use prefixed commit messages for changelog generation. The enforced prefixes
+are `feat:`, `fix:`, `impv:`, `docs:`, `test:`, and `build:`; `release:` and
+`Merge` commits are exempt (`scripts/check-commit-msg.py`).
 
 Examples:
 
@@ -61,8 +58,8 @@ impv: faster item tooltip loading with cached lookups
 ## Pull Request Process
 
 1. Fork the repo and create a feature branch from `main`
-2. Make your changes, following the conventions in [CLAUDE.md](CLAUDE.md) if applicable
-3. Run `cargo test` and `npm run build` to verify nothing is broken
+2. Make your changes, following the conventions in [AGENTS.md](AGENTS.md)
+3. Run `cargo test --lib` and `npm run build` to verify nothing is broken
 4. Open a PR with a clear description of what changed and why
 5. PRs are reviewed by the maintainers before merging
 

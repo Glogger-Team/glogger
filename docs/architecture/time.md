@@ -22,20 +22,18 @@ The app ingests timestamps from two sources with different raw formats:
 
 | Source | Raw Format | Conversion |
 |---|---|---|
-| Player.log | `[HH:MM:SS]` — UTC, no date | Dated via the login line's `Time UTC=` anchor (`parse_player_log_login_line`) plus `to_utc_datetime_with_base` (both in [`parsers.rs`](../../src-tauri/src/parsers.rs)): explicit base date (replay / old-log reparse) wins, else the clock with a one-day rollback — no offset needed |
+| Player.log | `[HH:MM:SS]` — UTC, no date | Stamped by `to_utc_datetime_with_base` using the login line's `Time UTC=` anchor (`parse_player_log_login_line`); a caller-supplied base date wins, otherwise the clock with a one-day rollback — no offset needed |
 | Chat.log | `YY-MM-DD HH:MM:SS` — player's local time | Converted to UTC via [`chat_local_to_utc()`](../../src-tauri/src/parsers.rs) using the detected timezone offset |
 
-### Player.log base date
+### Player.log time anchoring
 
-Because Player.log doesn't carry a date, the caller supplies one:
-
-| Mode | Base date |
-|---|---|
-| Live tailing | `None` → today's UTC date (`Utc::now().date_naive()`) |
-| Dual-log replay | Derived from the chat log filename (`Chat-YY-MM-DD.log`), falling back to the first chat timestamp, falling back to today |
-| Solo `parse_log` (old-log reparse in Advanced Settings) | The Player.log file's modification time converted to UTC (`SystemTime` → `DateTime<Utc>`) |
-
-`GameStateManager` and `SurveySessionAggregator` both expose `set_base_date()` for the replay and reparse paths; live tailing leaves the override unset.
+Player.log has no date column. `parse_player_log_login_line` anchors a session
+from its `Time UTC=` line; `to_utc_datetime_with_base(ts, base_date)` stamps
+each `HH:MM:SS` line. An explicit base date wins when supplied, but the
+dual-log replay was retired — only the chat path is replayed
+(`src-tauri/src/replay.rs`). Live tailing uses the clock with the one-day
+rollback. There is no `set_base_date` override on `GameStateManager` or
+`SurveySessionAggregator`; do not document one.
 
 ### Timezone Offset Detection
 
@@ -45,7 +43,7 @@ Users can also set `manual_timezone_override` in settings, which takes precedenc
 
 ## Backend (Rust)
 
-- Use [`parse_player_log_login_line()`](../../src-tauri/src/parsers.rs) to anchor a Player.log session (the login line's `Time UTC=` names the character and declares the session's UTC instant) and `to_utc_datetime_with_base(ts, base_date)` from the same module to stamp each `HH:MM:SS` line — an explicit base date (replay / old-log reparse) wins, otherwise the clock, rolled back a day when the line's time of day is still ahead of it (`to_utc_datetime_with_base(ts, None)` now applies that rollback; only pass `Some(date)` when you have a real base date).
+- Use [`parse_player_log_login_line()`](../../src-tauri/src/parsers.rs) to anchor a Player.log session (the login line's `Time UTC=` names the character and declares the session's UTC instant) and `to_utc_datetime_with_base(ts, base_date)` from the same module to stamp each `HH:MM:SS` line — an explicit base date wins when a caller supplies one; otherwise the clock, rolled back a day when the line's time of day is still ahead of it (`to_utc_datetime_with_base(ts, None)` applies that rollback).
 - Use `chat_local_to_utc(dt, tz_offset_seconds)` from [`parsers.rs`](../../src-tauri/src/parsers.rs) to convert Chat.log `NaiveDateTime` from local time to UTC.
 - Use `chrono::Utc::now()` when generating timestamps from the system clock.
 - Never store local time in the database.

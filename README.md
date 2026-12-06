@@ -30,7 +30,7 @@ Maintained by the [Glogger Team](https://github.com/Glogger-Team). Originally [d
 - There is a lot of UI/UX inconsistencies that I just haven't rooted out yet.
 - Lots of little leftover minor bugs to fix here and there.
 - A few key features I want to implement before it feels whole.
-- but the biggest issue is _no documentation_ so far! It very much is in a "play with it and figure it out" state, and a lot of the screens _really_ need some guidance to tell you how to use them.
+- Usage guidance is uneven: architecture docs exist, but several screens still need plain "how to use" help (tracked in TODO.md).
 
 ## Initial Setup
 
@@ -59,7 +59,6 @@ Customizable widget grid with drag-to-reorder. Widgets include live skill tracki
 
 ### Inventory
 
-- **Live Inventory** — Real-time tracking of items as they enter and leave your inventory
 - **Storage Reports** — Point-in-time inventory browsing from Export Storage as JSON (Settings → VIP) exports
 - **Storage Vaults** — Area-grouped vault browser with capacity tracking
 
@@ -92,7 +91,7 @@ Browse the full Project: Gorgon CDN dataset — items, skills, abilities, recipe
 
 ### Unified Search
 
-Scryfall-inspired structured query syntax across 11 searchable categories. Quick search overlay with `Ctrl+F` (or `Ctrl+K`).
+Scryfall-inspired structured query syntax across 14 searchable categories. Quick search overlay with `Ctrl+F` (or `Ctrl+K`).
 
 ### Trip Planner
 
@@ -157,13 +156,11 @@ cd src-tauri && cargo test --lib
 
 ### Lint
 
-Before committing, lint what you changed (see `AGENTS.md` → `## Linting` for the per-file-type commands). Fast local gates:
+Before committing, run the repo gates rather than individual tools (the check list lives in `mise.toml`; see `AGENTS.md` → `## Linting`):
 
 ```bash
-npm run typecheck                                # TS/Vue typecheck, no bundle (CI runs the full npm run build)
-mise x ruff -- ruff check scripts/               # Python (also: ruff format --check scripts/)
-python scripts/setup-hooks.py                     # Hooks (via pre-commit — full table in AGENTS.md)
-mise x yamllint -- yamllint .github/             # YAML / workflows (full table in AGENTS.md)
+mise run lint:fast   # commit gate: seconds-scale slices
+mise run lint:full   # full gate: push set + tests + audit + constraints
 ```
 
 ## Tech Stack
