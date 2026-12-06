@@ -30,6 +30,7 @@ mod single_instance;
 mod skillbook_watch;
 mod stall_aggregations;
 mod stall_year_resolver;
+mod startup_profile;
 mod survey;
 mod trip_router;
 mod unified_search;
@@ -41,6 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{Emitter, Manager};
 use tokio::sync::RwLock;
+use startup_profile::StartupTimer;
 
 use cdn_commands::{
     cdn_diff_file,
@@ -572,51 +574,71 @@ pub fn run() {
                 let dbp = db_pool.clone();
                 let ah = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
-                    match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Combat Wisdom backfill: {} new award(s)", n);
-                            ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
-                        }
-                        Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
-                    }
-                    match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Roulette backfill: {} new spin(s)", n);
-                            ah.emit("game-state-updated", vec!["roulette"]).ok();
-                        }
-                        Err(e) => eprintln!("Roulette backfill failed: {e}"),
-                    }
-                    match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Arena backfill: {} new match(es)", n);
-                            ah.emit("game-state-updated", vec!["arena"]).ok();
-                        }
-                        Err(e) => eprintln!("Arena backfill failed: {e}"),
-                    }
-                    match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah) {
-                        Ok(n) => {
-                            startup_log!("Poem backfill: {} new poem(s)", n);
-                        }
-                        Err(e) => eprintln!("Poem backfill failed: {e}"),
-                    }
-                    match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp)
+                    let _chain = StartupTimer::start("backfill chain (all steps)");
                     {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Words of Power backfill: {} used word(s) removed", n);
-                            ah.emit("game-state-updated", vec!["words_of_power"]).ok();
+                        let _t = StartupTimer::start("backfill: combat wisdom");
+                        match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                startup_log!("Combat Wisdom backfill: {} new award(s)", n);
+                                ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
+                            }
+                            Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
                         }
-                        Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
                     }
-                    match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
+                    {
+                        let _t = StartupTimer::start("backfill: roulette");
+                        match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                startup_log!("Roulette backfill: {} new spin(s)", n);
+                                ah.emit("game-state-updated", vec!["roulette"]).ok();
+                            }
+                            Err(e) => eprintln!("Roulette backfill failed: {e}"),
                         }
-                        Err(e) => eprintln!("Unlinked-gain sweep failed: {e}"),
+                    }
+                    {
+                        let _t = StartupTimer::start("backfill: arena");
+                        match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                startup_log!("Arena backfill: {} new match(es)", n);
+                                ah.emit("game-state-updated", vec!["arena"]).ok();
+                            }
+                            Err(e) => eprintln!("Arena backfill failed: {e}"),
+                        }
+                    }
+                    {
+                        let _t = StartupTimer::start("backfill: poems");
+                        match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah)
+                        {
+                            Ok(n) => {
+                                startup_log!("Poem backfill: {} new poem(s)", n);
+                            }
+                            Err(e) => eprintln!("Poem backfill failed: {e}"),
+                        }
+                    }
+                    {
+                        let _t = StartupTimer::start("backfill: words of power");
+                        match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp)
+                        {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                startup_log!("Words of Power backfill: {} used word(s) removed", n);
+                                ah.emit("game-state-updated", vec!["words_of_power"]).ok();
+                            }
+                            Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
+                        }
+                    }
+                    {
+                        let _t = StartupTimer::start("unlinked-gain sweep");
+                        match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
+                            }
+                            Err(e) => eprintln!("Unlinked-gain sweep failed: {e}"),
+                        }
                     }
                 });
 
@@ -631,6 +653,7 @@ pub fn run() {
                 if s.auto_purge_enabled {
                     match db_pool.get_write() {
                         Ok(conn) => {
+                            let _purge_timer = StartupTimer::start("auto-purge check");
                             match db::admin_commands::check_auto_purge(&conn, Some(s.auto_purge_days)) {
                                 Ok(r) if r.bytes_reclaimed > 0 => {
                                     startup_log!(
