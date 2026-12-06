@@ -3,6 +3,7 @@
 
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 _STR_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -1092,6 +1093,40 @@ fn claim_receipt(
         '"/home/dev/.local/share/glogger.db"',
     ]:
         check(f"machine path fires: {literal[:40]}", test_path_is_local(literal))
+    # Tree-scope probe: the real entry point on synthetic trees, never the
+    # repo. Red on a decided source_details overwrite, green on its fix.
+    red_body = (
+        "fn tag(conn: &Connection) {\n"
+        "    tx.execute(\n"
+        '        "UPDATE item_transactions SET source_details = ?1 WHERE rowid = 2",\n'
+        "        params![blob],\n"
+        "    ).unwrap();\n"
+        "}\n"
+    )
+    clean_body = (
+        "fn tag(conn: &Connection) {\n"
+        "    tx.execute(\n"
+        '        "UPDATE item_transactions SET source_details = '
+        "json_set(COALESCE(source_details, '{}'), '$.k', ?1) WHERE rowid = 2\",\n"
+        "        params![v],\n"
+        "    ).unwrap();\n"
+        "}\n"
+    )
+    with (
+        tempfile.TemporaryDirectory() as red_dir,
+        tempfile.TemporaryDirectory() as clean_dir,
+    ):
+        for root, body in ((Path(red_dir), red_body), (Path(clean_dir), clean_body)):
+            source = root / "src-tauri" / "src" / "db"
+            source.mkdir(parents=True)
+            (source / "migrations.rs").write_text(body, encoding="utf-8")
+        red_hits = findings_for_tree(Path(red_dir))
+        clean_hits = findings_for_tree(Path(clean_dir))
+    check(
+        "tree probe fires on source_details overwrite",
+        len(red_hits) == 1 and "migrations.rs:1" in red_hits[0],
+    )
+    check("tree probe silent on clean sibling", clean_hits == [])
     return 1 if failures else 0
 
 

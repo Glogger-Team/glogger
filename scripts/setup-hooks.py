@@ -124,6 +124,31 @@ def self_test() -> int:
         or "cannot\n# manage post-checkout" in POST_CHECKOUT_SH,
     )
 
+    def posix_shell() -> str:
+        """Hook bodies are POSIX sh; Git for Windows keeps sh.exe off PATH."""
+        for name in ("sh", "bash"):
+            found = shutil.which(name)
+            if found:
+                return found
+        git_exe = shutil.which("git")
+        if git_exe:
+            git_root = Path(git_exe).resolve().parent.parent
+            for relative in ("bin/sh.exe", "usr/bin/sh.exe"):
+                candidate = git_root / relative
+                if candidate.is_file():
+                    return str(candidate)
+        raise RuntimeError("setup-hooks self-test needs sh, bash, or Git for Windows")
+
+    shell = posix_shell()
+
+    def clean_env(**extra: str) -> dict[str, str]:
+        # A pre-commit hook exports GIT_INDEX_FILE/GIT_DIR/GIT_WORK_TREE for
+        # the outer commit; scratch repos must not inherit them or `git
+        # commit` writes into the wrong context and fails.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(extra)
+        return env
+
     def make_repo(with_mise: bool = True) -> tuple[Path, Path]:
         tmp = Path(tempfile.mkdtemp(prefix="post-checkout-drill-"))
         bindir = tmp / "bin"
@@ -140,9 +165,8 @@ def self_test() -> int:
             os.chmod(bindir / "mise", 0o755)
         repo = tmp / "repo"
         repo.mkdir()
-        env = dict(
-            os.environ,
-            PATH=f"{bindir.as_posix()}{os.pathsep}{os.environ.get('PATH', '')}",
+        env = clean_env(
+            PATH=f"{bindir.as_posix()}{os.pathsep}{os.environ.get('PATH', '')}"
         )
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)
         subprocess.run(
@@ -177,11 +201,9 @@ def self_test() -> int:
     def run_hook(
         repo: Path, flag: str, extra_path: str
     ) -> subprocess.CompletedProcess[str]:
-        env = dict(
-            os.environ, PATH=f"{extra_path}{os.pathsep}{os.environ.get('PATH', '')}"
-        )
+        env = clean_env(PATH=f"{extra_path}{os.pathsep}{os.environ.get('PATH', '')}")
         return subprocess.run(
-            ["sh", str(repo / "post-checkout"), "HEAD", "HEAD", flag],
+            [shell, str(repo / "post-checkout"), "HEAD", "HEAD", flag],
             cwd=repo,
             capture_output=True,
             text=True,
@@ -238,9 +260,9 @@ def self_test() -> int:
         f'#!/bin/sh\nexec "{real_git}" "$@"\n', encoding="utf-8"
     )
     os.chmod(gitonly / "git", 0o755)
-    env = dict(os.environ, PATH=gitonly.as_posix())
+    env = clean_env(PATH=gitonly.as_posix())
     proc = subprocess.run(
-        ["sh", str(repo / "post-checkout"), "HEAD", "HEAD", "1"],
+        [shell, str(repo / "post-checkout"), "HEAD", "HEAD", "1"],
         cwd=repo,
         capture_output=True,
         text=True,
