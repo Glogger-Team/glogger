@@ -181,6 +181,8 @@ After the app is interactive:
 
 - **Report polling**: If `autoWatchReports` is enabled, periodically checks for new character/inventory reports.
 - **CDN persistence**: CDN data is written to the database after game-data-ready (~2s after data load).
+- **Deferred backfills**: `run_startup_backfills` starts the historical ChatLogs/Player.log scans once per process after the app becomes interactive (also on wizard, character-select and game-data-failure paths). Steps run sequentially, resume from `backfill_cursors` + `backfill_file_identity`, emit `game-state-updated` per domain when rows change, and emit `startup-backfills-complete` when the chain ends. New startup features must not depend on backfilled rows before `ready`.
+- **Adding a backfill**: add a `BackfillKind` variant, one step in `spawn_startup_backfills`, and keep inserts/deletes idempotent. No new cursor table is needed; namespace uniqueness is enforced by the enum.
 
 ## Profiling startup
 

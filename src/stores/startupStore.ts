@@ -76,6 +76,13 @@ export const useStartupStore = defineStore("startup", () => {
     invoke("log_startup", { message });
   }
 
+  /** Start the deferred backfill chain once; the backend guard dedupes calls. */
+  function startBackfills() {
+    invoke("run_startup_backfills").catch((e) => {
+      console.warn("Startup backfills failed to start:", e);
+    });
+  }
+
   const setupStepIndex = computed(() => {
     switch (phase.value) {
       case "setup-path": return 0;
@@ -103,6 +110,9 @@ export const useStartupStore = defineStore("startup", () => {
         lastDetailByTask[task] = detail;
       }
     });
+    await listen("startup-backfills-complete", () => {
+      log("Backfills complete");
+    });
 
     // Load settings first
     await settingsStore.initialize();
@@ -120,6 +130,7 @@ export const useStartupStore = defineStore("startup", () => {
     if (!settings.setupCompleted || !settings.gameDataPath) {
       log("First-time setup — entering setup wizard");
       phase.value = "setup-path";
+      startBackfills();
     } else if (settings.autoLoadLastCharacter && settings.activeCharacterName) {
       log(`Auto-loading character: ${settings.activeCharacterName} on ${settings.activeServerName}`);
       phase.value = "loading";
@@ -128,6 +139,7 @@ export const useStartupStore = defineStore("startup", () => {
       log("Showing character selection");
       await loadUserCharacters();
       phase.value = "select-character";
+      startBackfills();
     }
   }
 
@@ -259,7 +271,9 @@ export const useStartupStore = defineStore("startup", () => {
       log(`Game data FAILED: ${e}`);
       updateTask(TASK_GAME_DATA, "error", String(e));
       error.value = `Game data failed to load: ${e}`;
-      // Game data is critical — can't proceed without it
+      // Game data is critical — can't proceed, but historical backfills do
+      // not need CDN data, so start them before leaving this path.
+      startBackfills();
       return;
     }
 
@@ -407,9 +421,7 @@ export const useStartupStore = defineStore("startup", () => {
     phase.value = "ready";
     // Backfills are off the critical path: start them now that the checklist
     // is done, so their full-history scans cannot starve the catch-up poll.
-    invoke("run_startup_backfills").catch((e) => {
-      console.warn("Startup backfills failed to start:", e);
-    });
+    startBackfills();
   }
 
   function goToPhase(newPhase: StartupPhase) {

@@ -266,6 +266,18 @@ fn log_startup(message: String) {
 /// One-shot per-process guard for the deferred backfill chain.
 static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
 
+/// Clears the one-shot guard if the chain unwinds before it finishes, so a
+/// later invoke can retry in the same process. Normal completion keeps it set.
+struct ChainGuard(bool);
+
+impl Drop for ChainGuard {
+    fn drop(&mut self) {
+        if !self.0 {
+            BACKFILLS_STARTED.store(false, Ordering::Release);
+        }
+    }
+}
+
 /// Run the historical ChatLogs backfills off the startup critical path.
 ///
 /// Backfill steps are idempotent (unique indexes / delete-by-word); the five
@@ -281,6 +293,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
     }
     tauri::async_runtime::spawn(async move {
         let _chain = StartupTimer::start("backfill chain (all steps)");
+        let mut guard = ChainGuard(false);
         {
             let _t = StartupTimer::start("backfill: combat wisdom");
             match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
@@ -344,6 +357,8 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                 Err(e) => eprintln!("Unlinked-gain sweep failed: {e}"),
             }
         }
+        guard.0 = true;
+        ah.emit("startup-backfills-complete", ()).ok();
     });
 }
 

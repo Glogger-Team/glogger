@@ -201,7 +201,7 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let conn = db
             .get()
             .map_err(|e| format!("Database connection error: {e}"))?;
-        backfill_cursors::load_all(&conn, "combat-wisdom")?
+        backfill_cursors::load_all(&conn, backfill_cursors::BackfillKind::CombatWisdom)?
     };
     let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
@@ -293,7 +293,7 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-        backfill_cursors::save_all(&tx, "combat-wisdom", &positions)?;
+        backfill_cursors::save_all(&tx, backfill_cursors::BackfillKind::CombatWisdom, &positions)?;
         tx.commit().map_err(|e| format!("Commit error: {e}"))?;
     }
     Ok(inserted)
@@ -409,6 +409,46 @@ mod tests {
         assert_eq!(monsters.len(), 1);
         assert_eq!(monsters[0].min_gap_secs, None);
         assert_eq!(monsters[0].total_amount, 73);
+    }
+
+    #[test]
+    fn cursorized_backfill_inserts_then_noops_on_rerun() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger_cw_cursor_integration_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let chat_dir = dir.join("ChatLogs");
+        std::fs::create_dir_all(&chat_dir).unwrap();
+        std::fs::write(
+            chat_dir.join("Chat-26-12-06.log"),
+            "26-12-06 12:00:00\t[Status] You earned 5 Combat Wisdom: Killed The Productivity Expert (Gazluk)\n",
+        )
+        .unwrap();
+
+        let app_dir = dir.join("app");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        let sm = crate::settings::SettingsManager::new(app_dir).unwrap();
+        let mut settings = sm.get();
+        settings.game_data_path = dir.to_string_lossy().into_owned();
+        sm.update(settings).unwrap();
+        let pool = crate::db::init_pool(dir.join("glogger.db"), Some(0)).unwrap();
+
+        let first = backfill_from_chat_logs(&sm, &pool).unwrap();
+        assert!(first > 0, "first run must ingest the award");
+        let second = backfill_from_chat_logs(&sm, &pool).unwrap();
+        assert_eq!(second, 0, "cursor-primed rerun must not re-ingest");
+        let rows: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM combat_wisdom_earns", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+        drop(pool);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 

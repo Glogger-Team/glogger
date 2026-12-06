@@ -15,6 +15,36 @@ use std::path::Path;
 const LOOKBACK_BYTES: u64 = 1024 * 1024;
 
 
+/// Stable, unique namespace for one backfill's cursor rows. Adding a new
+/// incremental backfill requires a variant here (compile-time reminder) and
+/// a step in `spawn_startup_backfills`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BackfillKind {
+    CombatWisdom,
+    Roulette,
+    Arena,
+    WordsOfPower,
+}
+
+impl BackfillKind {
+    #[cfg(test)]
+    pub const ALL: [Self; 4] = [
+        Self::CombatWisdom,
+        Self::Roulette,
+        Self::Arena,
+        Self::WordsOfPower,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::CombatWisdom => "combat-wisdom",
+            Self::Roulette => "roulette",
+            Self::Arena => "arena",
+            Self::WordsOfPower => "words-of-power",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Cursor {
     pub position: u64,
@@ -23,14 +53,15 @@ pub struct Cursor {
     pub identity: Option<String>,
 }
 
-pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cursor>, String> {
+pub fn load_all(conn: &impl DbRead, backfill: BackfillKind) -> Result<HashMap<String, Cursor>, String> {
+    let ns = backfill.key();
     let mut out = HashMap::new();
     {
         let mut stmt = conn
             .prepare("SELECT file_path, last_position FROM backfill_cursors WHERE backfill = ?1")
             .map_err(|e| format!("backfill cursor query prepare: {e}"))?;
         let rows = stmt
-            .query_map(params![backfill], |r| {
+            .query_map(params![ns], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(|e| format!("backfill cursor query: {e}"))?;
@@ -49,7 +80,7 @@ pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cu
         .prepare("SELECT file_path, identity FROM backfill_file_identity WHERE backfill = ?1")
         .map_err(|e| format!("backfill identity query prepare: {e}"))?;
     let rows = stmt
-        .query_map(params![backfill], |r| {
+        .query_map(params![ns], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })
         .map_err(|e| format!("backfill identity query: {e}"))?;
@@ -67,9 +98,10 @@ pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cu
 /// the next launch re-reads from the last committed position.
 pub fn save_all(
     conn: &Connection,
-    backfill: &str,
+    backfill: BackfillKind,
     positions: &[(String, u64, String)],
 ) -> Result<(), String> {
+    let ns = backfill.key();
     {
         let mut stmt = conn
             .prepare(
@@ -81,7 +113,7 @@ pub fn save_all(
             .map_err(|e| format!("backfill cursor upsert prepare: {e}"))?;
         for (path, position, _) in positions {
             let position = i64::try_from(*position).unwrap_or(i64::MAX);
-            stmt.execute(params![backfill, path, position])
+            stmt.execute(params![ns, path, position])
                 .map_err(|e| format!("backfill cursor upsert: {e}"))?;
         }
     }
@@ -95,7 +127,7 @@ pub fn save_all(
             )
             .map_err(|e| format!("backfill identity upsert prepare: {e}"))?;
         for (path, _, identity) in positions {
-            stmt.execute(params![backfill, path, identity])
+            stmt.execute(params![ns, path, identity])
                 .map_err(|e| format!("backfill identity upsert: {e}"))?;
         }
     }
@@ -113,7 +145,15 @@ fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
 /// identity as they grow (the first run then re-reads them; inserts are
 /// idempotent). Replaced or rewritten files change identity.
 fn file_identity(path: &Path) -> String {
-    let created = stamp(std::fs::metadata(path).and_then(|m| m.created())).unwrap_or_default();
+    // Creation time is stable across appends; fall back to modified time on
+    // filesystems without it (a later append may then cause one extra
+    // idempotent re-scan, never lost rows).
+    let meta = std::fs::metadata(path).ok();
+    let created = meta
+        .as_ref()
+        .and_then(|m| stamp(m.created()))
+        .or_else(|| meta.as_ref().and_then(|m| stamp(m.modified())))
+        .unwrap_or_default();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     if let Ok(mut file) = File::open(path) {
         let mut head = [0u8; 128];
@@ -172,6 +212,12 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         0
     };
     let delta_offset = (start - read_from) as usize;
+    // The lookback must start before the saved cursor. If the first newline
+    // in the window is after that boundary, the file has no complete line in
+    // the delta; do not advance the cursor and drop the prefix.
+    if skip > delta_offset {
+        return Ok(None);
+    }
     let Some(tail) = buf.get(delta_offset..) else {
         return Ok(None);
     };
@@ -285,6 +331,31 @@ mod tests {
         assert!(bytes.ends_with(b"b\n"), "new bytes must be in the window");
         assert_eq!(new_position, (initial.len() + 2) as u64);
         assert_eq!(next_identity, identity, "append must not reset the cursor");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn namespace_keys_are_unique() {
+        let mut keys: Vec<&str> = BackfillKind::ALL.iter().map(|k| k.key()).collect();
+        keys.sort_unstable();
+        let unique: std::collections::BTreeSet<&str> = keys.iter().copied().collect();
+        assert_eq!(unique.len(), keys.len(), "cursor namespaces must be unique");
+    }
+
+    #[test]
+    fn long_line_without_newline_inside_window_does_not_advance() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-backfill-longline-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Chat-26-12-06.log");
+        std::fs::write(&path, format!("{}\n", "a".repeat(2 * 1024 * 1024))).unwrap();
+        let saved = Cursor {
+            position: 3 * 1024 * 1024 / 2,
+            identity: None,
+        };
+        assert!(read_window(&path, &saved).unwrap().is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

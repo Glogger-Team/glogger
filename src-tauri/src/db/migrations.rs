@@ -26,7 +26,10 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
     )?;
 
     // Identity fingerprints live in their own table so an already-migrated
-    // database (v107 without identity) needs no ALTER TABLE.
+    // database (v107 without identity) needs no ALTER TABLE. Ownership rule:
+    // this CREATE is unconditional and outside the version gate — changing
+    // its shape requires a versioned migration with a column guard; editing
+    // this literal alone will not upgrade existing databases.
     conn.execute(
         "CREATE TABLE IF NOT EXISTS backfill_file_identity (
             backfill TEXT NOT NULL,
@@ -5860,9 +5863,9 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 106 (full chain
-        // through the v85/v86 drops + v87 hire reclassification + v88 hire-owner stamp + v89 stall dupe collapse + v90 same-batch collapse + v91 VIP JSON logging + v92 farming-session character + v93 chat NULL-sender dedup + v94 kill-loot receipt identity + v95 dead-schema drop + v96 ledger source-line id + v97 favor source-line id + v98 timestamp space contract + v99 kill-loot link-table drop + v100 player-prev loot_added drop + v101 XP award ledger + v102 garden history drop + v103 council event ledger + v104 quest accept ledger + v105 storage-item rarity + v106 NPC favor-detail replay). Repair: a
-        // divergent group (file 2 vs stored 1) gets its details NULLed
+        // Chain wiring: full run_migrations head must be 107. The dispatch
+        // above is the authority; keep this assertion in sync with it.
+        // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
