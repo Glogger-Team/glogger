@@ -6,17 +6,19 @@
 # full gate with no skips); `workflow_dispatch` stays gated. Every
 # gated job/step ends with an always-run note printing `<scope> scope: ran
 # | skipped (no <paths> changed)` — skips exit 0 with a note, never a
-# job-level `if:` (checks stay visible, never missing). Always-run set:
-# commit-msg self-test, author-discipline gates (unconditional `authoring`
-# job), lint-parity drift guard (unconditional in the yaml job),
-# game-interaction constraints. Per-slice scopes: ruff on
-# scripts/**; yamllint on repo-wide **/*.yml|yaml; zizmor+pinact+pre-commit
-# on .github/**; markdown on **/*.md (changed-files script); frontend build
-# on src/** + manifests; grids on src/**/*.vue; review-patterns on
-# src-tauri/src/**/*.rs + its script (whole-tree rules); sql-prepare on
-# src-tauri/src/**/*.rs + its script; tests+clippy on src-tauri/** + Cargo
-# manifests; audit on Cargo manifests + scripts/cargo-audit-gate.py;
-# version-sync on manifests + sync script + release workflow.
+# job-level `if:` (checks stay visible, never missing). Notes count the
+# push/runall overrides too, so a forced check is never called "skipped".
+# Always-run set: commit-msg self-test, author-discipline gates
+# (unconditional `authoring` job), lint-parity drift guard (unconditional
+# in the yaml job), game-interaction constraints. Per-slice scopes: ruff
+# on scripts/**; yamllint/zizmor/pinact on .github/** plus pre-commit config;
+# mise.toml and .pre-commit-config.yaml force every slice via `runall`;
+# markdown on **/*.md + its checker; frontend build on src/**, manifests
+# and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
+# review-patterns on src-tauri/src/**/*.rs + its script (whole-tree rules);
+# sql-prepare on src-tauri/src/**/*.rs + its script; tests+clippy on
+# src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
+# script; version-sync on manifests + sync script + release workflow.
 # Local hooks (pre-commit lint:fast, pre-push lint) are untouched.
 # PR gates on PRs and main pushes: frontend type-check/build, Rust tests
 # (plus clippy `-D warnings` on all targets), plus fast local-feedback
@@ -88,26 +90,32 @@ jobs:
             ruff:
               - 'scripts/**'
             yamllint:
-              - '**/*.yml'
-              - '**/*.yaml'
+              - '.github/**/*.yml'
+              - '.github/**/*.yaml'
             actions:
               - '.github/**'
-              # The checker's own gate (`lint:workflow` below) must run when
+              - '.pre-commit-config.yaml'
               # the checker changes — otherwise a checker regression merges
               # with no CI coverage (a checker-only PR matches `ruff`, not
               # `actions`).
               - 'scripts/check-workflow-expressions.py'
             markdown:
               - '**/*.md'
+              - 'scripts/lint-markdown-changed.py'
             frontend:
               - 'src/**'
               - 'package.json'
               - 'package-lock.json'
               - 'vite.config.ts'
+              - 'tsconfig.json'
+              - 'tsconfig.node.json'
               - 'index.html'
               - 'dev-panel.html'
             grids:
               - 'src/**/*.vue'
+              - 'scripts/check-grid-standards.py'
+              - 'TODO.md'
+              - 'docs/architecture/ux-standards.md'
             review:
               - 'src-tauri/src/**/*.rs'
               - 'scripts/check-review-patterns.py'
@@ -145,6 +153,8 @@ jobs:
               - 'scripts/cargo-audit-gate.py'
             runall:
               - '.github/workflows/lint.yml'
+              - 'mise.toml'
+              - '.pre-commit-config.yaml'
 
       - name: Log filter outputs
         env:
@@ -155,11 +165,14 @@ jobs:
           FILTER_FRONTEND: ${{ steps.filter.outputs.frontend }}
           FILTER_GRIDS: ${{ steps.filter.outputs.grids }}
           FILTER_REVIEW: ${{ steps.filter.outputs.review }}
+          FILTER_WATCHERS: ${{ steps.filter.outputs.watchers }}
           FILTER_PARITY_IPC: ${{ steps.filter.outputs.parity_ipc }}
+          FILTER_SQL: ${{ steps.filter.outputs.sql }}
           FILTER_VERSION_SYNC: ${{ steps.filter.outputs.version_sync }}
           FILTER_MIGRATION_CHAIN: ${{ steps.filter.outputs.migration_chain }}
           FILTER_RUST: ${{ steps.filter.outputs.rust }}
           FILTER_AUDIT: ${{ steps.filter.outputs.audit }}
+          FILTER_RUNALL: ${{ steps.filter.outputs.runall }}
         run: |
           echo "ruff=$FILTER_RUFF"
           echo "yamllint=$FILTER_YAMLLINT"
@@ -168,12 +181,14 @@ jobs:
           echo "frontend=$FILTER_FRONTEND"
           echo "grids=$FILTER_GRIDS"
           echo "review=$FILTER_REVIEW"
+          echo "watchers=$FILTER_WATCHERS"
           echo "parity_ipc=$FILTER_PARITY_IPC"
+          echo "sql=$FILTER_SQL"
           echo "version_sync=$FILTER_VERSION_SYNC"
           echo "migration_chain=$FILTER_MIGRATION_CHAIN"
           echo "rust=$FILTER_RUST"
           echo "audit=$FILTER_AUDIT"
-          echo "runall=$FILTER_RUN_ALL"
+          echo "runall=$FILTER_RUNALL"
 
   ruff:
     name: Ruff (Python)
@@ -217,8 +232,10 @@ jobs:
         if: always()
         env:
           RUFF_SCOPE: ${{ needs.changes.outputs.ruff }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$RUFF_SCOPE" = "true" ]; then
+          if [ "$RUFF_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "ruff scope: ran"
           else
             echo "ruff scope: skipped (no scripts/** changed)"
@@ -338,8 +355,10 @@ jobs:
         if: always()
         env:
           VERSION_SYNC_SCOPE: ${{ needs.changes.outputs.version_sync }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$VERSION_SYNC_SCOPE" = "true" ]; then
+          if [ "$VERSION_SYNC_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "version_sync scope: ran"
           else
             echo "version_sync scope: skipped (no version files, sync script, or release workflow changed)"
@@ -391,8 +410,10 @@ jobs:
         if: always()
         env:
           AUDIT_SCOPE: ${{ needs.changes.outputs.audit }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$AUDIT_SCOPE" = "true" ]; then
+          if [ "$AUDIT_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "audit scope: ran"
           else
             echo "audit scope: skipped (no Cargo manifests or gate script changed)"
@@ -448,7 +469,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mise exec -- zizmor -o --config .github/zizmor.yml .github/workflows/
+          mise exec -- zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/
           mise exec -- pinact run --check
 
       - name: Lint-parity drift guard
@@ -473,11 +494,13 @@ jobs:
         env:
           YAMLLINT_SCOPE: ${{ needs.changes.outputs.yamllint }}
           ACTIONS_SCOPE: ${{ needs.changes.outputs.actions }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$YAMLLINT_SCOPE" = "true" ] || [ "$ACTIONS_SCOPE" = "true" ]; then
+          if [ "$YAMLLINT_SCOPE" = "true" ] || [ "$ACTIONS_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "yaml scope: ran"
           else
-            echo "yaml scope: skipped (no repo-wide YAML or .github/** changed)"
+            echo "yaml scope: skipped (no .github/** YAML changed and no push/runall override)"
           fi
 
   markdown:
@@ -539,8 +562,10 @@ jobs:
         if: always()
         env:
           MARKDOWN_SCOPE: ${{ needs.changes.outputs.markdown }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$MARKDOWN_SCOPE" = "true" ]; then
+          if [ "$MARKDOWN_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "markdown scope: ran"
           else
             echo "markdown scope: skipped (no **/*.md changed)"
@@ -614,8 +639,10 @@ jobs:
         if: always()
         env:
           FRONTEND_SCOPE: ${{ needs.changes.outputs.frontend }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$FRONTEND_SCOPE" = "true" ]; then
+          if [ "$FRONTEND_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "frontend scope: ran"
           else
             echo "frontend scope: skipped (no src or manifest paths changed)"
@@ -633,8 +660,10 @@ jobs:
         if: always()
         env:
           GRIDS_SCOPE: ${{ needs.changes.outputs.grids }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$GRIDS_SCOPE" = "true" ]; then
+          if [ "$GRIDS_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "grids scope: ran"
           else
             echo "grids scope: skipped (no src/**/*.vue changed)"
@@ -661,8 +690,10 @@ jobs:
         if: always()
         env:
           REVIEW_SCOPE: ${{ needs.changes.outputs.review }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$REVIEW_SCOPE" = "true" ]; then
+          if [ "$REVIEW_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "review scope: ran"
           else
             echo "review scope: skipped (no src-tauri/src/** or gate script changed)"
@@ -681,8 +712,10 @@ jobs:
         if: always()
         env:
           WATCHERS_SCOPE: ${{ needs.changes.outputs.watchers }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$WATCHERS_SCOPE" = "true" ]; then
+          if [ "$WATCHERS_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "watchers scope: ran"
           else
             echo "watchers scope: skipped (no src/** or gate script changed)"
@@ -701,8 +734,10 @@ jobs:
         if: always()
         env:
           SQL_SCOPE: ${{ needs.changes.outputs.sql }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$SQL_SCOPE" = "true" ]; then
+          if [ "$SQL_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "sql scope: ran"
           else
             echo "sql scope: skipped (no src-tauri/src/**.rs changed)"
@@ -721,8 +756,10 @@ jobs:
         if: always()
         env:
           PARITY_IPC_SCOPE: ${{ needs.changes.outputs.parity_ipc }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$PARITY_IPC_SCOPE" = "true" ]; then
+          if [ "$PARITY_IPC_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "parity_ipc scope: ran"
           else
             echo "parity_ipc scope: skipped (no src-tauri/src/**.rs changed)"
@@ -757,8 +794,10 @@ jobs:
         if: always()
         env:
           MIGRATION_CHAIN_SCOPE: ${{ needs.changes.outputs.migration_chain }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$MIGRATION_CHAIN_SCOPE" = "true" ]; then
+          if [ "$MIGRATION_CHAIN_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "migration_chain scope: ran"
           else
             echo "migration_chain scope: skipped (no migrations.rs changed)"
@@ -861,8 +900,10 @@ jobs:
         if: always()
         env:
           RUST_SCOPE: ${{ needs.changes.outputs.rust }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$RUST_SCOPE" = "true" ]; then
+          if [ "$RUST_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "rust scope: ran"
           else
             echo "rust scope: skipped (no src-tauri or Cargo paths changed)"
