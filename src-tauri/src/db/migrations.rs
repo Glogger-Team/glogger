@@ -25,6 +25,18 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         [],
     )?;
 
+    // Identity fingerprints live in their own table so an already-migrated
+    // database (v107 without identity) needs no ALTER TABLE.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS backfill_file_identity (
+            backfill TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            identity TEXT,
+            PRIMARY KEY (backfill, file_path)
+        )",
+        [],
+    )?;
+
     let current_version = super::get_schema_version(conn)?;
 
     // Apply every pending migration inside one transaction so a mid-run
@@ -5202,7 +5214,6 @@ fn migration_v107_backfill_cursors(conn: &Connection) -> Result<()> {
             backfill TEXT NOT NULL,
             file_path TEXT NOT NULL,
             last_position INTEGER NOT NULL DEFAULT 0,
-            file_identity TEXT,
             PRIMARY KEY (backfill, file_path)
          );",
     )
@@ -7674,6 +7685,35 @@ mod tests {
             ],
             "fill-only replay: JSON keys fill NULL cells; existing values, absent keys, malformed JSON and missing NPCs survive"
         );
+    }
+
+    #[test]
+    fn v107_identity_table_exists_for_already_migrated_db() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (107);",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        let tables: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='backfill_file_identity'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 1);
+        run_migrations(&c, None).unwrap();
     }
 }
 

@@ -24,30 +24,40 @@ pub struct Cursor {
 }
 
 pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cursor>, String> {
+    let mut out = HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT file_path, last_position FROM backfill_cursors WHERE backfill = ?1")
+            .map_err(|e| format!("backfill cursor query prepare: {e}"))?;
+        let rows = stmt
+            .query_map(params![backfill], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })
+            .map_err(|e| format!("backfill cursor query: {e}"))?;
+        for row in rows {
+            let (path, position) = row.map_err(|e| format!("backfill cursor row: {e}"))?;
+            out.insert(
+                path,
+                Cursor {
+                    position: position.max(0) as u64,
+                    identity: None,
+                },
+            );
+        }
+    }
     let mut stmt = conn
-        .prepare(
-            "SELECT file_path, last_position, file_identity FROM backfill_cursors WHERE backfill = ?1",
-        )
-        .map_err(|e| format!("backfill cursor query prepare: {e}"))?;
+        .prepare("SELECT file_path, identity FROM backfill_file_identity WHERE backfill = ?1")
+        .map_err(|e| format!("backfill identity query prepare: {e}"))?;
     let rows = stmt
         .query_map(params![backfill], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })
-        .map_err(|e| format!("backfill cursor query: {e}"))?;
-    let mut out = HashMap::new();
+        .map_err(|e| format!("backfill identity query: {e}"))?;
     for row in rows {
-        let (path, position, identity) = row.map_err(|e| format!("backfill cursor row: {e}"))?;
-        out.insert(
-            path,
-            Cursor {
-                position: position.max(0) as u64,
-                identity,
-            },
-        );
+        let (path, identity) = row.map_err(|e| format!("backfill identity row: {e}"))?;
+        if let Some(cursor) = out.get_mut(&path) {
+            cursor.identity = identity;
+        }
     }
     Ok(out)
 }
@@ -60,19 +70,34 @@ pub fn save_all(
     backfill: &str,
     positions: &[(String, u64, String)],
 ) -> Result<(), String> {
-    let mut stmt = conn
-        .prepare(
-            "INSERT INTO backfill_cursors (backfill, file_path, last_position, file_identity)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(backfill, file_path)
-             DO UPDATE SET last_position = excluded.last_position,
-                           file_identity = excluded.file_identity",
-        )
-        .map_err(|e| format!("backfill cursor upsert prepare: {e}"))?;
-    for (path, position, identity) in positions {
-        let position = i64::try_from(*position).unwrap_or(i64::MAX);
-        stmt.execute(params![backfill, path, position, identity])
-            .map_err(|e| format!("backfill cursor upsert: {e}"))?;
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO backfill_cursors (backfill, file_path, last_position)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(backfill, file_path)
+                 DO UPDATE SET last_position = excluded.last_position",
+            )
+            .map_err(|e| format!("backfill cursor upsert prepare: {e}"))?;
+        for (path, position, _) in positions {
+            let position = i64::try_from(*position).unwrap_or(i64::MAX);
+            stmt.execute(params![backfill, path, position])
+                .map_err(|e| format!("backfill cursor upsert: {e}"))?;
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO backfill_file_identity (backfill, file_path, identity)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(backfill, file_path)
+                 DO UPDATE SET identity = excluded.identity",
+            )
+            .map_err(|e| format!("backfill identity upsert prepare: {e}"))?;
+        for (path, _, identity) in positions {
+            stmt.execute(params![backfill, path, identity])
+                .map_err(|e| format!("backfill identity upsert: {e}"))?;
+        }
     }
     Ok(())
 }
@@ -83,13 +108,13 @@ fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
         .map(|d| d.as_millis().to_string())
 }
 
-/// Stable across appends (the head of the file is unchanged) but changes when
-/// the log is replaced or rewritten from the start.
+/// Fingerprint of a fixed prefix plus the creation stamp: stable across
+/// appends, changed when the log is replaced or rewritten from the start.
 fn file_identity(path: &Path) -> String {
-    let created = stamp(std::fs::metadata(path).and_then(|m| m.created()));
+    let created = stamp(std::fs::metadata(path).and_then(|m| m.created())).unwrap_or_default();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     if let Ok(mut file) = File::open(path) {
-        let mut head = [0u8; 4096];
+        let mut head = [0u8; 128];
         if let Ok(n) = file.read(&mut head) {
             for byte in &head[..n] {
                 hash ^= *byte as u64;
@@ -97,12 +122,12 @@ fn file_identity(path: &Path) -> String {
             }
         }
     }
-    format!("{hash:x}:{}", created.unwrap_or_default())
+    format!("{hash:x}:{created}")
 }
 
 /// Bytes to parse for one file, the cursor to persist, and the file identity.
 ///
-/// `None` means there is no new complete line. Rotation (changed identity or
+/// `None` means there is no new complete line. Rotation (changed prefix or
 /// shrunken file) restarts at 0; the returned window starts at the lookback
 /// boundary so a per-file tracker still sees intros before the saved byte.
 pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, String)>, String> {
@@ -229,6 +254,34 @@ mod tests {
         .unwrap();
         assert!(bytes.len() > 100, "lookback must be included");
         assert_eq!(new_position, end);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn append_to_short_file_keeps_the_cursor() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-backfill-append-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Chat-26-12-06.log");
+        let initial = format!("{}\n", "a".repeat(200));
+        std::fs::write(&path, initial.as_bytes()).unwrap();
+        let (_, position, identity) = read_window(&path, &Cursor { position: 0, identity: None })
+            .unwrap()
+            .unwrap();
+        std::fs::write(&path, format!("{initial}b\n")).unwrap();
+        let (bytes, new_position, _) = read_window(
+            &path,
+            &Cursor {
+                position,
+                identity: Some(identity),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(bytes.ends_with(b"b\n"), "new bytes must be in the window");
+        assert_eq!(new_position, (initial.len() + 2) as u64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
