@@ -12,13 +12,13 @@
 //! same match from chat backfill is a no-op.
 
 use serde::Serialize;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::fs;
 use std::sync::Arc;
 use tauri::State;
 use rusqlite::OptionalExtension;
 
 use super::{DbPool, DbRead};
+use super::backfill_cursors;
 use crate::arena_parser::ArenaTracker;
 use crate::chat_parser::parse_chat_line;
 use crate::settings::SettingsManager;
@@ -713,29 +713,44 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         .collect();
     paths.sort();
 
+    let cursors = {
+        let conn = db
+            .get()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        backfill_cursors::load_all(&conn, "arena")?
+    };
+    let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
 
     for path in paths {
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
         // Each daily log is its own arena session; a match never straddles two
         // files, so a per-file tracker avoids stale pairings across a midnight
-        // gap.
+        // gap. The cursor's lookback keeps a match that straddles the saved
+        // byte boundary visible to a fresh tracker.
         let mut tracker = ArenaTracker::new();
+        let key = path.to_string_lossy().into_owned();
+        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
+            position: 0,
+            identity: None,
+        });
+        let (bytes, new_position, identity) =
+            match backfill_cursors::read_window(&path, &saved) {
+                Ok(Some(window)) => window,
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("[backfill] skipping {}: {e}", path.display());
+                    continue;
+                }
+            };
+        positions.push((key, new_position, identity));
 
-        // PARSE FIRST, WRITER SECOND: the app's single pooled writer must not
-        // sit held while megabytes of log text are read and parsed. Collect
-        // the matches for this file, then acquire the writer only around the
-        // insert transaction. One IMMEDIATE transaction per file: startup
-        // backfills run concurrently and a whole-scan transaction holds the
-        // write lock long enough for the others' busy_timeout (5s) to expire;
-        // inserts are idempotent (unique index), so per-file is safe.
+        // Parse first, writer second; replayed lookback matches are deduped
+        // by the unique index.
+        let text = String::from_utf8_lossy(&bytes);
         let matches: Vec<(String, String, String, String)> = {
-            let reader = BufReader::new(file);
             let mut out = Vec::new();
-            for line in reader.lines().map_while(Result::ok) {
-                let Some(msg) = parse_chat_line(&line) else {
+            for line in text.lines() {
+                let Some(msg) = parse_chat_line(line) else {
                     continue;
                 };
                 let ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
@@ -774,6 +789,16 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         drop(conn); // release the writer before the next file
     }
 
+    if !positions.is_empty() {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        backfill_cursors::save_all(&tx, "arena", &positions)?;
+        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+    }
     Ok(inserted)
 }
 

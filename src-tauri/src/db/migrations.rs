@@ -25,6 +25,18 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         [],
     )?;
 
+    // Identity fingerprints live in their own table so an already-migrated
+    // database (v107 without identity) needs no ALTER TABLE.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS backfill_file_identity (
+            backfill TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            identity TEXT,
+            PRIMARY KEY (backfill, file_path)
+        )",
+        [],
+    )?;
+
     let current_version = super::get_schema_version(conn)?;
 
     // Apply every pending migration inside one transaction so a mid-run
@@ -559,6 +571,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
     if current_version < 106 {
         migration_v106_npc_favor_details_replay(conn)?;
         super::record_migration(conn, 106)?;
+    }
+
+    if current_version < 107 {
+        migration_v107_backfill_cursors(conn)?;
+        super::record_migration(conn, 107)?;
     }
 
     tx.commit()?;
@@ -5190,6 +5207,18 @@ fn migration_v63_milking_timers_per_cow(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Migration V107: byte cursors for the idempotent startup backfills.
+fn migration_v107_backfill_cursors(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS backfill_cursors (
+            backfill TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            last_position INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (backfill, file_path)
+         );",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5650,13 +5679,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            106,
+            107,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 106);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 107);
     }
 
     #[test]
@@ -5779,13 +5808,13 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 104) plus the purge itself on the three aggregate source tables.
+        // 107) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(head, 106, "migration chain head");
+        assert_eq!(head, 107, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5840,7 +5869,7 @@ mod tests {
         let head: i64 = c
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(head, 106, "migration chain head");
+        assert_eq!(head, 107, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -7656,6 +7685,35 @@ mod tests {
             ],
             "fill-only replay: JSON keys fill NULL cells; existing values, absent keys, malformed JSON and missing NPCs survive"
         );
+    }
+
+    #[test]
+    fn v107_identity_table_exists_for_already_migrated_db() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (107);",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        let tables: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='backfill_file_identity'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 1);
+        run_migrations(&c, None).unwrap();
     }
 }
 

@@ -13,12 +13,12 @@
 //! here so the frontend can slice them however it likes.
 
 use serde::Serialize;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::fs;
 use std::sync::Arc;
 use tauri::State;
 
 use super::{DbPool, DbRead};
+use super::backfill_cursors;
 use crate::chat_parser::parse_chat_line;
 use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
 use crate::settings::SettingsManager;
@@ -143,7 +143,13 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
     }
 
     let entries = fs::read_dir(&dir).map_err(|e| format!("Failed to read ChatLogs dir: {e}"))?;
-
+    let cursors = {
+        let conn = db
+            .get()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        backfill_cursors::load_all(&conn, "roulette")?
+    };
+    let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
 
     for entry in entries.flatten() {
@@ -157,21 +163,29 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
             continue;
         }
 
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
-        // One IMMEDIATE transaction per file: startup backfills run
-        // concurrently and a whole-scan transaction holds the write lock
-        // long enough for the others' busy_timeout (5s) to expire.
-        // Inserts are idempotent (unique index), so per-file is safe.
-        // PARSE FIRST, WRITER SECOND: the writer must not sit held while the
-        // file is read and parsed — collect the results, then acquire the
-        // writer only around the insert transaction.
+        let key = path.to_string_lossy().into_owned();
+        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
+            position: 0,
+            identity: None,
+        });
+        let (bytes, new_position, identity) =
+            match backfill_cursors::read_window(&path, &saved) {
+                Ok(Some(window)) => window,
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("[backfill] skipping {}: {e}", path.display());
+                    continue;
+                }
+            };
+        positions.push((key, new_position, identity));
+
+        // Parse first, writer second; the lookback window can replay rows,
+        // which INSERT OR IGNORE makes harmless.
+        let text = String::from_utf8_lossy(&bytes);
         let spins: Vec<(String, u32)> = {
-            let reader = BufReader::new(file);
             let mut out = Vec::new();
-            for line in reader.lines().map_while(Result::ok) {
-                let Some(msg) = parse_chat_line(&line) else {
+            for line in text.lines() {
+                let Some(msg) = parse_chat_line(line) else {
                     continue;
                 };
                 if let Some(ChatStatusEvent::RouletteResult { timestamp, number }) =
@@ -211,6 +225,16 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         drop(conn); // release the writer before the next file
     }
 
+    if !positions.is_empty() {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        backfill_cursors::save_all(&tx, "roulette", &positions)?;
+        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+    }
     Ok(inserted)
 }
 

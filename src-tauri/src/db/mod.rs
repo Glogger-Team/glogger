@@ -5,6 +5,7 @@ use std::path::PathBuf;
 pub mod admin_commands;
 pub mod aggregate_commands;
 pub mod arena_commands;
+pub mod backfill_cursors;
 pub mod brewing_commands;
 pub mod build_planner_commands;
 pub mod cdn_persistence;

@@ -405,6 +405,11 @@ export const useStartupStore = defineStore("startup", () => {
 
     log("App is interactive");
     phase.value = "ready";
+    // Backfills are off the critical path: start them now that the checklist
+    // is done, so their full-history scans cannot starve the catch-up poll.
+    invoke("run_startup_backfills").catch((e) => {
+      console.warn("Startup backfills failed to start:", e);
+    });
   }
 
   function goToPhase(newPhase: StartupPhase) {

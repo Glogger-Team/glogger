@@ -16,12 +16,12 @@
 
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde::Serialize;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::fs;
 use std::sync::Arc;
 use tauri::State;
 
 use super::{DbPool, DbRead};
+use super::backfill_cursors;
 use crate::chat_parser::parse_chat_line;
 use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
 use crate::settings::SettingsManager;
@@ -197,7 +197,13 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
     }
 
     let entries = fs::read_dir(&dir).map_err(|e| format!("Failed to read ChatLogs dir: {e}"))?;
-
+    let cursors = {
+        let conn = db
+            .get()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        backfill_cursors::load_all(&conn, "combat-wisdom")?
+    };
+    let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
 
     for entry in entries.flatten() {
@@ -211,24 +217,32 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
             continue;
         }
 
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
         // One parsed wisdom earn: (timestamp, amount, source, verb, zone).
         type WisdomEarn = (String, u32, Option<String>, String, Option<String>);
-        // One IMMEDIATE transaction per file: four startup backfills run
-        // concurrently, and a single transaction spanning every file holds
-        // the write lock long enough for the others' busy_timeout (5s) to
-        // expire. Per-file keeps each lock hold short; the inserts are
-        // idempotent (unique index) so a crash mid-scan just re-runs.
-        // PARSE FIRST, WRITER SECOND: the writer must not sit held while the
-        // file is read and parsed — collect the records, then acquire the
+        let key = path.to_string_lossy().into_owned();
+        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
+            position: 0,
+            identity: None,
+        });
+        let (bytes, new_position, identity) =
+            match backfill_cursors::read_window(&path, &saved) {
+                Ok(Some(window)) => window,
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("[backfill] skipping {}: {e}", path.display());
+                    continue;
+                }
+            };
+        positions.push((key, new_position, identity));
+
+        // Parse first, writer second: the pooled writer must not sit held
+        // while log text is decoded. The lookback window can replay rows;
+        // INSERT OR IGNORE makes that harmless.
+        let text = String::from_utf8_lossy(&bytes);
         let earns: Vec<WisdomEarn> = {
-            let reader = BufReader::new(file);
             let mut out = Vec::new();
-            for line in reader.lines() {
-                let Ok(line) = line else { continue };
-                let Some(msg) = parse_chat_line(&line) else {
+            for line in text.lines() {
+                let Some(msg) = parse_chat_line(line) else {
                     continue;
                 };
                 if let Some(ChatStatusEvent::CombatWisdomEarned {
@@ -272,6 +286,16 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         drop(conn); // release the writer before the next file
     }
 
+    if !positions.is_empty() {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        backfill_cursors::save_all(&tx, "combat-wisdom", &positions)?;
+        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+    }
     Ok(inserted)
 }
 

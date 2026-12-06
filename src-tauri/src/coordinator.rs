@@ -9,6 +9,7 @@ use crate::game_state::GameStateManager;
 use crate::log_watchers::{ChatLogWatcher, LogEvent, LogFileWatcher, PlayerLogWatcher};
 use crate::parsers::chat_local_to_utc;
 use crate::settings::SettingsManager;
+use crate::startup_profile::StartupTimer;
 use crate::survey::aggregator::SurveySessionAggregator;
 use chrono::{Datelike, Local};
 use serde::Serialize;
@@ -835,6 +836,15 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
     /// Poll all active watchers and process events
     pub fn poll(&mut self) -> Result<(), String> {
+        // Opt-in function-level timing for the one catch-up poll. Live polls
+        // (every 500ms) emit nothing; disabled builds read no clock.
+        let mut catchup_total = None;
+        let mut player_span = None;
+        let mut chat_span = None;
+        let mut persist_span = None;
+        if !self.game_state.is_live() {
+            catchup_total = Some(StartupTimer::start("catchup: poll total"));
+        }
         // One chat-login scan per catch-up window: the Player.log names no
         // server, and a character with no `user_characters` row has no other
         // log-derived source. Built before the drain so every login line sees it.
@@ -843,6 +853,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         }
 
         // Poll player log watcher
+        if catchup_total.is_some() {
+            player_span = Some(StartupTimer::start("catchup: Player.log read + drain"));
+        }
         if let Some(watcher) = &mut self.player_watcher {
             let batch_start = watcher.get_position();
             let events = watcher.poll()?;
@@ -874,6 +887,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             self.player_batch_retries = 0;
             self.player_retry_batch_start = None;
         }
+        drop(player_span.take());
 
         // After the first poll cycle, switch game state to live mode so future
         // logins will properly clear transient state. During the initial catch-up
@@ -933,6 +947,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         }
 
         // Poll chat log watcher
+        if catchup_total.is_some() {
+            chat_span = Some(StartupTimer::start("catchup: chat delta read + drain"));
+        }
         if let Some(watcher) = &mut self.chat_watcher {
             let batch_start = watcher.get_position();
             let events = watcher.poll()?;
@@ -948,6 +965,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             self.chat_batch_retries = 0;
             self.chat_retry_batch_start = None;
         }
+        drop(chat_span.take());
 
         // Live mode turns on only after the whole catch-up — the Player.log drain
         // *and* the chat drain — has been replayed: the chat login marker's
@@ -969,7 +987,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
         // Persist watcher positions every poll cycle so a crash doesn't
         // lose all progress and cause a full re-parse on next launch.
+        if catchup_total.is_some() {
+            persist_span = Some(StartupTimer::start("catchup: cursor persist"));
+        }
         self.save_watcher_positions_mut();
+        drop(persist_span.take());
+        drop(catchup_total.take());
 
         Ok(())
     }
@@ -2906,6 +2929,7 @@ pub(crate) fn session_server_for(
 /// its pre-existing fallback.
 fn chat_session_servers(dir: &std::path::Path) -> std::collections::HashMap<String, String> {
     use std::io::BufRead;
+    let _t = StartupTimer::start("catchup: chat-login full-history scan");
 
     let mut servers = std::collections::HashMap::new();
     let entries = match std::fs::read_dir(dir) {
