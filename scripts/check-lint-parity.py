@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Gate: lint-parity drift between the places that name checks.
 
-`mise.toml` owns the check list — `.pre-commit-config.yaml` entries and
-`AGENTS.md` Linting-table mentions must resolve to tasks it defines.
-Also guards the TODO.md location contract (grid census + docs index
-must agree with the file on disk).
+`mise.toml` owns the check list — `.pre-commit-config.yaml` entries,
+internal `mise run` refs in `mise.toml`/`lint.yml`, and `AGENTS.md`
+Linting-table mentions must resolve to tasks it defines.
 
 `--push` (pre-push hook via `lint:parity-push`): fail closed listing any
 source file that differs between worktree and HEAD before checking
@@ -40,6 +39,11 @@ PUSH_GUARD_FILES = [
     "scripts/check-grid-standards.py",
     "README.md",
     ".github/workflows/lint.yml",
+    ".github/workflows/release.yml",
+    "package.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "scripts/bump-version.py",
 ]
 
 # Entry IDs in .pre-commit-config.yaml that must call these mise tasks
@@ -55,6 +59,8 @@ HEAVY_SLICES = (
     "lint:audit",
     "lint:constraints",
     "lint:markdown-push",
+    "lint:parity-push",
+    "lint:all",
 )
 
 PRE_COMMIT_REF_RE = re.compile(r"mise run ([a-z0-9:.\-]+)")
@@ -299,6 +305,38 @@ def check_fast_weight() -> int:
     return fail
 
 
+def check_internal_refs(tasks: set[str]) -> int:
+    """`mise run` refs inside mise.toml and lint.yml must resolve too."""
+    fail = 0
+    for rel in ("mise.toml", ".github/workflows/lint.yml"):
+        path = ROOT / rel
+        if not path.is_file():
+            continue
+        for ref in PRE_COMMIT_REF_RE.findall(path.read_text(encoding="utf-8")):
+            if ref.endswith(":"):
+                continue
+            if ref not in tasks:
+                print(
+                    f"lint-parity: {rel} calls 'mise run {ref}', not defined in mise.toml"
+                )
+                fail = 1
+    return fail
+
+
+def check_fast_depends() -> int:
+    """lint:fast must stay a parallel `depends` list, not sequential `run`."""
+    body = fast_stanza_body()
+    if body is None:
+        return 2
+    if not re.search(r"^depends\s*=", body, re.MULTILINE):
+        print(
+            "lint-parity: lint:fast must use a parallel `depends` list "
+            "(sequential `run` races tree walks against src-tauri builds)"
+        )
+        return 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if "--push" in argv[1:]:
         rc = push_guard()
@@ -308,12 +346,12 @@ def main(argv: list[str]) -> int:
     tasks = mise_tasks()
     if tasks is None:
         return 2
-    for check in (check_pre_commit_refs, check_agents_mentions):
+    for check in (check_pre_commit_refs, check_agents_mentions, check_internal_refs):
         rc = check(tasks)
         if rc == 2:
             return 2
         fail |= rc
-    for check in (check_todo_location, check_fast_weight):
+    for check in (check_todo_location, check_fast_weight, check_fast_depends):
         rc = check()
         if rc == 2:
             return 2
