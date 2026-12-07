@@ -175,10 +175,10 @@ def check_backfill_wiring() -> list[str]:
         encoding="utf-8"
     )
     poems = (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
-    component_text = "\n".join(
+    component_texts = [
         path.read_text(encoding="utf-8")
         for path in (ROOT / "src" / "components").rglob("*.vue")
-    )
+    ]
     out: list[str] = []
     if 'invoke("run_startup_backfills")' not in store:
         out.append("startupStore.ts: missing invoke('run_startup_backfills')")
@@ -197,12 +197,13 @@ def check_backfill_wiring() -> list[str]:
                 f"startupStore.ts: {label} path does not invoke startBackfills()"
             )
     # Event domains are derived from the same key table the chain uses; the
-    # emit itself must use that derived value, not a hand-copied string.
+    # emit and failure accounting live in one helper so a new arm cannot
+    # skip either contract.
     if "let domain = kind.key().replace('-', \"_\")" not in lib:
         out.append("lib.rs: chain must derive event domain from BackfillKind::key()")
-    emit_needle = 'ah.emit("game-state-updated", vec![domain.clone()]).ok()'
-    if emit_needle not in lib:
-        out.append("lib.rs: chain must emit the derived game-state-updated domain")
+    emit_needle = 'ah.emit("game-state-updated", vec![domain]).ok()'
+    if emit_needle not in lib or "fn finish_backfill_step(" not in lib:
+        out.append("lib.rs: chain must centralize step results in finish_backfill_step")
     if "for &kind in BackfillKind::ALL" not in lib:
         out.append("lib.rs: chain must iterate BackfillKind::ALL")
     if 'listen("character-death"' not in store:
@@ -214,29 +215,48 @@ def check_backfill_wiring() -> list[str]:
         out.append(
             "backfill_cursors.rs: cannot derive canonical domains from backfill_kinds!"
         )
-    if lib.count(emit_needle) < len(domains):
+    step_calls = lib.count("finish_backfill_step(") - lib.count(
+        "fn finish_backfill_step("
+    )
+    if step_calls < len(domains):
         out.append(
-            f"lib.rs: only {lib.count(emit_needle)} derived emits for {len(domains)} backfill kinds"
+            f"lib.rs: only {step_calls} finish_backfill_step calls for {len(domains)} backfill kinds"
         )
-    for domain in domains:
-        if domain not in gamestate:
-            out.append(
-                f"gameStateStore.ts: no consumer wiring for emitted domain `{domain}`"
-            )
     allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
     if not allowlist_match:
         out.append("gameStateStore.ts: default-arm allowlist missing")
+        aliases: list[str] = []
     else:
         aliases = [
             part.strip().strip("'\"") for part in allowlist_match.group(1).split(",")
         ]
-        for alias in aliases:
-            if alias == "deaths":  # handled by the character-death event
-                continue
-            if f"includes('{alias}')" not in component_text:
-                out.append(
-                    f"src/components: no component listener for allowlisted domain `{alias}`"
-                )
+    for alias in aliases:
+        if alias == "deaths":  # handled by the character-death event
+            continue
+        listener_files = [
+            text
+            for text in component_texts
+            if f"includes('{alias}')" in text and "game-state-updated" in text
+        ]
+        if not listener_files:
+            out.append(
+                f"src/components: no game-state-updated listener for allowlisted domain `{alias}`"
+            )
+    for domain in domains:
+        case_ok = bool(
+            re.search(rf"case\s+['\"]{re.escape(domain)}['\"]\s*:", gamestate)
+        )
+        interceptor_ok = bool(
+            re.search(rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", gamestate)
+        )
+        component_ok = domain in aliases and any(
+            f"includes('{domain}')" in text and "game-state-updated" in text
+            for text in component_texts
+        )
+        if not (case_ok or interceptor_ok or component_ok):
+            out.append(
+                f"gameStateStore.ts/components: no real consumer wiring for emitted domain `{domain}`"
+            )
     if 'vec!["poems"]' not in poems:
         out.append("poem_commands.rs: missing poems game-state-updated emit")
     if 'ah.emit("startup-backfills-complete", ())' not in lib:

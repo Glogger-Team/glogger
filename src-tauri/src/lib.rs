@@ -282,6 +282,28 @@ impl Drop for ChainGuard {
     }
 }
 
+/// Single result path for every BackfillKind step: emit only when rows
+/// changed, and mark failures centrally so a future arm cannot skip either.
+fn finish_backfill_step(
+    result: Result<usize, String>,
+    label: &str,
+    domain: String,
+    ah: &AppHandle,
+    failed: &mut bool,
+) {
+    match result {
+        Ok(0) => {}
+        Ok(n) => {
+            startup_log!("{label}: {n} row(s)");
+            ah.emit("game-state-updated", vec![domain]).ok();
+        }
+        Err(e) => {
+            eprintln!("{label} failed: {e}");
+            *failed = true;
+        }
+    }
+}
+
 /// Run the historical ChatLogs backfills off the startup critical path.
 ///
 /// Backfill steps are idempotent (unique indexes / delete-by-word); the five
@@ -312,59 +334,34 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
             let domain = kind.key().replace('-', "_");
             let _t = StartupTimer::start(label);
             match kind {
-                BackfillKind::CombatWisdom => {
-                    match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Combat Wisdom backfill: {} new award(s)", n);
-                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
-                        }
-                        Err(e) => {
-                            eprintln!("Combat Wisdom backfill failed: {e}");
-                            failed = true;
-                        }
-                    }
-                }
-                BackfillKind::Roulette => {
-                    match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Roulette backfill: {} new spin(s)", n);
-                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
-                        }
-                        Err(e) => {
-                            eprintln!("Roulette backfill failed: {e}");
-                            failed = true;
-                        }
-                    }
-                }
-                BackfillKind::Arena => {
-                    match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Arena backfill: {} new match(es)", n);
-                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
-                        }
-                        Err(e) => {
-                            eprintln!("Arena backfill failed: {e}");
-                            failed = true;
-                        }
-                    }
-                }
-                BackfillKind::WordsOfPower => {
-                    match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp)
-                    {
-                        Ok(0) => {}
-                        Ok(n) => {
-                            startup_log!("Words of Power backfill: {} used word(s) removed", n);
-                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
-                        }
-                        Err(e) => {
-                            eprintln!("Words of Power usage backfill failed: {e}");
-                            failed = true;
-                        }
-                    }
-                }
+                BackfillKind::CombatWisdom => finish_backfill_step(
+                    db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp),
+                    "Combat Wisdom backfill",
+                    domain,
+                    &ah,
+                    &mut failed,
+                ),
+                BackfillKind::Roulette => finish_backfill_step(
+                    db::roulette_commands::backfill_from_chat_logs(&sm, &dbp),
+                    "Roulette backfill",
+                    domain,
+                    &ah,
+                    &mut failed,
+                ),
+                BackfillKind::Arena => finish_backfill_step(
+                    db::arena_commands::backfill_from_chat_logs(&sm, &dbp),
+                    "Arena backfill",
+                    domain,
+                    &ah,
+                    &mut failed,
+                ),
+                BackfillKind::WordsOfPower => finish_backfill_step(
+                    db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp),
+                    "Words of Power backfill",
+                    domain,
+                    &ah,
+                    &mut failed,
+                ),
             }
         }
         {
