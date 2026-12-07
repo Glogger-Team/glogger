@@ -153,6 +153,9 @@ COMPLETION_EMIT = 'ah.emit("startup-backfills-complete", !failed).ok()'
 # wiring must be added here deliberately; pinned entries that shadow a real
 # non-kind consumer are rejected so the collision check cannot be re-vacuated.
 KIND_OWNED_DOMAINS = {"combat_wisdom", "roulette", "arena", "words_of_power"}
+# Component-only kind whose allowlist entry is its own wiring, not a foreign
+# consumer; any new component-only kind must be added here deliberately.
+SELF_WIRED_COMPONENT_KINDS = {"words_of_power"}
 
 
 def strip_line_comments(text: str) -> str:
@@ -171,7 +174,11 @@ def strip_line_comments(text: str) -> str:
                 escape = True
             elif char == quote:
                 quote = None
-        elif char in ('"', "'", "`"):
+        elif char == "'":
+            if "'" in text[i + 1 :].split("\n", 1)[0]:
+                quote = char
+            cleaned.append(char)
+        elif char in ('"', "`"):
             quote = char
             cleaned.append(char)
         elif char == "/" and i + 1 < len(text) and text[i + 1] == "/":
@@ -368,6 +375,16 @@ def check_backfill_wiring() -> list[str]:
     if shadowed:
         out.append(f"KIND_OWNED_DOMAINS shadows non-kind consumers: {sorted(shadowed)}")
     foreign_reserved = non_kind_consumers - KIND_OWNED_DOMAINS
+    for domain in sorted(set(domains) & KIND_OWNED_DOMAINS & non_kind_consumers):
+        own_interceptor = domain in interceptor_domains
+        own_component = (
+            domain in SELF_WIRED_COMPONENT_KINDS
+            and component_has_live_listener(component_texts, domain)
+        )
+        if not (own_interceptor or own_component):
+            out.append(
+                f"pinned backfill domain `{domain}` collides with a non-kind consumer"
+            )
     for domain in domains:
         if domain in foreign_reserved and domain not in KIND_OWNED_DOMAINS:
             out.append(
