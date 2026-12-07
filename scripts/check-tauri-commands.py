@@ -145,23 +145,40 @@ def collect_registered() -> set[str] | None:
 
 
 KINDS_BLOCK_RE = re.compile(r"backfill_kinds!\((.*?)\);", re.DOTALL)
-KIND_TRIPLE_RE = re.compile(r'\(\s*\w+\s*,\s*\w+\s*,\s*"([a-z0-9-]+)"\s*\)')
+KIND_TRIPLE_RE = re.compile(r'\(\s*\w+\s*,\s*\w+\s*,\s*"([^"]+)"\s*\)')
+KIND_TUPLE_RE = re.compile(r"\(\s*\w+\s*,\s*\w+\s*,")
+CANONICAL_KEY_RE = re.compile(r"^[a-z0-9-]+$")
 
 
 def backfill_domains() -> list[str]:
-    """Derive expected event domains from the BackfillKind key table."""
+    """Derive expected event domains from the BackfillKind key table, fail closed."""
     source = (SRC / "db" / "backfill_cursors.rs").read_text(encoding="utf-8")
     block = KINDS_BLOCK_RE.search(source)
     if not block:
         return []
-    return [key.replace("-", "_") for key in KIND_TRIPLE_RE.findall(block.group(1))]
+    body = block.group(1)
+    keys = KIND_TRIPLE_RE.findall(body)
+    # Every tuple must parse and use the canonical hyphenated key form; a new
+    # underscore/uppercase key must fail the gate rather than be skipped.
+    if not keys or len(keys) != len(KIND_TUPLE_RE.findall(body)):
+        return []
+    if any(not CANONICAL_KEY_RE.match(key) for key in keys):
+        return []
+    return [key.replace("-", "_") for key in keys]
 
 
 def check_backfill_wiring() -> list[str]:
     """Pin the deferred-backfill IPC trigger and per-domain event payloads."""
     lib = LIB_RS.read_text(encoding="utf-8")
     store = (ROOT / "src" / "stores" / "startupStore.ts").read_text(encoding="utf-8")
+    gamestate = (ROOT / "src" / "stores" / "gameStateStore.ts").read_text(
+        encoding="utf-8"
+    )
     poems = (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
+    component_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (ROOT / "src" / "components").rglob("*.vue")
+    )
     out: list[str] = []
     if 'invoke("run_startup_backfills")' not in store:
         out.append("startupStore.ts: missing invoke('run_startup_backfills')")
@@ -179,13 +196,36 @@ def check_backfill_wiring() -> list[str]:
             out.append(
                 f"startupStore.ts: {label} path does not invoke startBackfills()"
             )
+    # Event domains are derived from the same key table the chain uses; the
+    # emit itself must use that derived value, not a hand-copied string.
+    if "let domain = kind.key().replace('-', \"_\")" not in lib:
+        out.append("lib.rs: chain must derive event domain from BackfillKind::key()")
+    if 'ah.emit("game-state-updated", vec![domain.clone()]).ok()' not in lib:
+        out.append("lib.rs: chain must emit the derived game-state-updated domain")
     domains = backfill_domains()
     if not domains:
-        out.append("backfill_cursors.rs: cannot derive domains from backfill_kinds!")
+        out.append(
+            "backfill_cursors.rs: cannot derive canonical domains from backfill_kinds!"
+        )
     for domain in domains:
-        needle = f'ah.emit("game-state-updated", vec!["{domain}"])'
-        if needle not in lib:
-            out.append(f"lib.rs: missing game-state-updated emit for `{domain}`")
+        if domain not in gamestate:
+            out.append(
+                f"gameStateStore.ts: no consumer wiring for emitted domain `{domain}`"
+            )
+    allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
+    if not allowlist_match:
+        out.append("gameStateStore.ts: default-arm allowlist missing")
+    else:
+        aliases = [
+            part.strip().strip("'\"") for part in allowlist_match.group(1).split(",")
+        ]
+        for alias in aliases:
+            if alias == "deaths":  # handled by the character-death event
+                continue
+            if f"includes('{alias}')" not in component_text:
+                out.append(
+                    f"src/components: no component listener for allowlisted domain `{alias}`"
+                )
     if 'vec!["poems"]' not in poems:
         out.append("poem_commands.rs: missing poems game-state-updated emit")
     if 'ah.emit("startup-backfills-complete", ())' not in lib:

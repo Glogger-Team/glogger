@@ -230,7 +230,8 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
     let identity = file_identity(path);
     let size = meta.len();
     // An upgraded cursor without an identity row cannot prove the file is the
-    // same one; rescan from 0 once (idempotent) and persist a fresh identity.
+    // same one; rescan from 0 when it has a complete line (persisting a fresh
+    // identity), otherwise the next launch retries.
     let identity_missing = saved.identity.as_deref().is_none_or(|s| s.is_empty());
     let rotated = !identity_missing
         && saved
@@ -466,6 +467,21 @@ mod tests {
         roulette::save(&conn, &[(path.clone(), 101, "id-1".into())]).unwrap();
         arena::save(&conn, &[(path.clone(), 102, "id-2".into())]).unwrap();
         words_of_power::save(&conn, &[(path.clone(), 103, "id-3".into())]).unwrap();
+        for (position, expected_key) in [
+            (100, "combat-wisdom"),
+            (101, "roulette"),
+            (102, "arena"),
+            (103, "words-of-power"),
+        ] {
+            let key: String = conn
+                .query_row(
+                    "SELECT backfill FROM backfill_cursors WHERE file_path=?1 AND last_position=?2",
+                    params![&path, position],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(key, expected_key);
+        }
         for (loaded, position, identity) in [
             (combat_wisdom::load(&conn).unwrap(), 100, "id-0"),
             (roulette::load(&conn).unwrap(), 101, "id-1"),

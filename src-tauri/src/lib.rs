@@ -267,10 +267,10 @@ fn log_startup(message: String) {
 /// One-shot per-process guard for the deferred backfill chain.
 static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Clears the one-shot guard only when the task unwinds before completion,
-/// so a later explicit `run_startup_backfills` invoke could retry. No automatic
-/// retry is scheduled. A normal end (including step failures) keeps it set;
-/// step failures reset the flag explicitly below.
+/// Drop clears the one-shot guard only on unwind before completion, so a
+/// later explicit invoke could retry. No automatic retry is scheduled. A
+/// normal end marks the guard completed here; step failures then reset the
+/// flag explicitly at the chain tail and still emit completion.
 struct ChainGuard(bool);
 
 impl Drop for ChainGuard {
@@ -309,6 +309,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                 BackfillKind::Arena => "backfill: arena",
                 BackfillKind::WordsOfPower => "backfill: words of power",
             };
+            let domain = kind.key().replace('-', "_");
             let _t = StartupTimer::start(label);
             match kind {
                 BackfillKind::CombatWisdom => {
@@ -316,7 +317,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                         Ok(0) => {}
                         Ok(n) => {
                             startup_log!("Combat Wisdom backfill: {} new award(s)", n);
-                            ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
+                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
                         }
                         Err(e) => {
                             eprintln!("Combat Wisdom backfill failed: {e}");
@@ -329,7 +330,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                         Ok(0) => {}
                         Ok(n) => {
                             startup_log!("Roulette backfill: {} new spin(s)", n);
-                            ah.emit("game-state-updated", vec!["roulette"]).ok();
+                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
                         }
                         Err(e) => {
                             eprintln!("Roulette backfill failed: {e}");
@@ -342,7 +343,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                         Ok(0) => {}
                         Ok(n) => {
                             startup_log!("Arena backfill: {} new match(es)", n);
-                            ah.emit("game-state-updated", vec!["arena"]).ok();
+                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
                         }
                         Err(e) => {
                             eprintln!("Arena backfill failed: {e}");
@@ -356,7 +357,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                         Ok(0) => {}
                         Ok(n) => {
                             startup_log!("Words of Power backfill: {} used word(s) removed", n);
-                            ah.emit("game-state-updated", vec!["words_of_power"]).ok();
+                            ah.emit("game-state-updated", vec![domain.clone()]).ok();
                         }
                         Err(e) => {
                             eprintln!("Words of Power usage backfill failed: {e}");
@@ -392,11 +393,11 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
             }
         }
         guard.0 = true;
+        ah.emit("startup-backfills-complete", ()).ok();
         if failed {
             BACKFILLS_STARTED.store(false, Ordering::Release);
             eprintln!("[backfill] chain ended with failures; guard reset for a later explicit invoke");
         }
-        ah.emit("startup-backfills-complete", ()).ok();
         });
     }));
     if spawned.is_err() {
