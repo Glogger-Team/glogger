@@ -144,25 +144,50 @@ def collect_registered() -> set[str] | None:
     return names
 
 
-BACKFILL_DOMAINS = ("combat_wisdom", "roulette", "arena", "words_of_power")
+KINDS_BLOCK_RE = re.compile(r"backfill_kinds!\((.*?)\);", re.DOTALL)
+KIND_TRIPLE_RE = re.compile(r'\(\s*\w+\s*,\s*\w+\s*,\s*"([a-z0-9-]+)"\s*\)')
+
+
+def backfill_domains() -> list[str]:
+    """Derive expected event domains from the BackfillKind key table."""
+    source = (SRC / "db" / "backfill_cursors.rs").read_text(encoding="utf-8")
+    block = KINDS_BLOCK_RE.search(source)
+    if not block:
+        return []
+    return [key.replace("-", "_") for key in KIND_TRIPLE_RE.findall(block.group(1))]
 
 
 def check_backfill_wiring() -> list[str]:
     """Pin the deferred-backfill IPC trigger and per-domain event payloads."""
     lib = LIB_RS.read_text(encoding="utf-8")
     store = (ROOT / "src" / "stores" / "startupStore.ts").read_text(encoding="utf-8")
+    poems = (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
     out: list[str] = []
-    if store.count("startBackfills();") < 2:
-        out.append(
-            "startupStore.ts: fewer than two startBackfills() invocations "
-            "(ready path and game-data-failure path required)"
-        )
+    if 'invoke("run_startup_backfills")' not in store:
+        out.append("startupStore.ts: missing invoke('run_startup_backfills')")
+    if 'listen("startup-backfills-complete"' not in store:
+        out.append("startupStore.ts: missing startup-backfills-complete listener")
     if "run_startup_backfills" not in lib:
         out.append("lib.rs: run_startup_backfills command missing")
-    for domain in BACKFILL_DOMAINS:
+    for marker, label in (
+        ('phase.value = "ready"', "ready"),
+        ("Game data failed to load:", "game-data-failure"),
+    ):
+        if marker not in store:
+            out.append(f"startupStore.ts: {label} path marker missing")
+        elif "startBackfills();" not in store.split(marker, 1)[1][:400]:
+            out.append(
+                f"startupStore.ts: {label} path does not invoke startBackfills()"
+            )
+    domains = backfill_domains()
+    if not domains:
+        out.append("backfill_cursors.rs: cannot derive domains from backfill_kinds!")
+    for domain in domains:
         needle = f'ah.emit("game-state-updated", vec!["{domain}"])'
         if needle not in lib:
             out.append(f"lib.rs: missing game-state-updated emit for `{domain}`")
+    if 'vec!["poems"]' not in poems:
+        out.append("poem_commands.rs: missing poems game-state-updated emit")
     if 'ah.emit("startup-backfills-complete", ())' not in lib:
         out.append("lib.rs: missing startup-backfills-complete emit")
     return out

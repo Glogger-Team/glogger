@@ -462,16 +462,19 @@ mod tests {
         )
         .unwrap();
         let path = "Chat-26-12-06.log".to_string();
-        for (i, kind) in BackfillKind::ALL.iter().enumerate() {
-            let identity = format!("id-{i}");
-            save_all(&conn, *kind, &[(path.clone(), 100 + i as u64, identity)]).unwrap();
-        }
-        for (i, kind) in BackfillKind::ALL.iter().enumerate() {
-            let loaded = load_all(&conn, *kind).unwrap();
+        combat_wisdom::save(&conn, &[(path.clone(), 100, "id-0".into())]).unwrap();
+        roulette::save(&conn, &[(path.clone(), 101, "id-1".into())]).unwrap();
+        arena::save(&conn, &[(path.clone(), 102, "id-2".into())]).unwrap();
+        words_of_power::save(&conn, &[(path.clone(), 103, "id-3".into())]).unwrap();
+        for (loaded, position, identity) in [
+            (combat_wisdom::load(&conn).unwrap(), 100, "id-0"),
+            (roulette::load(&conn).unwrap(), 101, "id-1"),
+            (arena::load(&conn).unwrap(), 102, "id-2"),
+            (words_of_power::load(&conn).unwrap(), 103, "id-3"),
+        ] {
             let cursor = &loaded[&path];
-            assert_eq!(cursor.position, 100 + i as u64);
-            let expected = format!("id-{i}");
-            assert_eq!(cursor.identity.as_deref(), Some(expected.as_str()));
+            assert_eq!(cursor.position, position);
+            assert_eq!(cursor.identity.as_deref(), Some(identity));
         }
     }
 }

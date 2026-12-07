@@ -226,12 +226,20 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
     }
 
     if !positions.is_empty() {
-        let mut conn = db
-            .get_write()
-            .map_err(|e| format!("Database connection error: {e}"))?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        let mut conn = match db.get_write() {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("[backfill] roulette cursor writer unavailable: {e}; positions will replay");
+                return Ok(inserted);
+            }
+        };
+        let tx = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(e) => {
+                eprintln!("[backfill] roulette cursor tx failed: {e}; positions will replay");
+                return Ok(inserted);
+            }
+        };
         if let Err(e) = backfill_cursors::roulette::save(&tx, &positions) {
             eprintln!("[backfill] roulette cursor save failed: {e}; positions will replay");
             drop(tx);

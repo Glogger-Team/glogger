@@ -464,12 +464,20 @@ pub fn backfill_used_words_from_chat_logs(
     }
 
     if !positions.is_empty() {
-        let mut conn = db
-            .get_write()
-            .map_err(|e| format!("Database connection error: {e}"))?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        let mut conn = match db.get_write() {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("[backfill] words-of-power cursor writer unavailable: {e}; positions will replay");
+                return Ok(deleted);
+            }
+        };
+        let tx = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(e) => {
+                eprintln!("[backfill] words-of-power cursor tx failed: {e}; positions will replay");
+                return Ok(deleted);
+            }
+        };
         if let Err(e) = backfill_cursors::words_of_power::save(&tx, &positions) {
             eprintln!("[backfill] words-of-power cursor save failed: {e}; positions will replay");
             drop(tx);

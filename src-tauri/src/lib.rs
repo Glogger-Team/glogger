@@ -267,9 +267,10 @@ fn log_startup(message: String) {
 /// One-shot per-process guard for the deferred backfill chain.
 static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Clears the one-shot guard if the chain unwinds before finishing, so a later
-/// explicit `run_startup_backfills` invoke could retry. No automatic retry is
-/// scheduled: the two startup call sites fire once per process. Normal end keeps it set.
+/// Clears the one-shot guard only when the task unwinds before completion,
+/// so a later explicit `run_startup_backfills` invoke could retry. No automatic
+/// retry is scheduled. A normal end (including step failures) keeps it set;
+/// step failures reset the flag explicitly below.
 struct ChainGuard(bool);
 
 impl Drop for ChainGuard {
@@ -298,8 +299,8 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
     // handles panics, and a normal end leaves the guard set.
     let spawned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         tauri::async_runtime::spawn(async move {
-        let _chain = StartupTimer::start("backfill chain (all steps)");
         let mut guard = ChainGuard(false);
+        let _chain = StartupTimer::start("backfill chain (all steps)");
         let mut failed = false;
         for &kind in BackfillKind::ALL {
             let label = match kind {
@@ -390,8 +391,9 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                 }
             }
         }
-        guard.0 = !failed;
+        guard.0 = true;
         if failed {
+            BACKFILLS_STARTED.store(false, Ordering::Release);
             eprintln!("[backfill] chain ended with failures; guard reset for a later explicit invoke");
         }
         ah.emit("startup-backfills-complete", ()).ok();
