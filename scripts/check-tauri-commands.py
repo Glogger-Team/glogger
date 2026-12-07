@@ -335,8 +335,15 @@ def check_backfill_wiring() -> list[str]:
             or f"backfill_cursors::{module}::save" not in own_command
         ):
             out.append(f"commands: `{module}` must use its generated cursor module")
-        if f"db::{module}_commands::" not in step_arm_region(lib, variant):
-            out.append(f"lib.rs: `{variant}` arm must call `{module}_commands`")
+        arm = step_arm_region(lib, variant)
+        if (
+            f"db::{module}_commands::" not in arm
+            or "domain," not in arm
+            or "&mut failed" not in arm
+        ):
+            out.append(
+                f"lib.rs: `{variant}` arm must call `{module}_commands` with `domain` and `&mut failed`"
+            )
     if lib.count("let domain =") != 1:
         out.append("lib.rs: domain must be derived once outside the match arms")
     allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
