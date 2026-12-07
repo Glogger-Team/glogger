@@ -149,6 +149,10 @@ KIND_FULL_RE = re.compile(r'\(\s*(\w+)\s*,\s*(\w+)\s*,\s*"([^"]+)"\s*\)')
 KIND_TUPLE_RE = re.compile(r"\(\s*\w+\s*,\s*\w+\s*,")
 CANONICAL_KEY_RE = re.compile(r"^[a-z0-9-]+$")
 COMPLETION_EMIT = 'ah.emit("startup-backfills-complete", !failed).ok()'
+# Domains legitimately owned by current BackfillKind steps. A new kind must
+# either use a fresh domain or update this list deliberately; subtracting the
+# derived domains instead would make the collision check vacuous.
+KIND_OWNED_DOMAINS = {"combat_wisdom", "roulette", "arena", "words_of_power"}
 
 
 def strip_line_comments(text: str) -> str:
@@ -186,6 +190,18 @@ def strip_line_comments(text: str) -> str:
             cleaned.append(char)
         i += 1
     return "".join(cleaned)
+
+
+def step_arm_region(lib: str, variant: str) -> str:
+    """Return the dispatch arm text for a kind that calls finish_backfill_step."""
+    for match in re.finditer(rf"BackfillKind::{variant}\s*=>", lib):
+        start = match.start()
+        next_arm = lib.find("BackfillKind::", start + len(match.group(0)))
+        end = next_arm if next_arm >= 0 else start + 900
+        region = lib[start:end]
+        if "finish_backfill_step(" in region:
+            return region
+    return ""
 
 
 def function_region(text: str, marker: str) -> str:
@@ -312,8 +328,8 @@ def check_backfill_wiring() -> list[str]:
             or f"backfill_cursors::{module}::save" not in command_src
         ):
             out.append(f"commands: `{module}` must use its generated cursor module")
-        if f"BackfillKind::{variant} => finish_backfill_step(" not in lib:
-            out.append(f"lib.rs: `{variant}` arm must call finish_backfill_step")
+        if f"db::{module}_commands::" not in step_arm_region(lib, variant):
+            out.append(f"lib.rs: `{variant}` arm must call `{module}_commands`")
     if lib.count("let domain =") != 1:
         out.append("lib.rs: domain must be derived once outside the match arms")
     allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
@@ -349,9 +365,9 @@ def check_backfill_wiring() -> list[str]:
     )
     foreign_reserved = (
         case_domains | interceptor_domains | set(aliases) | {"poems"}
-    ) - set(domains)
+    ) - KIND_OWNED_DOMAINS
     for domain in domains:
-        if domain in foreign_reserved:
+        if domain in foreign_reserved and domain not in KIND_OWNED_DOMAINS:
             out.append(
                 f"backfill kind domain `{domain}` collides with an existing non-kind consumer"
             )
