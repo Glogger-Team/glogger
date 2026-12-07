@@ -149,9 +149,9 @@ KIND_FULL_RE = re.compile(r'\(\s*(\w+)\s*,\s*(\w+)\s*,\s*"([^"]+)"\s*\)')
 KIND_TUPLE_RE = re.compile(r"\(\s*\w+\s*,\s*\w+\s*,")
 CANONICAL_KEY_RE = re.compile(r"^[a-z0-9-]+$")
 COMPLETION_EMIT = 'ah.emit("startup-backfills-complete", !failed).ok()'
-# Domains legitimately owned by current BackfillKind steps. A new kind must
-# either use a fresh domain or update this list deliberately; subtracting the
-# derived domains instead would make the collision check vacuous.
+# Domains legitimately owned by BackfillKind steps. A new kind with its own
+# wiring must be added here deliberately; pinned entries that shadow a real
+# non-kind consumer are rejected so the collision check cannot be re-vacuated.
 KIND_OWNED_DOMAINS = {"combat_wisdom", "roulette", "arena", "words_of_power"}
 
 
@@ -225,7 +225,9 @@ def function_region(text: str, marker: str) -> str:
 
 def backfill_kinds() -> list[tuple[str, str, str]]:
     """Return (module, variant, key) tuples, failing closed on bad syntax."""
-    source = (SRC / "db" / "backfill_cursors.rs").read_text(encoding="utf-8")
+    source = strip_line_comments(
+        (SRC / "db" / "backfill_cursors.rs").read_text(encoding="utf-8")
+    )
     block = KINDS_BLOCK_RE.search(source)
     if not block:
         return []
@@ -270,11 +272,6 @@ def check_backfill_wiring() -> list[str]:
     poems = strip_line_comments(
         (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
     )
-    command_src = strip_line_comments(
-        "\n".join(
-            path.read_text(encoding="utf-8") for path in SRC.rglob("*_commands.rs")
-        )
-    )
     component_texts = [
         strip_line_comments(path.read_text(encoding="utf-8"))
         for path in (ROOT / "src" / "components").rglob("*.vue")
@@ -304,7 +301,7 @@ def check_backfill_wiring() -> list[str]:
     emit_needle = 'ah.emit("game-state-updated", vec![domain]).ok()'
     if emit_needle not in lib or "fn finish_backfill_step(" not in lib:
         out.append("lib.rs: chain must centralize step results in finish_backfill_step")
-    if "for &kind in BackfillKind::ALL" not in lib:
+    if not re.search(r"for\s+&kind\s+in\s+BackfillKind::ALL\s*\{", lib):
         out.append("lib.rs: chain must iterate BackfillKind::ALL")
     if 'listen("character-death"' not in store:
         out.append(
@@ -323,9 +320,12 @@ def check_backfill_wiring() -> list[str]:
             f"lib.rs: only {step_calls} finish_backfill_step calls for {len(domains)} backfill kinds"
         )
     for module, variant, _ in backfill_kinds():
+        own_command = strip_line_comments(
+            (SRC / "db" / f"{module}_commands.rs").read_text(encoding="utf-8")
+        )
         if (
-            f"backfill_cursors::{module}::load" not in command_src
-            or f"backfill_cursors::{module}::save" not in command_src
+            f"backfill_cursors::{module}::load" not in own_command
+            or f"backfill_cursors::{module}::save" not in own_command
         ):
             out.append(f"commands: `{module}` must use its generated cursor module")
         if f"db::{module}_commands::" not in step_arm_region(lib, variant):
@@ -363,9 +363,11 @@ def check_backfill_wiring() -> list[str]:
     interceptor_domains = set(
         re.findall(r"domain\s*===\s*['\"]([^'\"]+)['\"]", listener_region)
     )
-    foreign_reserved = (
-        case_domains | interceptor_domains | set(aliases) | {"poems"}
-    ) - KIND_OWNED_DOMAINS
+    non_kind_consumers = case_domains | interceptor_domains | set(aliases) | {"poems"}
+    shadowed = (KIND_OWNED_DOMAINS - set(domains)) & non_kind_consumers
+    if shadowed:
+        out.append(f"KIND_OWNED_DOMAINS shadows non-kind consumers: {sorted(shadowed)}")
+    foreign_reserved = non_kind_consumers - KIND_OWNED_DOMAINS
     for domain in domains:
         if domain in foreign_reserved and domain not in KIND_OWNED_DOMAINS:
             out.append(
