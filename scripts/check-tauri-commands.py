@@ -383,7 +383,14 @@ def check_backfill_wiring() -> list[str]:
         out.append(f"KIND_OWNED_DOMAINS shadows non-kind consumers: {sorted(shadowed)}")
     foreign_reserved = non_kind_consumers - KIND_OWNED_DOMAINS
     for domain in sorted(set(domains) & KIND_OWNED_DOMAINS & non_kind_consumers):
-        own_interceptor = domain in interceptor_domains
+        own_interceptor = (
+            len(
+                re.findall(
+                    rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", listener_region
+                )
+            )
+            == 1
+        )
         own_component = (
             domain in SELF_WIRED_COMPONENT_KINDS
             and component_has_live_listener(component_texts, domain)
@@ -397,16 +404,18 @@ def check_backfill_wiring() -> list[str]:
             out.append(
                 f"backfill kind domain `{domain}` collides with an existing non-kind consumer"
             )
-        case_ok = bool(
-            re.search(rf"case\s+['\"]{re.escape(domain)}['\"]\s*:", refresh_region)
-        )
-        interceptor_ok = bool(
-            re.search(rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", listener_region)
+        interceptor_ok = (
+            len(
+                re.findall(
+                    rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", listener_region
+                )
+            )
+            == 1
         )
         component_ok = domain in aliases and component_has_live_listener(
             component_texts, domain
         )
-        if not (case_ok or interceptor_ok or component_ok):
+        if not (interceptor_ok or component_ok):
             out.append(
                 f"gameStateStore.ts/components: no real consumer wiring for emitted domain `{domain}`"
             )
