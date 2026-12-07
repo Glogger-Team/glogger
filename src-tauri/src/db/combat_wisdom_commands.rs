@@ -447,6 +447,28 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM combat_wisdom_earns", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 1);
+        let conn = pool.get().unwrap();
+        let chat_path = chat_dir.join("Chat-26-12-06.log").to_string_lossy().into_owned();
+        let position: i64 = conn
+            .query_row(
+                "SELECT last_position FROM backfill_cursors WHERE backfill='combat-wisdom' AND file_path=?1",
+                [&chat_path],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            position as u64,
+            std::fs::metadata(chat_dir.join("Chat-26-12-06.log")).unwrap().len()
+        );
+        let identity: Option<String> = conn
+            .query_row(
+                "SELECT identity FROM backfill_file_identity WHERE backfill='combat-wisdom' AND file_path=?1",
+                [&chat_path],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(identity.is_some(), "cursor identity must be persisted");
+        drop(conn);
         drop(pool);
         std::fs::remove_dir_all(&dir).unwrap();
     }

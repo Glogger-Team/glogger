@@ -15,35 +15,67 @@ use std::path::Path;
 const LOOKBACK_BYTES: u64 = 1024 * 1024;
 
 
-/// Stable, unique namespace for one backfill's cursor rows. Adding a new
-/// incremental backfill requires a variant here (compile-time reminder) and
-/// a step in `spawn_startup_backfills`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BackfillKind {
-    CombatWisdom,
-    Roulette,
-    Arena,
-    WordsOfPower,
-}
-
-impl BackfillKind {
-    #[cfg(test)]
-    pub const ALL: [Self; 4] = [
-        Self::CombatWisdom,
-        Self::Roulette,
-        Self::Arena,
-        Self::WordsOfPower,
-    ];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::CombatWisdom => "combat-wisdom",
-            Self::Roulette => "roulette",
-            Self::Arena => "arena",
-            Self::WordsOfPower => "words-of-power",
+/// Stable, unique namespace for one backfill's cursor rows. Variants, keys,
+/// and `ALL` come from one table, so a duplicate key is a compile error and
+/// the generated chain iterates every variant.
+macro_rules! backfill_kinds {
+    ($(($variant:ident, $key:literal)),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum BackfillKind {
+            $($variant),+
         }
-    }
+
+        const fn str_eq(a: &str, b: &str) -> bool {
+            let a = a.as_bytes();
+            let b = b.as_bytes();
+            if a.len() != b.len() {
+                return false;
+            }
+            let mut i = 0;
+            while i < a.len() {
+                if a[i] != b[i] {
+                    return false;
+                }
+                i += 1;
+            }
+            true
+        }
+
+        const fn keys_unique(keys: &[&str]) -> bool {
+            let mut i = 0;
+            while i < keys.len() {
+                let mut j = i + 1;
+                while j < keys.len() {
+                    if str_eq(keys[i], keys[j]) {
+                        return false;
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+            true
+        }
+
+        const _: () = assert!(keys_unique(&[$($key),+]), "duplicate backfill cursor namespace");
+
+        impl BackfillKind {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            pub fn key(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $key),+
+                }
+            }
+        }
+    };
 }
+
+backfill_kinds!(
+    (CombatWisdom, "combat-wisdom"),
+    (Roulette, "roulette"),
+    (Arena, "arena"),
+    (WordsOfPower, "words-of-power"),
+);
 
 #[derive(Debug, Clone)]
 pub struct Cursor {
@@ -146,8 +178,8 @@ fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
 /// idempotent). Replaced or rewritten files change identity.
 fn file_identity(path: &Path) -> String {
     // Creation time is stable across appends; fall back to modified time on
-    // filesystems without it (a later append may then cause one extra
-    // idempotent re-scan, never lost rows).
+    // filesystems without it. There, every append changes the identity and
+    // causes a full re-scan of that file — slower but never lost rows.
     let meta = std::fs::metadata(path).ok();
     let created = meta
         .as_ref()
@@ -212,11 +244,16 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         0
     };
     let delta_offset = (start - read_from) as usize;
-    // The lookback must start before the saved cursor. If the first newline
-    // in the window is after that boundary, the file has no complete line in
-    // the delta; do not advance the cursor and drop the prefix.
+    // A saved mid-line cursor inside a >1 MB line can put the first complete
+    // newline after `start`. Consume the complete lines through the lookback
+    // window instead of pinning the cursor forever; replay is idempotent.
     if skip > delta_offset {
-        return Ok(None);
+        let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
+            return Ok(None);
+        };
+        let usable_end = last_nl + 1;
+        let new_position = read_from + usable_end as u64;
+        return Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)));
     }
     let Some(tail) = buf.get(delta_offset..) else {
         return Ok(None);
@@ -343,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn long_line_without_newline_inside_window_does_not_advance() {
+    fn long_line_without_newline_inside_window_consumes_complete_lines() {
         let dir = std::env::temp_dir().join(format!(
             "glogger-backfill-longline-test-{}",
             std::process::id()
@@ -355,7 +392,9 @@ mod tests {
             position: 3 * 1024 * 1024 / 2,
             identity: None,
         };
-        assert!(read_window(&path, &saved).unwrap().is_none());
+        let (bytes, new_position, _) = read_window(&path, &saved).unwrap().unwrap();
+        assert!(bytes.is_empty(), "only the partial line's terminator is complete");
+        assert_eq!(new_position, (2 * 1024 * 1024 + 1) as u64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

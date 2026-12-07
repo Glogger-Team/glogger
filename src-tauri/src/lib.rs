@@ -40,6 +40,7 @@ mod zone_graph;
 use chrono::Local;
 use std::sync::{Arc, Mutex};
 use db::DbPool;
+use db::backfill_cursors::BackfillKind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -291,40 +292,62 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
     {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    // Reset the guard if spawning itself unwinds; inside the task ChainGuard
+    // handles panics, and a normal end leaves the guard set.
+    let spawned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        tauri::async_runtime::spawn(async move {
         let _chain = StartupTimer::start("backfill chain (all steps)");
         let mut guard = ChainGuard(false);
-        {
-            let _t = StartupTimer::start("backfill: combat wisdom");
-            match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
-                Ok(0) => {}
-                Ok(n) => {
-                    startup_log!("Combat Wisdom backfill: {} new award(s)", n);
-                    ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
+        for &kind in BackfillKind::ALL {
+            let label = match kind {
+                BackfillKind::CombatWisdom => "backfill: combat wisdom",
+                BackfillKind::Roulette => "backfill: roulette",
+                BackfillKind::Arena => "backfill: arena",
+                BackfillKind::WordsOfPower => "backfill: words of power",
+            };
+            let _t = StartupTimer::start(label);
+            match kind {
+                BackfillKind::CombatWisdom => {
+                    match db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp) {
+                        Ok(0) => {}
+                        Ok(n) => {
+                            startup_log!("Combat Wisdom backfill: {} new award(s)", n);
+                            ah.emit("game-state-updated", vec!["combat_wisdom"]).ok();
+                        }
+                        Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
+                    }
                 }
-                Err(e) => eprintln!("Combat Wisdom backfill failed: {e}"),
-            }
-        }
-        {
-            let _t = StartupTimer::start("backfill: roulette");
-            match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
-                Ok(0) => {}
-                Ok(n) => {
-                    startup_log!("Roulette backfill: {} new spin(s)", n);
-                    ah.emit("game-state-updated", vec!["roulette"]).ok();
+                BackfillKind::Roulette => {
+                    match db::roulette_commands::backfill_from_chat_logs(&sm, &dbp) {
+                        Ok(0) => {}
+                        Ok(n) => {
+                            startup_log!("Roulette backfill: {} new spin(s)", n);
+                            ah.emit("game-state-updated", vec!["roulette"]).ok();
+                        }
+                        Err(e) => eprintln!("Roulette backfill failed: {e}"),
+                    }
                 }
-                Err(e) => eprintln!("Roulette backfill failed: {e}"),
-            }
-        }
-        {
-            let _t = StartupTimer::start("backfill: arena");
-            match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
-                Ok(0) => {}
-                Ok(n) => {
-                    startup_log!("Arena backfill: {} new match(es)", n);
-                    ah.emit("game-state-updated", vec!["arena"]).ok();
+                BackfillKind::Arena => {
+                    match db::arena_commands::backfill_from_chat_logs(&sm, &dbp) {
+                        Ok(0) => {}
+                        Ok(n) => {
+                            startup_log!("Arena backfill: {} new match(es)", n);
+                            ah.emit("game-state-updated", vec!["arena"]).ok();
+                        }
+                        Err(e) => eprintln!("Arena backfill failed: {e}"),
+                    }
                 }
-                Err(e) => eprintln!("Arena backfill failed: {e}"),
+                BackfillKind::WordsOfPower => {
+                    match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp)
+                    {
+                        Ok(0) => {}
+                        Ok(n) => {
+                            startup_log!("Words of Power backfill: {} used word(s) removed", n);
+                            ah.emit("game-state-updated", vec!["words_of_power"]).ok();
+                        }
+                        Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
+                    }
+                }
             }
         }
         {
@@ -334,17 +357,6 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
                     startup_log!("Poem backfill: {} new poem(s)", n);
                 }
                 Err(e) => eprintln!("Poem backfill failed: {e}"),
-            }
-        }
-        {
-            let _t = StartupTimer::start("backfill: words of power");
-            match db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp) {
-                Ok(0) => {}
-                Ok(n) => {
-                    startup_log!("Words of Power backfill: {} used word(s) removed", n);
-                    ah.emit("game-state-updated", vec!["words_of_power"]).ok();
-                }
-                Err(e) => eprintln!("Words of Power usage backfill failed: {e}"),
             }
         }
         {
@@ -359,10 +371,16 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
         }
         guard.0 = true;
         ah.emit("startup-backfills-complete", ()).ok();
-    });
+        });
+    }));
+    if spawned.is_err() {
+        BACKFILLS_STARTED.store(false, Ordering::Release);
+    }
 }
 
-/// Frontend calls this once, after the startup checklist marks the app ready.
+/// Frontend calls this from the ready and game-data-failure paths; the
+/// backend AtomicBool makes it a no-op after the first start attempt, whether
+/// the chain succeeded or failed.
 #[tauri::command]
 fn run_startup_backfills(
     settings: State<'_, Arc<SettingsManager>>,

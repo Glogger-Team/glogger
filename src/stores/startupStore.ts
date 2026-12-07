@@ -130,7 +130,6 @@ export const useStartupStore = defineStore("startup", () => {
     if (!settings.setupCompleted || !settings.gameDataPath) {
       log("First-time setup — entering setup wizard");
       phase.value = "setup-path";
-      startBackfills();
     } else if (settings.autoLoadLastCharacter && settings.activeCharacterName) {
       log(`Auto-loading character: ${settings.activeCharacterName} on ${settings.activeServerName}`);
       phase.value = "loading";
@@ -139,7 +138,6 @@ export const useStartupStore = defineStore("startup", () => {
       log("Showing character selection");
       await loadUserCharacters();
       phase.value = "select-character";
-      startBackfills();
     }
   }
 

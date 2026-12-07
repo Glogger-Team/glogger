@@ -1375,6 +1375,8 @@ export const useGameStateStore = defineStore('gameState', () => {
         case 'currency_estimate':
           await fetchCurrencyEstimate()
           break
+        default:
+          console.warn(`[gameStateStore] Unhandled game-state domain: ${domain}`)
       }
     } catch (e) {
       console.error(`[gameStateStore] Failed to refresh ${domain}:`, e)
