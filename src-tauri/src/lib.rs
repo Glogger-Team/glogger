@@ -267,16 +267,16 @@ fn log_startup(message: String) {
 /// One-shot per-process guard for the deferred backfill chain.
 static BACKFILLS_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Clears the one-shot guard if the chain unwinds before finishing and logs
-/// loudly. There is no automatic retry in this process; normal completion
-/// keeps the guard set.
+/// Clears the one-shot guard if the chain unwinds before finishing, so a later
+/// explicit `run_startup_backfills` invoke could retry. No automatic retry is
+/// scheduled: the two startup call sites fire once per process. Normal end keeps it set.
 struct ChainGuard(bool);
 
 impl Drop for ChainGuard {
     fn drop(&mut self) {
         if !self.0 {
             BACKFILLS_STARTED.store(false, Ordering::Release);
-            eprintln!("[backfill] chain aborted before completion; guard reset (no automatic retry this process)");
+            eprintln!("[backfill] chain aborted before completion; guard reset for a later manual invoke (no automatic retry)");
         }
     }
 }
@@ -382,7 +382,8 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
 
 /// Frontend calls this from the ready and game-data-failure paths; the
 /// backend AtomicBool makes it a no-op after the first start attempt. A task
-/// panic resets the guard and logs loudly, but this process does not retry.
+/// panic resets the guard and logs loudly; only a later explicit invoke can
+/// retry — the startup paths do not.
 #[tauri::command]
 fn run_startup_backfills(
     settings: State<'_, Arc<SettingsManager>>,
