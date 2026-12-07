@@ -152,32 +152,59 @@ COMPLETION_EMIT = 'ah.emit("startup-backfills-complete", !failed).ok()'
 
 
 def strip_line_comments(text: str) -> str:
-    """Remove // comments without touching quote contents (string-aware)."""
+    """Remove // and /* */ comments while preserving quoted content."""
     cleaned: list[str] = []
-    in_string = False
+    quote: str | None = None
     escape = False
     i = 0
     while i < len(text):
         char = text[i]
-        if in_string:
+        if quote:
             cleaned.append(char)
             if escape:
                 escape = False
             elif char == "\\":
                 escape = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
+            elif char == quote:
+                quote = None
+        elif char in ('"', "'", "`"):
+            quote = char
             cleaned.append(char)
         elif char == "/" and i + 1 < len(text) and text[i + 1] == "/":
             while i < len(text) and text[i] != "\n":
                 i += 1
             continue
+        elif char == "/" and i + 1 < len(text) and text[i + 1] == "*":
+            i += 2
+            while i + 1 < len(text) and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    cleaned.append("\n")
+                i += 1
+            i += 2
+            continue
         else:
             cleaned.append(char)
         i += 1
     return "".join(cleaned)
+
+
+def function_region(text: str, marker: str) -> str:
+    """Return the brace-balanced body of a function starting at marker."""
+    start = text.find(marker)
+    if start < 0:
+        return ""
+    brace = text.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace : i + 1]
+    return text[brace:]
 
 
 def backfill_kinds() -> list[tuple[str, str, str]]:
@@ -200,15 +227,16 @@ def backfill_domains() -> list[str]:
 
 
 def component_has_live_listener(texts: list[str], alias: str) -> bool:
-    """Require includes('<alias>') near a game-state-updated reload handler."""
+    """Require includes('<alias>') followed by a reload call in its branch."""
     for text in texts:
         lines = text.splitlines()
         for i, line in enumerate(lines):
             if f"includes('{alias}')" not in line:
                 continue
-            window = "\n".join(lines[max(0, i - 12) : i + 6])
-            if "game-state-updated" in window and re.search(
-                r"\b(load|fetch|reload)\w*\s*\(", window
+            head = "\n".join(lines[max(0, i - 12) : i])
+            tail = "\n".join(lines[i : i + 9])
+            if "game-state-updated" in head and re.search(
+                r"\b(load|fetch|reload)\w*\s*\(", tail
             ):
                 return True
     return False
@@ -303,12 +331,35 @@ def check_backfill_wiring() -> list[str]:
             out.append(
                 f"src/components: no game-state-updated reload listener for `{alias}`"
             )
+    refresh_region = function_region(gamestate, "function refreshDomain(")
+    if not refresh_region:
+        refresh_region = function_region(gamestate, "const refreshDomain =")
+    listener_idx = gamestate.find("listen<string[]>('game-state-updated'")
+    if listener_idx < 0:
+        listener_idx = gamestate.find('listen<string[]>("game-state-updated"')
+    if listener_idx >= 0:
+        refresh_call = gamestate.find("refreshDomain(domain)", listener_idx)
+        end = refresh_call + 100 if refresh_call >= 0 else listener_idx + 1500
+        listener_region = gamestate[listener_idx:end]
+    else:
+        listener_region = ""
+    case_domains = set(re.findall(r"case\s+['\"]([^'\"]+)['\"]\s*:", refresh_region))
+    interceptor_domains = set(
+        re.findall(r"domain\s*===\s*['\"]([^'\"]+)['\"]", listener_region)
+    )
+    foreign_reserved = (
+        case_domains | interceptor_domains | set(aliases) | {"poems"}
+    ) - set(domains)
     for domain in domains:
+        if domain in foreign_reserved:
+            out.append(
+                f"backfill kind domain `{domain}` collides with an existing non-kind consumer"
+            )
         case_ok = bool(
-            re.search(rf"case\s+['\"]{re.escape(domain)}['\"]\s*:", gamestate)
+            re.search(rf"case\s+['\"]{re.escape(domain)}['\"]\s*:", refresh_region)
         )
         interceptor_ok = bool(
-            re.search(rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", gamestate)
+            re.search(rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", listener_region)
         )
         component_ok = domain in aliases and component_has_live_listener(
             component_texts, domain
