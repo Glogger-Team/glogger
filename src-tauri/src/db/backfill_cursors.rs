@@ -246,7 +246,9 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
     let delta_offset = (start - read_from) as usize;
     // A saved mid-line cursor inside a >1 MB line can put the first complete
     // newline after `start`. Consume the complete lines through the lookback
-    // window instead of pinning the cursor forever; replay is idempotent.
+    // window instead of pinning the cursor forever. The over-long line's own
+    // bytes are intentionally discarded (already seen before the cursor);
+    // replaying the window is idempotent.
     if skip > delta_offset {
         let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
             return Ok(None);
@@ -396,5 +398,37 @@ mod tests {
         assert!(bytes.is_empty(), "only the partial line's terminator is complete");
         assert_eq!(new_position, (2 * 1024 * 1024 + 1) as u64);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_namespace_roundtrips_its_own_cursor() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE backfill_file_identity (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                identity TEXT,
+                PRIMARY KEY (backfill, file_path)
+             );",
+        )
+        .unwrap();
+        let path = "Chat-26-12-06.log".to_string();
+        for (i, kind) in BackfillKind::ALL.iter().enumerate() {
+            let identity = format!("id-{i}");
+            save_all(&conn, *kind, &[(path.clone(), 100 + i as u64, identity)]).unwrap();
+        }
+        for (i, kind) in BackfillKind::ALL.iter().enumerate() {
+            let loaded = load_all(&conn, *kind).unwrap();
+            let cursor = &loaded[&path];
+            assert_eq!(cursor.position, 100 + i as u64);
+            let expected = format!("id-{i}");
+            assert_eq!(cursor.identity.as_deref(), Some(expected.as_str()));
+        }
     }
 }

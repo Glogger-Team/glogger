@@ -451,7 +451,7 @@ mod tests {
         let chat_path = chat_dir.join("Chat-26-12-06.log").to_string_lossy().into_owned();
         let position: i64 = conn
             .query_row(
-                "SELECT last_position FROM backfill_cursors WHERE backfill='combat-wisdom' AND file_path=?1",
+                &format!("SELECT last_position FROM backfill_cursors WHERE backfill='{}' AND file_path=?1", crate::db::backfill_cursors::BackfillKind::CombatWisdom.key()),
                 [&chat_path],
                 |r| r.get(0),
             )
@@ -462,7 +462,7 @@ mod tests {
         );
         let identity: Option<String> = conn
             .query_row(
-                "SELECT identity FROM backfill_file_identity WHERE backfill='combat-wisdom' AND file_path=?1",
+                &format!("SELECT identity FROM backfill_file_identity WHERE backfill='{}' AND file_path=?1", crate::db::backfill_cursors::BackfillKind::CombatWisdom.key()),
                 [&chat_path],
                 |r| r.get(0),
             )
