@@ -394,7 +394,7 @@ pub fn backfill_used_words_from_chat_logs(
         let conn = db
             .get()
             .map_err(|e| format!("Database connection error: {e}"))?;
-        backfill_cursors::load_all(&conn, backfill_cursors::BackfillKind::WordsOfPower)?
+        backfill_cursors::words_of_power::load(&conn)?
     };
     let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut deleted = 0usize;
@@ -470,8 +470,12 @@ pub fn backfill_used_words_from_chat_logs(
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-        backfill_cursors::save_all(&tx, backfill_cursors::BackfillKind::WordsOfPower, &positions)?;
-        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+        if let Err(e) = backfill_cursors::words_of_power::save(&tx, &positions) {
+            eprintln!("[backfill] words-of-power cursor save failed: {e}; positions will replay");
+            drop(tx);
+        } else if let Err(e) = tx.commit() {
+            eprintln!("[backfill] words-of-power cursor commit failed: {e}; positions will replay");
+        }
     }
     Ok(deleted)
 }

@@ -201,7 +201,7 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let conn = db
             .get()
             .map_err(|e| format!("Database connection error: {e}"))?;
-        backfill_cursors::load_all(&conn, backfill_cursors::BackfillKind::CombatWisdom)?
+        backfill_cursors::combat_wisdom::load(&conn)?
     };
     let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
@@ -293,8 +293,12 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-        backfill_cursors::save_all(&tx, backfill_cursors::BackfillKind::CombatWisdom, &positions)?;
-        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+        if let Err(e) = backfill_cursors::combat_wisdom::save(&tx, &positions) {
+            eprintln!("[backfill] combat-wisdom cursor save failed: {e}; positions will replay");
+            drop(tx);
+        } else if let Err(e) = tx.commit() {
+            eprintln!("[backfill] combat-wisdom cursor commit failed: {e}; positions will replay");
+        }
     }
     Ok(inserted)
 }

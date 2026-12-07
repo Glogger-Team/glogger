@@ -1376,11 +1376,11 @@ export const useGameStateStore = defineStore('gameState', () => {
           await fetchCurrencyEstimate()
           break
         default:
-          // Mirror of component listeners from `grep -rn 'game-state-updated' src/components`
-          // (PoemsView, WordsOfPowerWidget, Garden/HarvestAlmanacWidget, HoplologyWidget,
-          // MilkingTimersWidget, ComputedStatsCard, ReportStatsSection). Update this list
-          // when those listeners change. Truly unmapped domains (e.g. teleportation) still warn.
-          if (!['poems', 'words_of_power', 'harvest_almanac', 'garden_almanac', 'hoplology', 'milking', 'report_stats'].includes(domain)) {
+          // Domains with a consumer outside refreshDomain: component-only
+          // listeners plus `deaths` (handled by character-death). Mirror of the
+          // listener grep in src/components and that event; update both here
+          // when those consumers change. Truly unmapped domains still warn.
+          if (!['poems', 'words_of_power', 'harvest_almanac', 'garden_almanac', 'hoplology', 'milking', 'report_stats', 'deaths'].includes(domain)) {
             console.warn(`[gameStateStore] Unhandled game-state domain: ${domain}`)
           }
       }

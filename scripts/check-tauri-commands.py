@@ -144,6 +144,30 @@ def collect_registered() -> set[str] | None:
     return names
 
 
+BACKFILL_DOMAINS = ("combat_wisdom", "roulette", "arena", "words_of_power")
+
+
+def check_backfill_wiring() -> list[str]:
+    """Pin the deferred-backfill IPC trigger and per-domain event payloads."""
+    lib = LIB_RS.read_text(encoding="utf-8")
+    store = (ROOT / "src" / "stores" / "startupStore.ts").read_text(encoding="utf-8")
+    out: list[str] = []
+    if store.count("startBackfills();") < 2:
+        out.append(
+            "startupStore.ts: fewer than two startBackfills() invocations "
+            "(ready path and game-data-failure path required)"
+        )
+    if "run_startup_backfills" not in lib:
+        out.append("lib.rs: run_startup_backfills command missing")
+    for domain in BACKFILL_DOMAINS:
+        needle = f'ah.emit("game-state-updated", vec!["{domain}"])'
+        if needle not in lib:
+            out.append(f"lib.rs: missing game-state-updated emit for `{domain}`")
+    if 'ah.emit("startup-backfills-complete", ())' not in lib:
+        out.append("lib.rs: missing startup-backfills-complete emit")
+    return out
+
+
 def main() -> int:
     try:
         defined = collect_defined()
@@ -161,7 +185,10 @@ def main() -> int:
             continue
         rel = path.relative_to(ROOT).as_posix()
         findings.append(f"{rel}:{lineno}: unregistered tauri command `{name}`")
-
+    try:
+        findings.extend(check_backfill_wiring())
+    except OSError as e:
+        return fail(f"cannot scan backfill wiring: {e}")
     if findings:
         for f in findings:
             print(f)

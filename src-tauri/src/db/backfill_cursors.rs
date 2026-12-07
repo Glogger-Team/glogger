@@ -19,7 +19,7 @@ const LOOKBACK_BYTES: u64 = 1024 * 1024;
 /// and `ALL` come from one table, so a duplicate key is a compile error and
 /// the generated chain iterates every variant.
 macro_rules! backfill_kinds {
-    ($(($variant:ident, $key:literal)),+ $(,)?) => {
+    ($(($module:ident, $variant:ident, $key:literal)),+ $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum BackfillKind {
             $($variant),+
@@ -67,14 +67,32 @@ macro_rules! backfill_kinds {
                 }
             }
         }
+        $(
+            pub mod $module {
+                /// Load this backfill's rows; the namespace is fixed by the module.
+                pub fn load(
+                    conn: &impl crate::db::DbRead,
+                ) -> Result<std::collections::HashMap<String, super::Cursor>, String> {
+                    super::load_all(conn, super::BackfillKind::$variant)
+                }
+
+                /// Save this backfill's rows; the namespace is fixed by the module.
+                pub fn save(
+                    conn: &rusqlite::Connection,
+                    positions: &[(String, u64, String)],
+                ) -> Result<(), String> {
+                    super::save_all(conn, super::BackfillKind::$variant, positions)
+                }
+            }
+        )+
     };
 }
 
 backfill_kinds!(
-    (CombatWisdom, "combat-wisdom"),
-    (Roulette, "roulette"),
-    (Arena, "arena"),
-    (WordsOfPower, "words-of-power"),
+    (combat_wisdom, CombatWisdom, "combat-wisdom"),
+    (roulette, Roulette, "roulette"),
+    (arena, Arena, "arena"),
+    (words_of_power, WordsOfPower, "words-of-power"),
 );
 
 #[derive(Debug, Clone)]
@@ -85,7 +103,7 @@ pub struct Cursor {
     pub identity: Option<String>,
 }
 
-pub fn load_all(conn: &impl DbRead, backfill: BackfillKind) -> Result<HashMap<String, Cursor>, String> {
+fn load_all(conn: &impl DbRead, backfill: BackfillKind) -> Result<HashMap<String, Cursor>, String> {
     let ns = backfill.key();
     let mut out = HashMap::new();
     {
@@ -128,7 +146,7 @@ pub fn load_all(conn: &impl DbRead, backfill: BackfillKind) -> Result<HashMap<St
 /// One transaction for all files in this backfill, called after the row
 /// inserts have committed. Advancing a cursor never hides a failed insert:
 /// the next launch re-reads from the last committed position.
-pub fn save_all(
+fn save_all(
     conn: &Connection,
     backfill: BackfillKind,
     positions: &[(String, u64, String)],
@@ -211,11 +229,15 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
     let identity = file_identity(path);
     let size = meta.len();
-    let rotated = saved
-        .identity
-        .as_deref()
-        .is_some_and(|old| !old.is_empty() && old != identity);
-    let start = if rotated || size < saved.position {
+    // An upgraded cursor without an identity row cannot prove the file is the
+    // same one; rescan from 0 once (idempotent) and persist a fresh identity.
+    let identity_missing = saved.identity.as_deref().is_none_or(|s| s.is_empty());
+    let rotated = !identity_missing
+        && saved
+            .identity
+            .as_deref()
+            .is_some_and(|old| old != identity);
+    let start = if identity_missing || rotated || size < saved.position {
         0
     } else {
         saved.position
@@ -244,25 +266,16 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         0
     };
     let delta_offset = (start - read_from) as usize;
-    // A saved mid-line cursor inside a >1 MB line can put the first complete
-    // newline after `start`. Consume the complete lines through the lookback
-    // window instead of pinning the cursor forever. The over-long line's own
-    // bytes are intentionally discarded (already seen before the cursor);
-    // replaying the window is idempotent.
-    if skip > delta_offset {
-        let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
-            return Ok(None);
-        };
-        let usable_end = last_nl + 1;
-        let new_position = read_from + usable_end as u64;
-        return Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)));
-    }
+    // The window may begin mid-line; replaying the whole lines found after
+    // that boundary is idempotent. An over-long line's own bytes are already
+    // seen before the cursor and are intentionally discarded.
     let Some(tail) = buf.get(delta_offset..) else {
         return Ok(None);
     };
     let Some(last_nl) = tail.iter().rposition(|&b| b == b'\n') else {
         return Ok(None);
     };
+    // `new_position` always lands on a complete-line boundary.
     let usable_end = delta_offset + last_nl + 1;
     let new_position = start + (usable_end - delta_offset) as u64;
     Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)))
@@ -382,24 +395,54 @@ mod tests {
     }
 
     #[test]
-    fn long_line_without_newline_inside_window_consumes_complete_lines() {
+    fn missing_identity_forces_full_rescan() {
         let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-longline-test-{}",
+            "glogger-backfill-noidentity-test-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Chat-26-12-06.log");
-        std::fs::write(&path, format!("{}\n", "a".repeat(2 * 1024 * 1024))).unwrap();
-        let saved = Cursor {
-            position: 3 * 1024 * 1024 / 2,
-            identity: None,
-        };
-        let (bytes, new_position, _) = read_window(&path, &saved).unwrap().unwrap();
-        assert!(bytes.is_empty(), "only the partial line's terminator is complete");
-        assert_eq!(new_position, (2 * 1024 * 1024 + 1) as u64);
+        std::fs::write(&path, "a\nb\n").unwrap();
+        let (bytes, position, _) = read_window(
+            &path,
+            &Cursor {
+                position: 2,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(bytes, b"a\nb\n");
+        assert_eq!(position, 4);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+
+    #[test]
+    fn per_domain_apis_are_isolated() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE backfill_file_identity (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                identity TEXT,
+                PRIMARY KEY (backfill, file_path)
+             );",
+        )
+        .unwrap();
+        let path = "Chat-26-12-06.log".to_string();
+        arena::save(&conn, &[(path.clone(), 77, "arena-id".into())]).unwrap();
+        assert!(roulette::load(&conn).unwrap().is_empty());
+        assert!(combat_wisdom::load(&conn).unwrap().is_empty());
+        assert!(words_of_power::load(&conn).unwrap().is_empty());
+        assert_eq!(arena::load(&conn).unwrap()[&path].position, 77);
+    }
     #[test]
     fn every_namespace_roundtrips_its_own_cursor() {
         let conn = Connection::open_in_memory().unwrap();
