@@ -200,12 +200,23 @@ def check_backfill_wiring() -> list[str]:
     # emit itself must use that derived value, not a hand-copied string.
     if "let domain = kind.key().replace('-', \"_\")" not in lib:
         out.append("lib.rs: chain must derive event domain from BackfillKind::key()")
-    if 'ah.emit("game-state-updated", vec![domain.clone()]).ok()' not in lib:
+    emit_needle = 'ah.emit("game-state-updated", vec![domain.clone()]).ok()'
+    if emit_needle not in lib:
         out.append("lib.rs: chain must emit the derived game-state-updated domain")
+    if "for &kind in BackfillKind::ALL" not in lib:
+        out.append("lib.rs: chain must iterate BackfillKind::ALL")
+    if 'listen("character-death"' not in store:
+        out.append(
+            "startupStore.ts: character-death listener missing (deaths allowlist dependency)"
+        )
     domains = backfill_domains()
     if not domains:
         out.append(
             "backfill_cursors.rs: cannot derive canonical domains from backfill_kinds!"
+        )
+    if lib.count(emit_needle) < len(domains):
+        out.append(
+            f"lib.rs: only {lib.count(emit_needle)} derived emits for {len(domains)} backfill kinds"
         )
     for domain in domains:
         if domain not in gamestate:
