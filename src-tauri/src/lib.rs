@@ -390,7 +390,7 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
             }
         }
         guard.0 = true;
-        ah.emit("startup-backfills-complete", ()).ok();
+        ah.emit("startup-backfills-complete", !failed).ok();
         if failed {
             BACKFILLS_STARTED.store(false, Ordering::Release);
             eprintln!("[backfill] chain ended with failures; guard reset for a later explicit invoke");

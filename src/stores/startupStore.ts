@@ -110,8 +110,8 @@ export const useStartupStore = defineStore("startup", () => {
         lastDetailByTask[task] = detail;
       }
     });
-    await listen("startup-backfills-complete", () => {
-      log("Backfills complete");
+    await listen<boolean>("startup-backfills-complete", (event) => {
+      log(event.payload ? "Backfills complete" : "Backfills finished with errors");
     });
 
     // Load settings first

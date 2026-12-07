@@ -145,44 +145,100 @@ def collect_registered() -> set[str] | None:
 
 
 KINDS_BLOCK_RE = re.compile(r"backfill_kinds!\((.*?)\);", re.DOTALL)
-KIND_TRIPLE_RE = re.compile(r'\(\s*\w+\s*,\s*\w+\s*,\s*"([^"]+)"\s*\)')
+KIND_FULL_RE = re.compile(r'\(\s*(\w+)\s*,\s*(\w+)\s*,\s*"([^"]+)"\s*\)')
 KIND_TUPLE_RE = re.compile(r"\(\s*\w+\s*,\s*\w+\s*,")
 CANONICAL_KEY_RE = re.compile(r"^[a-z0-9-]+$")
+COMPLETION_EMIT = 'ah.emit("startup-backfills-complete", !failed).ok()'
 
 
-def backfill_domains() -> list[str]:
-    """Derive expected event domains from the BackfillKind key table, fail closed."""
+def strip_line_comments(text: str) -> str:
+    """Remove // comments without touching quote contents (string-aware)."""
+    cleaned: list[str] = []
+    in_string = False
+    escape = False
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if in_string:
+            cleaned.append(char)
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+            cleaned.append(char)
+        elif char == "/" and i + 1 < len(text) and text[i + 1] == "/":
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        else:
+            cleaned.append(char)
+        i += 1
+    return "".join(cleaned)
+
+
+def backfill_kinds() -> list[tuple[str, str, str]]:
+    """Return (module, variant, key) tuples, failing closed on bad syntax."""
     source = (SRC / "db" / "backfill_cursors.rs").read_text(encoding="utf-8")
     block = KINDS_BLOCK_RE.search(source)
     if not block:
         return []
     body = block.group(1)
-    keys = KIND_TRIPLE_RE.findall(body)
-    # Every tuple must parse and use the canonical hyphenated key form; a new
-    # underscore/uppercase key must fail the gate rather than be skipped.
-    if not keys or len(keys) != len(KIND_TUPLE_RE.findall(body)):
+    triples = KIND_FULL_RE.findall(body)
+    if not triples or len(triples) != len(KIND_TUPLE_RE.findall(body)):
         return []
-    if any(not CANONICAL_KEY_RE.match(key) for key in keys):
+    if any(not CANONICAL_KEY_RE.match(key) for _, _, key in triples):
         return []
-    return [key.replace("-", "_") for key in keys]
+    return triples
+
+
+def backfill_domains() -> list[str]:
+    return [key.replace("-", "_") for _, _, key in backfill_kinds()]
+
+
+def component_has_live_listener(texts: list[str], alias: str) -> bool:
+    """Require includes('<alias>') near a game-state-updated reload handler."""
+    for text in texts:
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if f"includes('{alias}')" not in line:
+                continue
+            window = "\n".join(lines[max(0, i - 12) : i + 6])
+            if "game-state-updated" in window and re.search(
+                r"\b(load|fetch|reload)\w*\s*\(", window
+            ):
+                return True
+    return False
 
 
 def check_backfill_wiring() -> list[str]:
     """Pin the deferred-backfill IPC trigger and per-domain event payloads."""
-    lib = LIB_RS.read_text(encoding="utf-8")
-    store = (ROOT / "src" / "stores" / "startupStore.ts").read_text(encoding="utf-8")
-    gamestate = (ROOT / "src" / "stores" / "gameStateStore.ts").read_text(
-        encoding="utf-8"
+    lib = strip_line_comments(LIB_RS.read_text(encoding="utf-8"))
+    store = strip_line_comments(
+        (ROOT / "src" / "stores" / "startupStore.ts").read_text(encoding="utf-8")
     )
-    poems = (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
+    gamestate = strip_line_comments(
+        (ROOT / "src" / "stores" / "gameStateStore.ts").read_text(encoding="utf-8")
+    )
+    poems = strip_line_comments(
+        (SRC / "db" / "poem_commands.rs").read_text(encoding="utf-8")
+    )
+    command_src = strip_line_comments(
+        "\n".join(
+            path.read_text(encoding="utf-8") for path in SRC.rglob("*_commands.rs")
+        )
+    )
     component_texts = [
-        path.read_text(encoding="utf-8")
+        strip_line_comments(path.read_text(encoding="utf-8"))
         for path in (ROOT / "src" / "components").rglob("*.vue")
     ]
     out: list[str] = []
     if 'invoke("run_startup_backfills")' not in store:
         out.append("startupStore.ts: missing invoke('run_startup_backfills')")
-    if 'listen("startup-backfills-complete"' not in store:
+    if 'listen<boolean>("startup-backfills-complete"' not in store:
         out.append("startupStore.ts: missing startup-backfills-complete listener")
     if "run_startup_backfills" not in lib:
         out.append("lib.rs: run_startup_backfills command missing")
@@ -222,6 +278,16 @@ def check_backfill_wiring() -> list[str]:
         out.append(
             f"lib.rs: only {step_calls} finish_backfill_step calls for {len(domains)} backfill kinds"
         )
+    for module, variant, _ in backfill_kinds():
+        if (
+            f"backfill_cursors::{module}::load" not in command_src
+            or f"backfill_cursors::{module}::save" not in command_src
+        ):
+            out.append(f"commands: `{module}` must use its generated cursor module")
+        if f"BackfillKind::{variant} => finish_backfill_step(" not in lib:
+            out.append(f"lib.rs: `{variant}` arm must call finish_backfill_step")
+    if lib.count("let domain =") != 1:
+        out.append("lib.rs: domain must be derived once outside the match arms")
     allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
     if not allowlist_match:
         out.append("gameStateStore.ts: default-arm allowlist missing")
@@ -233,14 +299,9 @@ def check_backfill_wiring() -> list[str]:
     for alias in aliases:
         if alias == "deaths":  # handled by the character-death event
             continue
-        listener_files = [
-            text
-            for text in component_texts
-            if f"includes('{alias}')" in text and "game-state-updated" in text
-        ]
-        if not listener_files:
+        if not component_has_live_listener(component_texts, alias):
             out.append(
-                f"src/components: no game-state-updated listener for allowlisted domain `{alias}`"
+                f"src/components: no game-state-updated reload listener for `{alias}`"
             )
     for domain in domains:
         case_ok = bool(
@@ -249,9 +310,8 @@ def check_backfill_wiring() -> list[str]:
         interceptor_ok = bool(
             re.search(rf"domain\s*===\s*['\"]{re.escape(domain)}['\"]", gamestate)
         )
-        component_ok = domain in aliases and any(
-            f"includes('{domain}')" in text and "game-state-updated" in text
-            for text in component_texts
+        component_ok = domain in aliases and component_has_live_listener(
+            component_texts, domain
         )
         if not (case_ok or interceptor_ok or component_ok):
             out.append(
@@ -259,7 +319,7 @@ def check_backfill_wiring() -> list[str]:
             )
     if 'vec!["poems"]' not in poems:
         out.append("poem_commands.rs: missing poems game-state-updated emit")
-    if 'ah.emit("startup-backfills-complete", ())' not in lib:
+    if COMPLETION_EMIT not in lib:
         out.append("lib.rs: missing startup-backfills-complete emit")
     return out
 
