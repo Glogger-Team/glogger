@@ -306,6 +306,7 @@ jobs:
             BASE="${{ github.event.before }}"
           fi
           mise exec -- python scripts/check-tauri-commands.py
+          mise exec -- python scripts/check-tauri-commands.py --self-test
           mise exec -- python scripts/check-store-hmr.py --base "$BASE"
           mise exec -- python scripts/check-exec-bit.py --base "$BASE"
           mise exec -- python scripts/check-doc-orphans.py --base "$BASE"

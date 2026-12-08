@@ -1375,6 +1375,14 @@ export const useGameStateStore = defineStore('gameState', () => {
         case 'currency_estimate':
           await fetchCurrencyEstimate()
           break
+        default:
+          // Domains with a consumer outside refreshDomain: component-only
+          // listeners plus `deaths` (handled by character-death). Mirror of the
+          // listener grep in src/components and that event; update both here
+          // when those consumers change. Truly unmapped domains still warn.
+          if (!['poems', 'words_of_power', 'harvest_almanac', 'garden_almanac', 'hoplology', 'milking', 'report_stats', 'deaths'].includes(domain)) {
+            console.warn(`[gameStateStore] Unhandled game-state domain: ${domain}`)
+          }
       }
     } catch (e) {
       console.error(`[gameStateStore] Failed to refresh ${domain}:`, e)

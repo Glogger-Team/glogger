@@ -15,6 +15,86 @@ use std::path::Path;
 const LOOKBACK_BYTES: u64 = 1024 * 1024;
 
 
+/// Stable, unique namespace for one backfill's cursor rows. Variants, keys,
+/// and `ALL` come from one table, so a duplicate key is a compile error and
+/// the generated chain iterates every variant.
+macro_rules! backfill_kinds {
+    ($(($module:ident, $variant:ident, $key:literal)),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum BackfillKind {
+            $($variant),+
+        }
+
+        const fn str_eq(a: &str, b: &str) -> bool {
+            let a = a.as_bytes();
+            let b = b.as_bytes();
+            if a.len() != b.len() {
+                return false;
+            }
+            let mut i = 0;
+            while i < a.len() {
+                if a[i] != b[i] {
+                    return false;
+                }
+                i += 1;
+            }
+            true
+        }
+
+        const fn keys_unique(keys: &[&str]) -> bool {
+            let mut i = 0;
+            while i < keys.len() {
+                let mut j = i + 1;
+                while j < keys.len() {
+                    if str_eq(keys[i], keys[j]) {
+                        return false;
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+            true
+        }
+
+        const _: () = assert!(keys_unique(&[$($key),+]), "duplicate backfill cursor namespace");
+
+        impl BackfillKind {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            pub fn key(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $key),+
+                }
+            }
+        }
+        $(
+            pub mod $module {
+                /// Load this backfill's rows; the namespace is fixed by the module.
+                pub fn load(
+                    conn: &impl crate::db::DbRead,
+                ) -> Result<std::collections::HashMap<String, super::Cursor>, String> {
+                    super::load_all(conn, super::BackfillKind::$variant)
+                }
+
+                /// Save this backfill's rows; the namespace is fixed by the module.
+                pub fn save(
+                    conn: &rusqlite::Connection,
+                    positions: &[(String, u64, String)],
+                ) -> Result<(), String> {
+                    super::save_all(conn, super::BackfillKind::$variant, positions)
+                }
+            }
+        )+
+    };
+}
+
+backfill_kinds!(
+    (combat_wisdom, CombatWisdom, "combat-wisdom"),
+    (roulette, Roulette, "roulette"),
+    (arena, Arena, "arena"),
+    (words_of_power, WordsOfPower, "words-of-power"),
+);
+
 #[derive(Debug, Clone)]
 pub struct Cursor {
     pub position: u64,
@@ -23,14 +103,15 @@ pub struct Cursor {
     pub identity: Option<String>,
 }
 
-pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cursor>, String> {
+fn load_all(conn: &impl DbRead, backfill: BackfillKind) -> Result<HashMap<String, Cursor>, String> {
+    let ns = backfill.key();
     let mut out = HashMap::new();
     {
         let mut stmt = conn
             .prepare("SELECT file_path, last_position FROM backfill_cursors WHERE backfill = ?1")
             .map_err(|e| format!("backfill cursor query prepare: {e}"))?;
         let rows = stmt
-            .query_map(params![backfill], |r| {
+            .query_map(params![ns], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(|e| format!("backfill cursor query: {e}"))?;
@@ -49,7 +130,7 @@ pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cu
         .prepare("SELECT file_path, identity FROM backfill_file_identity WHERE backfill = ?1")
         .map_err(|e| format!("backfill identity query prepare: {e}"))?;
     let rows = stmt
-        .query_map(params![backfill], |r| {
+        .query_map(params![ns], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })
         .map_err(|e| format!("backfill identity query: {e}"))?;
@@ -65,11 +146,12 @@ pub fn load_all(conn: &impl DbRead, backfill: &str) -> Result<HashMap<String, Cu
 /// One transaction for all files in this backfill, called after the row
 /// inserts have committed. Advancing a cursor never hides a failed insert:
 /// the next launch re-reads from the last committed position.
-pub fn save_all(
+fn save_all(
     conn: &Connection,
-    backfill: &str,
+    backfill: BackfillKind,
     positions: &[(String, u64, String)],
 ) -> Result<(), String> {
+    let ns = backfill.key();
     {
         let mut stmt = conn
             .prepare(
@@ -81,7 +163,7 @@ pub fn save_all(
             .map_err(|e| format!("backfill cursor upsert prepare: {e}"))?;
         for (path, position, _) in positions {
             let position = i64::try_from(*position).unwrap_or(i64::MAX);
-            stmt.execute(params![backfill, path, position])
+            stmt.execute(params![ns, path, position])
                 .map_err(|e| format!("backfill cursor upsert: {e}"))?;
         }
     }
@@ -95,7 +177,7 @@ pub fn save_all(
             )
             .map_err(|e| format!("backfill identity upsert prepare: {e}"))?;
         for (path, _, identity) in positions {
-            stmt.execute(params![backfill, path, identity])
+            stmt.execute(params![ns, path, identity])
                 .map_err(|e| format!("backfill identity upsert: {e}"))?;
         }
     }
@@ -113,7 +195,15 @@ fn stamp(time: std::io::Result<std::time::SystemTime>) -> Option<String> {
 /// identity as they grow (the first run then re-reads them; inserts are
 /// idempotent). Replaced or rewritten files change identity.
 fn file_identity(path: &Path) -> String {
-    let created = stamp(std::fs::metadata(path).and_then(|m| m.created())).unwrap_or_default();
+    // Creation time is stable across appends; fall back to modified time on
+    // filesystems without it. There, every append changes the identity and
+    // causes a full re-scan of that file — slower but never lost rows.
+    let meta = std::fs::metadata(path).ok();
+    let created = meta
+        .as_ref()
+        .and_then(|m| stamp(m.created()))
+        .or_else(|| meta.as_ref().and_then(|m| stamp(m.modified())))
+        .unwrap_or_default();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     if let Ok(mut file) = File::open(path) {
         let mut head = [0u8; 128];
@@ -139,11 +229,16 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
     let identity = file_identity(path);
     let size = meta.len();
-    let rotated = saved
-        .identity
-        .as_deref()
-        .is_some_and(|old| !old.is_empty() && old != identity);
-    let start = if rotated || size < saved.position {
+    // An upgraded cursor without an identity row cannot prove the file is the
+    // same one; rescan from 0 when it has a complete line (persisting a fresh
+    // identity), otherwise the next launch retries.
+    let identity_missing = saved.identity.as_deref().is_none_or(|s| s.is_empty());
+    let rotated = !identity_missing
+        && saved
+            .identity
+            .as_deref()
+            .is_some_and(|old| old != identity);
+    let start = if identity_missing || rotated || size < saved.position {
         0
     } else {
         saved.position
@@ -172,12 +267,16 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
         0
     };
     let delta_offset = (start - read_from) as usize;
+    // The window may begin mid-line; replaying the whole lines found after
+    // that boundary is idempotent. An over-long line's own bytes are already
+    // seen before the cursor and are intentionally discarded.
     let Some(tail) = buf.get(delta_offset..) else {
         return Ok(None);
     };
     let Some(last_nl) = tail.iter().rposition(|&b| b == b'\n') else {
         return Ok(None);
     };
+    // `new_position` always lands on a complete-line boundary.
     let usable_end = delta_offset + last_nl + 1;
     let new_position = start + (usable_end - delta_offset) as u64;
     Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)))
@@ -269,9 +368,15 @@ mod tests {
         let path = dir.join("Chat-26-12-06.log");
         let initial = format!("{}\n", "a".repeat(200));
         std::fs::write(&path, initial.as_bytes()).unwrap();
+        let created_supported = std::fs::metadata(&path)
+            .and_then(|meta| meta.created())
+            .is_ok();
         let (_, position, identity) = read_window(&path, &Cursor { position: 0, identity: None })
             .unwrap()
             .unwrap();
+        if !created_supported {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         std::fs::write(&path, format!("{initial}b\n")).unwrap();
         let (bytes, new_position, next_identity) = read_window(
             &path,
@@ -284,7 +389,121 @@ mod tests {
         .unwrap();
         assert!(bytes.ends_with(b"b\n"), "new bytes must be in the window");
         assert_eq!(new_position, (initial.len() + 2) as u64);
-        assert_eq!(next_identity, identity, "append must not reset the cursor");
+        if created_supported {
+            assert_eq!(next_identity, identity, "append must not reset the cursor");
+        } else {
+            assert_ne!(
+                next_identity, identity,
+                "modified-time fallback rotates identity on append"
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn namespace_keys_are_unique() {
+        let mut keys: Vec<&str> = BackfillKind::ALL.iter().map(|k| k.key()).collect();
+        keys.sort_unstable();
+        let unique: std::collections::BTreeSet<&str> = keys.iter().copied().collect();
+        assert_eq!(unique.len(), keys.len(), "cursor namespaces must be unique");
+    }
+
+    #[test]
+    fn missing_identity_forces_full_rescan() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-backfill-noidentity-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Chat-26-12-06.log");
+        std::fs::write(&path, "a\nb\n").unwrap();
+        let (bytes, position, _) = read_window(
+            &path,
+            &Cursor {
+                position: 2,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(bytes, b"a\nb\n");
+        assert_eq!(position, 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+
+    #[test]
+    fn per_domain_apis_are_isolated() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE backfill_file_identity (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                identity TEXT,
+                PRIMARY KEY (backfill, file_path)
+             );",
+        )
+        .unwrap();
+        let path = "Chat-26-12-06.log".to_string();
+        arena::save(&conn, &[(path.clone(), 77, "arena-id".into())]).unwrap();
+        assert!(roulette::load(&conn).unwrap().is_empty());
+        assert!(combat_wisdom::load(&conn).unwrap().is_empty());
+        assert!(words_of_power::load(&conn).unwrap().is_empty());
+        assert_eq!(arena::load(&conn).unwrap()[&path].position, 77);
+    }
+    #[test]
+    fn every_namespace_roundtrips_its_own_cursor() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE backfill_cursors (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                last_position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (backfill, file_path)
+             );
+             CREATE TABLE backfill_file_identity (
+                backfill TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                identity TEXT,
+                PRIMARY KEY (backfill, file_path)
+             );",
+        )
+        .unwrap();
+        let path = "Chat-26-12-06.log".to_string();
+        combat_wisdom::save(&conn, &[(path.clone(), 100, "id-0".into())]).unwrap();
+        roulette::save(&conn, &[(path.clone(), 101, "id-1".into())]).unwrap();
+        arena::save(&conn, &[(path.clone(), 102, "id-2".into())]).unwrap();
+        words_of_power::save(&conn, &[(path.clone(), 103, "id-3".into())]).unwrap();
+        for (position, expected_key) in [
+            (100, "combat-wisdom"),
+            (101, "roulette"),
+            (102, "arena"),
+            (103, "words-of-power"),
+        ] {
+            let key: String = conn
+                .query_row(
+                    "SELECT backfill FROM backfill_cursors WHERE file_path=?1 AND last_position=?2",
+                    params![&path, position],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(key, expected_key);
+        }
+        for (loaded, position, identity) in [
+            (combat_wisdom::load(&conn).unwrap(), 100, "id-0"),
+            (roulette::load(&conn).unwrap(), 101, "id-1"),
+            (arena::load(&conn).unwrap(), 102, "id-2"),
+            (words_of_power::load(&conn).unwrap(), 103, "id-3"),
+        ] {
+            let cursor = &loaded[&path];
+            assert_eq!(cursor.position, position);
+            assert_eq!(cursor.identity.as_deref(), Some(identity));
+        }
     }
 }

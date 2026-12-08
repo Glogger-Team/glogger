@@ -76,6 +76,13 @@ export const useStartupStore = defineStore("startup", () => {
     invoke("log_startup", { message });
   }
 
+  /** Start the deferred backfill chain once; the backend guard dedupes calls. */
+  function startBackfills() {
+    invoke("run_startup_backfills").catch((e) => {
+      console.warn("Startup backfills failed to start:", e);
+    });
+  }
+
   const setupStepIndex = computed(() => {
     switch (phase.value) {
       case "setup-path": return 0;
@@ -102,6 +109,9 @@ export const useStartupStore = defineStore("startup", () => {
         // Task not created yet — buffer the detail so it shows when task starts
         lastDetailByTask[task] = detail;
       }
+    });
+    await listen<boolean>("startup-backfills-complete", (event) => {
+      log(event.payload ? "Backfills complete" : "Backfills finished with errors");
     });
 
     // Load settings first
@@ -259,7 +269,9 @@ export const useStartupStore = defineStore("startup", () => {
       log(`Game data FAILED: ${e}`);
       updateTask(TASK_GAME_DATA, "error", String(e));
       error.value = `Game data failed to load: ${e}`;
-      // Game data is critical — can't proceed without it
+      // Game data is critical — can't proceed, but historical backfills do
+      // not need CDN data, so start them before leaving this path.
+      startBackfills();
       return;
     }
 
@@ -407,9 +419,7 @@ export const useStartupStore = defineStore("startup", () => {
     phase.value = "ready";
     // Backfills are off the critical path: start them now that the checklist
     // is done, so their full-history scans cannot starve the catch-up poll.
-    invoke("run_startup_backfills").catch((e) => {
-      console.warn("Startup backfills failed to start:", e);
-    });
+    startBackfills();
   }
 
   function goToPhase(newPhase: StartupPhase) {

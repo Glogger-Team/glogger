@@ -717,7 +717,7 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let conn = db
             .get()
             .map_err(|e| format!("Database connection error: {e}"))?;
-        backfill_cursors::load_all(&conn, "arena")?
+        backfill_cursors::arena::load(&conn)?
     };
     let mut positions: Vec<(String, u64, String)> = Vec::new();
     let mut inserted = 0usize;
@@ -790,14 +790,26 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
     }
 
     if !positions.is_empty() {
-        let mut conn = db
-            .get_write()
-            .map_err(|e| format!("Database connection error: {e}"))?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-        backfill_cursors::save_all(&tx, "arena", &positions)?;
-        tx.commit().map_err(|e| format!("Commit error: {e}"))?;
+        let mut conn = match db.get_write() {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("[backfill] arena cursor writer unavailable: {e}; positions will replay");
+                return Ok(inserted);
+            }
+        };
+        let tx = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(e) => {
+                eprintln!("[backfill] arena cursor tx failed: {e}; positions will replay");
+                return Ok(inserted);
+            }
+        };
+        if let Err(e) = backfill_cursors::arena::save(&tx, &positions) {
+            eprintln!("[backfill] arena cursor save failed: {e}; positions will replay");
+            drop(tx);
+        } else if let Err(e) = tx.commit() {
+            eprintln!("[backfill] arena cursor commit failed: {e}; positions will replay");
+        }
     }
     Ok(inserted)
 }
