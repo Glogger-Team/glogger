@@ -35,6 +35,7 @@ export function useScreenHelp(container: Ref<HTMLElement | null>, enabled: () =>
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
+      isOverlayEscapeStackEmpty() &&
       !isInputElement(event.target)
     ) {
       event.preventDefault();

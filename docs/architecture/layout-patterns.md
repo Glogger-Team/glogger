@@ -7,6 +7,7 @@ Standard layout components and patterns for building screens. All patterns follo
 **File:** [src/App.vue](../../src/App.vue)
 
 Screens use a `v-if` + `v-show` hybrid for navigation:
+
 - `v-if="visited.has(viewName)"` controls initial mount (lazy — only mounts when first navigated to)
 - `v-show="currentView === viewName"` controls visibility after first mount
 
@@ -19,6 +20,7 @@ This preserves component state (scroll position, selections, form input) when na
 Standardized horizontal tab bar using the `.tab` / `.tab-active` component classes.
 
 **Props:**
+
 - `tabs: Array<{ id: string, label: string }>` — tab definitions
 - `modelValue: string` — the active tab ID (v-model)
 
@@ -33,11 +35,13 @@ Used on: DataBrowser, CraftingView, ChatView, CharacterView. Pair with `useKeybo
 Consistent component for displaying empty/no-data states.
 
 **Props:**
+
 - `primary: string` — main message (always shown)
 - `secondary?: string` — supporting detail or call to action
 - `variant?: "panel" | "compact"` — panel centers vertically for main content areas, compact is inline for side panes and widgets
 
 **Guidelines:**
+
 - Always tell the user *why* the area is empty and *what they can do* about it
 - Be specific ("No skill updates yet") not generic ("Nothing to show")
 - Panel variant for main content areas, compact variant for widgets and side panes
@@ -45,6 +49,7 @@ Consistent component for displaying empty/no-data states.
 ## PaneLayout + SidePane (Required for All Screens)
 
 **Files:**
+
 - [src/components/Shared/PaneLayout.vue](../../src/components/Shared/PaneLayout.vue)
 - [src/components/Shared/SidePane.vue](../../src/components/Shared/SidePane.vue)
 - [src/composables/usePaneResize.ts](../../src/composables/usePaneResize.ts)
@@ -52,11 +57,14 @@ Consistent component for displaying empty/no-data states.
 **Every screen and tab component must use `PaneLayout` as its root layout.** This ensures consistent height management, scroll behavior, and the ability to add side panes later without restructuring. Even screens that only need a single content area should wrap their content in a center-only PaneLayout.
 
 **PaneLayout Props:**
+
 - `screenKey: string` — unique prefix for persisting pane preferences
 - `leftPane?: { title, defaultWidth?, minWidth?, maxWidth? }` — left side pane config (enables `#left` slot)
 - `rightPane?: { title, defaultWidth?, minWidth?, maxWidth? }` — right side pane config (enables `#right` slot)
+- `helpKey?: string` — optional key for per-screen help content; when registered in `src/help/registry.ts`, adds a `?` toggle and slide-in `ScreenHelpPanel` to the center pane (F1/Escape close)
 
 **SidePane features:**
+
 - **Collapsible** — collapses to a 28px vertical strip showing the pane title rotated 90° (`writing-mode: vertical-lr`). Click the strip to expand.
 - **Resizable** — drag the interior-edge handle to resize. Double-click to reset to default width.
 - **Persistent** — collapsed state and width are saved per-screen via `useViewPrefs`.
@@ -65,6 +73,7 @@ Consistent component for displaying empty/no-data states.
 **Usage patterns:**
 
 Center-only (simplest — for dashboard-style screens, tab containers, etc.):
+
 ```vue
 <PaneLayout screen-key="dashboard">
   <div class="h-full overflow-y-auto">
@@ -74,6 +83,7 @@ Center-only (simplest — for dashboard-style screens, tab containers, etc.):
 ```
 
 Left pane + center (for list/detail screens — browsers, search, etc.):
+
 ```vue
 <PaneLayout screen-key="db-items" :left-pane="{ title: 'Items', defaultWidth: 360, minWidth: 280, maxWidth: 500 }">
   <template #left>
@@ -84,6 +94,7 @@ Left pane + center (for list/detail screens — browsers, search, etc.):
 ```
 
 Three-pane (left navigation + center content + right detail):
+
 ```vue
 <PaneLayout screen-key="npcs"
   :left-pane="{ title: 'NPC List', defaultWidth: 320 }"
@@ -95,6 +106,7 @@ Three-pane (left navigation + center content + right detail):
 ```
 
 **Layout rules:**
+
 - **All new screens must use PaneLayout.** No ad-hoc flex wrappers or calc-based heights.
 - Center pane is always `flex-1` (main content, fills remaining space).
 - Left pane is for navigation/selection (search, filters, lists). Prefer left + center for two-pane layouts.
