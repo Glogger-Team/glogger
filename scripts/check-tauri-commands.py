@@ -486,7 +486,251 @@ def check_backfill_wiring() -> list[str]:
     return out
 
 
-def main() -> int:
+def self_test() -> int:
+    """Prove the wiring checks fail on known-bad synthetic sources."""
+    import tempfile
+
+    global ROOT, SRC, LIB_RS
+    global KIND_OWNED_DOMAINS, SELF_WIRED_COMPONENT_KINDS, RESERVED_NON_KIND_DOMAINS
+    saved = (
+        ROOT,
+        SRC,
+        LIB_RS,
+        KIND_OWNED_DOMAINS,
+        SELF_WIRED_COMPONENT_KINDS,
+        RESERVED_NON_KIND_DOMAINS,
+    )
+    try:
+        with tempfile.TemporaryDirectory(prefix="glogger-wiring-") as td:
+            root = Path(td)
+
+            def write(rel: str, *lines: str) -> Path:
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                return path
+
+            write(
+                "src-tauri/src/lib.rs",
+                "pub fn run_startup_backfills() {}",
+                "fn finish_backfill_step(result: Result<usize, String>) {",
+                "    let domain = kind.key().replace('-', \"_\");",
+                '    ah.emit("game-state-updated", vec![domain]).ok();',
+                '    ah.emit("startup-backfills-complete", !failed).ok();',
+                "}",
+                "fn spawn_startup_backfills() {",
+                "    for &kind in BackfillKind::ALL {",
+                "        match kind {",
+                "            BackfillKind::Alpha => finish_backfill_step(db::alpha_commands::run(), label, domain, &ah, &mut failed),",
+                "            BackfillKind::Beta => finish_backfill_step(db::beta_commands::run(), label, domain, &ah, &mut failed),",
+                "        }",
+                "    }",
+                "    db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah);",
+                "}",
+            )
+            write(
+                "src-tauri/src/db/backfill_cursors.rs",
+                "backfill_kinds!(",
+                '    (alpha, Alpha, "alpha"),',
+                '    (beta, Beta, "beta"),',
+                ");",
+            )
+            for module in ("alpha", "beta"):
+                write(
+                    f"src-tauri/src/db/{module}_commands.rs",
+                    f"fn run() {{ backfill_cursors::{module}::load(&conn); backfill_cursors::{module}::save(&tx); }}",
+                )
+            write("src-tauri/src/db/gamma_commands.rs", "fn run() {}")
+            write(
+                "src/stores/startupStore.ts",
+                "const startBackfills = async () => {",
+                '  await invoke("run_startup_backfills");',
+                '  await listen<boolean>("startup-backfills-complete", (event) => log(event.payload));',
+                '  await listen("character-death", () => {});',
+                "};",
+                'phase.value = "ready";',
+                "startBackfills();",
+                "error.value = `Game data failed to load: ${e}`;",
+                "startBackfills();",
+            )
+            write(
+                "src/stores/gameStateStore.ts",
+                "async function refreshDomain(domain: string) {",
+                "  switch (domain) {",
+                "    case 'skills':",
+                "      await invoke('get_game_state_skills');",
+                "      break;",
+                "    default:",
+                "      if (!['poems', 'deaths'].includes(domain)) console.warn(domain);",
+                "  }",
+                "}",
+                "listen<string[]>('game-state-updated', (event) => {",
+                "  const domain = event.payload[0];",
+                "  if (domain === 'alpha') { fetchAlpha(); continue; }",
+                "  if (domain === 'beta') { fetchBeta(); continue; }",
+                "  await refreshDomain(domain);",
+                "});",
+            )
+            write(
+                "src/components/DemoWidget.vue",
+                '<script setup lang="ts">',
+                "listen<string[]>('game-state-updated', (event) => {",
+                "  if (event.payload.includes('poems')) {",
+                "    loadPoems();",
+                "  }",
+                "});",
+                "</script>",
+            )
+            write(
+                "src-tauri/src/db/poem_commands.rs",
+                'fn emit() { app.emit("game-state-updated", vec!["poems"]).ok(); }',
+            )
+
+            ROOT = root
+            SRC = root / "src-tauri" / "src"
+            LIB_RS = SRC / "lib.rs"
+            KIND_OWNED_DOMAINS = {"alpha", "beta"}
+            SELF_WIRED_COMPONENT_KINDS = set()
+            RESERVED_NON_KIND_DOMAINS = {"skills"}
+
+            baseline = check_backfill_wiring()
+            if baseline:
+                print(f"self-test FAIL: clean fixture: {baseline}", file=sys.stderr)
+                return 1
+
+            def mutant(
+                name: str, edits: tuple[tuple[str, str, str], ...], expected: str
+            ) -> str | None:
+                touched: list[tuple[Path, str]] = []
+                for rel, old, new in edits:
+                    path = root / rel
+                    text = path.read_text(encoding="utf-8")
+                    if old not in text:
+                        return f"{name}: fixture missing needle"
+                    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+                    touched.append((path, text))
+                found = check_backfill_wiring()
+                for path, text in touched:
+                    path.write_text(text, encoding="utf-8")
+                if not any(expected in finding for finding in found):
+                    return f"{name}: expected '{expected}', got {found}"
+                return None
+
+            cases = [
+                (
+                    "missing invoke",
+                    (
+                        (
+                            "src/stores/startupStore.ts",
+                            'invoke("run_startup_backfills")',
+                            'invoke("nope")',
+                        ),
+                    ),
+                    "missing invoke",
+                ),
+                (
+                    "comment-faked macro",
+                    (
+                        (
+                            "src-tauri/src/db/backfill_cursors.rs",
+                            "backfill_kinds!(",
+                            '// Example: backfill_kinds!((alpha, Alpha, "alpha"), (beta, Beta, "beta"));\nbackfill_kinds!(',
+                        ),
+                        (
+                            "src-tauri/src/db/backfill_cursors.rs",
+                            '    (beta, Beta, "beta"),',
+                            '    (beta, Beta, "beta"),\n    (gamma, Gamma, "gamma"),',
+                        ),
+                    ),
+                    "KIND_OWNED_DOMAINS missing",
+                ),
+                (
+                    "case-arm collision",
+                    (
+                        (
+                            "src/stores/gameStateStore.ts",
+                            "    case 'skills':",
+                            "    case 'alpha':\n      break;\n    case 'skills':",
+                        ),
+                    ),
+                    "must not have a refreshDomain case arm",
+                ),
+                (
+                    "dual wiring",
+                    (
+                        (
+                            "src/components/DemoWidget.vue",
+                            "});\n</script>",
+                            "  if (event.payload.includes('alpha')) {\n    loadAlpha();\n  }\n});\n</script>",
+                        ),
+                        (
+                            "src/stores/gameStateStore.ts",
+                            "'poems', 'deaths'",
+                            "'poems', 'deaths', 'alpha'",
+                        ),
+                    ),
+                    "both interceptor and component wiring",
+                ),
+                (
+                    "missing beta interceptor",
+                    (
+                        (
+                            "src/stores/gameStateStore.ts",
+                            "  if (domain === 'beta') { fetchBeta(); continue; }\n",
+                            "",
+                        ),
+                    ),
+                    "no real consumer wiring",
+                ),
+                (
+                    "second domain derivation",
+                    (
+                        (
+                            "src-tauri/src/lib.rs",
+                            "fn spawn_startup_backfills() {",
+                            'fn spawn_startup_backfills() {\n    let domain = "x";',
+                        ),
+                    ),
+                    "domain must be derived once",
+                ),
+                (
+                    "missing completion emit",
+                    (("src-tauri/src/lib.rs", COMPLETION_EMIT, ""),),
+                    "missing startup-backfills-complete",
+                ),
+                (
+                    "non-emitting poem step",
+                    (
+                        (
+                            "src-tauri/src/lib.rs",
+                            "backfill_from_player_logs_with_emit",
+                            "backfill_from_player_logs",
+                        ),
+                    ),
+                    "poem chain step",
+                ),
+            ]
+            for name, edits, expected in cases:
+                error = mutant(name, edits, expected)
+                if error:
+                    print(f"self-test FAIL: {error}", file=sys.stderr)
+                    return 1
+        print("check-tauri-commands self-test: OK")
+        return 0
+    finally:
+        (
+            ROOT,
+            SRC,
+            LIB_RS,
+            KIND_OWNED_DOMAINS,
+            SELF_WIRED_COMPONENT_KINDS,
+            RESERVED_NON_KIND_DOMAINS,
+        ) = saved
+
+
+def main(argv: list[str] | None = None) -> int:
+    if "--self-test" in (argv if argv is not None else sys.argv[1:]):
+        return self_test()
     try:
         defined = collect_defined()
     except OSError as e:
