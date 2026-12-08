@@ -360,12 +360,32 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Chat-26-12-06.log");
-        let content = "x\n".repeat(600_000);
-        std::fs::write(&path, content.as_bytes()).unwrap();
-        let (_, end, identity) = read_window(&path, &Cursor { position: 0, identity: None })
-            .unwrap()
-            .unwrap();
-        let saved = end - 100;
+
+        // `large_log` uses a 22-byte header followed by 20-byte numbered
+        // lines. With saved = LOOKBACK + 4096, read_from = 4096 lands inside
+        // line 203, so the window must begin with line 204.
+        let mut content = large_log("LOOKBACK_ALIGN_HEADER", 8192);
+        let saved = LOOKBACK_BYTES + 4096;
+        content.extend_from_slice(b"BOUNDARY_MARKER_ONE\n");
+        content.extend_from_slice(b"NEW_BYTES_ONE\n");
+        content.extend_from_slice(b"NEW_BYTES_TWO\n");
+        let complete_end = content.len() as u64;
+        // The game can be mid-write: this fragment has no newline and must
+        // stay outside both the emitted window and the persisted cursor.
+        content.extend_from_slice(b"MID_WRITE_FRAGMENT");
+        std::fs::write(&path, &content).unwrap();
+
+        let (_, end, identity) = read_window(
+            &path,
+            &Cursor {
+                position: 0,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(end, complete_end);
+
         let (bytes, new_position, _) = read_window(
             &path,
             &Cursor {
@@ -375,8 +395,26 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert!(bytes.len() > 100, "lookback must be included");
-        assert_eq!(new_position, end);
+        let boundary: &[u8] = b"BOUNDARY_MARKER_ONE\n";
+        let new_tail: &[u8] = b"NEW_BYTES_TWO\n";
+        let fragment: &[u8] = b"MID_WRITE_FRAGMENT";
+        assert!(
+            bytes.starts_with(b"line-000204-payload\n"),
+            "lookback must start at the first complete line after the boundary"
+        );
+        assert!(
+            bytes.windows(boundary.len()).any(|w| w == boundary),
+            "bytes after the saved position must be in the window"
+        );
+        assert!(
+            bytes.ends_with(new_tail),
+            "window must stop at the last complete line"
+        );
+        assert!(
+            !bytes.windows(fragment.len()).any(|w| w == fragment),
+            "a mid-write fragment must never be emitted"
+        );
+        assert_eq!(new_position, complete_end);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
