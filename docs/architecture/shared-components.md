@@ -19,7 +19,7 @@ Each entity type has a dedicated color token defined in [`theme.css`](../../src/
 
 ## Component Overview
 
-```
+```text
 src/components/Shared/
 ├── GameIcon.vue                 # Reusable icon with loading/fallback
 ├── EntityTooltipWrapper.vue     # Slot-based tooltip positioning
@@ -199,6 +199,7 @@ A compact two-line card for items. Top line shows the item name, bottom line sho
 **Props:** `reference: string`, `showIcon?: boolean` (default `true`), `bordered?: boolean` (default `true`), `width?: "fixed" | "min" | "max"` (default `"fixed"`)
 
 Width modes control the card's sizing behavior (all based on `11rem`/`w-44`):
+
 - `"fixed"` — exact width (default, cards are uniform)
 - `"min"` — at least that width, can grow
 - `"max"` — at most that width, can shrink
@@ -307,7 +308,7 @@ A two-pane layout container that manages optional left and right `SidePane` comp
 </PaneLayout>
 ```
 
-**Props:** `screenKey: string`, `leftPane?: PaneConfig`, `rightPane?: PaneConfig`
+**Props:** `screenKey: string`, `leftPane?: PaneConfig`, `rightPane?: PaneConfig`, `helpKey?: string`
 
 **PaneConfig:** `{ title: string; defaultWidth?: number; minWidth?: number; maxWidth?: number }`
 
@@ -524,7 +525,7 @@ Behavior:
 
 A themed calendar popover that replaces native `<input type="date">`. The motivation: WebView2's native date picker has inconsistent outside-click dismissal — the popup stays open until the input loses focus, and there's no clean DOM workaround that doesn't break in-picker interactions like month navigation. A custom popover gives full control and matches the rest of the app's dropdown styling.
 
-<img src="../screenshots/economics/stall-tracker/date-picker.png" alt="DatePicker — month grid, Today highlight, Today/Clear shortcuts" width="320" />
+![DatePicker — month grid, Today highlight, Today/Clear shortcuts](../screenshots/economics/stall-tracker/date-picker.png)
 
 ```vue
 <DatePicker v-model="filterDateFrom" placeholder="From date" />
@@ -652,6 +653,7 @@ const config: VueUiDonutConfig = {
 ```
 
 **Tips:**
+
 - Set `responsive: true` so charts fill their container
 - Use `userOptions: { show: false }` and `table: { show: false }` to hide the built-in toolbar/table
 - Match tooltip colors to the app theme tokens (`surface-card`, `text-primary`, `border-default`)

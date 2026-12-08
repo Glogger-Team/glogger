@@ -1,6 +1,7 @@
 <template>
   <PaneLayout
     screen-key="dashboard"
+    help-key="dashboard"
     :right-pane="{ title: 'Widgets', defaultWidth: 260, minWidth: 200, maxWidth: 400 }">
   <div class="pt-4 flex flex-col gap-4 h-full overflow-y-auto">
     <draggable
