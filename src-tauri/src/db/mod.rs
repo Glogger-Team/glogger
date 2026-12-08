@@ -106,7 +106,7 @@ impl<'conn> ReadStatement<'conn> {
     }
 
     pub fn column_names(&self) -> Vec<&str> {
-        self.0.column_names()
+        self.0.column_names().collect()
     }
 }
 
