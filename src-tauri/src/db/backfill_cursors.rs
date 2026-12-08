@@ -374,6 +374,9 @@ mod tests {
         let (_, position, identity) = read_window(&path, &Cursor { position: 0, identity: None })
             .unwrap()
             .unwrap();
+        if !created_supported {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         std::fs::write(&path, format!("{initial}b\n")).unwrap();
         let (bytes, new_position, next_identity) = read_window(
             &path,

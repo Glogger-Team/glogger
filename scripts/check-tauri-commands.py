@@ -358,6 +358,9 @@ def check_backfill_wiring() -> list[str]:
         out.append(
             f"lib.rs: only {step_calls} finish_backfill_step calls for {len(domains)} backfill kinds"
         )
+    unpinned = set(domains) - KIND_OWNED_DOMAINS
+    if unpinned:
+        out.append(f"KIND_OWNED_DOMAINS missing backfill domains: {sorted(unpinned)}")
     for module, variant, _ in backfill_kinds():
         own_command = strip_line_comments(
             (SRC / "db" / f"{module}_commands.rs").read_text(encoding="utf-8")
@@ -405,6 +408,10 @@ def check_backfill_wiring() -> list[str]:
         listener_region = gamestate[listener_idx:end]
     else:
         listener_region = ""
+    if not refresh_region:
+        out.append("gameStateStore.ts: refreshDomain function region not found")
+    if not listener_region:
+        out.append("gameStateStore.ts: game-state-updated listener region not found")
     case_domains = set(re.findall(r"case\s+['\"]([^'\"]+)['\"]\s*:", refresh_region))
     interceptor_domains = set(
         re.findall(r"domain\s*===\s*['\"]([^'\"]+)['\"]", listener_region)
@@ -460,6 +467,10 @@ def check_backfill_wiring() -> list[str]:
         component_ok = domain in aliases and component_has_live_listener(
             component_texts, domain
         )
+        if component_ok and domain not in SELF_WIRED_COMPONENT_KINDS:
+            out.append(
+                f"SELF_WIRED_COMPONENT_KINDS missing component-only domain `{domain}`"
+            )
         if not (interceptor_ok or component_ok):
             out.append(
                 f"gameStateStore.ts/components: no real consumer wiring for emitted domain `{domain}`"
