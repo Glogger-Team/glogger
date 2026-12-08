@@ -233,19 +233,6 @@ pub fn plan_route(
     stops: &[RouteStop],
     travel_config: &TravelConfig,
 ) -> Result<PlannedRoute, String> {
-    plan_route_with_turn_in_last(graph, start_zone, stops, travel_config, false)
-}
-
-/// Same solver with an optional dependency rule for work-order trips: zones
-/// holding a `TurnIn` are visited only after every pickup-only zone, so a
-/// planned turn-in never precedes a needed vault pickup in another zone.
-fn plan_route_with_turn_in_last(
-    graph: &ZoneGraph,
-    start_zone: &str,
-    stops: &[RouteStop],
-    travel_config: &TravelConfig,
-    turn_in_last: bool,
-) -> Result<PlannedRoute, String> {
     if stops.is_empty() {
         return Ok(PlannedRoute {
             steps: Vec::new(),
@@ -284,23 +271,11 @@ fn plan_route_with_turn_in_last(
     let mut current_zone = start_resolved.to_string();
 
     for _ in 0..zone_groups.len() {
-        let has_pickup_zone = zone_groups.iter().enumerate().any(|(i, (_, group))| {
-            remaining[i] && !group.iter().any(|s| s.purpose == StopPurpose::TurnIn)
-        });
         let mut best_idx = None;
         let mut best_cost = u32::MAX;
 
-        for (i, (zone, group)) in zone_groups.iter().enumerate() {
+        for (i, (zone, _)) in zone_groups.iter().enumerate() {
             if !remaining[i] {
-                continue;
-            }
-            // A completion trip must collect every vault item before handing
-            // any of them in. Defer turn-in zones while pickup-only zones are
-            // left; generic plan_trip keeps pure nearest-neighbor ordering.
-            if turn_in_last
-                && has_pickup_zone
-                && group.iter().any(|s| s.purpose == StopPurpose::TurnIn)
-            {
                 continue;
             }
             let method = best_travel_method(graph, &current_zone, zone, travel_config);
@@ -441,6 +416,70 @@ fn plan_route_with_turn_in_last(
         }
     }
 
+    Ok(PlannedRoute { steps, total_hops })
+}
+
+/// One work order's stops: its owned-objective pickups, then its turn-in.
+/// Keeping legs separate lets crossed orders revisit a town instead of
+/// grouping every turn-in into a single zone visit.
+struct WorkOrderLeg {
+    pickups: Vec<RouteStop>,
+    turn_in: RouteStop,
+}
+
+/// Split builder output into per-order legs. Each order emits exactly one
+/// TurnIn after its own stops, so that marker is an unambiguous boundary.
+fn split_work_order_legs(stops: Vec<RouteStop>) -> Vec<WorkOrderLeg> {
+    let mut legs = Vec::new();
+    let mut pickups = Vec::new();
+    for stop in stops {
+        if stop.purpose == StopPurpose::TurnIn {
+            legs.push(WorkOrderLeg {
+                pickups: std::mem::take(&mut pickups),
+                turn_in: stop,
+            });
+        } else {
+            pickups.push(stop);
+        }
+    }
+    legs
+}
+
+/// Plan each work-order leg as its own mini-trip: collect that order's items
+/// before travelling to its board. The generic solver is unchanged; a leg may
+/// revisit a zone, which is the only way crossed pickup/turn-in zones can both
+/// be honoured.
+fn plan_work_order_route(
+    graph: &ZoneGraph,
+    start_zone: &str,
+    legs: Vec<WorkOrderLeg>,
+    travel_config: &TravelConfig,
+) -> Result<PlannedRoute, String> {
+    let mut current = graph
+        .resolve_overworld(start_zone)
+        .ok_or_else(|| format!("Unknown start zone: {}", start_zone))?
+        .to_string();
+    let mut steps = Vec::new();
+    let mut total_hops = 0;
+    for leg in legs {
+        // Two phases per order: every vault pickup first, then the board.
+        // Grouping the turn-in with a same-zone pickup would hand the order in
+        // while another vault's items are still uncollected.
+        for phase in [leg.pickups, vec![leg.turn_in]] {
+            if phase.is_empty() {
+                continue;
+            }
+            let route = plan_route(graph, &current, &phase, travel_config)?;
+            if let Some(last) = route.steps.last() {
+                current = graph
+                    .resolve_overworld(&last.zone)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| last.zone.clone());
+            }
+            steps.extend(route.steps);
+            total_hops += route.total_hops;
+        }
+    }
     Ok(PlannedRoute { steps, total_hops })
 }
 
@@ -738,9 +777,16 @@ fn completable_quest(
             None => in_inventory += qty,
             Some(vault_key) => {
                 let vault = game_data.storage_vaults.get(vault_key);
-                let zone = vault
-                    .and_then(|v| v.area.clone())
-                    .unwrap_or_else(|| vault_key.to_string());
+                // CDN wildcard-area vaults (BoxOfSpace, CouncilVault, …) have
+                // no routable zone. Their stock is effectively carried: count
+                // it as inventory rather than emitting zone `*` and failing
+                // the whole trip in plan_route.
+                let area = vault.and_then(|v| v.area.as_deref());
+                if area == Some("*") {
+                    in_inventory += qty;
+                    continue;
+                }
+                let zone = area.map(str::to_string).unwrap_or_else(|| vault_key.to_string());
                 let vault_name = vault
                     .and_then(|v| v.npc_friendly_name.clone())
                     .unwrap_or_else(|| vault_key.to_string());
@@ -957,10 +1003,12 @@ pub fn build_work_order_stops(
 
 /// Plan a multi-zone trip to complete work orders. Orders whose Collect
 /// objective is fully owned get Pickup (from storage) + TurnIn stops; the rest
-/// keep the existing Craft/Gather + TurnIn planning. Resolves each order's
-/// turn-in zone from CDN quest/NPC data (static nine-board fallback), then runs
-/// the existing `plan_route` solver unchanged. Graph construction mirrors
-/// `plan_trip` (duplicated intentionally — this slice leaves `plan_trip` untouched).
+/// keep the existing Craft/Gather + TurnIn planning. Each order is planned as
+/// its own leg so its pickups always precede its turn-in, even when a second
+/// order's zones cross its own. Resolves turn-in zones from CDN quest/NPC data
+/// (static nine-board fallback), then runs the existing `plan_route` solver
+/// per leg. Graph construction mirrors `plan_trip` (duplicated intentionally —
+/// this slice leaves `plan_trip` untouched).
 #[tauri::command]
 pub async fn plan_work_order_trip(
     game_data: State<'_, GameDataState>,
@@ -991,7 +1039,7 @@ pub async fn plan_work_order_trip(
     };
 
     let config = resolve_travel_config(&graph, config);
-    plan_route_with_turn_in_last(&graph, &start_zone, &stops, &config, true)
+    plan_work_order_route(&graph, &start_zone, split_work_order_legs(stops), &config)
 }
 
 #[cfg(test)]
@@ -1581,6 +1629,63 @@ mod tests {
     }
 
     #[test]
+    fn test_crossed_orders_turn_in_after_their_own_pickups() {
+        let data = fixture_game_data();
+        // A: Fitz order, item in Sheyna's Rahu vault. B: Sheyna order, item in
+        // Fitz's Serbule vault. Each leg must collect before handing in even
+        // though the two orders' zones cross.
+        let owned = vec![
+            stock("Shoddy Test Stool", 10, Some("NPC_Sheyna")),
+            stock("ManticoreTailTip", 10, Some("NPC_Fitz")),
+        ];
+        let orders = vec![wo_item("quest_wo_fitz", 10), wo_item("quest_wo_sheyna", 10)];
+        let stops = build_work_order_stops(&data, &orders, &owned).unwrap();
+        let route = plan_work_order_route(
+            &make_graph(),
+            "AreaRahu",
+            split_work_order_legs(stops),
+            &TravelConfig::default(),
+        )
+        .unwrap();
+        let idx = |action: RouteAction, needle: &str| {
+            route
+                .steps
+                .iter()
+                .position(|s| s.action == action && s.details.contains(needle))
+                .unwrap()
+        };
+        assert!(
+            idx(RouteAction::Pickup, "Shoddy Test Stool")
+                < idx(RouteAction::TurnIn, "Fitz the Boatman")
+        );
+        assert!(
+            idx(RouteAction::Pickup, "ManticoreTailTip")
+                < idx(RouteAction::TurnIn, "to Sheyna")
+        );
+    }
+
+    #[test]
+    fn test_wildcard_vault_stock_is_carried_not_routed() {
+        let mut data = fixture_game_data();
+        let vault = data
+            .storage_vaults
+            .entry("NPC_BoxOfSpace".to_string())
+            .or_default();
+        vault.area = Some("*".to_string());
+        vault.npc_friendly_name = Some("Box of Space".to_string());
+        let owned = vec![stock("Shoddy Test Stool", 10, Some("NPC_BoxOfSpace"))];
+        let ready = completable_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
+        assert_eq!(ready.in_inventory, 10);
+        assert!(ready.pickups.is_empty());
+
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].purpose, StopPurpose::TurnIn);
+        let route = plan_route(&make_graph(), "AreaSerbule", &stops, &TravelConfig::default()).unwrap();
+        assert!(route.steps.iter().all(|s| s.zone != "*"));
+    }
+
+    #[test]
     fn test_wo_pickup_stops_for_whole_objective_owned_from_storage() {
         // CDN objective says TestStool; game state carries the display name
         // "Shoddy Test Stool" in Fitz's vault. The internal-name index bridges
@@ -1640,12 +1745,11 @@ mod tests {
 
         // All pickups must precede the turn-in, even when the vault is in a
         // different zone from the turn-in board.
-        let route = plan_route_with_turn_in_last(
+        let route = plan_work_order_route(
             &make_graph(),
             "AreaSerbule",
-            &stops,
+            split_work_order_legs(stops),
             &TravelConfig::default(),
-            true,
         )
         .unwrap();
         let actions: Vec<_> = route.steps.iter().map(|s| &s.action).collect();

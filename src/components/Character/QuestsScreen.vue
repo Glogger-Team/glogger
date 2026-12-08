@@ -251,6 +251,9 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // Rust owns the objective-item → display-name mapping and the "whole objective
 // only" rule; this screen only renders the result and ignores partial progress.
 const completableQuests = ref<CompletableQuest[]>([])
+const workOrderKeySignature = computed(() =>
+  workOrderTodos.value.map(o => o.quest_key).join('\u0000'),
+)
 const completableWorkOrders = computed(() => {
   const names = new Map(workOrderTodos.value.map(o => [o.quest_key, o.name]))
   return completableQuests.value.map(q => ({
@@ -261,7 +264,7 @@ const completableWorkOrders = computed(() => {
 })
 let completableSeq = 0
 watch(
-  [() => gameData.status, () => workOrderTodos.value.length, () => gameState.ownedItemStock],
+  [() => gameData.status, workOrderKeySignature, () => gameState.ownedItemStock],
   async () => {
     const seq = ++completableSeq
     if (gameData.status !== 'ready' || workOrderTodos.value.length === 0) {
