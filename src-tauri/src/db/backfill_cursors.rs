@@ -288,6 +288,21 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    /// Log larger than `LOOKBACK_BYTES + saved.position`, with a distinct
+    /// first line and numbered lines after it.
+    fn large_log(header: &str, extra_bytes: u64) -> Vec<u8> {
+        let target = LOOKBACK_BYTES * 2 + extra_bytes;
+        let mut content = Vec::with_capacity(target as usize + 32);
+        content.extend_from_slice(header.as_bytes());
+        content.push(b'\n');
+        let mut line = 0usize;
+        while (content.len() as u64) < target {
+            content.extend_from_slice(format!("line-{line:06}-payload\n").as_bytes());
+            line += 1;
+        }
+        content
+    }
+
     #[test]
     fn cursor_skips_unchanged_restarts_on_shrink_and_rotation() {
         let dir = std::env::temp_dir().join(format!(
@@ -314,17 +329,24 @@ mod tests {
         assert_eq!(bytes, b"c\n");
         assert_eq!(pos, 2);
 
-        // Rotation replaces the file: a new created stamp forces byte 0 even
-        // when the replacement has already grown past the old cursor.
+        // A new identity restarts at byte 0 even when the saved position is
+        // deep inside a file larger than lookback + position. With a periodic
+        // or short replacement, resuming at the saved position still looks
+        // like a valid restart, so only a unique first line detects it.
         thread::sleep(Duration::from_millis(10));
+        let replacement_header = "ROTATED_FILE_HEADER";
+        let replacement = large_log(replacement_header, 8192);
         std::fs::remove_file(&path).unwrap();
-        std::fs::write(&path, "z\n".repeat(5000)).unwrap();
+        std::fs::write(&path, &replacement).unwrap();
         let rotated = Cursor {
-            position: pos,
+            position: LOOKBACK_BYTES + 4096,
             identity: Some(identity2.clone()),
         };
         let (bytes, _, new_identity) = read_window(&path, &rotated).unwrap().unwrap();
-        assert!(bytes.starts_with(b"z\n"), "rotation must restart at byte 0");
+        assert!(
+            bytes.starts_with(replacement_header.as_bytes()),
+            "rotation must restart at byte 0 of the replacement file"
+        );
         assert_ne!(new_identity, identity2);
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -355,6 +377,48 @@ mod tests {
         .unwrap();
         assert!(bytes.len() > 100, "lookback must be included");
         assert_eq!(new_position, end);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lookback_skips_the_partial_line_at_the_read_boundary() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-backfill-partial-line-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Chat-26-12-06.log");
+
+        // The first line spans `read_from` and the saved position, so the
+        // lookback window opens mid-line. Only the lines after it are emitted.
+        let header = "LOOKBACK_PARTIAL_HEADER";
+        let mut content = header.as_bytes().to_vec();
+        content.extend(std::iter::repeat_n(b'x', LOOKBACK_BYTES as usize + 256));
+        content.push(b'\n');
+        let expected: &[u8] = b"after-boundary-one\nafter-boundary-two\n";
+        content.extend_from_slice(expected);
+        std::fs::write(&path, &content).unwrap();
+
+        let (_, _, identity) = read_window(
+            &path,
+            &Cursor {
+                position: 0,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let saved = Cursor {
+            position: LOOKBACK_BYTES + 128,
+            identity: Some(identity),
+        };
+        let (bytes, new_position, _) = read_window(&path, &saved).unwrap().unwrap();
+        assert_eq!(
+            bytes.as_slice(),
+            expected,
+            "the line fragment before the first newline must be skipped"
+        );
+        assert_eq!(new_position, content.len() as u64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -416,18 +480,25 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Chat-26-12-06.log");
-        std::fs::write(&path, "a\nb\n").unwrap();
-        let (bytes, position, _) = read_window(
+        let header = "IDENTITY_RESCAN_HEADER";
+        let content = large_log(header, 8192);
+        std::fs::write(&path, &content).unwrap();
+
+        let (bytes, position, identity) = read_window(
             &path,
             &Cursor {
-                position: 2,
+                position: LOOKBACK_BYTES + 4096,
                 identity: None,
             },
         )
         .unwrap()
         .unwrap();
-        assert_eq!(bytes, b"a\nb\n");
-        assert_eq!(position, 4);
+        assert!(
+            bytes.starts_with(header.as_bytes()),
+            "missing identity must rescan from byte 0"
+        );
+        assert_eq!(position, content.len() as u64);
+        assert!(!identity.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
