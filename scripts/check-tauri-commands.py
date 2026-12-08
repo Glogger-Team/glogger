@@ -156,6 +156,35 @@ KIND_OWNED_DOMAINS = {"combat_wisdom", "roulette", "arena", "words_of_power"}
 # Component-only kind whose allowlist entry is its own wiring, not a foreign
 # consumer; any new component-only kind must be added here deliberately.
 SELF_WIRED_COMPONENT_KINDS = {"words_of_power"}
+# Non-kind consumer names that exist today. A BackfillKind must never reuse
+# one even if its author edits the ownership pins below.
+RESERVED_NON_KIND_DOMAINS = {
+    "poems",
+    "deaths",
+    "harvest_almanac",
+    "garden_almanac",
+    "hoplology",
+    "milking",
+    "report_stats",
+    "skills",
+    "attributes",
+    "active_skills",
+    "weather",
+    "combat",
+    "mount",
+    "area",
+    "inventory",
+    "recipes",
+    "equipment",
+    "favor",
+    "currencies",
+    "effects",
+    "storage",
+    "vendor",
+    "player_messages",
+    "warden_report",
+    "currency_estimate",
+}
 
 
 def strip_line_comments(text: str) -> str:
@@ -389,7 +418,11 @@ def check_backfill_wiring() -> list[str]:
         out.append(
             f"backfill kind domain `{domain}` must not have a refreshDomain case arm"
         )
-    for domain in sorted(set(domains) & interceptor_domains & set(aliases)):
+    for domain in sorted(set(domains) & RESERVED_NON_KIND_DOMAINS):
+        out.append(
+            f"backfill kind domain `{domain}` reuses a reserved non-kind consumer"
+        )
+    for domain in sorted(set(domains) & interceptor_domains):
         if component_has_live_listener(component_texts, domain):
             out.append(
                 f"backfill kind domain `{domain}` has both interceptor and component wiring"

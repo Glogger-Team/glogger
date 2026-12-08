@@ -368,6 +368,9 @@ mod tests {
         let path = dir.join("Chat-26-12-06.log");
         let initial = format!("{}\n", "a".repeat(200));
         std::fs::write(&path, initial.as_bytes()).unwrap();
+        let created_supported = std::fs::metadata(&path)
+            .and_then(|meta| meta.created())
+            .is_ok();
         let (_, position, identity) = read_window(&path, &Cursor { position: 0, identity: None })
             .unwrap()
             .unwrap();
@@ -383,7 +386,14 @@ mod tests {
         .unwrap();
         assert!(bytes.ends_with(b"b\n"), "new bytes must be in the window");
         assert_eq!(new_position, (initial.len() + 2) as u64);
-        assert_eq!(next_identity, identity, "append must not reset the cursor");
+        if created_supported {
+            assert_eq!(next_identity, identity, "append must not reset the cursor");
+        } else {
+            assert_ne!(
+                next_identity, identity,
+                "modified-time fallback rotates identity on append"
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
