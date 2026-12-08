@@ -477,6 +477,10 @@ def check_backfill_wiring() -> list[str]:
             )
     if 'vec!["poems"]' not in poems:
         out.append("poem_commands.rs: missing poems game-state-updated emit")
+    if "db::poem_commands::backfill_from_player_logs_with_emit" not in lib:
+        out.append(
+            "lib.rs: poem chain step must call backfill_from_player_logs_with_emit"
+        )
     if COMPLETION_EMIT not in lib:
         out.append("lib.rs: missing startup-backfills-complete emit")
     return out
