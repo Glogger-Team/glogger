@@ -177,7 +177,7 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 ## Review backlog (A-D 2026-12-07)
 
-- [ ] Harden cursor identity/rotation tests so they kill the mutants they name: use files larger than `LOOKBACK_BYTES + saved.position` with non-periodic first lines, and assert emitted bytes start with the replacement file's first line. The current 4-byte identity test and 10 KB periodic rotation test pass even when `identity_missing` / `rotated` are deleted.
+- [x] FIXED in tree (2026-12-08, commit `da333337`; PR pending) — Harden cursor identity/rotation tests so they kill the mutants they name: use files larger than `LOOKBACK_BYTES + saved.position` with non-periodic first lines, and assert emitted bytes start with the replacement file's first line. The current 4-byte identity test and 10 KB periodic rotation test pass even when `identity_missing` / `rotated` are deleted.
   - **Suspects:** `src-tauri/src/db/backfill_cursors.rs` (`missing_identity_forces_full_rescan`, `cursor_skips_unchanged_restarts_on_shrink_and_rotation`, `read_window`).
-- [ ] Add a lookback partial-line test: a long first line spanning `read_from` with `saved` mid-line, asserting the window starts at a complete line and excludes the boundary fragment. Current fixtures are line-aligned, so deleting `skip` would still pass.
+- [x] FIXED in tree (2026-12-08, commit `da333337`; PR pending) — Add a lookback partial-line test: a long first line spanning `read_from` with `saved` mid-line, asserting the window starts at a complete line and excludes the boundary fragment. Current fixtures are line-aligned, so deleting `skip` would still pass.
   - **Suspects:** `src-tauri/src/db/backfill_cursors.rs` (`lookback_window_is_line_aligned_and_advances_only_the_new_bytes`, `read_window`).
