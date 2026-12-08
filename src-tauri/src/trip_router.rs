@@ -233,6 +233,19 @@ pub fn plan_route(
     stops: &[RouteStop],
     travel_config: &TravelConfig,
 ) -> Result<PlannedRoute, String> {
+    plan_route_with_turn_in_last(graph, start_zone, stops, travel_config, false)
+}
+
+/// Same solver with an optional dependency rule for work-order trips: zones
+/// holding a `TurnIn` are visited only after every pickup-only zone, so a
+/// planned turn-in never precedes a needed vault pickup in another zone.
+fn plan_route_with_turn_in_last(
+    graph: &ZoneGraph,
+    start_zone: &str,
+    stops: &[RouteStop],
+    travel_config: &TravelConfig,
+    turn_in_last: bool,
+) -> Result<PlannedRoute, String> {
     if stops.is_empty() {
         return Ok(PlannedRoute {
             steps: Vec::new(),
@@ -271,11 +284,23 @@ pub fn plan_route(
     let mut current_zone = start_resolved.to_string();
 
     for _ in 0..zone_groups.len() {
+        let has_pickup_zone = zone_groups.iter().enumerate().any(|(i, (_, group))| {
+            remaining[i] && !group.iter().any(|s| s.purpose == StopPurpose::TurnIn)
+        });
         let mut best_idx = None;
         let mut best_cost = u32::MAX;
 
-        for (i, (zone, _)) in zone_groups.iter().enumerate() {
+        for (i, (zone, group)) in zone_groups.iter().enumerate() {
             if !remaining[i] {
+                continue;
+            }
+            // A completion trip must collect every vault item before handing
+            // any of them in. Defer turn-in zones while pickup-only zones are
+            // left; generic plan_trip keeps pure nearest-neighbor ordering.
+            if turn_in_last
+                && has_pickup_zone
+                && group.iter().any(|s| s.purpose == StopPurpose::TurnIn)
+            {
                 continue;
             }
             let method = best_travel_method(graph, &current_zone, zone, travel_config);
@@ -539,6 +564,42 @@ pub struct WorkOrderTripItem {
     pub quantity: u32,
 }
 
+/// One owned stack as reported by game state. `item_name` is the display name
+/// carried by inventory/storage rows; `vault_key` is `None` for carried stacks
+/// and the `game_state_storage.vault_key` for stored stacks.
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedItemStock {
+    pub item_name: String,
+    pub quantity: u32,
+    pub vault_key: Option<String>,
+}
+
+/// A vault pickup needed to finish a quest objective. Quantities are capped at
+/// the objective total — no remaining-count data exists in any game export.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestPickup {
+    pub vault_key: String,
+    /// Overworld CDN area key from `storagevaults.json` (falls back to the
+    /// vault key so an unmapped vault fails the route loudly, not silently).
+    pub zone: String,
+    pub vault_name: String,
+    pub quantity: u32,
+}
+
+/// A quest whose Collect objective is entirely covered by owned stock.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletableQuest {
+    pub quest_key: String,
+    pub item_name: String,
+    pub required: u32,
+    /// Units already in inventory (no Pickup stop needed for these).
+    pub in_inventory: u32,
+    pub pickups: Vec<QuestPickup>,
+}
+
 /// Turn-in board NPC display name → overworld CDN area key.
 ///
 /// Every `WorkOrder`-keyword quest delivers to one of nine fixed boards
@@ -626,6 +687,108 @@ fn collect_objective(raw: &serde_json::Value) -> (Option<String>, u32) {
     (None, 0)
 }
 
+/// Whole-objective correlation: a quest qualifies only when every unit its
+/// Collect objective asks for is already owned (inventory + storage). Partial
+/// progress is deliberately not modeled — no export carries remaining counts.
+///
+/// Objective items are CDN internal names (`TestStool`); game state rows carry
+/// display names (`Shoddy Test Stool`). The internal-name index bridges the two,
+/// with the raw internal name accepted as a fallback. Pickup quantities are
+/// capped at `required`, so a surplus stack never suggests excess travel.
+fn completable_quest(
+    game_data: &GameData,
+    quest_key: &str,
+    owned_stock: &[OwnedItemStock],
+    required_override: u32,
+) -> Option<CompletableQuest> {
+    let quest = game_data.resolve_quest(quest_key)?;
+    let (item_internal, collect_qty) = collect_objective(&quest.raw);
+    let required = if required_override > 0 {
+        required_override
+    } else {
+        collect_qty
+    };
+    if required == 0 {
+        return None;
+    }
+    let item_name = item_internal
+        .as_deref()
+        .and_then(|internal| game_data.item_by_internal_name(internal))
+        .map(|item| item.name.as_str())
+        .or(item_internal.as_deref())
+        .unwrap_or(quest_key);
+
+    let mut in_inventory = 0;
+    let mut pickups: Vec<QuestPickup> = Vec::new();
+    let mut covered = 0;
+    for stock in owned_stock {
+        let matches_item = stock.item_name.eq_ignore_ascii_case(item_name)
+            || item_internal
+                .as_deref()
+                .is_some_and(|internal| stock.item_name.eq_ignore_ascii_case(internal));
+        if !matches_item || stock.quantity == 0 {
+            continue;
+        }
+        let qty = stock.quantity.min(required - covered);
+        if qty == 0 {
+            continue;
+        }
+        covered += qty;
+        match stock.vault_key.as_deref() {
+            None => in_inventory += qty,
+            Some(vault_key) => {
+                let vault = game_data.storage_vaults.get(vault_key);
+                let zone = vault
+                    .and_then(|v| v.area.clone())
+                    .unwrap_or_else(|| vault_key.to_string());
+                let vault_name = vault
+                    .and_then(|v| v.npc_friendly_name.clone())
+                    .unwrap_or_else(|| vault_key.to_string());
+                if let Some(pickup) = pickups.iter_mut().find(|p| p.vault_key == vault_key) {
+                    pickup.quantity += qty;
+                } else {
+                    pickups.push(QuestPickup {
+                        vault_key: vault_key.to_string(),
+                        zone,
+                        vault_name,
+                        quantity: qty,
+                    });
+                }
+            }
+        }
+        if covered >= required {
+            break;
+        }
+    }
+    if covered < required {
+        return None;
+    }
+    Some(CompletableQuest {
+        quest_key: quest_key.to_string(),
+        item_name: item_name.to_string(),
+        required,
+        in_inventory,
+        pickups,
+    })
+}
+
+/// Report quests whose Collect objective is fully covered by owned stock.
+/// Unknown quest keys are skipped (active/uncompleted lists can carry stale
+/// keys); partial objectives are skipped, never reported as ready.
+#[tauri::command]
+pub async fn get_completable_quests(
+    game_data: State<'_, GameDataState>,
+    quest_keys: Vec<String>,
+    owned_stock: Vec<OwnedItemStock>,
+) -> Result<Vec<CompletableQuest>, String> {
+    // Scoped read: pure in-memory correlation under the CDN lock, no I/O.
+    let data = game_data.read().await;
+    Ok(quest_keys
+        .iter()
+        .filter_map(|key| completable_quest(&data, key, &owned_stock, 0))
+        .collect())
+}
+
 /// Whether any known recipe produces the named item: the same
 /// `recipes_producing_item` index `station_for_item` reads (no second index).
 /// `false` covers unknown items too (no row, no producers) — the order still
@@ -687,24 +850,25 @@ fn turn_in_zone(game_data: &GameData, npc_name: &str) -> Option<String> {
         .map(|(_, zone)| zone.to_string())
 }
 
-/// Build `RouteStop`s for work orders: one production stop at the turn-in board
-/// town plus one `TurnIn` stop per order. The production stop is `Craft` when a
-/// known recipe produces the item, `Gather` when it does not (same
-/// `recipes_producing_item` index `station_for_item` reads — no second index).
-/// Boards sit in towns with stations, so crafting rides along in the turn-in
+/// Build `RouteStop`s for work orders: one `TurnIn` stop per order, preceded
+/// either by `Pickup` stops (when the Collect objective is fully owned — one
+/// stop per vault holding the item) or by the existing production stop
+/// (`Craft` when a known recipe produces the item, `Gather` when it does not).
+/// Owned stock is correlated by display name via the CDN internal-name index;
+/// pickup amounts are capped at the objective total, never a remaining count.
+/// Boards sit in towns with stations, so production rides along in the turn-in
 /// zone; the station the recipe needs, when the CDN states one, is named in
-/// the Craft details. (Zone→station curation is `docs/features/trip-routing.md`
-/// future work — this stays honest by naming the station instead of placing
-/// it.) The solver groups same-zone stops and orders Craft/Gather before
-/// TurnIn within a zone.
+/// the Craft details. The solver groups same-zone stops and orders
+/// Pickup/Craft/Gather before TurnIn within a zone.
 /// Failures name the quest: unknown quest key, missing Deliver-to objective,
 /// or unresolvable turn-in zone all error — a work order never silently
 /// drops off the trip.
 pub fn build_work_order_stops(
     game_data: &GameData,
     orders: &[WorkOrderTripItem],
+    owned_stock: &[OwnedItemStock],
 ) -> Result<Vec<RouteStop>, String> {
-    let mut stops = Vec::with_capacity(orders.len() * 2);
+    let mut stops = Vec::with_capacity(orders.len() * 3);
     for order in orders {
         let quest = game_data.resolve_quest(&order.quest_key).ok_or_else(|| {
             format!("Unknown work order quest: {}", order.quest_key)
@@ -742,29 +906,45 @@ pub fn build_work_order_stops(
                 order.quest_key, npc
             )
         })?;
-        let has_producers = item_internal
-            .as_deref()
-            .is_some_and(|internal| has_producing_recipe(game_data, internal));
-        if has_producers {
-            let station = item_internal
-                .as_deref()
-                .and_then(|internal| station_for_item(game_data, internal));
-            let mut craft_details =
-                format!("Craft {qty}x {item_label} (total) ({skill}) for '{quest_name}'");
-            if let Some(station) = station {
-                craft_details.push_str(&format!(" [needs {station}]"));
+
+        if let Some(completable) = completable_quest(game_data, &order.quest_key, owned_stock, qty) {
+            // Fully owned: collect from vaults (or nothing if already carried),
+            // then hand in. No craft/gather stop — the items exist already.
+            for pickup in completable.pickups {
+                stops.push(RouteStop {
+                    zone: pickup.zone,
+                    purpose: StopPurpose::Pickup,
+                    details: format!(
+                        "Pick up {}x {} from {} ({}) for '{}'",
+                        pickup.quantity, item_label, pickup.vault_name, pickup.vault_key, quest_name
+                    ),
+                });
             }
-            stops.push(RouteStop {
-                zone: zone.clone(),
-                purpose: StopPurpose::Craft,
-                details: craft_details,
-            });
         } else {
-            stops.push(RouteStop {
-                zone: zone.clone(),
-                purpose: StopPurpose::Gather,
-                details: format!("Gather {qty}x {item_label} (total) ({skill}) for '{quest_name}'"),
-            });
+            let has_producers = item_internal
+                .as_deref()
+                .is_some_and(|internal| has_producing_recipe(game_data, internal));
+            if has_producers {
+                let station = item_internal
+                    .as_deref()
+                    .and_then(|internal| station_for_item(game_data, internal));
+                let mut craft_details =
+                    format!("Craft {qty}x {item_label} (total) ({skill}) for '{quest_name}'");
+                if let Some(station) = station {
+                    craft_details.push_str(&format!(" [needs {station}]"));
+                }
+                stops.push(RouteStop {
+                    zone: zone.clone(),
+                    purpose: StopPurpose::Craft,
+                    details: craft_details,
+                });
+            } else {
+                stops.push(RouteStop {
+                    zone: zone.clone(),
+                    purpose: StopPurpose::Gather,
+                    details: format!("Gather {qty}x {item_label} (total) ({skill}) for '{quest_name}'"),
+                });
+            }
         }
         stops.push(RouteStop {
             zone,
@@ -775,22 +955,24 @@ pub fn build_work_order_stops(
     Ok(stops)
 }
 
-/// Plan a multi-zone trip to complete work orders (craft or gather, then turn in).
-/// Resolves each order's turn-in zone from CDN quest/NPC data (static
-/// nine-board fallback), emits production + TurnIn stops, and runs the existing
-/// `plan_route` solver unchanged. Graph construction mirrors `plan_trip`
-/// (duplicated intentionally — this slice leaves `plan_trip` untouched).
+/// Plan a multi-zone trip to complete work orders. Orders whose Collect
+/// objective is fully owned get Pickup (from storage) + TurnIn stops; the rest
+/// keep the existing Craft/Gather + TurnIn planning. Resolves each order's
+/// turn-in zone from CDN quest/NPC data (static nine-board fallback), then runs
+/// the existing `plan_route` solver unchanged. Graph construction mirrors
+/// `plan_trip` (duplicated intentionally — this slice leaves `plan_trip` untouched).
 #[tauri::command]
 pub async fn plan_work_order_trip(
     game_data: State<'_, GameDataState>,
     start_zone: String,
     orders: Vec<WorkOrderTripItem>,
+    owned_stock: Vec<OwnedItemStock>,
     travel_config: Option<TravelConfig>,
 ) -> Result<PlannedRoute, String> {
     // Scoped read: pure in-memory stop construction under the CDN lock, no I/O.
     let stops = {
         let data = game_data.read().await;
-        build_work_order_stops(&data, &orders)?
+        build_work_order_stops(&data, &orders, &owned_stock)?
     };
     let config = travel_config.unwrap_or_default();
 
@@ -809,7 +991,7 @@ pub async fn plan_work_order_trip(
     };
 
     let config = resolve_travel_config(&graph, config);
-    plan_route(&graph, &start_zone, &stops, &config)
+    plan_route_with_turn_in_last(&graph, &start_zone, &stops, &config, true)
 }
 
 #[cfg(test)]
@@ -1363,6 +1545,23 @@ mod tests {
             },
         );
         data.recipes_producing_item.insert(9003, vec![7002]);
+        // Vault zones for pickup routing (mirrors storagevaults.json keys).
+        {
+            let vault = data
+                .storage_vaults
+                .entry("NPC_Fitz".to_string())
+                .or_default();
+            vault.area = Some("AreaSerbule".to_string());
+            vault.npc_friendly_name = Some("Fitz's Vault".to_string());
+        }
+        {
+            let vault = data
+                .storage_vaults
+                .entry("NPC_Sheyna".to_string())
+                .or_default();
+            vault.area = Some("AreaRahu".to_string());
+            vault.npc_friendly_name = Some("Sheyna's Vault".to_string());
+        }
         data
     }
 
@@ -1373,10 +1572,137 @@ mod tests {
         }
     }
 
+    fn stock(item_name: &str, quantity: u32, vault_key: Option<&str>) -> OwnedItemStock {
+        OwnedItemStock {
+            item_name: item_name.to_string(),
+            quantity,
+            vault_key: vault_key.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn test_wo_pickup_stops_for_whole_objective_owned_from_storage() {
+        // CDN objective says TestStool; game state carries the display name
+        // "Shoddy Test Stool" in Fitz's vault. The internal-name index bridges
+        // them, so the order plans Pickup + TurnIn with no production stop.
+        let data = fixture_game_data();
+        let owned = vec![stock("Shoddy Test Stool", 10, Some("NPC_Fitz"))];
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 0)], &owned).unwrap();
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0].zone, "AreaSerbule");
+        assert_eq!(stops[0].purpose, StopPurpose::Pickup);
+        assert!(stops[0].details.contains("10x Shoddy Test Stool"));
+        assert!(stops[0].details.contains("Fitz's Vault"));
+        assert_eq!(stops[1].zone, "AreaSerbule");
+        assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
+        assert!(!stops
+            .iter()
+            .any(|s| matches!(s.purpose, StopPurpose::Craft | StopPurpose::Gather)));
+    }
+
+    #[test]
+    fn test_wo_owned_in_inventory_skips_pickup() {
+        let data = fixture_game_data();
+        let owned = vec![stock("Shoddy Test Stool", 10, None)];
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].purpose, StopPurpose::TurnIn);
+    }
+
+    #[test]
+    fn test_wo_partial_owned_still_plans_production() {
+        // Partial progress is out of scope: 4 of 10 owned must not suppress
+        // the craft stop or invent a "6 remaining" pickup.
+        let data = fixture_game_data();
+        let owned = vec![stock("Shoddy Test Stool", 4, Some("NPC_Fitz"))];
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0].purpose, StopPurpose::Craft);
+        assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
+    }
+
+    #[test]
+    fn test_wo_pickups_cap_at_objective_total_across_vaults() {
+        let data = fixture_game_data();
+        let owned = vec![
+            stock("Shoddy Test Stool", 6, Some("NPC_Fitz")),
+            stock("Shoddy Test Stool", 8, Some("NPC_Sheyna")),
+        ];
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
+        assert_eq!(stops.len(), 3);
+        assert_eq!(stops[0].purpose, StopPurpose::Pickup);
+        assert_eq!(stops[0].zone, "AreaSerbule");
+        assert!(stops[0].details.contains("6x Shoddy Test Stool"));
+        assert_eq!(stops[1].purpose, StopPurpose::Pickup);
+        assert_eq!(stops[1].zone, "AreaRahu");
+        assert!(stops[1].details.contains("4x Shoddy Test Stool"));
+        assert_eq!(stops[2].purpose, StopPurpose::TurnIn);
+
+        // All pickups must precede the turn-in, even when the vault is in a
+        // different zone from the turn-in board.
+        let route = plan_route_with_turn_in_last(
+            &make_graph(),
+            "AreaSerbule",
+            &stops,
+            &TravelConfig::default(),
+            true,
+        )
+        .unwrap();
+        let actions: Vec<_> = route.steps.iter().map(|s| &s.action).collect();
+        let pickups: Vec<_> = actions
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| ***a == RouteAction::Pickup)
+            .map(|(i, _)| i)
+            .collect();
+        let turn_in = actions
+            .iter()
+            .enumerate()
+            .find(|(_, a)| ***a == RouteAction::TurnIn)
+            .map(|(i, _)| i)
+            .unwrap();
+        assert_eq!(pickups.len(), 2);
+        assert!(turn_in > pickups[1]);
+    }
+
+    #[test]
+    fn test_completable_quest_uses_internal_name_index_and_caps_pickups() {
+        let data = fixture_game_data();
+        // Internal name in stock is accepted as a display-name fallback.
+        let owned = vec![stock("TestStool", 12, Some("NPC_Fitz"))];
+        let ready = completable_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
+        assert_eq!(ready.quest_key, "quest_wo_fitz");
+        assert_eq!(ready.item_name, "Shoddy Test Stool");
+        assert_eq!(ready.required, 10);
+        assert_eq!(ready.in_inventory, 0);
+        assert_eq!(ready.pickups.len(), 1);
+        assert_eq!(ready.pickups[0].quantity, 10);
+        assert_eq!(ready.pickups[0].zone, "AreaSerbule");
+
+        let short = completable_quest(
+            &data,
+            "quest_wo_fitz",
+            &[stock("Shoddy Test Stool", 9, None)],
+            0,
+        );
+        assert!(short.is_none());
+        assert!(completable_quest(&data, "quest_nope", &owned, 0).is_none());
+    }
+
+    #[test]
+    fn test_unmapped_vault_zone_fails_route_loudly() {
+        let data = fixture_game_data();
+        let owned = vec![stock("Shoddy Test Stool", 10, Some("Vault_NotInCdn"))];
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
+        assert_eq!(stops[0].purpose, StopPurpose::Pickup);
+        assert_eq!(stops[0].zone, "Vault_NotInCdn");
+        assert!(plan_route(&make_graph(), "AreaSerbule", &stops, &TravelConfig::default()).is_err());
+    }
+
     #[test]
     fn test_wo_stops_empty_input() {
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[]).unwrap();
+        let stops = build_work_order_stops(&data, &[], &[]).unwrap();
         assert!(stops.is_empty());
     }
 
@@ -1386,7 +1712,7 @@ mod tests {
         // Sheyna order passes quantity 0 → falls back to the Collect number (10);
         // the internal name exercises the quest_internal_name_index tier.
         let orders = vec![wo_item("quest_wo_fitz", 10), wo_item("Unknown_ManticoreTailTips", 0)];
-        let stops = build_work_order_stops(&data, &orders).unwrap();
+        let stops = build_work_order_stops(&data, &orders, &[]).unwrap();
         assert_eq!(stops.len(), 4);
         assert_eq!(stops[0].zone, "AreaSerbule");
         assert_eq!(stops[0].purpose, StopPurpose::Craft);
@@ -1414,7 +1740,7 @@ mod tests {
         // Ogamboe has no NPC entry in the fixture (as in the CDN sample) —
         // the nine-board table still places the stops in the Fae Realm.
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_ogamboe", 5)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_ogamboe", 5)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].zone, "AreaFaeRealm1");
         // FaeCloth has no producing recipe — a gather stop, not craft.
@@ -1427,7 +1753,7 @@ mod tests {
     #[test]
     fn test_wo_stops_unknown_quest_errors() {
         let data = fixture_game_data();
-        let result = build_work_order_stops(&data, &[wo_item("quest_nope", 1)]);
+        let result = build_work_order_stops(&data, &[wo_item("quest_nope", 1)], &[]);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("quest_nope"));
     }
@@ -1448,7 +1774,7 @@ mod tests {
                 }),
             },
         );
-        let result = build_work_order_stops(&data, &[wo_item("quest_wo_broken", 3)]);
+        let result = build_work_order_stops(&data, &[wo_item("quest_wo_broken", 3)], &[]);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("quest_wo_broken"));
     }
@@ -1470,7 +1796,7 @@ mod tests {
                 }),
             },
         );
-        let result = build_work_order_stops(&data, &[wo_item("quest_wo_nowhere", 3)]);
+        let result = build_work_order_stops(&data, &[wo_item("quest_wo_nowhere", 3)], &[]);
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(err.contains("Nobody Real"));
@@ -1479,11 +1805,11 @@ mod tests {
     #[test]
     fn test_wo_station_hint_in_craft_details() {
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &[]).unwrap();
         assert!(stops[0].details.contains("[needs tanning rack]"));
         // Gathering order with no resolvable producing recipe: Gather purpose,
         // no station hint, still plans.
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_sheyna", 10)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_sheyna", 10)], &[]).unwrap();
         assert_eq!(stops[0].purpose, StopPurpose::Gather);
         assert!(!stops[0].details.contains("[needs"));
     }
@@ -1494,7 +1820,7 @@ mod tests {
         // producing recipe whose Description states no station, so the stop is
         // still Craft (a station.is_some() gate would misplan it as Gather).
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_plain", 4)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_plain", 4)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].zone, "AreaSerbule");
         assert_eq!(stops[0].purpose, StopPurpose::Craft);
@@ -1507,7 +1833,7 @@ mod tests {
     fn test_wo_route_end_to_end() {
         let data = fixture_game_data();
         let orders = vec![wo_item("quest_wo_fitz", 10), wo_item("quest_wo_sheyna", 10)];
-        let stops = build_work_order_stops(&data, &orders).unwrap();
+        let stops = build_work_order_stops(&data, &orders, &[]).unwrap();
         let g = make_graph();
         let route = plan_route(&g, "AreaSerbule", &stops, &TravelConfig::default()).unwrap();
         // Serbule group first (no travel), then Rahu via Eltibule + Casino: 3 hops.
@@ -1532,7 +1858,7 @@ mod tests {
         // Live bug: Enchanted Mistletoe is a gatherable (no producing recipe in
         // docs/CDN-full-examples/recipes.json) but planned a Craft stop.
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_mistletoe", 10)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_mistletoe", 10)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].zone, "AreaSerbule");
         assert_eq!(stops[0].purpose, StopPurpose::Gather);
@@ -1563,7 +1889,7 @@ mod tests {
                 }),
             },
         );
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_unknown_item", 7)]).unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_unknown_item", 7)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].purpose, StopPurpose::Gather);
         assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
@@ -1613,6 +1939,9 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<StopPurpose>()
         .register::<TravelConfig>()
         .register::<WorkOrderTripItem>()
+        .register::<OwnedItemStock>()
+        .register::<CompletableQuest>()
+        .register::<QuestPickup>()
         .register::<PlannedRoute>()
         .register::<RouteStep>()
         .register::<RouteAction>()
