@@ -256,7 +256,10 @@ def component_has_live_listener(texts: list[str], alias: str) -> bool:
     for text in texts:
         lines = text.splitlines()
         for i, line in enumerate(lines):
-            if f"includes('{alias}')" not in line:
+            if (
+                f"includes('{alias}')" not in line
+                and f'includes("{alias}")' not in line
+            ):
                 continue
             head = "\n".join(lines[max(0, i - 12) : i])
             tail = "\n".join(lines[i : i + 9])
@@ -382,6 +385,15 @@ def check_backfill_wiring() -> list[str]:
     if shadowed:
         out.append(f"KIND_OWNED_DOMAINS shadows non-kind consumers: {sorted(shadowed)}")
     foreign_reserved = non_kind_consumers - KIND_OWNED_DOMAINS
+    for domain in sorted(set(domains) & case_domains):
+        out.append(
+            f"backfill kind domain `{domain}` must not have a refreshDomain case arm"
+        )
+    for domain in sorted(set(domains) & interceptor_domains & set(aliases)):
+        if component_has_live_listener(component_texts, domain):
+            out.append(
+                f"backfill kind domain `{domain}` has both interceptor and component wiring"
+            )
     for domain in sorted(set(domains) & KIND_OWNED_DOMAINS & non_kind_consumers):
         own_interceptor = (
             len(
