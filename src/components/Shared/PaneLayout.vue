@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 overflow-hidden">
+  <div ref="containerRef" class="flex h-full min-h-0 overflow-hidden">
     <SidePane
       v-if="leftPane"
       side="left"
@@ -13,8 +13,21 @@
       <slot name="left" />
     </SidePane>
 
-    <div class="flex-1 min-w-0 overflow-hidden min-h-0">
+    <div class="flex-1 min-w-0 overflow-hidden min-h-0" :class="{ relative: help }">
       <slot />
+      <template v-if="help">
+        <button
+          type="button"
+          data-screen-help-toggle
+          class="absolute top-2 right-2 z-30 flex size-6 items-center justify-center rounded border border-border-default bg-surface-base/90 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text-primary"
+          :title="isOpen ? 'Close help (F1)' : 'Screen help (F1)'"
+          :aria-label="isOpen ? 'Close help' : 'Screen help'"
+          :aria-expanded="isOpen"
+          @click="toggle">
+          {{ isOpen ? "×" : "?" }}
+        </button>
+        <ScreenHelpPanel :help="help" :open="isOpen" @close="close" />
+      </template>
     </div>
 
     <SidePane
@@ -33,7 +46,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from "vue";
+import ScreenHelpPanel from "./ScreenHelpPanel.vue";
 import SidePane from "./SidePane.vue";
+import { useScreenHelp } from "../../composables/useScreenHelp";
+import { getScreenHelp } from "../../help/registry";
 
 export interface PaneConfig {
   title: string;
@@ -45,9 +62,14 @@ export interface PaneConfig {
   fixedWidth?: number;
 }
 
-defineProps<{
+const props = defineProps<{
   screenKey: string;
   leftPane?: PaneConfig;
   rightPane?: PaneConfig;
+  helpKey?: string;
 }>();
+
+const containerRef = ref<HTMLElement | null>(null);
+const help = computed(() => getScreenHelp(props.helpKey));
+const { isOpen, toggle, close } = useScreenHelp(containerRef);
 </script>
