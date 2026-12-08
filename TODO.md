@@ -174,3 +174,10 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 - [x] FIXED in tree (2026-12-05; PR pending) — gate self-tests deepened: `setup-hooks.py --self-test` wired into `lint:authoring`; `release_notes.py --self-test` now uses synthetic commit records instead of `v1.11.0..HEAD`; `check-review-patterns.py` and `check-doc-orphans.py` gained red/green synthetic-tree probes for their main finding paths. All four exit 0 locally.
 - [x] FIXED in tree (2026-12-05; PR pending) — zizmor `artipacked` ignore moved from the line-anchored config entry to an inline `# zizmor: ignore[artipacked]` on `release.yml`'s checkout step; `zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/` is clean, and `--no-ignores` still reports the finding.
 - [x] FIXED in tree (2026-12-05; PR pending) — `SECURITY.md:12` now links GitHub private vulnerability reporting; repo setting enabled and verified (`enabled:true`). Frozen review caught the dead-end contact and it was repaired before merge.
+
+## Review backlog (A-D 2026-12-07)
+
+- [ ] Harden cursor identity/rotation tests so they kill the mutants they name: use files larger than `LOOKBACK_BYTES + saved.position` with non-periodic first lines, and assert emitted bytes start with the replacement file's first line. The current 4-byte identity test and 10 KB periodic rotation test pass even when `identity_missing` / `rotated` are deleted.
+  - **Suspects:** `src-tauri/src/db/backfill_cursors.rs` (`missing_identity_forces_full_rescan`, `cursor_skips_unchanged_restarts_on_shrink_and_rotation`, `read_window`).
+- [ ] Add a lookback partial-line test: a long first line spanning `read_from` with `saved` mid-line, asserting the window starts at a complete line and excludes the boundary fragment. Current fixtures are line-aligned, so deleting `skip` would still pass.
+  - **Suspects:** `src-tauri/src/db/backfill_cursors.rs` (`lookback_window_is_line_aligned_and_advances_only_the_new_bytes`, `read_window`).

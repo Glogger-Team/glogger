@@ -12,7 +12,7 @@ The commit helper stages lines from `edit` operations made by you and your subag
 
 ## Structural edits to `scripts/check-tauri-commands.py`
 
-Line-range patches drift fast in this file: a stale tag or an endpoint inside an expression has produced rejected edits and syntax breaks more than once. For a structural change, read the whole function, replace it in one edit, then run the script, `python scripts/check-tauri-commands.py --self-test`, `ruff format --check`, and `ruff check --extend-select EXE scripts/` before the next edit. The self-test fixture proves the assertions still fail on known-bad sources.
+Line-range patches drift fast in this file: a stale tag or an endpoint inside an expression has produced rejected edits and syntax breaks more than once. For a structural change, read the whole function, replace it in one edit, then run the script, `python scripts/check-tauri-commands.py --self-test`, `ruff format --check`, and `ruff check --extend-select EXE scripts/` before the next edit. The self-test fixture proves eight named mutants still fail; it does not cover every assertion.
 
 ## Startup benchmark
 
