@@ -86,7 +86,7 @@
     <button
       class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
       :disabled="!startZone || woPlanning"
-      title="Plan crafting + turn-in stops for your active work orders"
+      title="Plan pickups for owned work-order items, crafting for the rest, then turn-ins"
       @click="planWorkOrders">
       {{ woPlanning ? 'Planning work orders...' : 'Plan Work Orders' }}
     </button>
@@ -349,6 +349,7 @@ async function planWorkOrders() {
     route.value = await invoke<PlannedRoute>('plan_work_order_trip', {
       startZone: startZone.value,
       orders: active.map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
+      ownedStock: gameState.ownedItemStock,
       travelConfig: buildTravelConfig(),
     })
   } catch (e) {

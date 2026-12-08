@@ -25,6 +25,7 @@ import {
   type StorageVaultDetail,
 } from '../types/gameState'
 import type { PlayerEvent } from '../types/playerEvents'
+import type { OwnedItemStock } from '../types/tripRouter.specta'
 
 // ── Live Inventory Tracking ──────────────────────────────────────────────
 
@@ -458,6 +459,25 @@ export const useGameStateStore = defineStore('gameState', () => {
       counts[item.item_name] = (counts[item.item_name] ?? 0) + item.stack_size
     }
     return counts
+  })
+
+  /** Flat owned stacks (inventory + each vault) for objective↔storage correlation. */
+  const ownedItemStock = computed<OwnedItemStock[]>(() => {
+    const byKey = new Map<string, OwnedItemStock>()
+    const add = (itemName: string, quantity: number, vaultKey: string | null) => {
+      if (!itemName || quantity <= 0) return
+      const key = `${vaultKey ?? ''}\u0000${itemName.toLowerCase()}`
+      const existing = byKey.get(key)
+      if (existing) existing.quantity += quantity
+      else byKey.set(key, { itemName, quantity, vaultKey })
+    }
+    for (const [name, quantity] of Object.entries(inventoryItemCounts.value)) {
+      add(name, quantity, null)
+    }
+    for (const [vaultKey, items] of Object.entries(storageByVault.value)) {
+      for (const item of items) add(item.item_name, item.stack_size, vaultKey)
+    }
+    return Array.from(byKey.values())
   })
 
   /** Attributes indexed by name for O(1) lookup */
@@ -1520,6 +1540,7 @@ export const useGameStateStore = defineStore('gameState', () => {
     inventoryItemCounts,
     heldItemCounts,
     ownedItemCounts,
+    ownedItemStock,
     attributesByName,
     recipesById,
     recipeCompletions,

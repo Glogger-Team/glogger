@@ -197,7 +197,7 @@ invoke('plan_trip', {
 
 ### `plan_work_order_trip`
 
-Plan a work-order production/turn-in route from CDN quest data (one production stop — `Craft` when a recipe produces the item, `Gather` when it does not — + one `TurnIn` stop per order through the `plan_route` solver).
+Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when its Collect objective is fully owned, the leg emits `Pickup` stops for the vaults holding the item before its `TurnIn`; otherwise it keeps the `Craft`/`Gather` production stop. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop. `get_completable_quests` reports which quest keys are fully covered by owned stock.
 
 ### `get_teleportation_binds`
 
@@ -239,11 +239,11 @@ Bind locations are upserted when the coordinator sees a Teleportation SkillRepor
 
 ## Tests
 
-28 tests across the two modules:
+1001 tests in `cargo test --lib` on this branch (998 passed, 3 ignored); 53 across these two modules:
 
-**zone_graph (13 tests):** graph construction, zone count, self-distance, adjacent distance, multi-hop distance, sub-zone resolution, sub-zone distance, shortest path, unknown zones, symmetry, full reachability, neighbors, casino↔statehelm edge, friendly name resolution.
+**zone_graph (15 tests):** graph construction, zone count, self-distance, adjacent distance, multi-hop distance, sub-zone resolution, sub-zone distance, shortest path, unknown zones, symmetry, full reachability, neighbors, casino↔statehelm edge, casino↔rahu edge, friendly name resolution.
 
-**trip_router (15 tests):** empty stops, single stop same/different zone, within-zone ordering, multi-zone route, sub-zone stops, unknown zones, greedy nearest-neighbor, bind recall shortcut, mushroom circle recall, TP machine shortcut, TP machine not used when walking is shorter, recall reduces total hops, friendly name resolution in config.
+**trip_router (38 tests):** empty stops, single stop same/different zone, within-zone ordering, multi-zone route, sub-zone stops, unknown zones, greedy nearest-neighbor, bind recall shortcut, mushroom circle recall, TP machine shortcut, TP machine not used when walking is shorter, recall reduces total hops, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, static board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only ownership, partial ownership, and specta binding freshness.
 
 ## Future Work
 

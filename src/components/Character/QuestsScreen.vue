@@ -49,6 +49,16 @@
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
 
+      <!-- Whole-objective completability: objective items already owned (inventory + storage) -->
+      <div
+        v-if="activeTab === 'work_orders_todo' && completableWorkOrders.length"
+        class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+        Ready to turn in (objective items owned):
+        <span
+          v-for="q in completableWorkOrders"
+          :key="q.key"
+          class="text-text-secondary mr-2">{{ q.name }} ({{ q.required }}x)</span>
+      </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
         v-if="activeTab === 'work_orders_todo'"
@@ -118,12 +128,14 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { useCharacterStore } from '../../stores/characterStore'
 import { useGameDataStore } from '../../stores/gameDataStore'
 import { useGameStateStore } from '../../stores/gameStateStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { QuestInfo } from '../../types/gameData'
 import type { WorkOrderTodo } from '../../types/crafting'
+import type { CompletableQuest } from '../../types/tripRouter.specta'
 import EmptyState from '../Shared/EmptyState.vue'
 import QuestListPanel from './QuestListPanel.vue'
 import QuestDetailPanel from './QuestDetailPanel.vue'
@@ -234,6 +246,43 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
   }
   return out
 })
+
+// Correlate uncompleted work orders against owned inventory/storage stacks.
+// Rust owns the objective-item → display-name mapping and the "whole objective
+// only" rule; this screen only renders the result and ignores partial progress.
+const completableQuests = ref<CompletableQuest[]>([])
+const workOrderKeySignature = computed(() =>
+  workOrderTodos.value.map(o => o.quest_key).join('\u0000'),
+)
+const completableWorkOrders = computed(() => {
+  const names = new Map(workOrderTodos.value.map(o => [o.quest_key, o.name]))
+  return completableQuests.value.map(q => ({
+    key: q.questKey,
+    name: names.get(q.questKey) ?? q.questKey,
+    required: q.required,
+  }))
+})
+let completableSeq = 0
+watch(
+  [() => gameData.status, workOrderKeySignature, () => gameState.ownedItemStock],
+  async () => {
+    const seq = ++completableSeq
+    if (gameData.status !== 'ready' || workOrderTodos.value.length === 0) {
+      completableQuests.value = []
+      return
+    }
+    try {
+      const result = await invoke<CompletableQuest[]>('get_completable_quests', {
+        questKeys: workOrderTodos.value.map(o => o.quest_key),
+        ownedStock: gameState.ownedItemStock,
+      })
+      if (seq === completableSeq) completableQuests.value = result
+    } catch {
+      if (seq === completableSeq) completableQuests.value = []
+    }
+  },
+  { immediate: true },
+)
 
 // ── Per-tab quest lists ────────────────────────────────────────────────────────
 const activeQuestList = computed(() => activeKeys.value.map(toQuestInfo))

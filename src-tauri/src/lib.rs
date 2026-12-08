@@ -248,7 +248,7 @@ use setup_commands::{
     set_active_character, validate_game_data_path,
 };
 use skillbook_watch::{get_ephemeral_auto_rules, set_ephemeral_auto_rules, suggest_auto_skillbook_rules};
-use trip_router::{plan_trip, plan_work_order_trip};
+use trip_router::{get_completable_quests, plan_trip, plan_work_order_trip};
 use unified_search::unified_search;
 
 /// Timestamped log line for startup diagnostics.
@@ -1199,6 +1199,7 @@ pub fn run() {
             // Trip routing
             plan_trip,
             plan_work_order_trip,
+            get_completable_quests,
             // External content
             fetch_github_releases,
             fetch_pg_news,

@@ -84,11 +84,11 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Effort: Small | Impact: Low-Medium (routing correctness)**
   - **Suspects:** `src-tauri/src/zone_graph.rs` (`OVERWORLD_EDGES`), `docs/features/trip-routing.md`.
 
-- [ ] Quest turn-in helper
-  - Looks at storage/inventory and active quests to find completable quests. Suggests pickup and turn-in routes using route planner. TurnIn stops and active quest lists already exist; the objective↔storage correlation is the only gap.
-  - **Audit (verified 2026-12-08):** nothing correlates quest objectives against storage/inventory; `plan_work_order_trip` builds work-order TurnIn stops (`src-tauri/src/trip_router.rs:784`, stop at `:771`, #391). Active/Uncompleted lists live at `QuestsScreen.vue:243-258` / `:270-274`.
-  - **Effort: Large | Impact: High (cross-system planning)**
-  - **Suspects:** `src/components/Character/QuestsScreen.vue` (`Active`/`Uncompleted` lists), `src-tauri/src/trip_router.rs` (`StopPurpose::TurnIn`; `plan_work_order_trip` at `:784`), `src/stores/gameStateStore.ts` (storage/inventory readers).
+- [ ] Quest turn-in helper — whole-objective correlation shipped; duplicate-vault/item readiness remains (branch `feature/quest-turnin-helper`, commits `5053f2bd`, `16598455`)
+  - **Shipped (verified 2026-12-08):** `completable_quest` (`src-tauri/src/trip_router.rs:737`) matches CDN Collect-objective internal names to game-state display names through the internal-name index and counts owned inventory + storage. `get_completable_quests` (`:825`) feeds the ready-to-turn-in banner in `src/components/Character/QuestsScreen.vue:54`/`:257`; `build_work_order_stops` (`:912`) emits Pickup (vault) + TurnIn for whole-objective-owned orders and keeps Craft/Gather otherwise; `plan_work_order_route` (`:452`) runs each order's pickups before its board, including crossed zones. `gameStateStore.ownedItemStock` (`src/stores/gameStateStore.ts:465`) produces the stock consumed by the QuestsScreen banner and Trip Planner widget. Wildcard-area vaults count as carried stock.
+  - **Remaining scope:** each work order is assessed independently, so an item spread across duplicate vaults/stacks can be ready for each order without one consolidated pickup plan; no export carries remaining counts, so partial progress stays out of scope by design.
+  - **Effort: Medium (cross-vault consolidation) | Impact: Medium**
+  - **Suspects:** `src-tauri/src/trip_router.rs` (`completable_quest`, `plan_work_order_route`), `src/stores/gameStateStore.ts` (`ownedItemStock`, `storageByVault`).
 
 - [ ] Track total owned quantity changes over time
   - Start with currencies, expand to other items. Currencies come from the Character export; `*_items_*.json` reports are append-only (item backfill viable) while Character JSONs are overwritten. **Infrastructure gap:** no item-quantity history table; `sales_history` is vendor-only. Needs: new tables for quantity history, periodic delta recording (event-driven or report-based), UI for time-range queries and charts.
