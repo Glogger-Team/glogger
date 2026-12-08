@@ -71,5 +71,5 @@ const props = defineProps<{
 
 const containerRef = ref<HTMLElement | null>(null);
 const help = computed(() => getScreenHelp(props.helpKey));
-const { isOpen, toggle, close } = useScreenHelp(containerRef);
+const { isOpen, toggle, close } = useScreenHelp(containerRef, () => help.value != null);
 </script>
