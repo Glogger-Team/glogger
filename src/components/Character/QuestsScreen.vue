@@ -291,6 +291,7 @@ const readinessKeys = computed(() =>
 )
 const turnInKeySignature = computed(() => readinessKeys.value.join('\u0000'))
 let readinessSeq = 0
+let planSeq = 0
 watch(
   [
     () => gameData.status,
@@ -302,6 +303,7 @@ watch(
   ],
   async () => {
     const seq = ++readinessSeq
+    planSeq++
     turnInRoute.value = null
     routeError.value = ''
     const keys = readinessKeys.value
@@ -449,7 +451,6 @@ function selectTab(key: TabKey) {
   }
 }
 
-let planSeq = 0
 
 async function planTurnInTrip() {
   const key = selectedQuestKey.value

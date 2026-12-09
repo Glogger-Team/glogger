@@ -2783,6 +2783,30 @@ mod tests {
         let err = build_quest_stops(&data, "quest_talk_only", &[]).unwrap_err();
         assert!(err.contains("no item objective"));
     }
+
+    #[test]
+    fn test_case_insensitive_raw_fallback_when_names_cannot_resolve() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_unresolved_case".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "UnresolvedCase".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Unresolved",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "MysteryWidget", "Number": 3}
+                    ],
+                }),
+            },
+        );
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &["quest_unresolved_case".to_string()],
+            &[stock("mysterywidget", 3, None)],
+        );
+        assert_eq!(statuses[0].objectives[0].owned, 3);
+        assert!(statuses[0].ready);
+    }
 }
 
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────

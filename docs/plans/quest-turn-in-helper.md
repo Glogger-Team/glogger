@@ -64,7 +64,7 @@ The route-step display, zone-key mapping and travel-config loader are extracted 
 
 ## Testing Decisions
 
-- Backend tests assert externally visible outcomes for given quest data, stock and travel config: which quests are ready, which items are missing, which objectives are unverified, and which stops a planned route contains. Some pure helper seams (item name resolution and scripted NPC lookup) are exercised directly because they are the public boundary of those helpers.
+- Backend tests assert externally visible outcomes for given quest data, stock and travel config: which quests are ready, which items are missing, which objectives are unverified, and which stops a planned route contains. The scripted NPC lookup is exercised directly because it is the public boundary of that resolver.
 - Backend tests cover all-objective coverage, canonical and case-insensitive matching, missing identifiers, non-Collect objectives, stock consumed once across keys and orders, duplicate-vault grouping, wildcard vaults, crossed-zone order ordering, turn-in NPC resolution from Scripted objectives, and the unresolvable-NPC error.
 - Frontend pure-logic tests cover the extracted zone mapping and the pure travel-config builder, including a recognised area, an unrecognised name and a moon-phase portal override. The `node --test` files are a manual seam, not a CI gate; the existing Statehelm pure planner-logic tests are the prior art.
 - Typecheck plus a focused Quests screen smoke verify UI wiring. The trip solver's existing tests remain in place; no new UI snapshot tests are added for the shared step display.
