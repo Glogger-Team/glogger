@@ -87,7 +87,7 @@
               class="px-2 py-0.5 cursor-pointer"
               :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
               @click="batchProduction = true">
-              Can make
+              May craft
             </button>
           </div>
           <input
@@ -109,15 +109,15 @@
         </div>
         <div class="text-text-dim">
           {{ batchGroups.ready.length }} ready ·
-          {{ batchGroups.canMake.length }} can make ·
+          {{ batchGroups.canMake.length }} may craft ·
           {{ batchGroups.needs.length }} need items ·
           {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction">(can-make mode adds craft stops only when skills and ingredients are owned)</span>
+          <span v-if="batchProduction">(best-effort: checks one recipe's skill level and owned ingredients; multi-step chains are not proven)</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
           <div v-for="group in [
             { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
-            { title: 'Can make', rows: batchGroups.canMake, tone: 'text-accent-gold' },
+            { title: 'May craft', rows: batchGroups.canMake, tone: 'text-accent-gold' },
             { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
             { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
           ]" :key="group.title" class="flex flex-col gap-0.5">

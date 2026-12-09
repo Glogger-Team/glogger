@@ -1539,8 +1539,9 @@ fn plan_turn_in_batch_route(
     Ok(PlannedRoute { steps, total_hops })
 }
 
-/// Whether a missing item can be crafted with the player's skills and owned
-/// ingredients. Guards the "Can make" batch mode.
+/// Best-effort craftability hint: one producing recipe, its skill requirement
+/// and scaled ingredient quantities against owned stock. It does not prove a
+/// multi-step production chain. Guards the "May craft" batch mode.
 #[tauri::command]
 pub async fn get_quest_craftable_statuses(
     game_data: State<'_, GameDataState>,

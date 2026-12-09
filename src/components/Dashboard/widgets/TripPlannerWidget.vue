@@ -103,7 +103,7 @@
           class="px-2 py-1 text-[0.6rem] cursor-pointer"
           :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
           @click="includeProduction = true">
-          Can make
+          May craft
         </button>
       </div>
       <button

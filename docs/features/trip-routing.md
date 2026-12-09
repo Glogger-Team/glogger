@@ -209,7 +209,11 @@ Plans a route for a turn-in-ready ordinary quest from its quest key, start zone,
 
 ### `plan_turn_in_batch`
 
-Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; the widget uses this mode by default. `includeProduction: true` adds `Craft` or `Gather` stops for missing objectives, so the route covers collecting ingredients, picking up owned stacks and all turn-ins. Each item is a leg whose production and pickups precede its own turn-in. The Quests tab exposes a selection list and an "Include production" toggle; the Trip Planner widget exposes a ready-only button plus the detailed variant.
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` adds `Craft` or `Gather` stops for missing objectives, so the route covers collecting ingredients, picking up owned stacks and all turn-ins; this is the May craft mode. The Quests tab and Trip Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
+
+### `get_quest_craftable_statuses`
+
+Best-effort hint for the **May craft** mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the missing amount against the shared owned-stock pool. Covered units are reserved first. It does not prove a multi-step production chain, so "May craft" is a hint, not a guarantee that every selected item can be produced.
 
 ### `get_teleportation_binds`
 
