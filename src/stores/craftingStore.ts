@@ -1490,6 +1490,11 @@ export const useCraftingStore = defineStore("crafting", () => {
       characterName,
       serverName,
     });
+    // Work-order snapshots can contain thousands of keys. Resolve quests from
+    // the one preloaded CDN list and batch item/recipe lookups, instead of
+    // paying one IPC round-trip per row on first mount.
+    await gameData.loadAllQuests();
+    const questByKey = new Map(gameData.allQuestsCache.map(q => [q.internal_name, q]));
 
     const activeSet = new Set(snapshot.active);
     const completedSet = new Set(snapshot.completed);
@@ -1504,10 +1509,10 @@ export const useCraftingStore = defineStore("crafting", () => {
     // If including inventory scrolls, look up work order items from inventory/storage
     const inventoryQuestKeys = new Set<string>();
     if (includeInventoryScrolls && snapshot.inventory_item_ids.length > 0) {
+      const scrollItems = await gameData.resolveItemsBatch(snapshot.inventory_item_ids.map(String));
       for (const typeId of snapshot.inventory_item_ids) {
-        const item = await gameData.resolveItem(typeId);
+        const item = scrollItems[String(typeId)];
         if (item?.bestow_quest) {
-          // bestow_quest is the quest InternalName (e.g. "Toolcrafting_GrandShapingHammers")
           const questInternalName = item.bestow_quest;
           if (!activeSet.has(questInternalName)) {
             inventoryQuestKeys.add(questInternalName);
@@ -1517,12 +1522,22 @@ export const useCraftingStore = defineStore("crafting", () => {
       }
     }
 
+    const rawByKey = new Map(questKeys.map((key) => [key, questByKey.get(key)?.raw ?? null]));
+    const itemRefs = [...new Set(
+      [...rawByKey.values()].flatMap((raw) => {
+        const collect = raw?.Objectives?.find((o: { Type?: string }) => o.Type === "Collect");
+        return collect?.ItemName ? [collect.ItemName as string] : [];
+      }),
+    )];
+    const itemMap = await gameData.resolveItemsBatch(itemRefs);
+    const recipeRefs = [...new Set(Object.values(itemMap).map((item) => String(item.id)))];
+    const recipeMap = await gameData.resolveRecipesBatch(recipeRefs);
+
     // Enrich each work order with quest + item + recipe data
     const results: EnrichedWorkOrder[] = [];
     for (const questKey of questKeys) {
-      const quest = await gameData.resolveQuest(questKey);
-      if (!quest) continue;
-      const raw = quest.raw;
+      const raw = rawByKey.get(questKey);
+      if (!raw) continue;
       const board = parseWorkOrderBoard(raw);
 
       // Only process actual work orders
@@ -1539,11 +1554,11 @@ export const useCraftingStore = defineStore("crafting", () => {
       let recipeName: string | null = null;
 
       if (itemInternalName) {
-        const item = await gameData.resolveItem(itemInternalName);
+        const item = itemMap[itemInternalName];
         if (item) {
           itemName = item.name;
-          // Find a recipe that produces this item (filtering Max-Enchanted)
-          const recipes = filterRecipes(await getCachedRecipesForItem(item.id));
+          const recipe = recipeMap[String(item.id)];
+          const recipes = filterRecipes(recipe ? [recipe] : []);
           if (recipes.length > 0) {
             recipeId = recipes[0].id;
             recipeName = recipes[0].name;
