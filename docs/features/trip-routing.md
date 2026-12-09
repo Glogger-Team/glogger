@@ -4,13 +4,13 @@
 
 A reusable multi-zone route planner for Project: Gorgon. Given a set of stops (zone + purpose), produces an ordered trip plan that accounts for the player's available travel methods (walking, bind recall, mushroom circle recall, TP machine).
 
-The solver is a backend service — multiple frontend features feed stops into it. Currently no UI exposes routing directly; it's infrastructure for work order fulfillment, crafting project pickups, delivery quests, and inventory consolidation.
+The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader.
 
 ## Architecture
 
 ```text
 Frontend feature           Tauri command       Rust solver
-(WO tab, Projects, etc.) → plan_trip() ───→ trip_router::plan_route()
+(Trip Planner, Consolidation, Statehelm, quest detail) → plan_trip() / plan_work_order_trip() / plan_quest_trip() ─→ trip_router::plan_route()
                                                   │
                                             zone_graph::ZoneGraph
                                             (static adjacency + BFS)
@@ -197,7 +197,15 @@ invoke('plan_trip', {
 
 ### `plan_work_order_trip`
 
-Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when its Collect objective is fully owned, the leg emits `Pickup` stops for the vaults holding the item before its `TurnIn`; otherwise it keeps the `Craft`/`Gather` production stop. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop. `get_completable_quests` reports which quest keys are fully covered by owned stock.
+Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when every Collect objective is fully owned by the consolidated stock ledger, the leg emits `Pickup` stops for the vaults holding each required stack before its `TurnIn`; otherwise it keeps the `Craft`/`Gather` production stop. Stock is consumed across orders, so a stack shared by two orders produces one pickup. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop.
+
+### `get_quest_turn_in_statuses`
+
+Reports turn-in readiness for ordinary quests and accepted work orders from one consolidated inventory/storage stock ledger. Each status carries the quest key, ready flag, per-objective item name/required/owned/missing counts, an unverified list for objectives with no item identifier and non-Collect objectives, and an optional turn-in zone. Objective and held item names are resolved through the shared item resolver, canonical identity first with a case-insensitive raw-name fallback. Stock is consumed across quest keys in input order, so a stack shared by two quests is claimed once. `ready` is a material-only claim; it never asserts that non-item objectives are satisfied. This replaces the earlier stock-only readiness command, which is no longer registered.
+
+### `plan_quest_trip`
+
+Plans a route for a turn-in-ready ordinary quest from its quest key, start zone, owned stock and travel config, returning the same planned-route shape as the other commands. Required items still in vaults become one `Pickup` stop per vault; inventory-only items add no stop, and one `TurnIn` stop targets the quest's turn-in area after all pickups. CDN quests have no structured turn-in NPC, so the destination comes from a Scripted "Talk to" objective naming an NPC, resolved through the NPC resolver to an area name; work orders keep their board-based "Deliver to" destination. When no Scripted turn-in NPC resolves, the command returns a clear error and no route.
 
 ### `get_teleportation_binds`
 
@@ -239,22 +247,21 @@ Bind locations are upserted when the coordinator sees a Teleportation SkillRepor
 
 ## Tests
 
-1001 tests in `cargo test --lib` on this branch (998 passed, 3 ignored); 53 across these two modules:
+Rust tests cover the graph and router behaviour directly; no test count is pinned here because the suites grow with each slice.
 
-**zone_graph (15 tests):** graph construction, zone count, self-distance, adjacent distance, multi-hop distance, sub-zone resolution, sub-zone distance, shortest path, unknown zones, symmetry, full reachability, neighbors, casino↔statehelm edge, casino↔rahu edge, friendly name resolution.
+**zone_graph:** graph construction, zone count, self-distance, adjacent and multi-hop distance, sub-zone resolution, shortest path, unknown zones, symmetry, full reachability, neighbors, casino edges, and friendly name resolution.
 
-**trip_router (38 tests):** empty stops, single stop same/different zone, within-zone ordering, multi-zone route, sub-zone stops, unknown zones, greedy nearest-neighbor, bind recall shortcut, mushroom circle recall, TP machine shortcut, TP machine not used when walking is shorter, recall reduces total hops, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, static board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only ownership, partial ownership, and specta binding freshness.
+**trip_router:** empty and single-stop routes, within-zone ordering, multi-zone routes, greedy ordering, travel-method selection and recall shortcuts, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only and partial ownership, all-objective coverage and canonical/fallback item identity, unverified objectives, stock claimed once across keys and orders, Scripted turn-in NPC resolution and its unresolvable error, and specta binding freshness.
 
 ## Future Work
 
-### Phase 3: Feature Integration
+### Consumer integration
 
-Wire the solver into consumer features that generate stop lists:
+Work-order turn-in routes (`plan_work_order_trip`) and the Trip Planner, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. Every consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
 
-- **Work order fulfillment** — stops for vault pickups, vendor buys, craft stations, NPC turn-ins. Requires eligibility filtering (recipe known? skill high enough? materials available?) before generating stops.
+- **Vendor buys and craft stations** — stops beyond the current pickup/turn-in and production stops; station detection still parses description text.
 - **Crafting project pickup lists** — route-order the existing pickup list output by zone.
-- **Delivery quest routing** — pickup + delivery NPC as two stops.
-- **Inventory duplicate consolidation** — vaults with duplicate items + target vault.
+- **Per-objective progress** — gated on exports that record progress; turn-in readiness stays material-only until then.
 
 ### Crafting Station Awareness
 

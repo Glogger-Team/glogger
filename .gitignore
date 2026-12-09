@@ -49,3 +49,6 @@ scripts/__pycache__/
 # Local MCP overrides (per-machine server denylist, never commit)
 .mcp.json
 mcp.json
+
+# Local ticket workspace (to-tickets)
+.scratch/

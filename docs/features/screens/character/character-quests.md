@@ -2,7 +2,9 @@
 
 ## Overview
 
-The Quests screen is a snapshot-driven quest reference that cross-references CDN quest data against the player's selected character report snapshot. It answers "What quests do I have active?", "Which work orders are done or still todo?", and "What requirements or rewards does this quest have?"
+The Quests screen is a snapshot-driven quest reference that cross-references CDN quest data against the player's selected character report snapshot. It answers "What quests do I have active?", "Which work orders are done or still todo?", "What requirements or rewards does this quest have?", and "Which of these can I hand in with the items I already hold?"
+
+Turn-in readiness is material-only: active ordinary quests and accepted work orders are marked turn-in-ready when every item objective is covered by the active character's inventory and storage. Objectives glogger cannot check are listed as unverified rather than silently passed, missing quantities are shown, and a ready quest can be routed to its turn-in location. Readiness is suppressed with a switch-character prompt when the selected snapshot belongs to another character.
 
 Character state comes from the selected snapshot; quest details come from the CDN quest list. Requirement checks and work-order skill scoping read live game state (`gameStateStore`), so those results can change without a new snapshot. Tab membership stays pinned to the snapshot, except the Uncompleted WOs backlog, whose membership also depends on live skill levels.
 
@@ -34,6 +36,8 @@ Character state comes from the selected snapshot; quest details come from the CD
 - Empty state when no snapshot is selected: import a character report to see quests.
 - Loading state while the CDN quest list is still empty for a selected snapshot.
 - Hint banner on the Completed and Uncompleted tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
+- A turn-in readiness banner lists active quests and accepted work orders whose item objectives are covered; a failed readiness lookup appears inline as an error instead of an empty list.
+- The quest list marks turn-in-ready rows and can order them first; the detail panel shows per-objective owned/required counts, missing quantities, unverified objectives, and a plan-trip action with the resulting route.
 
 ## Data Sources
 
@@ -44,6 +48,9 @@ Character state comes from the selected snapshot; quest details come from the CD
 | `gameStateStore.skillsByName` (live/report) | After login/full skill list or Character report import | Player skill levels for requirement checking and work-order skill scoping |
 | `gameStateStore.favorByNpc` (live/report) | After login/favor events or Character report import | NPC favor tiers for requirement checking |
 | `gameDataStore.getQuestSources()` (CDN) | On quest selection | Items that bestow the selected quest |
+| `gameStateStore.ownedItemStock` (inventory plus storage) | After inventory/vault data loads | Aggregated held quantities used for readiness and pickup stops |
+| Backend `get_quest_turn_in_statuses` | When the CDN quest list is ready and quest keys are known | Per-objective covered/missing counts, unverified entries, turn-in zone, and the turn-in-ready flag |
+| Backend `plan_quest_trip` | On the quest detail's plan action | Pickup stops plus the turn-in stop for an ordinary quest |
 
 **Requirement evaluation** (detail panel only):
 
@@ -81,6 +88,8 @@ Per-tab category map (`currentTabQuests` / `currentTabCategories`):
 - Uncompleted maps each quest to `repeatable` when `isRepeatable` is true, else `available`.
 - Switching tabs clears the selected quest when the selection is absent from the new tab.
 
+Readiness covers the Active tab and accepted work orders in the Work Orders backlog. Inventory-scroll-only orders stay out; the Work Orders tab keeps its own full-width panel and status filter.
+
 ### `isRepeatable`
 
 ```text
@@ -97,7 +106,7 @@ Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest c
 
 ### QuestListPanel (`src/components/Character/QuestListPanel.vue`)
 
-Left sidebar (w-80) showing the current tab's quests with a category badge per row.
+Left sidebar (w-80) showing the current tab's quests with a category badge per row and a turn-in-ready badge when the shared status marks the quest ready.
 
 Grouping options (default By Area):
 
@@ -113,6 +122,7 @@ Sorting options (default Name):
 
 - **Name** (alphabetical).
 - **Level** (ascending, nulls last).
+- **Turn-in-ready first** (ready rows first, then alphabetical).
 
 Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
 
@@ -154,6 +164,10 @@ Right panel composing the header and three section sub-components. Sections disp
 - **Completion Dialog** — Success text in a styled quote block.
 - **Sources** — `SourcesPanel` showing items that bestow the quest.
 - **Keywords** — Tag pills.
+
+### Turn-in readiness (quest detail)
+
+When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier and non-item objectives appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
 
 ### QuestRequirementsSection (`src/components/Character/QuestDetailSections/QuestRequirementsSection.vue`)
 
@@ -221,7 +235,7 @@ A quest's overall eligibility is computed from its individual requirements:
 
 Some player questions can't be answered with currently available data:
 
-- **Quest objective progress** — Requires per-objective progress tracking, which snapshots don't record.
+- **Quest objective progress** — Snapshots record quest keys, not per-objective progress. Turn-in readiness reports which item objectives are covered by held stock and which are missing or unverified; it does not claim completion of non-item objectives.
 - **Quest chains** — While prerequisite quests are listed, we can't show a visual chain without quest completion tracking.
 - **Exact favor requirements** — `MinFavorLevel` uses tier names ("Friends", "CloseFriends") but doesn't specify exact favor points within a tier.
 - **Many requirement types** — Race, TimeOfDay, InteractionFlags, HangOutCompleted, and dozens of other requirement types can't be evaluated against current player data.
