@@ -865,6 +865,9 @@ struct ObjectiveCoverage {
     #[allow(dead_code)] // consumed only by the single-quest summary helper
     in_inventory: u32,
     pickups: Vec<QuestPickup>,
+    /// Pool positions and quantities claimed for this objective, so a partial
+    /// plan can return units for objectives that will be produced instead.
+    claims: Vec<(usize, u32)>,
 }
 
 /// Claim units for one objective from a shared pool. Pickup quantities are
@@ -879,12 +882,14 @@ fn cover_objective(
     let mut owned = 0;
     let mut in_inventory = 0;
     let mut pickups: Vec<QuestPickup> = Vec::new();
-    for stack in pool.iter_mut() {
+    let mut claims: Vec<(usize, u32)> = Vec::new();
+    for (stack_index, stack) in pool.iter_mut().enumerate() {
         if owned >= required || stack.remaining == 0 || !same_item(&item, stack) {
             continue;
         }
         let qty = stack.remaining.min(required - owned);
         stack.remaining -= qty;
+        claims.push((stack_index, qty));
         owned += qty;
         match stack.vault_key.as_deref() {
             None => in_inventory += qty,
@@ -928,6 +933,7 @@ fn cover_objective(
         item,
         in_inventory,
         pickups,
+        claims,
     }
 }
 
@@ -976,20 +982,32 @@ fn quest_plan(
     }
 }
 
-/// Plan against a trial pool and only claim its stock when the quest is fully
-/// covered. An unready quest must not reserve units that a later quest could
-/// actually hand in; the shared pool is committed only on success.
+/// Plan against a trial pool, then commit the claims the route will actually
+/// use. Fully covered plans commit all units; route builders with
+/// `commit_partial` return units for uncovered objectives, which get a
+/// production stop instead. Status queries never commit partial claims, so an
+/// unready quest cannot reserve stock a later quest could hand in.
 fn quest_plan_committed(
     game_data: &GameData,
     raw: &serde_json::Value,
     pool: &mut [StockStack],
     first_required_override: u32,
+    commit_partial: bool,
 ) -> QuestPlan {
     let mut trial = pool.to_vec();
     let plan = quest_plan(game_data, raw, &mut trial, first_required_override);
-    if !plan.objectives.is_empty()
-        && plan.objectives.iter().all(|o| o.status.missing == 0)
-    {
+    let fully_covered = !plan.objectives.is_empty()
+        && plan.objectives.iter().all(|o| o.status.missing == 0);
+    if fully_covered {
+        pool.clone_from_slice(&trial);
+    } else if commit_partial {
+        for coverage in &plan.objectives {
+            if coverage.status.missing > 0 {
+                for (index, qty) in &coverage.claims {
+                    trial[*index].remaining += *qty;
+                }
+            }
+        }
         pool.clone_from_slice(&trial);
     }
     plan
@@ -1006,7 +1024,7 @@ fn quest_turn_in_statuses(
         .iter()
         .filter_map(|key| {
             let quest = data.resolve_quest(key)?;
-            let plan = quest_plan_committed(data, &quest.raw, &mut pool, 0);
+            let plan = quest_plan_committed(data, &quest.raw, &mut pool, 0, false);
             let npc = talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw));
             Some(QuestTurnInStatus {
                 quest_key: key.clone(),
@@ -1045,7 +1063,7 @@ fn completable_quest(
 ) -> Option<CompletableQuest> {
     let quest = game_data.resolve_quest(quest_key)?;
     let mut pool = stock_pool(game_data, owned_stock);
-    let plan = quest_plan_committed(game_data, &quest.raw, &mut pool, required_override);
+    let plan = quest_plan_committed(game_data, &quest.raw, &mut pool, required_override, false);
     let first = plan.objectives.first()?;
     if plan.objectives.iter().any(|o| o.status.missing > 0) {
         return None;
@@ -1129,9 +1147,10 @@ fn turn_in_zone(game_data: &GameData, npc_name: &str) -> Option<String> {
 
 /// Build `RouteStop`s for work orders: one `TurnIn` stop per order after every
 /// item objective has been handled. Covered units become Pickup stops (one per
-/// vault); uncovered objectives keep the Craft/Gather production stop in the
-/// turn-in zone. A single stock pool is consumed across orders, so a stack
-/// shared by two orders is claimed once and never emits a duplicate Pickup.
+/// vault and required stack); uncovered objectives keep the Craft/Gather
+/// production stop in the turn-in zone. A single stock pool is consumed across
+/// orders: partially covered orders claim only the units they pick up, so a
+/// shared stack is never picked twice.
 /// Boards sit in towns with stations, so production rides along in the turn-in
 /// zone; the station the recipe needs, when the CDN states one, is named in the
 /// Craft details. Failures name the quest: unknown key, missing Deliver-to
@@ -1169,20 +1188,19 @@ pub fn build_work_order_stops(
             )
         })?;
 
-        let plan = quest_plan_committed(game_data, raw, &mut pool, order.quantity);
+        let plan = quest_plan_committed(game_data, raw, &mut pool, order.quantity, true);
         if plan.objectives.is_empty() {
             return Err(format!(
                 "Work order '{}' has no item objective",
                 order.quest_key
             ));
         }
-        let fully_covered = plan.objectives.iter().all(|o| o.status.missing == 0);
         let mut summary = Vec::with_capacity(plan.objectives.len());
         for coverage in &plan.objectives {
             let label = &coverage.item.display_name;
             let required = coverage.status.required;
             summary.push(format!("{required}x {label}"));
-            if fully_covered && coverage.status.missing == 0 {
+            if coverage.status.missing == 0 {
                 for pickup in &coverage.pickups {
                     stops.push(RouteStop {
                         zone: pickup.zone.clone(),
@@ -1292,15 +1310,15 @@ fn build_quest_stops(
         .get("Name")
         .and_then(|n| n.as_str())
         .unwrap_or(quest_key);
-    let npc = talk_to_npc(raw).ok_or_else(|| {
-        format!("Quest '{quest_key}' has no Scripted 'Talk to <NPC>' turn-in objective")
+    let npc = talk_to_npc(raw).or_else(|| deliver_to_npc(raw)).ok_or_else(|| {
+        format!("Quest '{quest_key}' has no Scripted 'Talk to <NPC>' or 'Deliver to <NPC>' turn-in objective")
     })?;
     let zone = turn_in_zone(game_data, &npc).ok_or_else(|| {
         format!("Quest '{quest_key}': turn-in NPC '{npc}' has no resolvable zone")
     })?;
 
     let mut pool = stock_pool(game_data, owned_stock);
-    let plan = quest_plan_committed(game_data, raw, &mut pool, 0);
+    let plan = quest_plan_committed(game_data, raw, &mut pool, 0, true);
     if plan.objectives.is_empty() {
         return Err(format!("Quest '{quest_key}' has no item objective"));
     }
@@ -2708,7 +2726,7 @@ mod tests {
     }
 
     #[test]
-    fn test_partial_order_does_not_emit_a_pickup_for_a_shared_stack() {
+    fn test_partial_order_picks_covered_units_without_duplicate_pickup() {
         let mut data = fixture_game_data();
         data.quests.insert(
             "quest_mixed".to_string(),
@@ -2737,7 +2755,14 @@ mod tests {
             .filter(|s| s.purpose == StopPurpose::Pickup)
             .collect();
         assert_eq!(pickups.len(), 1, "one stack must not be picked twice");
-        assert!(pickups[0].details.contains("10x Shoddy Test Stool"));
+        assert!(pickups[0].details.contains("5x Shoddy Test Stool"));
+        assert!(
+            stops.iter().any(|s| {
+                (s.purpose == StopPurpose::Craft || s.purpose == StopPurpose::Gather)
+                    && s.details.contains("10x Shoddy Test Stool")
+            }),
+            "the depleted later order must plan production, not a second pickup"
+        );
     }
 
     #[test]
