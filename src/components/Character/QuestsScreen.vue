@@ -127,11 +127,11 @@
                 v-for="c in group.rows"
                 :key="c.key"
                 class="flex items-start gap-1 cursor-pointer text-text-secondary"
-                :class="{ 'opacity-50 cursor-not-allowed': !c.routable }">
+                :class="{ 'opacity-50 cursor-not-allowed': !c.routable || (batchProduction ? !c.canMake : !c.ready) }">
                 <input
                   v-model="batchSelection"
                   type="checkbox"
-                  :value="c.key"
+                  :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
                   class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
                 <span class="flex flex-col">
                   <span class="truncate">{{ c.name }}</span>
