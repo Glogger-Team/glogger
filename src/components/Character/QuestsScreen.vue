@@ -448,22 +448,28 @@ function selectTab(key: TabKey) {
   }
 }
 
+let planSeq = 0
+
 async function planTurnInTrip() {
   const key = selectedQuestKey.value
   if (!key || !selectedTurnInStatus.value?.ready) return
+  const seq = ++planSeq
   routeError.value = ''
   try {
     const areaName = gameState.world.area?.area_name
     const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
-    turnInRoute.value = await invoke<PlannedRoute>('plan_quest_trip', {
+    const route = await invoke<PlannedRoute>('plan_quest_trip', {
       questKey: key,
       startZone,
       ownedStock: gameState.ownedItemStock,
       travelConfig: await loadTravelConfig(),
     })
+    if (seq === planSeq && selectedQuestKey.value === key) turnInRoute.value = route
   } catch (e) {
-    turnInRoute.value = null
-    routeError.value = String(e)
+    if (seq === planSeq && selectedQuestKey.value === key) {
+      turnInRoute.value = null
+      routeError.value = String(e)
+    }
   }
 }
 

@@ -90,8 +90,8 @@
           </button>
         </div>
         <div
-          v-for="obj in turnInStatus.objectives"
-          :key="obj.itemName"
+          v-for="(obj, i) in turnInStatus.objectives"
+          :key="i"
           class="text-xs text-text-secondary">
           {{ obj.itemName }}: {{ obj.owned }} / {{ obj.required }}
           <span v-if="obj.missing" class="text-text-error"> (missing {{ obj.missing }})</span>

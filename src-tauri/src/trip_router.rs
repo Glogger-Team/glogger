@@ -723,8 +723,12 @@ fn scripted_npc(raw: &serde_json::Value, prefix: &str) -> Option<String> {
         if objective.get("Type").and_then(|t| t.as_str()) != Some("Scripted") {
             continue;
         }
-        let desc = objective.get("Description").and_then(|d| d.as_str())?;
-        let head = desc.get(..prefix.len())?;
+        let Some(desc) = objective.get("Description").and_then(|d| d.as_str()) else {
+            continue;
+        };
+        let Some(head) = desc.get(..prefix.len()) else {
+            continue;
+        };
         if !head.eq_ignore_ascii_case(prefix) {
             continue;
         }
@@ -1172,12 +1176,13 @@ pub fn build_work_order_stops(
                 order.quest_key
             ));
         }
+        let fully_covered = plan.objectives.iter().all(|o| o.status.missing == 0);
         let mut summary = Vec::with_capacity(plan.objectives.len());
         for coverage in &plan.objectives {
             let label = &coverage.item.display_name;
             let required = coverage.status.required;
             summary.push(format!("{required}x {label}"));
-            if coverage.status.missing == 0 {
+            if fully_covered && coverage.status.missing == 0 {
                 for pickup in &coverage.pickups {
                     stops.push(RouteStop {
                         zone: pickup.zone.clone(),
@@ -1271,9 +1276,9 @@ fn graph_for_config(config: &TravelConfig) -> ZoneGraph {
 
 /// Stops for an ordinary quest: one Pickup per vault holding a required item,
 /// then a single TurnIn at the NPC named by a Scripted `Talk to <NPC>`
-/// objective. That NPC must resolve through `GameData::resolve_npc` to an
-/// `area_name`; unlike work orders there is no board fallback, so an
-/// unresolvable turn-in fails the plan loudly.
+/// objective. The NPC resolves through the shared turn-in-zone lookup (CDN,
+/// case-insensitive name scan, then board fallback); an unresolvable turn-in
+/// fails the plan loudly.
 fn build_quest_stops(
     game_data: &GameData,
     quest_key: &str,
@@ -1296,6 +1301,9 @@ fn build_quest_stops(
 
     let mut pool = stock_pool(game_data, owned_stock);
     let plan = quest_plan_committed(game_data, raw, &mut pool, 0);
+    if plan.objectives.is_empty() {
+        return Err(format!("Quest '{quest_key}' has no item objective"));
+    }
     let missing: Vec<String> = plan
         .objectives
         .iter()
@@ -2686,6 +2694,69 @@ mod tests {
         assert_eq!(statuses[0].objectives[0].missing, 90);
         assert!(statuses[1].ready);
         assert_eq!(statuses[1].objectives[0].owned, 10);
+    }
+
+    #[test]
+    fn test_scripted_npc_skips_objectives_without_a_description() {
+        let raw = serde_json::json!({
+            "Objectives": [
+                {"Type": "Scripted", "Number": 1},
+                {"Type": "Scripted", "Number": 1, "Description": "Talk to Sheyna"}
+            ],
+        });
+        assert_eq!(talk_to_npc(&raw).as_deref(), Some("Sheyna"));
+    }
+
+    #[test]
+    fn test_partial_order_does_not_emit_a_pickup_for_a_shared_stack() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_mixed".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "Mixed".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Mixed",
+                    "WorkOrderSkill": "Carpentry",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "TestStool", "Number": 5},
+                        {"Type": "Collect", "ItemName": "ManticoreTailTip", "Number": 10},
+                        {"Type": "Scripted", "Description": "Deliver to Fitz the Boatman"}
+                    ],
+                }),
+            },
+        );
+        let owned = vec![stock("Shoddy Test Stool", 10, Some("NPC_Fitz"))];
+        let stops = build_work_order_stops(
+            &data,
+            &[wo_item("quest_mixed", 0), wo_item("quest_wo_fitz", 10)],
+            &owned,
+        )
+        .unwrap();
+        let pickups: Vec<_> = stops
+            .iter()
+            .filter(|s| s.purpose == StopPurpose::Pickup)
+            .collect();
+        assert_eq!(pickups.len(), 1, "one stack must not be picked twice");
+        assert!(pickups[0].details.contains("10x Shoddy Test Stool"));
+    }
+
+    #[test]
+    fn test_quest_route_without_item_objectives_errors() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_talk_only".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "TalkOnly".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Talk Only",
+                    "Objectives": [
+                        {"Type": "Scripted", "Description": "Talk to Sheyna"}
+                    ],
+                }),
+            },
+        );
+        let err = build_quest_stops(&data, "quest_talk_only", &[]).unwrap_err();
+        assert!(err.contains("no item objective"));
     }
 }
 

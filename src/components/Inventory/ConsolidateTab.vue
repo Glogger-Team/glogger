@@ -220,6 +220,7 @@ import EmptyState from '../Shared/EmptyState.vue'
 import ItemInline from '../Shared/Item/ItemInline.vue'
 import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
 import { loadTravelConfig } from '../../composables/useTravelConfig'
+import { resolveZoneKey } from '../../composables/useZoneKeys'
 
 const gameState = useGameStateStore()
 const consolidation = useStorageConsolidation()
@@ -264,7 +265,7 @@ async function planRoute() {
   route.value = null
   try {
     const areaObj = gameState.world?.area as { area_name?: string } | null
-    const startZone = areaObj?.area_name ?? 'AreaSerbule'
+    const startZone = resolveZoneKey(areaObj?.area_name) ?? 'AreaSerbule'
     const travelConfig = await loadTravelConfig()
     const stops = consolidation.routeStops.value.map(s => ({ zone: s.zone, purpose: s.purpose, details: s.details }))
     if (stops.length === 0) {
