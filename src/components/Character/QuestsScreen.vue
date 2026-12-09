@@ -286,9 +286,10 @@ const turnInRoute = ref<PlannedRoute | null>(null)
 const routeError = ref('')
 
 const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
-const turnInKeySignature = computed(() =>
-  [...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)].join('\u0000'),
+const readinessKeys = computed(() =>
+  [...new Set([...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)])],
 )
+const turnInKeySignature = computed(() => readinessKeys.value.join('\u0000'))
 let readinessSeq = 0
 watch(
   [
@@ -303,7 +304,7 @@ watch(
     const seq = ++readinessSeq
     turnInRoute.value = null
     routeError.value = ''
-    const keys = [...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)]
+    const keys = readinessKeys.value
     if (
       snapshotIdentityMismatch.value
       || gameData.status !== 'ready'
