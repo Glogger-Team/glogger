@@ -93,22 +93,10 @@
     <div v-if="woError" class="text-accent-red text-xs">{{ woError }}</div>
 
     <!-- Route display -->
-    <div v-if="route" class="flex flex-col gap-0.5 overflow-y-auto max-h-64 pr-1">
-      <div class="flex items-center justify-between text-[0.6rem] text-text-dim mb-1">
-        <span>{{ route.steps.length }} steps</span>
-        <span>{{ route.total_hops }} hop{{ route.total_hops !== 1 ? 's' : '' }}</span>
-      </div>
-      <div
-        v-for="(step, i) in route.steps"
-        :key="i"
-        class="flex items-start gap-2 py-1 px-1.5 rounded text-xs"
-        :class="stepClass(step)">
-        <span class="shrink-0 w-4 text-text-muted text-[0.6rem] text-right mt-0.5">{{ i + 1 }}</span>
-        <span :class="step.action === 'travel' ? 'text-text-dim italic' : 'text-text-primary'">
-          {{ step.details }}
-        </span>
-      </div>
-    </div>
+    <RouteStepsPanel
+      v-if="route"
+      :route="route"
+      class="flex flex-col gap-0.5 overflow-y-auto max-h-64 pr-1" />
 
     <div v-if="error" class="text-accent-red text-xs">{{ error }}</div>
   </div>
@@ -120,55 +108,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useSettingsStore } from '../../../stores/settingsStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
-import { CASINO_PORTAL_BY_PHASE, type MoonPhaseName } from '../../../composables/useMoonPhase'
+import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
+import { loadTravelConfig } from '../../../composables/useTravelConfig'
+import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
 
 const gameState = useGameStateStore()
 const settingsStore = useSettingsStore()
 const craftingStore = useCraftingStore()
-
-// ── Zone list (matches zone_graph.rs overworld zones) ───────────────────────
-
-const ZONES = [
-  { key: 'AreaNewbieIsland', name: 'Anagoge Island' },
-  { key: 'AreaSerbule', name: 'Serbule' },
-  { key: 'AreaSerbule2', name: 'Serbule Hills' },
-  { key: 'AreaEltibule', name: 'Eltibule' },
-  { key: 'AreaSunVale', name: 'Sun Vale' },
-  { key: 'AreaKurMountains', name: 'Kur Mountains' },
-  { key: 'AreaCasino', name: 'Red Wing Casino' },
-  { key: 'AreaDesert1', name: 'Ilmari' },
-  { key: 'AreaRahu', name: 'Rahu' },
-  { key: 'AreaGazluk', name: 'Gazluk' },
-  { key: 'AreaFaeRealm1', name: 'Fae Realm' },
-  { key: 'AreaPovus', name: 'Povus' },
-  { key: 'AreaVidaria', name: 'Vidaria' },
-  { key: 'AreaStatehelm', name: 'Statehelm' },
-  { key: 'AreaPlanes', name: 'Winter Nexus' },
-]
-
-// Map friendly area names (from game state) to CDN keys
-const FRIENDLY_TO_KEY: Record<string, string> = {}
-for (const z of ZONES) {
-  FRIENDLY_TO_KEY[z.name] = z.key
-}
-// Extra mappings for game state names that differ
-FRIENDLY_TO_KEY['Ilmari Desert'] = 'AreaDesert1'
-FRIENDLY_TO_KEY['Gazluk Plateau'] = 'AreaGazluk'
-FRIENDLY_TO_KEY['Existential Planes'] = 'AreaPlanes'
-
-// ── Casino portal: Rahu vs Statehelm edge comes from the moon phase ──────────
-
-const casinoPortal = ref<string | null>(null)
-
-async function loadCasinoPortal() {
-  try {
-    const phase = await invoke<{ game_phase: string }>('get_current_moon_phase')
-    const dest = CASINO_PORTAL_BY_PHASE[phase.game_phase as MoonPhaseName]
-    casinoPortal.value = dest ? dest.toLowerCase() : null
-  } catch {
-    // Moon phase unavailable, solver will use both edges
-  }
-}
 
 // ── State ───────────────────────────────────────────────────────────────────
 
@@ -246,7 +192,6 @@ function onConfigChanged() {
 onMounted(() => {
   window.addEventListener('tripPlannerConfigChanged', onConfigChanged)
   loadBindsFromDb()
-  loadCasinoPortal()
   loadHomeZone()
 })
 
@@ -296,20 +241,21 @@ async function loadBindsFromDb() {
 function useCurrentZone() {
   const areaName = gameState.world.area?.area_name
   if (!areaName) return
-  const key = FRIENDLY_TO_KEY[areaName]
+  const key = resolveZoneKey(areaName)
   if (key) {
     startZone.value = key
   }
 }
 
-function buildTravelConfig() {
+async function buildTravelConfig() {
+  const base = await loadTravelConfig()
   return {
-    primaryBind: useTeleports.value ? config.primaryBind : null,
-    secondaryBind: useTeleports.value ? config.secondaryBind : null,
-    mushroomCircle1: useTeleports.value ? config.mushroomCircle : null,
+    ...base,
+    primaryBind: useTeleports.value ? base.primaryBind : null,
+    secondaryBind: useTeleports.value ? base.secondaryBind : null,
+    mushroomCircle1: useTeleports.value ? base.mushroomCircle1 : null,
     mushroomCircle2: null,
     useTpMachine: useTeleports.value && useTpMachine.value,
-    casinoPortal: casinoPortal.value,
   }
 }
 
@@ -323,7 +269,7 @@ async function planRoute() {
     route.value = await invoke<PlannedRoute>('plan_trip', {
       startZone: startZone.value,
       stops: [{ zone: endZone.value, purpose: 'pickup', details: `Arrive at ${zoneName(endZone.value)}` }],
-      travelConfig: buildTravelConfig(),
+      travelConfig: await buildTravelConfig(),
     })
   } catch (e) {
     error.value = String(e)
@@ -350,22 +296,13 @@ async function planWorkOrders() {
       startZone: startZone.value,
       orders: active.map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
       ownedStock: gameState.ownedItemStock,
-      travelConfig: buildTravelConfig(),
+      travelConfig: await buildTravelConfig(),
     })
   } catch (e) {
     woError.value = String(e)
   } finally {
     woPlanning.value = false
   }
-}
-
-function zoneName(key: string): string {
-  return ZONES.find(z => z.key === key)?.name ?? key
-}
-
-function stepClass(step: { action: string }): string {
-  if (step.action === 'travel') return 'bg-surface-elevated/50'
-  return 'bg-accent-gold/5'
 }
 
 // Clear route when zones change

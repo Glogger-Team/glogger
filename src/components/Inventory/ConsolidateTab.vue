@@ -108,14 +108,12 @@
           {{ showRouteSteps ? 'Hide' : 'Show steps' }}
         </button>
       </div>
-      <div v-if="route && showRouteSteps" class="shrink-0 mb-3 border border-border-default rounded overflow-hidden max-h-32 overflow-y-auto">
-        <div v-for="(step, i) in route.steps" :key="i"
-          class="flex items-start gap-2 py-1 px-2 text-xs border-b border-border-default/30 last:border-b-0"
-          :class="step.action === 'travel' ? 'bg-surface-elevated/30' : ''">
-          <span class="shrink-0 w-4 text-text-muted text-[10px] text-right mt-0.5">{{ i + 1 }}</span>
-          <span :class="step.action === 'travel' ? 'text-text-dim italic' : 'text-text-primary'">{{ step.details }}</span>
-        </div>
-      </div>
+      <RouteStepsPanel
+        v-if="route && showRouteSteps"
+        :route="route"
+        variant="panel"
+        :show-header="false"
+        class="shrink-0 mb-3 border border-border-default rounded overflow-hidden max-h-32 overflow-y-auto" />
       <div v-if="routeError" class="shrink-0 mb-3 text-accent-red text-xs">{{ routeError }}</div>
 
       <!-- Wizard: current zone highlight -->
@@ -220,6 +218,8 @@ import { useGameStateStore } from '../../stores/gameStateStore'
 import { useStorageConsolidation, type PlannedMove } from '../../composables/useStorageConsolidation'
 import EmptyState from '../Shared/EmptyState.vue'
 import ItemInline from '../Shared/Item/ItemInline.vue'
+import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
+import { loadTravelConfig } from '../../composables/useTravelConfig'
 
 const gameState = useGameStateStore()
 const consolidation = useStorageConsolidation()
@@ -265,16 +265,7 @@ async function planRoute() {
   try {
     const areaObj = gameState.world?.area as { area_name?: string } | null
     const startZone = areaObj?.area_name ?? 'AreaSerbule'
-    const configStr = localStorage.getItem('tripPlannerWidget.config')
-    const config = configStr ? JSON.parse(configStr) : {}
-    const travelConfig = {
-      primaryBind: config.primaryBind ?? null,
-      secondaryBind: config.secondaryBind ?? null,
-      mushroomCircle1: config.mushroomCircle ?? null,
-      mushroomCircle2: null,
-      useTpMachine: config.useTpMachine ?? false,
-      casinoPortal: null,
-    }
+    const travelConfig = await loadTravelConfig()
     const stops = consolidation.routeStops.value.map(s => ({ zone: s.zone, purpose: s.purpose, details: s.details }))
     if (stops.length === 0) {
       routeError.value = 'No routable stops.'

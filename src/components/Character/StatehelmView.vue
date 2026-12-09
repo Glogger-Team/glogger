@@ -276,16 +276,12 @@
           </button>
           <p v-if="planner.routeError.value" class="text-xs text-error">{{ planner.routeError.value }}</p>
         </div>
-        <ol v-if="planner.route.value" class="flex flex-col gap-1 text-xs">
-          <li
-            v-for="(step, i) in planner.route.value.steps"
-            :key="i"
-            class="flex gap-2 items-baseline">
-            <span class="text-text-dim font-mono shrink-0">{{ i + 1 }}.</span>
-            <span class="px-1 rounded bg-surface-elevated/50 text-text-secondary shrink-0">{{ step.action }}</span>
-            <span>{{ step.details }}</span>
-          </li>
-        </ol>
+        <RouteStepsPanel
+          v-if="planner.route.value"
+          :route="planner.route.value"
+          variant="list"
+          :show-header="false"
+          class="flex flex-col gap-1 text-xs" />
       </div>
     </div>
 
@@ -315,6 +311,7 @@ import TabBar, { type Tab } from '../Shared/TabBar.vue'
 import NpcCard from '../Shared/NPC/NpcCard.vue'
 import DataTable, { type ColumnDef } from '../Shared/DataTable.vue'
 import NpcDetailPanel from './NpcDetailPanel.vue'
+import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
 
 const gameState = useGameStateStore()
 const gameData = useGameDataStore()
