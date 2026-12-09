@@ -2,7 +2,7 @@
   <component :is="listTag">
     <div
       v-if="showHeader"
-      class="flex items-center justify-between text-[0.6rem] text-text-dim mb-1">
+      class="flex items-center justify-between text-[0.75rem] text-text-dim mb-1">
       <span>{{ route.steps.length }} steps</span>
       <span>{{ route.total_hops }} hop{{ route.total_hops !== 1 ? 's' : '' }}</span>
     </div>
@@ -60,7 +60,7 @@ function rowClass(step: RouteStep): string {
 
 const numberClass = computed(() => {
   if (props.variant === 'list') return 'text-text-dim font-mono shrink-0'
-  if (props.variant === 'panel') return 'shrink-0 w-4 text-text-muted text-[10px] text-right mt-0.5'
+  if (props.variant === 'panel') return 'shrink-0 w-5 text-text-muted text-xs text-right mt-0.5'
   return 'shrink-0 w-4 text-text-muted text-[0.6rem] text-right mt-0.5'
 })
 

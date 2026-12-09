@@ -1503,7 +1503,118 @@ pub async fn plan_turn_in_batch(
     let config = travel_config.unwrap_or_default();
     let graph = graph_for_config(&config);
     let config = resolve_travel_config(&graph, config);
-    plan_work_order_route(&graph, &start_zone, split_work_order_legs(stops), &config)
+    plan_turn_in_batch_route(&graph, &start_zone, stops, &config)
+}
+
+/// Two phases for the whole batch: every pickup/production stop, then every
+/// turn-in. Each phase is ordered by the shared nearest-neighbour solver, so a
+/// large batch does not restart the route once per quest.
+fn plan_turn_in_batch_route(
+    graph: &ZoneGraph,
+    start_zone: &str,
+    stops: Vec<RouteStop>,
+    config: &TravelConfig,
+) -> Result<PlannedRoute, String> {
+    let (work, turn_ins): (Vec<_>, Vec<_>) = stops
+        .into_iter()
+        .partition(|s| s.purpose != StopPurpose::TurnIn);
+    let mut current = graph
+        .resolve_overworld(start_zone)
+        .ok_or_else(|| format!("Unknown start zone: {start_zone}"))?
+        .to_string();
+    let mut steps = Vec::new();
+    let mut total_hops = 0;
+    for phase in [work, turn_ins] {
+        if phase.is_empty() { continue }
+        let route = plan_route(graph, &current, &phase, config)?;
+        if let Some(last) = route.steps.last() {
+            current = graph
+                .resolve_overworld(&last.zone)
+                .map(str::to_string)
+                .unwrap_or_else(|| last.zone.clone());
+        }
+        steps.extend(route.steps);
+        total_hops += route.total_hops;
+    }
+    Ok(PlannedRoute { steps, total_hops })
+}
+
+/// Whether a missing item can be crafted with the player's skills and owned
+/// ingredients. Guards the "Can make" batch mode.
+#[tauri::command]
+pub async fn get_quest_craftable_statuses(
+    game_data: State<'_, GameDataState>,
+    quest_keys: Vec<String>,
+    owned_stock: Vec<OwnedItemStock>,
+    skills: std::collections::HashMap<String, f32>,
+) -> Result<std::collections::HashMap<String, bool>, String> {
+    fn recipe_usable(
+        data: &GameData,
+        item_id: Option<u32>,
+        skills: &std::collections::HashMap<String, f32>,
+        pool: &mut [StockStack],
+        missing: u32,
+    ) -> bool {
+        let Some(item_id) = item_id else { return false };
+        let Some(producers) = data.recipes_producing_item.get(&item_id) else { return false };
+        for recipe_id in producers {
+            let Some(recipe) = data.recipes.get(recipe_id) else { continue };
+            let level = recipe.skill.as_ref().and_then(|skill| {
+                skills.iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(skill))
+                    .map(|(_, level)| *level)
+            }).unwrap_or(0.0);
+            if recipe.skill_level_req.unwrap_or(0.0) > level { continue }
+            let per_craft = recipe.result_items.iter()
+                .find(|r| r.item_id == item_id)
+                .map(|r| r.stack_size.max(1.0).ceil() as u32)
+                .unwrap_or(1);
+            let crafts = missing.div_ceil(per_craft);
+            let mut trial = pool.to_vec();
+            let mut ok = true;
+            for ingredient in &recipe.ingredients {
+                let need = (ingredient.stack_size.ceil() as u32).saturating_mul(crafts);
+                if need == 0 { continue }
+                let found = if let Some(id) = ingredient.item_id {
+                    trial.iter_mut().find(|s| s.item_id == Some(id))
+                } else {
+                    let name = ingredient.item_keys.first().cloned().unwrap_or_default();
+                    trial.iter_mut().find(|s| s.raw_name.eq_ignore_ascii_case(&name))
+                };
+                match found {
+                    Some(stack) if stack.remaining >= need => stack.remaining -= need,
+                    _ => { ok = false; break }
+                }
+            }
+            if ok {
+                pool.clone_from_slice(&trial);
+                return true;
+            }
+        }
+        false
+    }
+
+    let data = game_data.read().await;
+    let mut pool = stock_pool(&data, &owned_stock);
+    let mut result = std::collections::HashMap::new();
+    for key in quest_keys {
+        let Some(quest) = data.resolve_quest(key.as_str()) else { continue };
+        let raw = &quest.raw;
+        let npc = talk_to_npc(raw).or_else(|| deliver_to_npc(raw));
+        let routable = npc.and_then(|n| turn_in_zone(&data, &n)).is_some();
+        let plan = quest_plan_committed(&data, raw, &mut pool, 0, true);
+        let mut trial = pool.clone();
+        let mut can = routable && !plan.objectives.is_empty();
+        for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
+            if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.missing) {
+                can = false;
+                break;
+            }
+        }
+        if can { pool = trial; }
+        result.insert(key.clone(), can);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

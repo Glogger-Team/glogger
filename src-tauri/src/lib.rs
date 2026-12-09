@@ -249,8 +249,8 @@ use setup_commands::{
 };
 use skillbook_watch::{get_ephemeral_auto_rules, set_ephemeral_auto_rules, suggest_auto_skillbook_rules};
 use trip_router::{
-    get_quest_turn_in_statuses, plan_quest_trip, plan_trip, plan_turn_in_batch,
-    plan_work_order_trip,
+    get_quest_craftable_statuses, get_quest_turn_in_statuses, plan_quest_trip,
+    plan_trip, plan_turn_in_batch, plan_work_order_trip,
 };
 use unified_search::unified_search;
 
@@ -1204,6 +1204,7 @@ pub fn run() {
             plan_work_order_trip,
             plan_quest_trip,
             plan_turn_in_batch,
+            get_quest_craftable_statuses,
             get_quest_turn_in_statuses,
             // External content
             fetch_github_releases,

@@ -73,7 +73,7 @@
       <!-- Multi-item turn-in planner -->
       <div
         v-if="!snapshotIdentityMismatch && (activeTab === 'active' || activeTab === 'work_orders' || activeTab === 'work_orders_todo')"
-        class="flex flex-col gap-1.5 text-[0.7rem] px-2 py-1.5 border border-surface-elevated rounded bg-surface-base shrink-0">
+        class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base shrink-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="font-medium text-text-primary">Turn-in planner</span>
           <div class="flex rounded overflow-hidden border border-border-light">
@@ -81,13 +81,13 @@
               class="px-2 py-0.5 cursor-pointer"
               :class="batchProduction ? 'bg-surface-base text-text-muted' : 'bg-accent-gold/20 text-accent-gold'"
               @click="batchProduction = false">
-              Ready only
+              Ready
             </button>
             <button
               class="px-2 py-0.5 cursor-pointer"
               :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
               @click="batchProduction = true">
-              Detailed
+              Can make
             </button>
           </div>
           <input
@@ -109,17 +109,18 @@
         </div>
         <div class="text-text-dim">
           {{ batchGroups.ready.length }} ready ·
+          {{ batchGroups.canMake.length }} can make ·
           {{ batchGroups.needs.length }} need items ·
           {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction">(detailed mode adds gather/craft stops for selected items)</span>
+          <span v-if="batchProduction">(can-make mode adds craft stops only when skills and ingredients are owned)</span>
         </div>
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
           <div v-for="group in [
             { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
+            { title: 'Can make', rows: batchGroups.canMake, tone: 'text-accent-gold' },
             { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
             { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
           ]" :key="group.title" class="flex flex-col gap-0.5">
-            <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
             <label
               v-for="c in group.rows"
               :key="c.key"
@@ -129,12 +130,12 @@
                 v-model="batchSelection"
                 type="checkbox"
                 :value="c.key"
-                :disabled="!c.routable"
+                :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
                 class="accent-accent-gold mt-0.5" />
               <span class="flex flex-col">
                 <span class="truncate">{{ c.name }}</span>
-                <span v-if="c.note" class="text-[0.65rem] text-text-dim">{{ c.note }}</span>
-                <span v-else-if="c.missing.length" class="text-[0.65rem] text-text-dim">
+                <span v-if="c.note" class="text-xs text-text-dim">{{ c.note }}</span>
+                <span v-else-if="c.missing.length" class="text-xs text-text-dim">
                   {{ c.missing.join(', ') }}
                 </span>
               </span>
@@ -142,7 +143,9 @@
           </div>
         </div>
         <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
-        <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
+        <div v-if="batchRoute" class="max-h-64 overflow-y-auto border border-surface-elevated rounded">
+          <RouteStepsPanel :route="batchRoute" variant="panel" />
+        </div>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -359,7 +362,13 @@ const snapshotIdentityMismatch = computed(() => {
 const readinessError = ref('')
 const turnInRoute = ref<PlannedRoute | null>(null)
 const routeError = ref('')
+const skillLevelsForRouter = computed(() => {
+  const levels: Record<string, number> = {}
+  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
+  return levels
+})
 
+const batchCraftable = ref<Record<string, boolean>>({})
 const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
 const readinessKeys = computed(() =>
   [...new Set([...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)])],
@@ -397,6 +406,12 @@ watch(
         ownedStock: gameState.ownedItemStock,
       })
       if (seq === readinessSeq) {
+      const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
+        questKeys: keys,
+        ownedStock: gameState.ownedItemStock,
+        skills: skillLevelsForRouter.value,
+      })
+      if (seq === readinessSeq) batchCraftable.value = craftable
         turnInStatuses.value = result
         readinessError.value = ''
       }
@@ -423,8 +438,9 @@ type BatchCandidate = {
   name: string
   ready: boolean
   routable: boolean
-  missing: string[]
   note: string
+  missing: string[]
+  canMake: boolean
 }
 
 const batchCandidates = computed<BatchCandidate[]>(() =>
@@ -436,6 +452,7 @@ const batchCandidates = computed<BatchCandidate[]>(() =>
       key,
       name: toQuestInfo(key).raw?.Name ?? key,
       ready: !!status?.ready && hasItems && hasZone,
+      canMake: (!!status?.ready && hasItems && hasZone) || !!batchCraftable.value[key],
       routable: hasItems && hasZone,
       missing: status?.objectives
         .filter(o => o.missing > 0)
@@ -450,13 +467,16 @@ const batchGroups = computed(() => {
   const list = batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
   return {
     ready: list.filter(c => c.ready),
-    needs: list.filter(c => c.routable && !c.ready),
+    canMake: list.filter(c => c.routable && c.canMake && !c.ready),
+    needs: list.filter(c => c.routable && !c.canMake),
     blocked: list.filter(c => !c.routable),
   }
 })
 
 function selectAllReady() {
-  batchSelection.value = batchGroups.value.ready.map(c => c.key)
+  batchSelection.value = batchProduction.value
+    ? batchGroups.value.ready.concat(batchGroups.value.canMake).map(c => c.key)
+    : batchGroups.value.ready.map(c => c.key)
 }
 
 function clearBatchSelection() {
@@ -471,7 +491,10 @@ async function planBatchTurnIns() {
   batchRoute.value = null
   try {
     const selected = new Set(
-      batchSelection.value.filter(k => batchCandidates.value.find(c => c.key === k)?.routable),
+      batchSelection.value.filter(k => {
+        const c = batchCandidates.value.find(x => x.key === k)
+        return c && (batchProduction.value ? c.canMake : c.ready)
+      }),
     )
     const orderKeys = new Set(readinessWorkOrders.value.map(o => o.quest_key))
     const questKeys = [...selected].filter(k => !orderKeys.has(k))

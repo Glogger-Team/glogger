@@ -103,7 +103,7 @@
           class="px-2 py-1 text-[0.6rem] cursor-pointer"
           :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
           @click="includeProduction = true">
-          Detailed
+          Can make
         </button>
       </div>
       <button
@@ -157,6 +157,11 @@ const woPlanning = ref(false)
 const woError = ref('')
 
 const batchPlanning = ref(false)
+const skillLevelsForRouter = computed(() => {
+  const levels: Record<string, number> = {}
+  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
+  return levels
+})
 const batchError = ref('')
 const includeProduction = ref(false)
 interface PlannedRoute {
@@ -367,7 +372,13 @@ async function planBatchTurnIns() {
     const ready = new Set(statuses
       .filter(s => s.ready && routable.has(s.questKey))
       .map(s => s.questKey))
-    const wanted = includeProduction.value ? routable : ready
+    const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
+      questKeys: allKeys,
+      ownedStock: gameState.ownedItemStock,
+      skills: skillLevelsForRouter.value,
+    })
+    const canMake = new Set(Object.keys(craftable).filter(k => craftable[k]))
+    const wanted = includeProduction.value ? canMake : ready
     if (wanted.size === 0) {
       batchError.value = includeProduction.value
         ? 'No active quests or work orders can be routed.'
