@@ -370,6 +370,7 @@ const skillLevelsForRouter = computed(() => {
 
 const batchCraftable = ref<Record<string, boolean>>({})
 const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
+const orderKeySet = computed(() => new Set(readinessWorkOrders.value.map(o => o.quest_key)))
 const readinessKeys = computed(() =>
   [...new Set([...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)])],
 )
@@ -399,6 +400,7 @@ watch(
       turnInStatuses.value = []
       readinessError.value = ''
       return
+}
     try {
       const result = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
         questKeys: keys,
@@ -424,7 +426,6 @@ watch(
     } catch {
       if (seq === readinessSeq) batchCraftable.value = {}
     }
-  }
   },
   { immediate: true },
 )
@@ -454,7 +455,7 @@ const batchCandidates = computed<BatchCandidate[]>(() =>
     const hasZone = !!status?.turnInZone
     return {
       key,
-      name: toQuestInfo(key).raw?.Name ?? key,
+      name: `${orderKeySet.value.has(key) ? 'Work order: ' : ''}${toQuestInfo(key).raw?.Name ?? key}`,
       ready: !!status?.ready && hasItems && hasZone,
       canMake: (!!status?.ready && hasItems && hasZone) || !!batchCraftable.value[key],
       routable: hasItems && hasZone,
