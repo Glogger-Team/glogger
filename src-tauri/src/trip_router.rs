@@ -537,21 +537,7 @@ pub fn plan_trip(
     let config = travel_config.unwrap_or_default();
 
     // Build graph with the correct casino edge based on current moon phase.
-    // The portal value is matched case-insensitively (the frontend may send
-    // "Rahu", "RAHU", or "rahu") — anything else keeps both edges (optimistic).
-    let portal = config.casino_portal.as_deref().unwrap_or("");
-    let excluded: Vec<(&str, &str)> = if portal.eq_ignore_ascii_case("rahu") {
-        vec![("AreaCasino", "AreaStatehelm")]
-    } else if portal.eq_ignore_ascii_case("statehelm") {
-        vec![("AreaCasino", "AreaRahu")]
-    } else {
-        vec![]
-    };
-    let graph = if excluded.is_empty() {
-        ZoneGraph::new()
-    } else {
-        ZoneGraph::new_excluding(&excluded)
-    };
+    let graph = graph_for_config(&config);
 
     let config = resolve_travel_config(&graph, config);
     plan_route(&graph, &start_zone, &stops, &config)
@@ -635,7 +621,7 @@ pub struct QuestPickup {
 #[allow(dead_code)] // retained contract payload; no command returns it after v2
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct CompletableQuest {
+pub struct CoveredQuest {
     pub quest_key: String,
     /// Display name of the first item objective.
     pub item_name: String,
@@ -1025,7 +1011,11 @@ fn quest_turn_in_statuses(
         .filter_map(|key| {
             let quest = data.resolve_quest(key)?;
             let plan = quest_plan_committed(data, &quest.raw, &mut pool, 0, false);
-            let npc = talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw));
+            let npc = if quest.raw.get("WorkOrderSkill").is_some() {
+                deliver_to_npc(&quest.raw).or_else(|| talk_to_npc(&quest.raw))
+            } else {
+                talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw))
+            };
             Some(QuestTurnInStatus {
                 quest_key: key.clone(),
                 ready: !plan.objectives.is_empty()
@@ -1055,12 +1045,12 @@ pub async fn get_quest_turn_in_statuses(
 /// All item objectives covered by owned stock. Kept as the single-quest view
 /// used by tests; readiness ignores unverified objectives.
 #[allow(dead_code)]
-fn completable_quest(
+fn covered_quest(
     game_data: &GameData,
     quest_key: &str,
     owned_stock: &[OwnedItemStock],
     required_override: u32,
-) -> Option<CompletableQuest> {
+) -> Option<CoveredQuest> {
     let quest = game_data.resolve_quest(quest_key)?;
     let mut pool = stock_pool(game_data, owned_stock);
     let plan = quest_plan_committed(game_data, &quest.raw, &mut pool, required_override, false);
@@ -1068,7 +1058,7 @@ fn completable_quest(
     if plan.objectives.iter().any(|o| o.status.missing > 0) {
         return None;
     }
-    Some(CompletableQuest {
+    Some(CoveredQuest {
         quest_key: quest_key.to_string(),
         item_name: first.item.display_name.clone(),
         required: first.status.required,
@@ -2105,7 +2095,7 @@ mod tests {
         vault.area = Some("*".to_string());
         vault.npc_friendly_name = Some("Box of Space".to_string());
         let owned = vec![stock("Shoddy Test Stool", 10, Some("NPC_BoxOfSpace"))];
-        let ready = completable_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
+        let ready = covered_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
         assert_eq!(ready.in_inventory, 10);
         assert!(ready.pickups.is_empty());
 
@@ -2201,11 +2191,11 @@ mod tests {
     }
 
     #[test]
-    fn test_completable_quest_uses_internal_name_index_and_caps_pickups() {
+    fn test_covered_quest_uses_internal_name_index_and_caps_pickups() {
         let data = fixture_game_data();
         // Internal name in stock is accepted as a display-name fallback.
         let owned = vec![stock("TestStool", 12, Some("NPC_Fitz"))];
-        let ready = completable_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
+        let ready = covered_quest(&data, "quest_wo_fitz", &owned, 0).unwrap();
         assert_eq!(ready.quest_key, "quest_wo_fitz");
         assert_eq!(ready.item_name, "Shoddy Test Stool");
         assert_eq!(ready.required, 10);
@@ -2214,14 +2204,14 @@ mod tests {
         assert_eq!(ready.pickups[0].quantity, 10);
         assert_eq!(ready.pickups[0].zone, "AreaSerbule");
 
-        let short = completable_quest(
+        let short = covered_quest(
             &data,
             "quest_wo_fitz",
             &[stock("Shoddy Test Stool", 9, None)],
             0,
         );
         assert!(short.is_none());
-        assert!(completable_quest(&data, "quest_nope", &owned, 0).is_none());
+        assert!(covered_quest(&data, "quest_nope", &owned, 0).is_none());
     }
 
     #[test]
@@ -2346,6 +2336,8 @@ mod tests {
         let keys = vec!["quest_no_item_name".to_string()];
         let statuses = quest_turn_in_statuses(&data, &keys, &[]);
         assert_eq!(statuses[0].unverified[0], "Find something");
+        assert!(statuses[0].objectives.is_empty());
+        assert!(!statuses[0].ready);
     }
 
     #[test]
@@ -2807,6 +2799,46 @@ mod tests {
         assert_eq!(statuses[0].objectives[0].owned, 3);
         assert!(statuses[0].ready);
     }
+
+    #[test]
+    fn test_ready_quest_without_a_turn_in_npc_has_no_zone() {
+        let data = fixture_game_data();
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &["quest_no_npc".to_string()],
+            &[stock("Shoddy Test Stool", 1, None)],
+        );
+        assert!(statuses[0].ready);
+        assert_eq!(statuses[0].turn_in_zone, None);
+    }
+
+    #[test]
+    fn test_work_order_status_prefers_deliver_to_over_talk_to() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_both_npcs".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "BothNpcs".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Both NPCs",
+                    "WorkOrderSkill": "Carpentry",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "TestStool", "Number": 1},
+                        {"Type": "Scripted", "Description": "Talk to Sheyna"},
+                        {"Type": "Scripted", "Description": "Deliver to Fitz the Boatman"}
+                    ],
+                }),
+            },
+        );
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &["quest_both_npcs".to_string()],
+            &[stock("Shoddy Test Stool", 1, None)],
+        );
+        let board_zone = turn_in_zone(&data, "Fitz the Boatman");
+        assert_ne!(turn_in_zone(&data, "Sheyna"), board_zone);
+        assert_eq!(statuses[0].turn_in_zone, board_zone);
+    }
 }
 
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
@@ -2823,7 +2855,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<TravelConfig>()
         .register::<WorkOrderTripItem>()
         .register::<OwnedItemStock>()
-        .register::<CompletableQuest>()
+        .register::<CoveredQuest>()
         .register::<QuestObjectiveStatus>()
         .register::<QuestTurnInStatus>()
         .register::<QuestPickup>()

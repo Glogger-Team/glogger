@@ -6,7 +6,7 @@
  *  per-objective breakdown (and everything that could not be verified) lives
  *  in `objectives` / `unverified`.
  */
-export type CompletableQuest = {
+export type CoveredQuest = {
 	questKey: string,
 	/**  Display name of the first item objective. */
 	itemName: string,
