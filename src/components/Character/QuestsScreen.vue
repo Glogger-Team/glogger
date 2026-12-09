@@ -73,15 +73,32 @@
       <!-- Multi-item turn-in planner -->
       <div
         v-if="!snapshotIdentityMismatch && (activeTab === 'active' || activeTab === 'work_orders' || activeTab === 'work_orders_todo')"
-        class="flex flex-col gap-1 text-[0.7rem] px-2 py-1 border border-surface-elevated rounded bg-surface-base shrink-0">
+        class="flex flex-col gap-1.5 text-[0.7rem] px-2 py-1.5 border border-surface-elevated rounded bg-surface-base shrink-0">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-text-dim">Batch turn-ins</span>
-          <label class="flex items-center gap-1 cursor-pointer text-text-secondary">
-            <input v-model="batchProduction" type="checkbox" class="accent-accent-gold" />
-            Include production (gather/craft missing items)
-          </label>
+          <span class="font-medium text-text-primary">Turn-in planner</span>
+          <div class="flex rounded overflow-hidden border border-border-light">
+            <button
+              class="px-2 py-0.5 cursor-pointer"
+              :class="batchProduction ? 'bg-surface-base text-text-muted' : 'bg-accent-gold/20 text-accent-gold'"
+              @click="batchProduction = false">
+              Ready only
+            </button>
+            <button
+              class="px-2 py-0.5 cursor-pointer"
+              :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
+              @click="batchProduction = true">
+              Detailed
+            </button>
+          </div>
+          <input
+            v-model="batchFilter"
+            placeholder="Filter by name"
+            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-[0.7rem]" />
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer" @click="selectAllReady">
-            Select all ready
+            Select ready
+          </button>
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer" @click="clearBatchSelection">
+            Clear
           </button>
           <button
             class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40"
@@ -90,17 +107,39 @@
             {{ batchPlanning ? 'Planning...' : `Plan ${batchSelection.length} turn-ins` }}
           </button>
         </div>
-        <div class="flex flex-wrap gap-x-3 gap-y-1 max-h-20 overflow-y-auto">
-          <label
-            v-for="c in batchCandidates"
-            :key="c.key"
-            class="flex items-center gap-1 cursor-pointer text-text-secondary">
-            <input v-model="batchSelection" type="checkbox" :value="c.key" class="accent-accent-gold" />
-            {{ c.name }}
-            <span :class="c.ready ? 'text-green-300' : 'text-text-dim'">
-              {{ c.ready ? 'ready' : 'needs items' }}
-            </span>
-          </label>
+        <div class="text-text-dim">
+          {{ batchGroups.ready.length }} ready ·
+          {{ batchGroups.needs.length }} need items ·
+          {{ batchGroups.blocked.length }} not routable
+          <span v-if="batchProduction">(detailed mode adds gather/craft stops for selected items)</span>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto">
+          <div v-for="group in [
+            { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
+            { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
+            { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
+          ]" :key="group.title" class="flex flex-col gap-0.5">
+            <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
+            <label
+              v-for="c in group.rows"
+              :key="c.key"
+              class="flex items-start gap-1 cursor-pointer text-text-secondary"
+              :class="{ 'opacity-50 cursor-not-allowed': !c.routable }">
+              <input
+                v-model="batchSelection"
+                type="checkbox"
+                :value="c.key"
+                :disabled="!c.routable"
+                class="accent-accent-gold mt-0.5" />
+              <span class="flex flex-col">
+                <span class="truncate">{{ c.name }}</span>
+                <span v-if="c.note" class="text-[0.65rem] text-text-dim">{{ c.note }}</span>
+                <span v-else-if="c.missing.length" class="text-[0.65rem] text-text-dim">
+                  {{ c.missing.join(', ') }}
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
         <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
         <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
@@ -321,57 +360,6 @@ const readinessError = ref('')
 const turnInRoute = ref<PlannedRoute | null>(null)
 const routeError = ref('')
 
-const batchProduction = ref(false)
-const batchSelection = ref<string[]>([])
-const batchPlanning = ref(false)
-const batchError = ref('')
-const batchRoute = ref<PlannedRoute | null>(null)
-
-const batchCandidates = computed(() =>
-  readinessKeys.value.map(key => ({
-    key,
-    name: toQuestInfo(key).raw?.Name ?? key,
-    ready: (statusByKey.value.get(key)?.ready ?? false) && !!statusByKey.value.get(key)?.turnInZone,
-  })),
-)
-
-function selectAllReady() {
-  batchSelection.value = batchCandidates.value.filter(c => c.ready).map(c => c.key)
-}
-
-async function planBatchTurnIns() {
-  if (batchSelection.value.length === 0) return
-  const seq = ++planSeq
-  batchPlanning.value = true
-  batchError.value = ''
-  batchRoute.value = null
-  try {
-    const selected = new Set(batchSelection.value)
-    const orderKeys = new Set(readinessWorkOrders.value.map(o => o.quest_key))
-    const questKeys = [...selected].filter(k => !orderKeys.has(k))
-    const workOrders = [...selected]
-      .filter(k => orderKeys.has(k))
-      .map(k => ({
-        questKey: k,
-        quantity: readinessWorkOrders.value.find(o => o.quest_key === k)?.quantity ?? 0,
-      }))
-    const areaName = gameState.world.area?.area_name
-    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
-    const route = await invoke<PlannedRoute>('plan_turn_in_batch', {
-      questKeys,
-      workOrders,
-      ownedStock: gameState.ownedItemStock,
-      startZone,
-      travelConfig: await loadTravelConfig(),
-      includeProduction: batchProduction.value,
-    })
-    if (seq === planSeq) batchRoute.value = route
-  } catch (e) {
-    if (seq === planSeq) batchError.value = String(e)
-  } finally {
-    batchPlanning.value = false
-  }
-}
 const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
 const readinessKeys = computed(() =>
   [...new Set([...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)])],
@@ -423,6 +411,93 @@ watch(
 )
 
 const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
+const batchProduction = ref(false)
+const batchSelection = ref<string[]>([])
+const batchPlanning = ref(false)
+const batchError = ref('')
+const batchRoute = ref<PlannedRoute | null>(null)
+const batchFilter = ref('')
+
+type BatchCandidate = {
+  key: string
+  name: string
+  ready: boolean
+  routable: boolean
+  missing: string[]
+  note: string
+}
+
+const batchCandidates = computed<BatchCandidate[]>(() =>
+  readinessKeys.value.map((key) => {
+    const status = statusByKey.value.get(key)
+    const hasItems = !!status?.objectives.length
+    const hasZone = !!status?.turnInZone
+    return {
+      key,
+      name: toQuestInfo(key).raw?.Name ?? key,
+      ready: !!status?.ready && hasItems && hasZone,
+      routable: hasItems && hasZone,
+      missing: status?.objectives
+        .filter(o => o.missing > 0)
+        .map(o => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
+      note: !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
+    }
+  }),
+)
+
+const batchGroups = computed(() => {
+  const filter = batchFilter.value.trim().toLowerCase()
+  const list = batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
+  return {
+    ready: list.filter(c => c.ready),
+    needs: list.filter(c => c.routable && !c.ready),
+    blocked: list.filter(c => !c.routable),
+  }
+})
+
+function selectAllReady() {
+  batchSelection.value = batchGroups.value.ready.map(c => c.key)
+}
+
+function clearBatchSelection() {
+  batchSelection.value = []
+}
+
+async function planBatchTurnIns() {
+  if (batchSelection.value.length === 0) return
+  const seq = ++planSeq
+  batchPlanning.value = true
+  batchError.value = ''
+  batchRoute.value = null
+  try {
+    const selected = new Set(
+      batchSelection.value.filter(k => batchCandidates.value.find(c => c.key === k)?.routable),
+    )
+    const orderKeys = new Set(readinessWorkOrders.value.map(o => o.quest_key))
+    const questKeys = [...selected].filter(k => !orderKeys.has(k))
+    const workOrders = [...selected]
+      .filter(k => orderKeys.has(k))
+      .map(k => ({
+        questKey: k,
+        quantity: readinessWorkOrders.value.find(o => o.quest_key === k)?.quantity ?? 0,
+      }))
+    const areaName = gameState.world.area?.area_name
+    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
+    const route = await invoke<PlannedRoute>('plan_turn_in_batch', {
+      questKeys,
+      workOrders,
+      ownedStock: gameState.ownedItemStock,
+      startZone,
+      travelConfig: await loadTravelConfig(),
+      includeProduction: batchProduction.value,
+    })
+    if (seq === planSeq) batchRoute.value = route
+  } catch (e) {
+    if (seq === planSeq) batchError.value = String(e)
+  } finally {
+    batchPlanning.value = false
+  }
+}
 const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))
 const selectedTurnInStatus = computed(() =>
   selectedQuestKey.value ? statusByKey.value.get(selectedQuestKey.value) ?? null : null,

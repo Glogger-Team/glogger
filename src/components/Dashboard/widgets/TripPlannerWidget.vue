@@ -90,20 +90,32 @@
       @click="planWorkOrders">
       {{ woPlanning ? 'Planning work orders...' : 'Plan Work Orders' }}
     </button>
-    <!-- Batch turn-in: ready by default, with an opt-in production mode -->
-    <label class="flex items-center gap-1 text-[0.6rem] text-text-dim cursor-pointer">
-      <input v-model="includeProduction" type="checkbox" class="accent-accent-gold" />
-      Include quests/work orders that need items
-    </label>
-    <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
-      :disabled="!startZone || batchPlanning"
-      :title="includeProduction
-        ? 'Pick up owned items, make missing ones, then turn in every active quest and work order'
-        : 'Turn in every ready quest and work order in one trip'"
-      @click="planBatchTurnIns">
-      {{ batchPlanning ? 'Planning turn-ins...' : includeProduction ? 'Plan Detailed Turn-ins' : 'Plan Ready Turn-ins' }}
-    </button>
+    <!-- Batch turn-ins: one action, two modes -->
+    <div class="flex items-center gap-1">
+      <div class="flex rounded overflow-hidden border border-border-light">
+        <button
+          class="px-2 py-1 text-[0.6rem] cursor-pointer"
+          :class="includeProduction ? 'bg-surface-base text-text-muted' : 'bg-accent-gold/20 text-accent-gold'"
+          @click="includeProduction = false">
+          Ready
+        </button>
+        <button
+          class="px-2 py-1 text-[0.6rem] cursor-pointer"
+          :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
+          @click="includeProduction = true">
+          Detailed
+        </button>
+      </div>
+      <button
+        class="flex-1 px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+        :disabled="!startZone || batchPlanning"
+        :title="includeProduction
+          ? 'Pick up owned items, make missing ones, then turn in active quests and work orders'
+          : 'Turn in every ready quest and work order in one trip'"
+        @click="planBatchTurnIns">
+        {{ batchPlanning ? 'Planning...' : 'Plan Turn-ins' }}
+      </button>
+    </div>
     <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
     <div v-if="woError" class="text-accent-red text-xs">{{ woError }}</div>
 
@@ -345,21 +357,25 @@ async function planBatchTurnIns() {
       .filter(o => o.is_active)
       .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
     const allKeys = [...new Set([...quests, ...orders.map(o => o.questKey)])]
-    let questKeys = allKeys
-    let workOrders = orders
-    if (!includeProduction.value) {
-      const statuses = await invoke<{ questKey: string; ready: boolean; turnInZone: string | null }[]>(
-        'get_quest_turn_in_statuses',
-        { questKeys: allKeys, ownedStock: gameState.ownedItemStock },
-      )
-      const ready = new Set(statuses.filter(s => s.ready && s.turnInZone).map(s => s.questKey))
-      if (ready.size === 0) {
-        batchError.value = 'No quests or work orders are turn-in-ready.'
-        return
-      }
-      questKeys = quests.filter(k => ready.has(k))
-      workOrders = orders.filter(o => ready.has(o.questKey))
+    const statuses = await invoke<{ questKey: string; ready: boolean; turnInZone: string | null; objectives: unknown[] }[]>(
+      'get_quest_turn_in_statuses',
+      { questKeys: allKeys, ownedStock: gameState.ownedItemStock },
+    )
+    const routable = new Set(statuses
+      .filter(s => s.turnInZone && s.objectives.length > 0)
+      .map(s => s.questKey))
+    const ready = new Set(statuses
+      .filter(s => s.ready && routable.has(s.questKey))
+      .map(s => s.questKey))
+    const wanted = includeProduction.value ? routable : ready
+    if (wanted.size === 0) {
+      batchError.value = includeProduction.value
+        ? 'No active quests or work orders can be routed.'
+        : 'No quests or work orders are turn-in-ready.'
+      return
     }
+    const questKeys = quests.filter(k => wanted.has(k))
+    const workOrders = orders.filter(o => wanted.has(o.questKey))
     route.value = await invoke<PlannedRoute>('plan_turn_in_batch', {
       questKeys,
       workOrders,
