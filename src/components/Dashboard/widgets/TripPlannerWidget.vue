@@ -90,6 +90,21 @@
       @click="planWorkOrders">
       {{ woPlanning ? 'Planning work orders...' : 'Plan Work Orders' }}
     </button>
+    <!-- Batch turn-in: ready by default, with an opt-in production mode -->
+    <label class="flex items-center gap-1 text-[0.6rem] text-text-dim cursor-pointer">
+      <input v-model="includeProduction" type="checkbox" class="accent-accent-gold" />
+      Include quests/work orders that need items
+    </label>
+    <button
+      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
+      :disabled="!startZone || batchPlanning"
+      :title="includeProduction
+        ? 'Pick up owned items, make missing ones, then turn in every active quest and work order'
+        : 'Turn in every ready quest and work order in one trip'"
+      @click="planBatchTurnIns">
+      {{ batchPlanning ? 'Planning turn-ins...' : includeProduction ? 'Plan Detailed Turn-ins' : 'Plan Ready Turn-ins' }}
+    </button>
+    <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
     <div v-if="woError" class="text-accent-red text-xs">{{ woError }}</div>
 
     <!-- Route display -->
@@ -107,6 +122,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useSettingsStore } from '../../../stores/settingsStore'
+import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
 import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
 import { loadTravelConfig } from '../../../composables/useTravelConfig'
@@ -116,6 +132,7 @@ const gameState = useGameStateStore()
 const settingsStore = useSettingsStore()
 const craftingStore = useCraftingStore()
 
+const characterStore = useCharacterStore()
 // ── State ───────────────────────────────────────────────────────────────────
 
 const startZone = ref(ZONES[1].key) // default: Serbule
@@ -127,6 +144,9 @@ const error = ref('')
 const woPlanning = ref(false)
 const woError = ref('')
 
+const batchPlanning = ref(false)
+const batchError = ref('')
+const includeProduction = ref(false)
 interface PlannedRoute {
   steps: { zone: string; action: string; details: string }[]
   total_hops: number
@@ -308,5 +328,50 @@ async function planWorkOrders() {
 // Clear route when zones change
 watch([startZone, endZone], () => {
   route.value = null
+
 })
+
+async function planBatchTurnIns() {
+  if (!startZone.value) return
+  batchPlanning.value = true
+  batchError.value = ''
+  error.value = ''
+  route.value = null
+  try {
+    const quests = characterStore.activeQuests
+      .filter(q => q.category === 'active')
+      .map(q => q.quest_key)
+    const orders = (await craftingStore.getWorkOrders())
+      .filter(o => o.is_active)
+      .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
+    const allKeys = [...new Set([...quests, ...orders.map(o => o.questKey)])]
+    let questKeys = allKeys
+    let workOrders = orders
+    if (!includeProduction.value) {
+      const statuses = await invoke<{ questKey: string; ready: boolean; turnInZone: string | null }[]>(
+        'get_quest_turn_in_statuses',
+        { questKeys: allKeys, ownedStock: gameState.ownedItemStock },
+      )
+      const ready = new Set(statuses.filter(s => s.ready && s.turnInZone).map(s => s.questKey))
+      if (ready.size === 0) {
+        batchError.value = 'No quests or work orders are turn-in-ready.'
+        return
+      }
+      questKeys = quests.filter(k => ready.has(k))
+      workOrders = orders.filter(o => ready.has(o.questKey))
+    }
+    route.value = await invoke<PlannedRoute>('plan_turn_in_batch', {
+      questKeys,
+      workOrders,
+      ownedStock: gameState.ownedItemStock,
+      startZone: startZone.value,
+      travelConfig: await buildTravelConfig(),
+      includeProduction: includeProduction.value,
+    })
+  } catch (e) {
+    batchError.value = String(e)
+  } finally {
+    batchPlanning.value = false
+  }
+}
 </script>

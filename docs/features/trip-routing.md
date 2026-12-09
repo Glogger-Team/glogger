@@ -207,6 +207,10 @@ Reports turn-in readiness for resolvable ordinary quests and accepted work order
 
 Plans a route for a turn-in-ready ordinary quest from its quest key, start zone, owned stock and travel config, returning the same planned-route shape as the other commands. Required items still in vaults become one `Pickup` stop per vault and required stack; inventory-only items add no stop, and one `TurnIn` stop targets the quest's turn-in area after all pickups. The destination comes from a Scripted "Talk to" objective naming an NPC, or from "Deliver to" for work orders, resolved through the NPC resolver to an area name. When no Scripted turn-in NPC resolves, the command returns a clear error and no route.
 
+### `plan_turn_in_batch`
+
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; the widget uses this mode by default. `includeProduction: true` adds `Craft` or `Gather` stops for missing objectives, so the route covers collecting ingredients, picking up owned stacks and all turn-ins. Each item is a leg whose production and pickups precede its own turn-in. The Quests tab exposes a selection list and an "Include production" toggle; the Trip Planner widget exposes a ready-only button plus the detailed variant.
+
 ### `get_teleportation_binds`
 
 Query the player's known bind locations.

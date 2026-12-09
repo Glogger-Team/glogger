@@ -1135,16 +1135,61 @@ fn turn_in_zone(game_data: &GameData, npc_name: &str) -> Option<String> {
         .map(|(_, zone)| zone.to_string())
 }
 
-/// Build `RouteStop`s for work orders: one `TurnIn` stop per order after every
-/// item objective has been handled. Covered units become Pickup stops (one per
-/// vault and required stack); uncovered objectives keep the Craft/Gather
-/// production stop in the turn-in zone. A single stock pool is consumed across
-/// orders: partially covered orders claim only the units they pick up, so a
-/// shared stack is never picked twice.
-/// Boards sit in towns with stations, so production rides along in the turn-in
-/// zone; the station the recipe needs, when the CDN states one, is named in the
-/// Craft details. Failures name the quest: unknown key, missing Deliver-to
-/// objective, or unresolvable turn-in zone all error — no order silently drops.
+/// Append pickups for covered objectives and Craft/Gather stops for the rest.
+/// Shared by work orders and the mixed batch planner so both produce the same
+/// stop shape for the same coverage.
+fn append_objective_stops(
+    game_data: &GameData,
+    plan: &QuestPlan,
+    zone: &str,
+    skill: &str,
+    quest_name: &str,
+    stops: &mut Vec<RouteStop>,
+) {
+    for coverage in &plan.objectives {
+        let label = &coverage.item.display_name;
+        let required = coverage.status.required;
+        if coverage.status.missing == 0 {
+            for pickup in &coverage.pickups {
+                stops.push(RouteStop {
+                    zone: pickup.zone.clone(),
+                    purpose: StopPurpose::Pickup,
+                    details: format!(
+                        "Pick up {}x {label} from {} ({}) for '{quest_name}'",
+                        pickup.quantity, pickup.vault_name, pickup.vault_key
+                    ),
+                });
+            }
+            continue;
+        }
+        let internal = coverage.item.raw_name.as_str();
+        if has_producing_recipe(game_data, internal) {
+            let mut details = format!(
+                "Craft {required}x {label} (total) ({skill}) for '{quest_name}'"
+            );
+            if let Some(station) = station_for_item(game_data, internal) {
+                details.push_str(&format!(" [needs {station}]"));
+            }
+            stops.push(RouteStop {
+                zone: zone.to_string(),
+                purpose: StopPurpose::Craft,
+                details,
+            });
+        } else {
+            stops.push(RouteStop {
+                zone: zone.to_string(),
+                purpose: StopPurpose::Gather,
+                details: format!(
+                    "Gather {required}x {label} (total) ({skill}) for '{quest_name}'"
+                ),
+            });
+        }
+    }
+}
+
+/// Work-order stops against a single shared stock pool: covered units become
+/// Pickup stops, uncovered ones keep Craft/Gather production in the turn-in
+/// zone. Failures name the quest and no order silently drops.
 pub fn build_work_order_stops(
     game_data: &GameData,
     orders: &[WorkOrderTripItem],
@@ -1185,47 +1230,14 @@ pub fn build_work_order_stops(
                 order.quest_key
             ));
         }
-        let mut summary = Vec::with_capacity(plan.objectives.len());
-        for coverage in &plan.objectives {
-            let label = &coverage.item.display_name;
-            let required = coverage.status.required;
-            summary.push(format!("{required}x {label}"));
-            if coverage.status.missing == 0 {
-                for pickup in &coverage.pickups {
-                    stops.push(RouteStop {
-                        zone: pickup.zone.clone(),
-                        purpose: StopPurpose::Pickup,
-                        details: format!(
-                            "Pick up {}x {label} from {} ({}) for '{quest_name}'",
-                            pickup.quantity, pickup.vault_name, pickup.vault_key
-                        ),
-                    });
-                }
-                continue;
-            }
-            let internal = coverage.item.raw_name.as_str();
-            if has_producing_recipe(game_data, internal) {
-                let station = station_for_item(game_data, internal);
-                let mut craft_details =
-                    format!("Craft {required}x {label} (total) ({skill}) for '{quest_name}'");
-                if let Some(station) = station {
-                    craft_details.push_str(&format!(" [needs {station}]"));
-                }
-                stops.push(RouteStop {
-                    zone: zone.clone(),
-                    purpose: StopPurpose::Craft,
-                    details: craft_details,
-                });
-            } else {
-                stops.push(RouteStop {
-                    zone: zone.clone(),
-                    purpose: StopPurpose::Gather,
-                    details: format!(
-                        "Gather {required}x {label} (total) ({skill}) for '{quest_name}'"
-                    ),
-                });
-            }
-        }
+        let summary: Vec<String> = plan
+            .objectives
+            .iter()
+            .map(|c| format!("{}x {}", c.status.required, c.item.display_name))
+            .collect();
+        append_objective_stops(
+            game_data, &plan, &zone, skill, quest_name, &mut stops,
+        );
         stops.push(RouteStop {
             zone,
             purpose: StopPurpose::TurnIn,
@@ -1369,6 +1381,128 @@ pub async fn plan_quest_trip(
     // Same phased planner as work orders: collect every vault stack first,
     // then travel to the turn-in. The generic solver may otherwise reach the
     // turn-in zone first and hand in a quest whose items are still in vaults.
+    plan_work_order_route(&graph, &start_zone, split_work_order_legs(stops), &config)
+}
+
+/// Stops for several quests and work orders planned against one shared stock
+/// ledger. With `include_production`, uncovered objectives become Craft/Gather
+/// stops; otherwise an unready item errors instead of silently routing a trip
+/// that cannot be handed in.
+fn build_turn_in_batch_stops(
+    game_data: &GameData,
+    quest_keys: &[String],
+    orders: &[WorkOrderTripItem],
+    owned_stock: &[OwnedItemStock],
+    include_production: bool,
+) -> Result<Vec<RouteStop>, String> {
+    let mut pool = stock_pool(game_data, owned_stock);
+    let mut stops = Vec::new();
+
+    for key in quest_keys {
+        let quest = game_data
+            .resolve_quest(key)
+            .ok_or_else(|| format!("Unknown quest: {key}"))?;
+        let raw = &quest.raw;
+        let name = raw.get("Name").and_then(|n| n.as_str()).unwrap_or(key);
+        let npc = talk_to_npc(raw)
+            .or_else(|| deliver_to_npc(raw))
+            .ok_or_else(|| format!("Quest '{key}' has no turn-in NPC"))?;
+        let zone = turn_in_zone(game_data, &npc)
+            .ok_or_else(|| format!("Quest '{key}': turn-in NPC '{npc}' has no known zone"))?;
+        let plan = quest_plan_committed(game_data, raw, &mut pool, 0, include_production);
+        if plan.objectives.is_empty() {
+            return Err(format!("Quest '{key}' has no item objective"));
+        }
+        if !include_production && plan.objectives.iter().any(|o| o.status.missing > 0) {
+            let missing: Vec<String> = plan
+                .objectives
+                .iter()
+                .filter(|o| o.status.missing > 0)
+                .map(|o| format!("{}x {}", o.status.missing, o.item.display_name))
+                .collect();
+            return Err(format!("Quest '{key}' is not turn-in-ready: missing {}", missing.join(", ")));
+        }
+        append_objective_stops(game_data, &plan, &zone, "Quest", name, &mut stops);
+        stops.push(RouteStop {
+            zone,
+            purpose: StopPurpose::TurnIn,
+            details: format!("Turn in quest '{name}' to {npc}"),
+        });
+    }
+
+    for order in orders {
+        let quest = game_data
+            .resolve_quest(&order.quest_key)
+            .ok_or_else(|| format!("Unknown work order quest: {}", order.quest_key))?;
+        let raw = &quest.raw;
+        let name = raw
+            .get("Name")
+            .and_then(|n| n.as_str())
+            .unwrap_or(&order.quest_key);
+        let skill = raw
+            .get("WorkOrderSkill")
+            .and_then(|s| s.as_str())
+            .unwrap_or("Unknown");
+        let npc = deliver_to_npc(raw)
+            .ok_or_else(|| format!("Work order '{}' has no Deliver-to objective", order.quest_key))?;
+        let zone = turn_in_zone(game_data, &npc).ok_or_else(|| {
+            format!("Work order '{}': turn-in NPC '{}' has no known zone", order.quest_key, npc)
+        })?;
+        let plan = quest_plan_committed(
+            game_data, raw, &mut pool, order.quantity, include_production,
+        );
+        if plan.objectives.is_empty() {
+            return Err(format!("Work order '{}' has no item objective", order.quest_key));
+        }
+        if !include_production && plan.objectives.iter().any(|o| o.status.missing > 0) {
+            let missing: Vec<String> = plan
+                .objectives
+                .iter()
+                .filter(|o| o.status.missing > 0)
+                .map(|o| format!("{}x {}", o.status.missing, o.item.display_name))
+                .collect();
+            return Err(format!(
+                "Work order '{}' is not turn-in-ready: missing {}",
+                order.quest_key,
+                missing.join(", ")
+            ));
+        }
+        append_objective_stops(game_data, &plan, &zone, skill, name, &mut stops);
+        stops.push(RouteStop {
+            zone,
+            purpose: StopPurpose::TurnIn,
+            details: format!("Turn in work order '{name}' to {npc}"),
+        });
+    }
+    Ok(stops)
+}
+
+/// Plan one trip covering several quests and work orders. Each item is a leg
+/// whose pickups and production precede its turn-in; stock is claimed once
+/// across the whole batch.
+#[tauri::command]
+pub async fn plan_turn_in_batch(
+    game_data: State<'_, GameDataState>,
+    quest_keys: Vec<String>,
+    work_orders: Vec<WorkOrderTripItem>,
+    owned_stock: Vec<OwnedItemStock>,
+    start_zone: String,
+    travel_config: Option<TravelConfig>,
+    include_production: bool,
+) -> Result<PlannedRoute, String> {
+    let stops = {
+        let data = game_data.read().await;
+        build_turn_in_batch_stops(
+            &data,
+            &quest_keys,
+            &work_orders,
+            &owned_stock,
+            include_production,
+        )?
+    };
+    let config = travel_config.unwrap_or_default();
+    let graph = graph_for_config(&config);
+    let config = resolve_travel_config(&graph, config);
     plan_work_order_route(&graph, &start_zone, split_work_order_legs(stops), &config)
 }
 
@@ -2838,6 +2972,41 @@ mod tests {
         let board_zone = turn_in_zone(&data, "Fitz the Boatman");
         assert_ne!(turn_in_zone(&data, "Sheyna"), board_zone);
         assert_eq!(statuses[0].turn_in_zone, board_zone);
+    }
+
+    #[test]
+    fn test_batch_turn_in_plans_both_orders_from_one_stock_pool() {
+        let data = fixture_game_data();
+        let stops = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_fitz", 10), wo_item("quest_wo_fitz", 10)],
+            &[stock("Shoddy Test Stool", 20, Some("NPC_Fitz"))],
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            stops.iter().filter(|s| s.purpose == StopPurpose::TurnIn).count(),
+            2
+        );
+        assert_eq!(
+            stops.iter().filter(|s| s.purpose == StopPurpose::Pickup).count(),
+            2
+        );
+    }
+
+    #[test]
+    fn test_batch_ready_only_rejects_unready_orders() {
+        let data = fixture_game_data();
+        let err = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_fitz", 10)],
+            &[],
+            false,
+        )
+        .unwrap_err();
+        assert!(err.contains("not turn-in-ready"));
     }
 }
 
