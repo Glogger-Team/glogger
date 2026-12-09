@@ -38,7 +38,7 @@ export function resolveZoneKey(name: string | null | undefined): string | undefi
   if (!name) return undefined
   // Live game state carries CDN area keys; the resolver table holds friendly
   // names. Pass a known key through so planning starts where the player is.
-  if (ZONES.some(zone => zone.key === name)) return name
+  if (name.startsWith('Area')) return name
   return FRIENDLY_TO_KEY[name]
 }
 

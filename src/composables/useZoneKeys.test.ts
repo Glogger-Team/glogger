@@ -25,6 +25,7 @@ describe('zone resolution', () => {
   it('passes a CDN area key through unchanged', () => {
     assert.equal(resolveZoneKey('AreaRahu'), 'AreaRahu')
     assert.equal(resolveZoneKey('AreaCasino'), 'AreaCasino')
+    assert.equal(resolveZoneKey('AreaRahu2'), 'AreaRahu2')
   })
 
   it('returns no key for an unknown or empty name', () => {

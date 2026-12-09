@@ -79,15 +79,20 @@
             {{ turnInStatus.ready ? 'Turn-in-ready (items owned)' : 'Not turn-in-ready' }}
           </span>
           <span v-if="turnInStatus.turnInZone" class="text-text-dim">
-            Turn-in location: {{ turnInStatus.turnInZone }}
+            Turn-in location: {{ zoneName(turnInStatus.turnInZone) }}
           </span>
           <button
-            v-if="turnInStatus.ready"
+            v-if="turnInStatus.ready && turnInStatus.turnInZone"
             type="button"
             class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10"
             @click="emit('plan-turn-in')">
             Plan turn-in trip
           </button>
+          <span
+            v-else-if="turnInStatus.ready"
+            class="text-text-dim">
+            No route available for this quest
+          </span>
         </div>
         <div
           v-for="(obj, i) in turnInStatus.objectives"
@@ -149,6 +154,7 @@ import SourcesPanel from '../Shared/SourcesPanel.vue'
 import NpcInline from '../Shared/NPC/NpcInline.vue'
 import SkillInline from '../Shared/Skill/SkillInline.vue'
 import AreaInline from '../Shared/Area/AreaInline.vue'
+import { zoneName } from '../../composables/useZoneKeys'
 
 const props = defineProps<{
   quest: QuestInfo | null

@@ -31,6 +31,11 @@ describe('travel config defaults', () => {
     assert.equal(config.mushroomCircle1, 'Ilmari')
     assert.equal(config.mushroomCircle2, null)
   })
+
+  it('keeps the saved TP machine setting', () => {
+    assert.equal(travelConfigFrom({ useTpMachine: true }, null).useTpMachine, true)
+    assert.equal(travelConfigFrom({ useTpMachine: false }, null).useTpMachine, false)
+  })
 })
 
 describe('travel config casino-portal override', () => {

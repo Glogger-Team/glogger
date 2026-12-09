@@ -345,7 +345,7 @@ const readyQuestNames = computed(() => {
   for (const q of activeQuestList.value) names.set(q.internal_name, getQuestDisplayName(q))
   for (const o of workOrderTodos.value) names.set(o.quest_key, o.name)
   return turnInStatuses.value
-    .filter(s => s.ready)
+    .filter(s => s.ready && names.has(s.questKey))
     .map(s => ({ key: s.questKey, name: names.get(s.questKey) ?? s.questKey }))
 })
 
