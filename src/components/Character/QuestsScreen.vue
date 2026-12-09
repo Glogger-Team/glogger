@@ -49,14 +49,20 @@
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
 
+      <div
+        v-if="snapshotIdentityMismatch"
+        class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+        Switch to {{ characterStore.selectedSnapshot?.character_name }} on
+        {{ characterStore.selectedSnapshot?.server_name }} to check turn-in readiness.
+      </div>
       <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
       <div
-        v-if="readinessError"
+        v-if="!snapshotIdentityMismatch && readinessError"
         class="text-[0.7rem] text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
         Turn-in readiness unavailable: {{ readinessError }}
       </div>
       <div
-        v-if="readyQuestNames.length"
+        v-if="!snapshotIdentityMismatch && readyQuestNames.length"
         class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
         Turn-in-ready:
         <span
@@ -266,12 +272,22 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // Readiness is material-only. Ordinary active quests and uncompleted work
 // orders both go through one command; work orders keep their own trip planner.
 const turnInStatuses = ref<QuestTurnInStatus[]>([])
+
+const snapshotIdentityMismatch = computed(() => {
+  const snapshot = characterStore.selectedSnapshot
+  if (!snapshot) return false
+  return (
+    snapshot.character_name !== settingsStore.settings.activeCharacterName
+    || snapshot.server_name !== settingsStore.settings.activeServerName
+  )
+})
 const readinessError = ref('')
 const turnInRoute = ref<PlannedRoute | null>(null)
 const routeError = ref('')
 
+const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
 const turnInKeySignature = computed(() =>
-  [...activeKeys.value, ...workOrderTodos.value.map(o => o.quest_key)].join('\u0000'),
+  [...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)].join('\u0000'),
 )
 let readinessSeq = 0
 watch(
@@ -281,23 +297,31 @@ watch(
     () => gameState.ownedItemStock,
     () => settingsStore.settings.activeCharacterName,
     () => settingsStore.settings.activeServerName,
+    () => characterStore.selectedSnapshot?.id,
   ],
   async () => {
     const seq = ++readinessSeq
     turnInRoute.value = null
     routeError.value = ''
-    const keys = [...activeKeys.value, ...workOrderTodos.value.map(o => o.quest_key)]
-    if (gameData.status !== 'ready' || keys.length === 0) {
+    const keys = [...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)]
+    if (
+      snapshotIdentityMismatch.value
+      || gameData.status !== 'ready'
+      || keys.length === 0
+    ) {
       turnInStatuses.value = []
       readinessError.value = ''
       return
     }
     try {
-      turnInStatuses.value = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
+      const result = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
         questKeys: keys,
         ownedStock: gameState.ownedItemStock,
       })
-      readinessError.value = ''
+      if (seq === readinessSeq) {
+        turnInStatuses.value = result
+        readinessError.value = ''
+      }
     } catch (e) {
       if (seq === readinessSeq) {
         turnInStatuses.value = []
@@ -402,11 +426,18 @@ const selectedQuest = computed<QuestInfo | null>(() => {
   )
 })
 
+function clearQuestRoute() {
+  turnInRoute.value = null
+  routeError.value = ''
+}
+
 function selectQuest(key: string) {
   selectedQuestKey.value = key
+  clearQuestRoute()
 }
 
 function selectTab(key: TabKey) {
+  clearQuestRoute()
   activeTab.value = key
   // Clear the selection if it isn't present in the newly-active tab.
   if (

@@ -22,6 +22,11 @@ describe('zone resolution', () => {
     assert.equal(resolveZoneKey('Existential Planes'), 'AreaPlanes')
   })
 
+  it('passes a CDN area key through unchanged', () => {
+    assert.equal(resolveZoneKey('AreaRahu'), 'AreaRahu')
+    assert.equal(resolveZoneKey('AreaCasino'), 'AreaCasino')
+  })
+
   it('returns no key for an unknown or empty name', () => {
     assert.equal(resolveZoneKey('Nowhere Vale'), undefined)
     assert.equal(resolveZoneKey(''), undefined)

@@ -752,6 +752,7 @@ fn talk_to_npc(raw: &serde_json::Value) -> Option<String> {
 #[derive(Debug, Clone)]
 struct CollectObjective {
     item_name: Option<String>,
+    description: Option<String>,
     required: u32,
 }
 
@@ -793,6 +794,7 @@ fn parse_objectives(raw: &serde_json::Value) -> (Vec<CollectObjective>, Vec<Stri
             .unwrap_or(0);
         collect.push(CollectObjective {
             item_name,
+            description,
             required,
         });
     }
@@ -831,7 +833,9 @@ struct ObjectiveItem {
 }
 
 fn resolve_objective_item(game_data: &GameData, raw_name: &str) -> ObjectiveItem {
-    let item = game_data.resolve_item(raw_name);
+    let item = game_data
+        .item_by_internal_name(raw_name)
+        .or_else(|| game_data.resolve_item(raw_name));
     ObjectiveItem {
         raw_name: raw_name.to_string(),
         item_id: item.map(|item| item.id),
@@ -937,18 +941,26 @@ fn quest_plan(
     pool: &mut [StockStack],
     first_required_override: u32,
 ) -> QuestPlan {
-    let (collect, unverified) = parse_objectives(raw);
+    let (collect, mut unverified) = parse_objectives(raw);
     let mut objectives = Vec::new();
     for (index, objective) in collect.into_iter().enumerate() {
-        let Some(raw_name) = objective.item_name else {
+        let CollectObjective {
+            item_name,
+            description,
+            required: objective_required,
+        } = objective;
+        let Some(raw_name) = item_name else {
             continue; // reported in `unverified`, never covered
         };
         let required = if index == 0 && first_required_override > 0 {
             first_required_override
         } else {
-            objective.required
+            objective_required
         };
         if required == 0 {
+            unverified.push(
+                description.unwrap_or_else(|| format!("{raw_name} (no quantity)")),
+            );
             continue;
         }
         let item = resolve_objective_item(game_data, &raw_name);
@@ -958,6 +970,25 @@ fn quest_plan(
         objectives,
         unverified,
     }
+}
+
+/// Plan against a trial pool and only claim its stock when the quest is fully
+/// covered. An unready quest must not reserve units that a later quest could
+/// actually hand in; the shared pool is committed only on success.
+fn quest_plan_committed(
+    game_data: &GameData,
+    raw: &serde_json::Value,
+    pool: &mut [StockStack],
+    first_required_override: u32,
+) -> QuestPlan {
+    let mut trial = pool.to_vec();
+    let plan = quest_plan(game_data, raw, &mut trial, first_required_override);
+    if !plan.objectives.is_empty()
+        && plan.objectives.iter().all(|o| o.status.missing == 0)
+    {
+        pool.clone_from_slice(&trial);
+    }
+    plan
 }
 
 /// Pure core of `get_quest_turn_in_statuses`, exposed for tests.
@@ -971,7 +1002,7 @@ fn quest_turn_in_statuses(
         .iter()
         .filter_map(|key| {
             let quest = data.resolve_quest(key)?;
-            let plan = quest_plan(data, &quest.raw, &mut pool, 0);
+            let plan = quest_plan_committed(data, &quest.raw, &mut pool, 0);
             let npc = talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw));
             Some(QuestTurnInStatus {
                 quest_key: key.clone(),
@@ -1010,7 +1041,7 @@ fn completable_quest(
 ) -> Option<CompletableQuest> {
     let quest = game_data.resolve_quest(quest_key)?;
     let mut pool = stock_pool(game_data, owned_stock);
-    let plan = quest_plan(game_data, &quest.raw, &mut pool, required_override);
+    let plan = quest_plan_committed(game_data, &quest.raw, &mut pool, required_override);
     let first = plan.objectives.first()?;
     if plan.objectives.iter().any(|o| o.status.missing > 0) {
         return None;
@@ -1134,7 +1165,7 @@ pub fn build_work_order_stops(
             )
         })?;
 
-        let plan = quest_plan(game_data, raw, &mut pool, order.quantity);
+        let plan = quest_plan_committed(game_data, raw, &mut pool, order.quantity);
         if plan.objectives.is_empty() {
             return Err(format!(
                 "Work order '{}' has no item objective",
@@ -1259,16 +1290,12 @@ fn build_quest_stops(
     let npc = talk_to_npc(raw).ok_or_else(|| {
         format!("Quest '{quest_key}' has no Scripted 'Talk to <NPC>' turn-in objective")
     })?;
-    let zone = game_data
-        .resolve_npc(&npc)
-        .and_then(|npc| npc.area_name.clone())
-        .filter(|area| !area.is_empty())
-        .ok_or_else(|| {
-            format!("Quest '{quest_key}': turn-in NPC '{npc}' has no resolvable zone")
-        })?;
+    let zone = turn_in_zone(game_data, &npc).ok_or_else(|| {
+        format!("Quest '{quest_key}': turn-in NPC '{npc}' has no resolvable zone")
+    })?;
 
     let mut pool = stock_pool(game_data, owned_stock);
-    let plan = quest_plan(game_data, raw, &mut pool, 0);
+    let plan = quest_plan_committed(game_data, raw, &mut pool, 0);
     let missing: Vec<String> = plan
         .objectives
         .iter()
@@ -2603,6 +2630,62 @@ mod tests {
             .position(|s| s.action == RouteAction::TurnIn)
             .expect("turn-in must be planned");
         assert!(pickup < turn_in, "items must be collected before hand-in");
+    }
+
+    #[test]
+    fn test_objective_internal_name_wins_over_a_display_name_collision() {
+        let mut data = fixture_game_data();
+        data.item_name_index
+            .insert("Hellfreeze".to_string(), 9003); // another item's display name
+        data.item_internal_name_index
+            .insert("Hellfreeze".to_string(), 9001); // this objective's internal name
+        data.quests.insert(
+            "quest_collision".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "Collision".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Collision",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "Hellfreeze", "Number": 10}
+                    ],
+                }),
+            },
+        );
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &["quest_collision".to_string()],
+            &[stock("Hellfreeze", 10, None)],
+        );
+        assert_eq!(statuses[0].objectives[0].item_name, "Shoddy Test Stool");
+        assert_eq!(statuses[0].objectives[0].owned, 0);
+        assert!(!statuses[0].ready);
+    }
+
+    #[test]
+    fn test_unready_quest_does_not_reserve_stock_for_a_later_quest() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_greedy".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "Greedy".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Greedy",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "TestStool", "Number": 100}
+                    ],
+                }),
+            },
+        );
+        let keys = vec!["quest_greedy".to_string(), "quest_wo_fitz".to_string()];
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &keys,
+            &[stock("Shoddy Test Stool", 10, None)],
+        );
+        assert!(!statuses[0].ready);
+        assert_eq!(statuses[0].objectives[0].missing, 90);
+        assert!(statuses[1].ready);
+        assert_eq!(statuses[1].objectives[0].owned, 10);
     }
 }
 
