@@ -1323,7 +1323,10 @@ pub async fn plan_quest_trip(
     let config = travel_config.unwrap_or_default();
     let graph = graph_for_config(&config);
     let config = resolve_travel_config(&graph, config);
-    plan_route(&graph, &start_zone, &stops, &config)
+    // Same phased planner as work orders: collect every vault stack first,
+    // then travel to the turn-in. The generic solver may otherwise reach the
+    // turn-in zone first and hand in a quest whose items are still in vaults.
+    plan_work_order_route(&graph, &start_zone, split_work_order_legs(stops), &config)
 }
 
 #[cfg(test)]
@@ -2571,6 +2574,35 @@ mod tests {
         );
         assert!(statuses[0].objectives.is_empty());
         assert_eq!(statuses[0].unverified, vec!["Talk to Sheyna".to_string()]);
+    }
+
+    #[test]
+    fn test_quest_route_collects_before_turn_in_from_board_zone() {
+        let data = fixture_game_data();
+        let owned = vec![
+            stock("Shoddy Test Stool", 4, Some("NPC_Fitz")),
+            stock("Plain Widget", 2, None),
+        ];
+        let stops = build_quest_stops(&data, "quest_ordinary_sheyna", &owned).unwrap();
+        let graph = make_graph();
+        let route = plan_work_order_route(
+            &graph,
+            "AreaRahu",
+            split_work_order_legs(stops),
+            &TravelConfig::default(),
+        )
+        .unwrap();
+        let pickup = route
+            .steps
+            .iter()
+            .position(|s| s.action == RouteAction::Pickup)
+            .expect("vault pickup must be planned");
+        let turn_in = route
+            .steps
+            .iter()
+            .position(|s| s.action == RouteAction::TurnIn)
+            .expect("turn-in must be planned");
+        assert!(pickup < turn_in, "items must be collected before hand-in");
     }
 }
 
