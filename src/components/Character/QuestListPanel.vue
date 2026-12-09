@@ -63,7 +63,7 @@
             <!-- Turn-in-ready badge -->
             <span
               v-if="props.readyKeys?.has(row.key)"
-              class="text-[0.6rem] px-1 py-0.5 rounded-sm border shrink-0 bg-green-400/20 border-green-400/40 text-green-300">
+              class="text-xs px-1 py-0.5 rounded-sm border shrink-0 bg-green-400/20 border-green-400/40 text-green-300">
               Turn-in
             </span>
 

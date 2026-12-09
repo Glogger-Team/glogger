@@ -94,14 +94,14 @@
     <div class="flex items-center gap-1">
       <div class="flex rounded overflow-hidden border border-border-light">
         <button
-          class="px-2 py-1 text-[0.6rem] cursor-pointer"
-          :class="includeProduction ? 'bg-surface-base text-text-muted' : 'bg-accent-gold/20 text-accent-gold'"
+          :class="includeProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
+          class="px-2 py-1 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
           @click="includeProduction = false">
           Ready
         </button>
         <button
-          class="px-2 py-1 text-[0.6rem] cursor-pointer"
-          :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
+          :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
+          class="px-2 py-1 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
           @click="includeProduction = true">
           May craft
         </button>

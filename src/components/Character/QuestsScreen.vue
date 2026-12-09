@@ -17,7 +17,7 @@
           v-for="tab in tabs"
           :key="tab.key"
           :class="[
-            'text-xs px-3 py-1 rounded border cursor-pointer transition-colors',
+            'text-xs px-3 py-1 rounded border cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60',
             activeTab === tab.key
               ? 'bg-accent-gold/20 border-accent-gold/40 text-accent-gold'
               : 'bg-transparent border-border-light text-text-muted hover:text-text-primary',
@@ -58,12 +58,12 @@
       <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
       <div
         v-if="!snapshotIdentityMismatch && readinessError"
-        class="text-[0.7rem] text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
         Turn-in readiness unavailable: {{ readinessError }}
       </div>
       <div
         v-if="!snapshotIdentityMismatch && readyQuestNames.length"
-        class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base">
         Turn-in-ready:
         <span
           v-for="q in readyQuestNames"
@@ -78,14 +78,14 @@
           <span class="font-medium text-text-primary">Turn-in planner</span>
           <div class="flex rounded overflow-hidden border border-border-light">
             <button
-              class="px-2 py-0.5 cursor-pointer"
-              :class="batchProduction ? 'bg-surface-base text-text-muted' : 'bg-accent-gold/20 text-accent-gold'"
+              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :class="batchProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
               @click="batchProduction = false">
               Ready
             </button>
             <button
-              class="px-2 py-0.5 cursor-pointer"
-              :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-muted'"
+              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
               @click="batchProduction = true">
               May craft
             </button>
@@ -93,21 +93,21 @@
           <input
             v-model="batchFilter"
             placeholder="Filter by name"
-            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-[0.7rem]" />
-          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer" @click="selectAllReady">
+            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllReady">
             Select ready
           </button>
-          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer" @click="clearBatchSelection">
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="clearBatchSelection">
             Clear
           </button>
           <button
-            class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40"
+            class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             :disabled="batchSelection.length === 0 || batchPlanning"
             @click="planBatchTurnIns">
             {{ batchPlanning ? 'Planning...' : `Plan ${batchSelection.length} turn-ins` }}
           </button>
         </div>
-        <div class="text-text-dim">
+        <div class="text-text-secondary">
           {{ batchGroups.ready.length }} ready ·
           {{ batchGroups.canMake.length }} may craft ·
           {{ batchGroups.needs.length }} need items ·
@@ -120,7 +120,7 @@
               { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
               { title: 'May craft', rows: batchGroups.canMake, tone: 'text-accent-gold' },
               { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
-              { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
+              { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-secondary' },
             ]" :key="group.title" class="flex flex-col gap-0.5">
               <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
               <label
@@ -132,12 +132,11 @@
                   v-model="batchSelection"
                   type="checkbox"
                   :value="c.key"
-                  :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
-                  class="accent-accent-gold mt-0.5" />
+                  class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
                 <span class="flex flex-col">
                   <span class="truncate">{{ c.name }}</span>
-                  <span v-if="c.note" class="text-xs text-text-dim">{{ c.note }}</span>
-                  <span v-else-if="c.missing.length" class="text-xs text-text-dim">
+                  <span v-if="c.note" class="text-xs text-text-secondary">{{ c.note }}</span>
+                  <span v-else-if="c.missing.length" class="text-xs text-text-secondary">
                     {{ c.missing.join(', ') }}
                   </span>
                 </span>
@@ -145,7 +144,7 @@
             </div>
           </div>
           <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
-            <div v-if="!batchRoute" class="text-text-dim text-xs">
+            <div v-if="!batchRoute" class="text-text-secondary text-xs">
               Select quests or work orders and plan a trip to see the route here.
             </div>
             <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />

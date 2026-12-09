@@ -73,24 +73,23 @@
 
       <!-- Turn-in readiness: material objectives only -->
       <div v-if="turnInStatus" class="flex flex-col gap-2">
-        <div class="text-[10px] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5">Turn-in readiness</div>
+        <div class="text-xs uppercase tracking-widest text-text-secondary border-b border-surface-card pb-0.5">Turn-in readiness</div>
         <div class="text-xs flex items-center gap-2 flex-wrap">
-          <span :class="turnInStatus.ready ? 'text-green-300' : 'text-text-muted'">
+          <span :class="turnInStatus.ready ? 'text-green-300' : 'text-text-secondary'">
             {{ turnInStatus.ready ? 'Turn-in-ready (items owned)' : 'Not turn-in-ready' }}
           </span>
-          <span v-if="turnInStatus.turnInZone" class="text-text-dim">
+          <span v-if="turnInStatus.turnInZone" class="text-text-secondary">
             Turn-in location: {{ zoneName(turnInStatus.turnInZone) }}
           </span>
           <button
             v-if="turnInStatus.ready && turnInStatus.turnInZone"
             type="button"
-            class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10"
+            class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             @click="emit('plan-turn-in')">
             Plan turn-in trip
           </button>
           <span
-            v-else-if="turnInStatus.ready"
-            class="text-text-dim">
+            class="text-text-secondary">
             No route available for this quest
           </span>
         </div>
@@ -101,7 +100,7 @@
           {{ obj.itemName }}: {{ obj.owned }} / {{ obj.required }}
           <span v-if="obj.missing" class="text-text-error"> (missing {{ obj.missing }})</span>
         </div>
-        <div v-if="turnInStatus.unverified.length" class="text-xs text-text-dim italic">
+        <div v-if="turnInStatus.unverified.length" class="text-xs text-text-secondary italic">
           Not verified: {{ turnInStatus.unverified.join('; ') }}
         </div>
         <div v-if="routeError" class="text-xs text-text-error">{{ routeError }}</div>
