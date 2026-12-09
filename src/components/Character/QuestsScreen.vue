@@ -72,8 +72,8 @@
       </div>
       <!-- Multi-item turn-in planner -->
       <div
-        v-if="!snapshotIdentityMismatch && (activeTab === 'active' || activeTab === 'work_orders' || activeTab === 'work_orders_todo')"
-        class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base shrink-0">
+        v-if="!snapshotIdentityMismatch && activeTab === 'turn_ins'"
+        class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="font-medium text-text-primary">Turn-in planner</span>
           <div class="flex rounded overflow-hidden border border-border-light">
@@ -114,38 +114,44 @@
           {{ batchGroups.blocked.length }} not routable
           <span v-if="batchProduction">(best-effort: checks one recipe's skill level and owned ingredients; multi-step chains are not proven)</span>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
-          <div v-for="group in [
-            { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
-            { title: 'May craft', rows: batchGroups.canMake, tone: 'text-accent-gold' },
-            { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
-            { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
-          ]" :key="group.title" class="flex flex-col gap-0.5">
-            <label
-              v-for="c in group.rows"
-              :key="c.key"
-              class="flex items-start gap-1 cursor-pointer text-text-secondary"
-              :class="{ 'opacity-50 cursor-not-allowed': !c.routable }">
-              <input
-                v-model="batchSelection"
-                type="checkbox"
-                :value="c.key"
-                :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
-                class="accent-accent-gold mt-0.5" />
-              <span class="flex flex-col">
-                <span class="truncate">{{ c.name }}</span>
-                <span v-if="c.note" class="text-xs text-text-dim">{{ c.note }}</span>
-                <span v-else-if="c.missing.length" class="text-xs text-text-dim">
-                  {{ c.missing.join(', ') }}
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
+          <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
+            <div v-for="group in [
+              { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
+              { title: 'May craft', rows: batchGroups.canMake, tone: 'text-accent-gold' },
+              { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
+              { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-dim' },
+            ]" :key="group.title" class="flex flex-col gap-0.5">
+              <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
+              <label
+                v-for="c in group.rows"
+                :key="c.key"
+                class="flex items-start gap-1 cursor-pointer text-text-secondary"
+                :class="{ 'opacity-50 cursor-not-allowed': !c.routable }">
+                <input
+                  v-model="batchSelection"
+                  type="checkbox"
+                  :value="c.key"
+                  :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
+                  class="accent-accent-gold mt-0.5" />
+                <span class="flex flex-col">
+                  <span class="truncate">{{ c.name }}</span>
+                  <span v-if="c.note" class="text-xs text-text-dim">{{ c.note }}</span>
+                  <span v-else-if="c.missing.length" class="text-xs text-text-dim">
+                    {{ c.missing.join(', ') }}
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
+            <div v-if="!batchRoute" class="text-text-dim text-xs">
+              Select quests or work orders and plan a trip to see the route here.
+            </div>
+            <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
           </div>
         </div>
         <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
-        <div v-if="batchRoute" class="max-h-64 overflow-y-auto border border-surface-elevated rounded">
-          <RouteStepsPanel :route="batchRoute" variant="panel" />
-        </div>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -198,7 +204,7 @@
       </div>
 
       <!-- Quest list + detail (all other tabs) -->
-      <div v-else class="flex gap-3 flex-1 min-h-0">
+      <div v-else-if="activeTab !== 'turn_ins'" class="flex gap-3 flex-1 min-h-0">
         <div class="w-80 shrink-0 flex flex-col min-h-0">
           <QuestListPanel
             :quests="currentTabQuests"
@@ -243,7 +249,7 @@ import { resolveZoneKey } from '../../composables/useZoneKeys'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
-type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'uncompleted' | 'repeatables' | 'completed'
+type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'turn_ins' | 'uncompleted' | 'repeatables' | 'completed'
 
 const characterStore = useCharacterStore()
 const gameData = useGameDataStore()
@@ -572,6 +578,7 @@ const repeatableList = computed<QuestInfo[]>(() => {
 
 const tabs = computed(() => [
   { key: 'active' as const, label: 'Active', count: activeQuestList.value.length },
+  { key: 'turn_ins' as const, label: 'Turn-in planner', count: batchGroups.value.ready.length + batchGroups.value.canMake.length },
   { key: 'work_orders' as const, label: 'Work Orders', count: workOrderList.value.length },
   { key: 'work_orders_todo' as const, label: 'Uncompleted WOs', count: workOrderTodos.value.length },
   { key: 'uncompleted' as const, label: 'Uncompleted', count: uncompletedList.value.length },
