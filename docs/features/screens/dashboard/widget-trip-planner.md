@@ -33,7 +33,7 @@ Config is persisted to `localStorage` under key `tripPlannerWidget.config`.
 
 ### Current Zone
 
-Read from `gameStateStore.world.area?.area_name`. The game state area name is a friendly name (e.g., "Serbule") which is mapped to CDN area keys via a lookup table in the widget.
+Read from `gameStateStore.world.area?.area_name`. The value may be a friendly name (e.g., "Serbule") or a CDN area key (including sub-zones); both are resolved by the shared `ZONES`/`resolveZoneKey` helper in `useZoneKeys.ts`.
 
 ### Route Planning
 
@@ -41,7 +41,7 @@ Calls the `plan_trip` Tauri command (defined in `trip_router.rs`). The command b
 
 ### Casino Portal (Moon Phase)
 
-On mount, the widget fetches the current moon phase via `get_current_moon_phase` and maps it to the casino portal destination (Rahu or Statehelm) using the same phase table as the Status widget. This is passed as `casinoPortal` in every `plan_trip` call, so the solver excludes the unavailable Casino edge from the zone graph.
+The shared travel-config loader in `useTravelConfig.ts` fetches the current moon phase via `get_current_moon_phase` and maps it to the casino portal destination (Rahu or Statehelm) using the same phase table as `ContextBar.vue`, while keeping the player's saved TP-machine setting. The resulting `casinoPortal` is passed in every `plan_trip` call, so the solver excludes the unavailable Casino edge from the zone graph.
 
 ### Teleportation Binds
 
@@ -49,7 +49,7 @@ On mount, the widget calls `get_teleportation_binds` to load auto-detected bind 
 
 ## Zone List
 
-The widget maintains a static list of 15 overworld zones matching the zone graph in `zone_graph.rs`:
+The shared `ZONES` list in `useZoneKeys.ts` is the single source for overworld zones used by every route consumer; it mirrors the zone graph in `zone_graph.rs`:
 
 | CDN Key | Display Name |
 |---------|-------------|
