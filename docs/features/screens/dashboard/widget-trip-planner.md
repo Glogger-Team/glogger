@@ -6,7 +6,7 @@ Interactive zone-to-zone route planner. Pick a start and end zone, optionally en
 
 ## Features
 
-- **Zone dropdowns** — select from all 15 overworld zones for start and destination
+- **Zone dropdowns** — select from the shared overworld zone list for start and destination
 - **"Current" button** — sets the start zone to the player's current zone (from live game state)
 - **"Home" button** — sets the start zone to the player's configured home zone (quick shortcut next to "Current")
 - **Teleport toggle** — enable/disable bind recall, mushroom circle, and TP machine shortcuts
@@ -71,4 +71,4 @@ The widget maintains a static list of 15 overworld zones matching the zone graph
 
 The config panel's bind pad dropdown also includes sub-zones that appear as bind locations (Caves Beneath Gazluk, Caves Under Serbule, Rahu Sewers, Statehelm Undercity). The mushroom circle dropdown is limited to zones known to have circles.
 
-**When a new zone is added to the game**, update the `ZONES` array in the widget, the `ALL_LOCATIONS`/`CIRCLE_LOCATIONS` arrays in the config component, and the zone graph in `zone_graph.rs`.
+**When a new zone is added to the game**, update the shared `ZONES` array in `useZoneKeys.ts`, then the config component's `ALL_LOCATIONS`/`CIRCLE_LOCATIONS` arrays if that zone needs manual selections, and the zone graph in `zone_graph.rs`.

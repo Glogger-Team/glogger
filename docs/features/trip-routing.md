@@ -197,7 +197,7 @@ invoke('plan_trip', {
 
 ### `plan_work_order_trip`
 
-Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when every Collect objective is fully owned by the consolidated stock ledger, the leg emits `Pickup` stops for the vaults holding each required stack before its `TurnIn`; a partially covered order picks up the covered objectives, plans production for the rest, and claims only the units it picks up. Stock is consumed across orders, so a stack shared by two ready orders produces one pickup. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop.
+Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when every Collect objective is fully owned by the consolidated stock ledger, the leg emits `Pickup` stops for the vaults holding each required stack before its `TurnIn`; a partially covered order picks up the covered objectives, plans production for the rest, and claims only the units it picks up. Stock is consumed across orders, so a stack consumed by two ready orders produces one pickup per order and per required stack, with quantities set by the shared ledger. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop.
 
 ### `get_quest_turn_in_statuses`
 
@@ -315,7 +315,7 @@ Currently all zone transitions cost 1 hop. Some transitions are much longer in-g
 
 ### ~~Moonphase-Filtered Casino Edge~~ (Implemented)
 
-The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The Trip Planner widget fetches the current moon phase via `get_current_moon_phase` and maps it to the portal destination using the same phase table as `ContextBar.vue`. The graph is built with `ZoneGraph::new_excluding()` to remove the inactive edge before BFS runs.
+The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The shared travel-config loader reads the current moon phase through `get_current_moon_phase` and maps it with the same phase table as `ContextBar.vue`; it also keeps the saved TP-machine setting. `plan_trip`, work-order trips and quest trips all build their graph through `graph_for_config` before BFS runs, so the inactive edge is removed in every planner.
 
 ### Within-Zone Routing
 

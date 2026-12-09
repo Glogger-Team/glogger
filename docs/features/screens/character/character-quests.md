@@ -88,7 +88,7 @@ Per-tab category map (`currentTabQuests` / `currentTabCategories`):
 - Uncompleted maps each quest to `repeatable` when `isRepeatable` is true, else `available`.
 - Switching tabs clears the selected quest when the selection is absent from the new tab.
 
-Readiness covers the Active tab and accepted work orders in the Work Orders backlog. Inventory-scroll-only orders stay out; the Work Orders tab keeps its own full-width panel and status filter.
+Readiness covers the Active tab and accepted work orders in the Work Orders backlog. Inventory-scroll-only orders stay out; the Work Orders tab keeps its own full-width panel and status filter. Unverified objectives are collected objectives with no item identifier, non-item objectives, and collected objectives with no quantity; they never count as covered.
 
 ### `isRepeatable`
 
