@@ -399,19 +399,12 @@ watch(
       turnInStatuses.value = []
       readinessError.value = ''
       return
-    }
     try {
       const result = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
         questKeys: keys,
         ownedStock: gameState.ownedItemStock,
       })
       if (seq === readinessSeq) {
-      const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
-        questKeys: keys,
-        ownedStock: gameState.ownedItemStock,
-        skills: skillLevelsForRouter.value,
-      })
-      if (seq === readinessSeq) batchCraftable.value = craftable
         turnInStatuses.value = result
         readinessError.value = ''
       }
@@ -421,6 +414,17 @@ watch(
         readinessError.value = String(e)
       }
     }
+    try {
+      const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
+        questKeys: keys,
+        ownedStock: gameState.ownedItemStock,
+        skills: skillLevelsForRouter.value,
+      })
+      if (seq === readinessSeq) batchCraftable.value = craftable
+    } catch {
+      if (seq === readinessSeq) batchCraftable.value = {}
+    }
+  }
   },
   { immediate: true },
 )
