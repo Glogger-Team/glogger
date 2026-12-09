@@ -25,6 +25,7 @@
         class="px-2 py-1.5 bg-surface-base border border-border-default rounded text-xs text-text-primary cursor-pointer">
         <option value="name">Name</option>
         <option value="level">Level</option>
+        <option value="ready">Turn-in-ready first</option>
       </select>
 
       <span class="text-xs text-text-dim ml-auto">{{ totalVisible }} quests</span>
@@ -57,6 +58,13 @@
               v-if="row.level"
               class="text-[0.6rem] px-1 py-0.5 rounded-sm bg-[#2a2a1a] text-text-secondary shrink-0">
               Lv {{ row.level }}
+            </span>
+
+            <!-- Turn-in-ready badge -->
+            <span
+              v-if="props.readyKeys?.has(row.key)"
+              class="text-[0.6rem] px-1 py-0.5 rounded-sm border shrink-0 bg-green-400/20 border-green-400/40 text-green-300">
+              Ready
             </span>
 
             <!-- Area -->
@@ -110,6 +118,7 @@ const props = defineProps<{
   favorByNpc: Record<string, GameStateFavor>
   selectedQuestKey: string | null
   questCategories?: Map<string, string>
+  readyKeys?: Set<string>
 }>()
 
 defineEmits<{
@@ -118,7 +127,7 @@ defineEmits<{
 
 const filter = ref('')
 const groupBy = ref<'category' | 'area' | 'board' | 'npc' | 'level' | 'keyword' | 'none'>('area')
-const sortBy = ref<'name' | 'level'>('name')
+const sortBy = ref<'name' | 'level' | 'ready'>('name')
 const collapsedGroups = ref(new Set<string>())
 
 function toggleGroup(label: string) {
@@ -214,10 +223,16 @@ const sortedRows = computed(() => {
     case 'level':
       rows.sort((a, b) => (a.level ?? 999) - (b.level ?? 999) || a.display_name.localeCompare(b.display_name))
       break
+    case 'ready':
+      rows.sort((a, b) =>
+        Number(props.readyKeys?.has(b.key) ?? false) - Number(props.readyKeys?.has(a.key) ?? false)
+        || a.display_name.localeCompare(b.display_name),
+      )
+      break
   }
+
   return rows
 })
-
 // Group
 function levelBucket(level: number | null): string {
   if (level == null) return 'Unknown Level'

@@ -49,15 +49,20 @@
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
 
-      <!-- Whole-objective completability: objective items already owned (inventory + storage) -->
+      <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
       <div
-        v-if="activeTab === 'work_orders_todo' && completableWorkOrders.length"
+        v-if="readinessError"
+        class="text-[0.7rem] text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        Turn-in readiness unavailable: {{ readinessError }}
+      </div>
+      <div
+        v-if="readyQuestNames.length"
         class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
-        Ready to turn in (objective items owned):
+        Turn-in-ready:
         <span
-          v-for="q in completableWorkOrders"
+          v-for="q in readyQuestNames"
           :key="q.key"
-          class="text-text-secondary mr-2">{{ q.name }} ({{ q.required }}x)</span>
+          class="text-text-secondary mr-2">{{ q.name }}</span>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -102,7 +107,11 @@
         <QuestDetailPanel
           :quest="selectedQuest"
           :skills-by-name="gameState.skillsByName"
-          :favor-by-npc="gameState.favorByNpc" />
+          :favor-by-npc="gameState.favorByNpc"
+          :turn-in-status="selectedTurnInStatus"
+          :route="turnInRoute"
+          :route-error="routeError"
+          @plan-turn-in="planTurnInTrip" />
       </div>
 
       <!-- Quest list + detail (all other tabs) -->
@@ -114,13 +123,18 @@
             :favor-by-npc="gameState.favorByNpc"
             :selected-quest-key="selectedQuestKey"
             :quest-categories="currentTabCategories"
+            :ready-keys="readyKeys"
             @select="selectQuest" />
         </div>
 
         <QuestDetailPanel
           :quest="selectedQuest"
           :skills-by-name="gameState.skillsByName"
-          :favor-by-npc="gameState.favorByNpc" />
+          :favor-by-npc="gameState.favorByNpc"
+          :turn-in-status="selectedTurnInStatus"
+          :route="turnInRoute"
+          :route-error="routeError"
+          @plan-turn-in="planTurnInTrip" />
       </div>
     </div>
   </div>
@@ -135,12 +149,14 @@ import { useGameStateStore } from '../../stores/gameStateStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { QuestInfo } from '../../types/gameData'
 import type { WorkOrderTodo } from '../../types/crafting'
-import type { CompletableQuest } from '../../types/tripRouter.specta'
+import type { QuestTurnInStatus, PlannedRoute } from '../../types/tripRouter.specta'
 import EmptyState from '../Shared/EmptyState.vue'
 import QuestListPanel from './QuestListPanel.vue'
 import QuestDetailPanel from './QuestDetailPanel.vue'
 import WorkOrdersTodoPanel from './WorkOrdersTodoPanel.vue'
 import WorkOrdersPanel from './WorkOrdersPanel.vue'
+import { loadTravelConfig } from '../../composables/useTravelConfig'
+import { resolveZoneKey } from '../../composables/useZoneKeys'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'uncompleted' | 'repeatables' | 'completed'
@@ -247,42 +263,64 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
   return out
 })
 
-// Correlate uncompleted work orders against owned inventory/storage stacks.
-// Rust owns the objective-item → display-name mapping and the "whole objective
-// only" rule; this screen only renders the result and ignores partial progress.
-const completableQuests = ref<CompletableQuest[]>([])
-const workOrderKeySignature = computed(() =>
-  workOrderTodos.value.map(o => o.quest_key).join('\u0000'),
+// Readiness is material-only. Ordinary active quests and uncompleted work
+// orders both go through one command; work orders keep their own trip planner.
+const turnInStatuses = ref<QuestTurnInStatus[]>([])
+const readinessError = ref('')
+const turnInRoute = ref<PlannedRoute | null>(null)
+const routeError = ref('')
+
+const turnInKeySignature = computed(() =>
+  [...activeKeys.value, ...workOrderTodos.value.map(o => o.quest_key)].join('\u0000'),
 )
-const completableWorkOrders = computed(() => {
-  const names = new Map(workOrderTodos.value.map(o => [o.quest_key, o.name]))
-  return completableQuests.value.map(q => ({
-    key: q.questKey,
-    name: names.get(q.questKey) ?? q.questKey,
-    required: q.required,
-  }))
-})
-let completableSeq = 0
+let readinessSeq = 0
 watch(
-  [() => gameData.status, workOrderKeySignature, () => gameState.ownedItemStock],
+  [
+    () => gameData.status,
+    turnInKeySignature,
+    () => gameState.ownedItemStock,
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
   async () => {
-    const seq = ++completableSeq
-    if (gameData.status !== 'ready' || workOrderTodos.value.length === 0) {
-      completableQuests.value = []
+    const seq = ++readinessSeq
+    turnInRoute.value = null
+    routeError.value = ''
+    const keys = [...activeKeys.value, ...workOrderTodos.value.map(o => o.quest_key)]
+    if (gameData.status !== 'ready' || keys.length === 0) {
+      turnInStatuses.value = []
+      readinessError.value = ''
       return
     }
     try {
-      const result = await invoke<CompletableQuest[]>('get_completable_quests', {
-        questKeys: workOrderTodos.value.map(o => o.quest_key),
+      turnInStatuses.value = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
+        questKeys: keys,
         ownedStock: gameState.ownedItemStock,
       })
-      if (seq === completableSeq) completableQuests.value = result
-    } catch {
-      if (seq === completableSeq) completableQuests.value = []
+      readinessError.value = ''
+    } catch (e) {
+      if (seq === readinessSeq) {
+        turnInStatuses.value = []
+        readinessError.value = String(e)
+      }
     }
   },
   { immediate: true },
 )
+
+const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
+const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))
+const selectedTurnInStatus = computed(() =>
+  selectedQuestKey.value ? statusByKey.value.get(selectedQuestKey.value) ?? null : null,
+)
+const readyQuestNames = computed(() => {
+  const names = new Map<string, string>()
+  for (const q of activeQuestList.value) names.set(q.internal_name, getQuestDisplayName(q))
+  for (const o of workOrderTodos.value) names.set(o.quest_key, o.name)
+  return turnInStatuses.value
+    .filter(s => s.ready)
+    .map(s => ({ key: s.questKey, name: names.get(s.questKey) ?? s.questKey }))
+})
 
 // ── Per-tab quest lists ────────────────────────────────────────────────────────
 const activeQuestList = computed(() => activeKeys.value.map(toQuestInfo))
@@ -376,6 +414,25 @@ function selectTab(key: TabKey) {
     !currentTabQuests.value.some(q => q.internal_name === selectedQuestKey.value)
   ) {
     selectedQuestKey.value = null
+  }
+}
+
+async function planTurnInTrip() {
+  const key = selectedQuestKey.value
+  if (!key || !selectedTurnInStatus.value?.ready) return
+  routeError.value = ''
+  try {
+    const areaName = gameState.world.area?.area_name
+    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
+    turnInRoute.value = await invoke<PlannedRoute>('plan_quest_trip', {
+      questKey: key,
+      startZone,
+      ownedStock: gameState.ownedItemStock,
+      travelConfig: await loadTravelConfig(),
+    })
+  } catch (e) {
+    turnInRoute.value = null
+    routeError.value = String(e)
   }
 }
 
