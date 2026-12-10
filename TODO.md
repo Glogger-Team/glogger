@@ -27,6 +27,19 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 - [ ] Current gear display — **report-gated, not log-gated.** The `ProcessUpdateItemCode` appearance-key path is dead, but the replacement is an export field, not a parser: per-slot equipped item identity in the Character export. Report already carries full inventory; only worn-vs-carried is missing. Appearance-only view built and reverted.
   - **Unblocks when:** a per-slot equipped-item field lands in the Character export. **Effort: unknown (game-side) + Small (import + view) | Impact: Medium**
   - **Worn-heuristic precedent (verified 2026-12-08):** `get_equipped_gear_candidates` (`src-tauri/src/db/build_planner_commands.rs:612-767`) infers worn from `durability.is_some()`; the storage report carries no equipped flag. The view still waits on an export field.
+  - **Mitigation shipped:** the picker remembers the user's confirmed slot→item choices per character
+    and pre-fills newly created presets only; cleared/edited presets are never restored automatically.
+    Worn identity itself still waits on an export field.
+- [ ] Build planner: import currently set skills from skill bars / sidebar — **report-gated.** The
+  Character export carries skill levels and known abilities, but no active-skill pair and no bar or
+  sidebar slot assignments. The old `ProcessSetActiveSkills` / `ProcessLoadAbilities` `LocalPlayer:`
+  lines are dark since the 10/21 client, and `AbilityBarContents[]` was opaque even when live. Do not
+  fabricate bars from known abilities or `CurrentStats.BOOST_SKILL_*`.
+  - **Unblocks when:** the Character export carries active-skill IDs and bar/sidebar slot assignments.
+    **Effort: unknown (game-side) + Medium | Impact: Medium**
+  - **Verified 2026-12-09:** live `Player.log` (37k lines) and `Player-prev.log` (515k lines) have zero
+    `ProcessSetEquippedItems` / `ProcessSetActiveSkills` / `ProcessLoadAbilities` lines; current reports
+    have no equip, active-skill, or bar fields.
 - [ ] Gardening helper Phase 1 (plot tracker) — see `docs/plans/gardening-helper.md:55-60`. `EntityDescriptionUpdated` log path is dead, but the feature is plot *state*, which an export field can carry. Plan written, garden almanac (Phase 0) complete. Missing: a `garden_plots` source, `get_garden_plots` command, widget tab.
   - **Unblocks when:** the Character export (or another report) gains garden-plot state (area, crop, growth stage per plot). Phase 0 almanac stays. **Effort: Medium | Impact: High**
   - **Phase 0 shipped (#394, #402, #407):** garden almanac registered on dashboard (`garden-almanac` after `harvest-almanac`); `garden_almanac_history` dropped (v102), expire-at-read + single book-stale banner/per-row overdue notes live. Phase 1 still open.
