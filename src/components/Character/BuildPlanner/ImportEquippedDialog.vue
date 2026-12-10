@@ -104,13 +104,10 @@ const dialogRef = ref<HTMLElement | null>(null)
       const matches = rememberedId === undefined
         ? []
         : s.candidates.filter(c => c.item_id === rememberedId)
-      if (matches.length === 1 && matches[0].augment_uncertain) {
-        next[s.equip_slot] = -1
-      } else {
-        next[s.equip_slot] = matches.length === 1
-          ? s.candidates.indexOf(matches[0])
-          : (s.candidates.length > 0 ? 0 : -1)
-      }
+      const index = matches.length === 1
+        ? s.candidates.indexOf(matches[0])
+        : (s.candidates.length > 0 ? 0 : -1)
+      next[s.equip_slot] = index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index
     }
     selection.value = next
   } else {

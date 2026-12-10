@@ -788,12 +788,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    // Every write targets the captured presetId in its own committed transaction;
-    // a switch mid-apply aborts remaining writes and skips the UI reload so a
-    // different preset's state cannot be shown as the imported loadout.
+    // Writes target the captured preset in their own committed transactions; a
+    // switch mid-apply must not abort between them and half-apply that preset.
+    // Remembering is character-scoped, and the UI reload is gated on the preset.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
-      if (!isCurrent(generationAtStart, presetId)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -808,10 +807,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    if (!isCurrent(generationAtStart, presetId)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
     // Remembering is best-effort: the preset itself was already written.
-    if (isCurrent(generationAtStart, presetId)) {
+    if (generation === generationAtStart) {
       try {
         await rememberEquippedGear(selections)
       } catch (e) {
@@ -822,7 +820,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (isCurrent(generationAtStart, presetId)) {
       await loadSlotItems()
       const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
-      presetMods.value = mods
+      if (isCurrent(generationAtStart, presetId)) presetMods.value = mods
     }
 
     return selections.length

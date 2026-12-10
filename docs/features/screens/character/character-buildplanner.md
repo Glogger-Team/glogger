@@ -168,7 +168,7 @@ buildPlannerStore (Pinia)
   | reactive state
 BuildPlanner components (Vue)
   | user edits
-Tauri commands -> SQLite (6 tables with cascade deletes)
+Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cleaned explicitly)
 ```
 
 ---
