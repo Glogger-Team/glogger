@@ -1502,6 +1502,17 @@ fn remember_gear_in_conn(
     Ok(())
 }
 
+fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, String> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM user_characters WHERE character_name || '@' || server_name = ?1",
+            rusqlite::params![character_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to check character identity: {e}"))?;
+    Ok(exists > 0)
+}
+
 /// Read the confirmed loadout so the picker pre-selects it instead of asking again.
 #[tauri::command]
 pub fn get_remembered_build_gear(
@@ -1524,6 +1535,9 @@ pub fn remember_build_gear(
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    if !character_exists(&*conn, &character_id)? {
+        return Err(format!("cannot remember gear for unknown character {character_id}"));
+    }
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
@@ -1540,6 +1554,18 @@ mod remembered_gear_tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::migrations::run_migrations(&conn, None).unwrap();
         conn
+    }
+
+    #[test]
+    fn remembering_requires_an_existing_character() {
+        let conn = setup();
+        assert!(!character_exists(&conn, "Alice@Dreva").unwrap());
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
     }
 
     #[test]

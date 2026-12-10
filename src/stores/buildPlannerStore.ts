@@ -767,6 +767,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation
     if (!isCurrent(generationAtStart, presetId)) return 0
     const targetSlots = new Set(selections.map(s => s.equip_slot))
+    // Snapshot before the awaits: a preset switch mid-apply must not read the
+    // new preset's masterwork flags for writes targeting the captured preset.
+    const priorItems = new Map(slotItems.value.map(s => [s.equip_slot, s]))
 
     // Rebuild the full mod list: keep mods on untouched slots, replace the
     // chosen slots' mods with the selected item's powers.
@@ -805,7 +808,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           slot_level: item.slot_level,
           slot_rarity: item.slot_rarity,
           is_crafted: item.is_crafted,
-          is_masterwork: getSlotItem(equip_slot)?.is_masterwork ?? false,
+          is_masterwork: priorItems.get(equip_slot)?.item_id === item.item_id && item.slot_rarity === 'Legendary'
+            ? (priorItems.get(equip_slot)?.is_masterwork ?? false)
+            : false,
         },
       })
     }
