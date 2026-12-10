@@ -2992,7 +2992,7 @@ mod tests {
             .iter()
             .find(|s| s.purpose == StopPurpose::TurnIn)
             .unwrap();
-        assert!(turn_in.details.contains("Shoddy Test Stool"));
+        assert!(turn_in.details.contains("10x Shoddy Test Stool"));
     }
 
     #[test]
@@ -3235,7 +3235,7 @@ mod tests {
     }
 
     #[test]
-    fn test_batch_turn_in_plans_both_orders_from_one_stock_pool() {
+    fn test_batch_turn_in_plans_both_orders_with_sufficient_stock() {
         let data = fixture_game_data();
         let stops = build_turn_in_batch_stops(
             &data,

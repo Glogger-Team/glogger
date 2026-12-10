@@ -58,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
@@ -94,6 +94,9 @@ const turnInScope = ref<TurnInScope>('both')
 const planning = ref(false)
 const error = ref('')
 const route = ref<PlannedRoute | null>(null)
+watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch], () => {
+  route.value = null
+})
 
 const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
 const skillLevelsForRouter = computed(() => {

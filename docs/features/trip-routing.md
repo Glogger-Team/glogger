@@ -201,7 +201,7 @@ Plan a work-order route from CDN quest data and owned inventory/storage. Each or
 
 ### `get_quest_turn_in_statuses`
 
-Reports turn-in readiness for resolvable ordinary quests and accepted work orders from one consolidated inventory/storage stock ledger; unknown quest keys are skipped. Each status carries the quest key, ready flag, per-objective item name/required/owned/missing counts, an unverified list for non-Collect objectives, objectives without an item identifier, and Collect objectives with no quantity, plus an optional turn-in zone. Objective names resolve internal-name first and held item names through the shared item resolver; canonical identity is compared first with a case-insensitive raw-name fallback. Only fully covered quests commit their claims, so stock is consumed across quest keys in input order and a stack shared by two ready quests is claimed once. Unrecognised area names fall back to `AreaSerbule` in the consumers. `ready` is a material-only claim; it never asserts that non-item objectives are satisfied. This replaces the earlier stock-only readiness command, which is no longer registered.
+Reports turn-in readiness for resolvable ordinary quests and accepted work orders from one consolidated inventory/storage stock ledger; unknown quest keys are skipped. Each status carries the quest key, ready flag, per-objective item name/required/owned/missing counts, an unverified list for non-Collect objectives, objectives without an item identifier, and Collect objectives with no quantity, plus an optional turn-in zone. Objective names resolve internal-name first and held item names through the shared item resolver; canonical identity is compared first with a case-insensitive raw-name fallback. Only fully covered quests with a resolvable turn-in zone commit their claims, so stock is consumed across quest keys in input order and a stack shared by two ready quests is claimed once; a ready quest without a zone does not reserve stock. Unrecognised area names fall back to `AreaSerbule` in the consumers. `ready` is a material-only claim; it never asserts that non-item objectives are satisfied. This replaces the earlier stock-only readiness command, which is no longer registered.
 
 ### `plan_quest_trip`
 
@@ -209,7 +209,7 @@ Plans a route for a turn-in-ready ordinary quest from its quest key, start zone,
 
 ### `plan_turn_in_batch`
 
-Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` adds `Craft` or `Gather` stops for missing objectives, so the route covers collecting ingredients, picking up owned stacks and all turn-ins; this is the May craft mode. The Quests tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` adds a `Craft` or `Gather` stop for each missing objective; craftability is a best-effort hint with no ingredient-pickup stops, so this is the May craft mode. The Turn-in planner tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
 
 ### `get_quest_craftable_statuses`
 
