@@ -95,10 +95,10 @@ export async function loadTurnInCandidates({
   return { statuses, craftableByKey, candidates, craftableError }
 }
 
-/** Both modes require a routable candidate; Ready includes craftable-ready items. */
+/** Ready mode selects material-ready+routable candidates; May craft selects any routable candidate (backend may emit craft/gather/pickup stops). */
 export function keysForMode(candidates: TurnInCandidate[], mode: TurnInMode): string[] {
   return candidates
-    .filter(c => c.routable && (mode === 'craftable' ? c.canMake : c.ready))
+    .filter(c => mode === 'craftable' ? c.routable : c.ready)
     .map(c => c.key)
 }
 
