@@ -1,0 +1,150 @@
+<template>
+  <div class="flex flex-col gap-2">
+    <div class="flex items-center gap-1">
+      <span class="text-xs text-text-secondary shrink-0">From</span>
+      <select
+        v-model="startZone"
+        aria-label="Turn-in start zone"
+        class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+        <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
+      </select>
+      <button
+        class="px-2 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+        title="Use current zone"
+        @click="useCurrentZone">
+        Current
+      </button>
+    </div>
+
+    <div class="flex items-center gap-1">
+      <span class="text-xs text-text-secondary shrink-0">Turn in</span>
+      <select
+        v-model="includeProduction"
+        aria-label="Turn-in mode"
+        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
+        <option :value="false">Ready</option>
+        <option :value="true">May craft</option>
+      </select>
+      <button
+        v-for="s in scopes"
+        :key="s.key"
+        class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        :class="turnInScope === s.key
+          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+          : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
+        :aria-pressed="turnInScope === s.key"
+        :title="s.title"
+        @click="turnInScope = s.key">
+        {{ s.label }}
+      </button>
+    </div>
+
+    <button
+      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+      :disabled="!startZone || planning"
+      @click="planTurnIns">
+      {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
+    </button>
+    <div v-if="error" class="text-accent-red text-xs">{{ error }}</div>
+
+    <RouteStepsPanel
+      v-if="route"
+      :route="route"
+      class="flex flex-col gap-0.5 overflow-y-auto max-h-64 pr-1" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { useGameStateStore } from '../../../stores/gameStateStore'
+import { useCharacterStore } from '../../../stores/characterStore'
+import { useCraftingStore } from '../../../stores/craftingStore'
+import { ZONES, resolveZoneKey } from '../../../composables/useZoneKeys'
+import { loadTravelConfig } from '../../../composables/useTravelConfig'
+import { loadTurnInCandidates, keysForMode, planTurnInBatch } from '../../../composables/useTurnInBatch'
+import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
+import type { PlannedRoute } from '../../../types/tripRouter.specta'
+
+const gameState = useGameStateStore()
+const characterStore = useCharacterStore()
+const craftingStore = useCraftingStore()
+
+type TurnInScope = 'quests' | 'orders' | 'both'
+
+const scopes: { key: TurnInScope; label: string; title: string }[] = [
+  { key: 'quests', label: 'Quests', title: 'Plan ordinary quest turn-ins only' },
+  { key: 'orders', label: 'Orders', title: 'Plan work-order turn-ins only' },
+  { key: 'both', label: 'Both', title: 'Plan ordinary quests and work orders together' },
+]
+
+const startZone = ref(ZONES[1].key)
+const includeProduction = ref(false)
+const turnInScope = ref<TurnInScope>('both')
+const planning = ref(false)
+const error = ref('')
+const route = ref<PlannedRoute | null>(null)
+
+const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
+const skillLevelsForRouter = computed(() => {
+  const levels: Record<string, number> = {}
+  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
+  return levels
+})
+
+function useCurrentZone() {
+  const areaName = gameState.world.area?.area_name
+  if (!areaName) return
+  const key = resolveZoneKey(areaName)
+  if (key) startZone.value = key
+}
+
+onMounted(useCurrentZone)
+
+async function planTurnIns() {
+  if (!startZone.value) return
+  planning.value = true
+  error.value = ''
+  route.value = null
+  try {
+    const scope = turnInScope.value
+    const allQuests = characterStore.activeQuests
+      .filter(q => q.category === 'active')
+      .map(q => q.quest_key)
+    const allOrders = (await craftingStore.getWorkOrders())
+      .filter(o => o.is_active)
+      .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
+    const quests = scope === 'orders' ? [] : allQuests
+    const orders = scope === 'quests' ? [] : allOrders
+    const scopeName = scope === 'quests' ? 'quests'
+      : scope === 'orders' ? 'work orders' : 'quests or work orders'
+    const selection = await loadTurnInCandidates({
+      questKeys: quests,
+      workOrders: orders,
+      ownedStock: gameState.ownedItemStock,
+      skills: skillLevelsForRouter.value,
+    })
+    const wanted = keysForMode(
+      selection.candidates,
+      includeProduction.value ? 'craftable' : 'ready',
+    )
+    if (wanted.length === 0) {
+      error.value = includeProduction.value
+        ? `No active ${scopeName} can be made with your skills and materials.`
+        : `No ${scopeName} are turn-in-ready.`
+      return
+    }
+    route.value = await planTurnInBatch({
+      wantedKeys: wanted,
+      workOrders: orders,
+      ownedStock: gameState.ownedItemStock,
+      startZone: startZone.value,
+      travelConfig: await loadTravelConfig(),
+      includeProduction: includeProduction.value,
+    })
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    planning.value = false
+  }
+}
+</script>

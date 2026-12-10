@@ -22,6 +22,7 @@ import WordsOfPowerWidget from "./widgets/WordsOfPowerWidget.vue";
 import TimerWidget from "./widgets/TimerWidget.vue";
 import TripPlannerWidget from "./widgets/TripPlannerWidget.vue";
 import TripPlannerWidgetConfig from "./widgets/TripPlannerWidgetConfig.vue";
+import TurnInPlannerWidget from "./widgets/TurnInPlannerWidget.vue";
 import HarvestAlmanacWidget from "./widgets/HarvestAlmanacWidget.vue";
 import GardenAlmanacWidget from "./widgets/GardenAlmanacWidget.vue";
 import HoplologyWidget from "./widgets/HoplologyWidget.vue";
@@ -191,6 +192,12 @@ export const DASHBOARD_WIDGETS: DashboardWidget[] = [
     name: "Trip Planner",
     component: TripPlannerWidget,
     configComponent: TripPlannerWidgetConfig,
+    defaultSize: "medium",
+  },
+  {
+    id: "turn-in-planner",
+    name: "Turn-in Planner",
+    component: TurnInPlannerWidget,
     defaultSize: "medium",
   },
   {

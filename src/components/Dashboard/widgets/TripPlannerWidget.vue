@@ -70,36 +70,6 @@
         </span>
       </div>
     </details>
-    <!-- Turn-in scope and mode selectors -->
-    <div class="flex items-center gap-1">
-      <span class="text-xs text-text-secondary shrink-0">Turn in</span>
-      <select
-        v-model="includeProduction"
-        aria-label="Turn-in mode"
-        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
-        <option :value="false">Ready</option>
-        <option :value="true">May craft</option>
-      </select>
-      <button
-        v-for="s in scopes"
-        :key="s.key"
-        class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-        :class="turnInScope === s.key
-          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
-          : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
-        :aria-pressed="turnInScope === s.key"
-        :title="s.title"
-        @click="turnInScope = s.key">
-        {{ s.label }}
-      </button>
-    </div>
-    <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
-      :disabled="!startZone || batchPlanning"
-      @click="planTurnIns">
-      {{ batchPlanning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
-    </button>
-    <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
 
     <!-- Route display -->
     <RouteStepsPanel
@@ -116,18 +86,12 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useSettingsStore } from '../../../stores/settingsStore'
-import { useCharacterStore } from '../../../stores/characterStore'
-import { useCraftingStore } from '../../../stores/craftingStore'
 import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
 import { loadTravelConfig } from '../../../composables/useTravelConfig'
-import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch } from '../../../composables/useTurnInBatch'
 import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
 
 const gameState = useGameStateStore()
 const settingsStore = useSettingsStore()
-const craftingStore = useCraftingStore()
-
-const characterStore = useCharacterStore()
 // ── State ───────────────────────────────────────────────────────────────────
 
 const startZone = ref(ZONES[1].key) // default: Serbule
@@ -137,15 +101,6 @@ const useTpMachine = ref(false)
 const planning = ref(false)
 const error = ref('')
 
-const batchPlanning = ref(false)
-const skillLevelsForRouter = computed(() => {
-  const levels: Record<string, number> = {}
-  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
-  return levels
-})
-const batchError = ref('')
-const includeProduction = ref(false)
-const turnInScope = ref<TurnInScope>('both')
 interface PlannedRoute {
   steps: { zone: string; action: string; details: string }[]
   total_hops: number
@@ -304,61 +259,4 @@ watch([startZone, endZone], () => {
 
 })
 
-type TurnInScope = 'quests' | 'orders' | 'both'
-
-const scopes: { key: TurnInScope; label: string; title: string }[] = [
-  { key: 'quests', label: 'Quests', title: 'Plan ordinary quest turn-ins only' },
-  { key: 'orders', label: 'Orders', title: 'Plan work-order turn-ins only' },
-  { key: 'both', label: 'Both', title: 'Plan ordinary quests and work orders together' },
-]
-const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
-
-async function planTurnIns() {
-  if (!startZone.value) return
-  const scope = turnInScope.value
-  batchPlanning.value = true
-  batchError.value = ''
-  error.value = ''
-  route.value = null
-  try {
-    const allQuests = characterStore.activeQuests
-      .filter(q => q.category === 'active')
-      .map(q => q.quest_key)
-    const allOrders = (await craftingStore.getWorkOrders())
-      .filter(o => o.is_active)
-      .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
-    const quests = scope === 'orders' ? [] : allQuests
-    const orders = scope === 'quests' ? [] : allOrders
-    const scopeName = scope === 'quests' ? 'quests'
-      : scope === 'orders' ? 'work orders' : 'quests or work orders'
-    const selection = await loadTurnInCandidates({
-      questKeys: quests,
-      workOrders: orders,
-      ownedStock: gameState.ownedItemStock,
-      skills: skillLevelsForRouter.value,
-    })
-    const wanted = keysForMode(
-      selection.candidates,
-      includeProduction.value ? 'craftable' : 'ready',
-    )
-    if (wanted.length === 0) {
-      batchError.value = includeProduction.value
-        ? `No active ${scopeName} can be made with your skills and materials.`
-        : `No ${scopeName} are turn-in-ready.`
-      return
-    }
-    route.value = await invokeTurnInBatch({
-      wantedKeys: wanted,
-      workOrders: orders,
-      ownedStock: gameState.ownedItemStock,
-      startZone: startZone.value,
-      travelConfig: await buildTravelConfig(),
-      includeProduction: includeProduction.value,
-    })
-  } catch (e) {
-    batchError.value = String(e)
-  } finally {
-    batchPlanning.value = false
-  }
-}
 </script>
