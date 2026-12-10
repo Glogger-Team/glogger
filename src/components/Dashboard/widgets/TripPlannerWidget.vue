@@ -32,6 +32,7 @@
         <label class="text-[0.6rem] text-text-dim uppercase tracking-wide">To</label>
         <div class="flex items-center gap-1">
           <select
+            v-model="endZone"
             class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
             <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
           </select>
