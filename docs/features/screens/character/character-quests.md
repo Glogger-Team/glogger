@@ -13,8 +13,9 @@ Character state comes from the selected snapshot; quest details come from the CD
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
 │  CharacterName · ServerName                                      │
-│  [Active (12)] [Work Orders (8)] [Turn-in planner (21)]         │
-│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Completed (45)] │
+│  [Active (12)] [Turn-in planner (21)] [Work Orders (8)]          │
+│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Repeatables]     │
+│  [Completed (45)]                                                │
 ├──────────────────────────────────┬──────────────────────────────┤
 │  QUEST LIST (w-80)               │  QUEST DETAIL PANEL          │
 │  Filter: [________]              │                              │
@@ -77,10 +78,11 @@ A repeatable work order can appear in both the active and completed export array
 | Tab | Key | Contents |
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
-| Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), status filter (Open default, plus Completed and All), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Turn-in planner | `turn_ins` | Dedicated batch panel with Ready, May craft, Need items and Not routable groups; shared `useTurnInBatch` selection and `plan_turn_in_batch` route |
+| Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), status filter (Open default, plus Completed and All), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
+| Repeatables | `repeatables` | CDN repeatable quests with their own list + detail layout |
 | Completed | `completed` | Snapshot rows with category `completed`, resolved to CDN details |
 
 Per-tab category map (`currentTabQuests` / `currentTabCategories`):

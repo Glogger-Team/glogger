@@ -66,7 +66,7 @@ The Red Wing Casino has two portal exits. Which one is active depends on the moo
 | New Moon, Quarter Moon, Full Moon, Last Quarter | Rahu |
 | Waxing Crescent, Waning Crescent, Waxing Gibbous, Waning Gibbous | Statehelm |
 
-Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. `plan_trip` filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The Trip Planner widget maps `get_current_moon_phase` to the portal destination using the same phase table as `ContextBar.vue`, and the graph is built with `ZoneGraph::new_excluding()` to remove the inactive edge before BFS runs.
+Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. Every route command filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The shared travel-config loader maps `get_current_moon_phase` with the same phase table as `ContextBar.vue`, and every command builds its graph through `graph_for_config` (which calls `ZoneGraph::new_excluding`) before BFS runs.
 
 ### Friendly Name Resolution
 
@@ -323,7 +323,7 @@ Currently all zone transitions cost 1 hop. Some transitions are much longer in-g
 
 ### ~~Moonphase-Filtered Casino Edge~~ (Implemented)
 
-The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The shared travel-config loader reads the current moon phase through `get_current_moon_phase` and maps it with the same phase table as `ContextBar.vue`; it also keeps the saved TP-machine setting. `plan_trip`, work-order trips and quest trips all build their graph through `graph_for_config` before BFS runs, so the inactive edge is removed in every planner.
+The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The shared travel-config loader reads the current moon phase through `get_current_moon_phase` and maps it with the same phase table as `ContextBar.vue`; it also keeps the saved TP-machine setting. `plan_trip`, work-order trips, quest trips and batch turn-in trips all build their graph through `graph_for_config` before BFS runs, so the inactive edge is removed in every planner.
 
 ### Within-Zone Routing
 

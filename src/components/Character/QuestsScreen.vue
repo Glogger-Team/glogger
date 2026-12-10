@@ -426,6 +426,8 @@ watch(
     planSeq++
     questPlanSeq++
     turnInRoute.value = null
+    routeError.value = ''
+    questRoutePlanning.value = false
     batchRoute.value = null
     batchError.value = ''
     batchCandidates.value = []
@@ -626,8 +628,10 @@ const selectedQuest = computed<QuestInfo | null>(() => {
 })
 
 function clearQuestRoute() {
+  questPlanSeq++
   turnInRoute.value = null
   routeError.value = ''
+  questRoutePlanning.value = false
 }
 
 function selectQuest(key: string) {

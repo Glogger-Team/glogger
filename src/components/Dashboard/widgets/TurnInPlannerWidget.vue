@@ -148,13 +148,15 @@ async function planTurnIns() {
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
     })
-    if (mode) craftableError.value = selection.craftableError ?? ''
+    if (seq === planSeq && mode) craftableError.value = selection.craftableError ?? ''
     const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
     if (wanted.length === 0) {
       if (seq === planSeq) {
-        error.value = mode
-          ? `No active ${scopeName} can be made with your skills and materials.`
-          : `No ${scopeName} are turn-in-ready.`
+        error.value = craftableError.value
+          ? 'May craft hint unavailable; use Ready mode or retry.'
+          : mode
+            ? `No active ${scopeName} can be made with your skills and materials.`
+            : `No ${scopeName} are turn-in-ready.`
       }
       return
     }
