@@ -1,6 +1,7 @@
-use super::DbPool;
+use super::{DbPool, DbRead};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
+use rusqlite::Connection;
 /// Build planner persistence commands
 use tauri::State;
 
@@ -145,6 +146,22 @@ pub struct BuildPresetCpRecipe {
     pub effect_type: String,
     pub effect_key: String,
     pub sort_order: i32,
+}
+
+/// A single slot→item choice the user confirmed in the loadout picker.
+#[derive(Deserialize, specta::Type)]
+pub struct RememberedGearInput {
+    pub equip_slot: String,
+    #[specta(type = u32)]
+    pub item_id: i64,
+}
+
+/// The same choice returned to the frontend so the picker can pre-select it.
+#[derive(Serialize, specta::Type)]
+pub struct RememberedGearSlot {
+    pub equip_slot: String,
+    #[specta(type = u32)]
+    pub item_id: i64,
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────
@@ -1400,6 +1417,138 @@ pub fn import_build_preset(
     Ok(new_id)
 }
 
+// ── Remembered gear ─────────────────────────────────────────────────────────
+
+fn remembered_gear_from_conn(
+    conn: &impl DbRead,
+    character_id: &str,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT equip_slot, item_id FROM build_remembered_gear
+             WHERE character_id = ?1 ORDER BY equip_slot",
+        )
+        .map_err(|e| format!("Failed to prepare remembered gear query: {e}"))?;
+    let rows = stmt
+        .query_map([character_id], |row| {
+            Ok(RememberedGearSlot {
+                equip_slot: row.get(0)?,
+                item_id: row.get(1)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| format!("Row parse error: {e}"))?);
+    }
+    Ok(out)
+}
+
+fn remember_gear_in_conn(
+    conn: &Connection,
+    character_id: &str,
+    selections: &[RememberedGearInput],
+) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare(
+            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(character_id, equip_slot)
+             DO UPDATE SET item_id = excluded.item_id, updated_at = datetime('now')",
+        )
+        .map_err(|e| format!("Failed to prepare remembered gear upsert: {e}"))?;
+    for selection in selections {
+        stmt.execute(rusqlite::params![
+            character_id,
+            selection.equip_slot,
+            selection.item_id
+        ])
+        .map_err(|e| format!("Failed to remember gear: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Read the confirmed loadout so the picker pre-selects it instead of asking again.
+#[tauri::command]
+pub fn get_remembered_build_gear(
+    db: State<'_, DbPool>,
+    character_id: String,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let conn = db
+        .get()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    remembered_gear_from_conn(&conn, &character_id)
+}
+
+/// Persist a confirmed loadout. Called after the user accepts the picker.
+#[tauri::command]
+pub fn remember_build_gear(
+    db: State<'_, DbPool>,
+    character_id: String,
+    selections: Vec<RememberedGearInput>,
+) -> Result<(), String> {
+    let conn = db
+        .get_write()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    remember_gear_in_conn(&conn, &character_id, &selections)
+}
+
+#[cfg(test)]
+mod remembered_gear_tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn remembers_and_replaces_a_slot_choice() {
+        let conn = setup();
+        remember_gear_in_conn(
+            &conn,
+            "TwinkleofToes@Dreva",
+            &[
+                RememberedGearInput { equip_slot: "Head".to_string(), item_id: 42096 },
+                RememberedGearInput { equip_slot: "Chest".to_string(), item_id: 41344 },
+            ],
+        )
+        .unwrap();
+        remember_gear_in_conn(
+            &conn,
+            "TwinkleofToes@Dreva",
+            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 99999 }],
+        )
+        .unwrap();
+
+        let rows = remembered_gear_from_conn(&conn, "TwinkleofToes@Dreva").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows.iter().find(|r| r.equip_slot == "Head").unwrap().item_id,
+            99999
+        );
+        assert_eq!(
+            rows.iter().find(|r| r.equip_slot == "Chest").unwrap().item_id,
+            41344
+        );
+    }
+
+    #[test]
+    fn remembered_gear_is_scoped_by_character() {
+        let conn = setup();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 1 }],
+        )
+        .unwrap();
+        assert!(remembered_gear_from_conn(&conn, "Bob@Dreva")
+            .unwrap()
+            .is_empty());
+    }
+}
+
 #[cfg(test)]
 mod equipped_gear_tests {
     use super::*;
@@ -1577,6 +1726,8 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<EquippedGearMod>()
         .register::<EquippedCandidate>()
         .register::<EquippedSlotCandidates>()
+        .register::<RememberedGearInput>()
+        .register::<RememberedGearSlot>()
         ;
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }

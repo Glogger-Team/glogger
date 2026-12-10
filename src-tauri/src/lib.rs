@@ -176,7 +176,8 @@ use db::build_planner_commands::{
     clear_build_preset_slot_item, clone_build_preset, create_build_preset, delete_build_preset,
     export_build_preset, get_build_preset_abilities, get_build_preset_cp_recipes,
     get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
-    get_equipped_gear_candidates, import_build_preset, set_build_preset_abilities,
+    get_equipped_gear_candidates, get_remembered_build_gear, import_build_preset,
+    remember_build_gear, set_build_preset_abilities,
     set_build_preset_cp_recipes, set_build_preset_mods, set_build_preset_slot_item,
     update_build_preset, update_build_preset_slot_props,
 };
@@ -1114,6 +1115,8 @@ pub fn run() {
             set_build_preset_cp_recipes,
             export_build_preset,
             import_build_preset,
+            get_remembered_build_gear,
+            remember_build_gear,
             // Game state queries
             get_game_state_skills,
             get_game_state_attributes,
