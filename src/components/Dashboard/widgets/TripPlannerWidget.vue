@@ -67,7 +67,7 @@
       @click="planRoute">
       {{ planning ? 'Planning...' : 'Route' }}
     </button>
-    <!-- Turn-in actions: mode plus explicit scope -->
+    <!-- Turn-in scope and mode selectors -->
     <div class="flex items-center gap-1">
       <span class="text-xs text-text-secondary shrink-0">Turn in</span>
       <select
@@ -80,13 +80,22 @@
       <button
         v-for="s in scopes"
         :key="s.key"
-        class="px-1.5 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-        :disabled="!startZone || batchPlanning"
+        class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        :class="turnInScope === s.key
+          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+          : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
+        :aria-pressed="turnInScope === s.key"
         :title="s.title"
-        @click="planTurnIns(s.key)">
-        {{ batchPlanning ? '...' : s.label }}
+        @click="turnInScope = s.key">
+        {{ s.label }}
       </button>
     </div>
+    <button
+      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+      :disabled="!startZone || batchPlanning"
+      @click="planTurnIns">
+      {{ batchPlanning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
+    </button>
     <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
 
     <!-- Route display -->
@@ -133,6 +142,7 @@ const skillLevelsForRouter = computed(() => {
 })
 const batchError = ref('')
 const includeProduction = ref(false)
+const turnInScope = ref<TurnInScope>('both')
 interface PlannedRoute {
   steps: { zone: string; action: string; details: string }[]
   total_hops: number
@@ -298,9 +308,11 @@ const scopes: { key: TurnInScope; label: string; title: string }[] = [
   { key: 'orders', label: 'Orders', title: 'Plan work-order turn-ins only' },
   { key: 'both', label: 'Both', title: 'Plan ordinary quests and work orders together' },
 ]
+const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
 
-async function planTurnIns(scope: TurnInScope) {
+async function planTurnIns() {
   if (!startZone.value) return
+  const scope = turnInScope.value
   batchPlanning.value = true
   batchError.value = ''
   error.value = ''
