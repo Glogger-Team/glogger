@@ -86,7 +86,7 @@ The route-step display, zone-key mapping and travel-config loader are extracted 
 - The glossary described Completable as every objective satisfied while the shipped primitive carrying that name checked stock only. The wording now states the stock-only condition explicitly and keeps the stronger term for genuine completion.
 - The Quests screen feature page describes readiness, unverified objectives and the route action; the trip-routing page names its route consumers and documents both route commands.
 - Tickets live in the local scratch directory, are dependency-ordered, and carry acceptance checkboxes; closing the docs ticket completes this plan.
-- A Collect objective with no quantity makes its work-order trip fail with a named error rather than planning a zero-count stop; this is an intentional contract change from the earlier stock-only helper.
+- A Collect objective with no quantity is reported as unverified and never counts as covered; a work-order trip fails with a named error only when no valid item objective remains. This is an intentional contract change from the earlier stock-only helper.
 - Partial coverage is objective-granular: units inside an uncovered objective are produced rather than picked up. Fully covered objectives in a partial order still emit pickups and claim only those units.
 - The saved TP-machine setting is honoured by the shared travel-config loader; overriding it with the moon phase would discard a player's explicit choice.
 - Readiness evaluates while the Quests pane is hidden because the keep-alive shells stay mounted; the event-driven watch clears stale results when identity or keys change.

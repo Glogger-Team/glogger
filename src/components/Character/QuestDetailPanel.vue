@@ -88,8 +88,7 @@
             @click="emit('plan-turn-in')">
             Plan turn-in trip
           </button>
-          <span
-            class="text-text-secondary">
+          <span v-else class="text-text-secondary">
             No route available for this quest
           </span>
         </div>

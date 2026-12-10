@@ -13,8 +13,8 @@ Character state comes from the selected snapshot; quest details come from the CD
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
 │  CharacterName · ServerName                                      │
-│  [Active (12)] [Work Orders (8)] [Uncompleted WOs (214)]        │
-│  [Uncompleted (3,102)] [Completed (45)]                          │
+│  [Active (12)] [Work Orders (8)] [Turn-in planner (21)]         │
+│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Completed (45)] │
 ├──────────────────────────────────┬──────────────────────────────┤
 │  QUEST LIST (w-80)               │  QUEST DETAIL PANEL          │
 │  Filter: [________]              │                              │
@@ -32,7 +32,7 @@ Character state comes from the selected snapshot; quest details come from the CD
 └──────────────────────────────────┴──────────────────────────────┘
 ```
 
-- Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders and Uncompleted WOs each render a dedicated full-width panel.
+- Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders, Uncompleted WOs and Turn-in planner each render a dedicated full-width panel.
 - Empty state when no snapshot is selected: import a character report to see quests.
 - Loading state while the CDN quest list is still empty for a selected snapshot.
 - Hint banner on the Completed and Uncompleted tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
@@ -125,6 +125,10 @@ Sorting options (default Name):
 - **Turn-in-ready first** (ready rows first, then alphabetical).
 
 Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
+
+### Turn-in planner tab
+
+Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Needs materials and Blocked sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft adds best-effort production hints for one producing recipe with sufficient skill and ingredients. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 

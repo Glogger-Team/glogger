@@ -358,6 +358,13 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // Readiness is material-only. Ordinary active quests and uncompleted work
 // orders both go through one command; work orders keep their own trip planner.
 const turnInStatuses = ref<QuestTurnInStatus[]>([])
+const batchProduction = ref(false)
+const batchSelection = ref<string[]>([])
+const batchPlanning = ref(false)
+const batchError = ref('')
+const batchRoute = ref<PlannedRoute | null>(null)
+const batchFilter = ref('')
+const batchCandidates = ref<TurnInCandidate[]>([])
 
 const snapshotIdentityMismatch = computed(() => {
   const snapshot = characterStore.selectedSnapshot
@@ -398,7 +405,11 @@ watch(
     const seq = ++readinessSeq
     planSeq++
     turnInRoute.value = null
-    routeError.value = ''
+    batchRoute.value = null
+    batchError.value = ''
+    batchCandidates.value = []
+    batchCraftable.value = {}
+    batchSelection.value = []
     const keys = readinessKeys.value
     if (
       snapshotIdentityMismatch.value
@@ -425,11 +436,15 @@ watch(
         readinessError.value = ''
         batchCraftable.value = selection.craftableByKey
         batchCandidates.value = selection.candidates
+        batchSelection.value = batchSelection.value.filter(k => keys.includes(k))
       }
     } catch (e) {
       if (seq === readinessSeq) {
         turnInStatuses.value = []
         readinessError.value = String(e)
+        batchCandidates.value = []
+        batchCraftable.value = {}
+        batchSelection.value = []
       }
     }
   },
@@ -437,14 +452,6 @@ watch(
 )
 
 const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
-const batchProduction = ref(false)
-const batchSelection = ref<string[]>([])
-const batchPlanning = ref(false)
-const batchError = ref('')
-const batchRoute = ref<PlannedRoute | null>(null)
-const batchFilter = ref('')
-
-const batchCandidates = ref<TurnInCandidate[]>([])
 
 const batchGroups = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase()

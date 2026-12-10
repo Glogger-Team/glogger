@@ -1,5 +1,8 @@
 <template>
   <div class="flex flex-col gap-2">
+    <div v-if="snapshotIdentityMismatch" class="text-accent-red text-xs">
+      Switch to the active character to plan turn-ins.
+    </div>
     <div class="flex items-center gap-1">
       <span class="text-xs text-text-secondary shrink-0">From</span>
       <select
@@ -41,7 +44,7 @@
 
     <button
       class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
-      :disabled="!startZone || planning"
+      :disabled="!startZone || planning || snapshotIdentityMismatch"
       @click="planTurnIns">
       {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
     </button>
@@ -62,12 +65,20 @@ import { useCraftingStore } from '../../../stores/craftingStore'
 import { ZONES, resolveZoneKey } from '../../../composables/useZoneKeys'
 import { loadTravelConfig } from '../../../composables/useTravelConfig'
 import { loadTurnInCandidates, keysForMode, planTurnInBatch } from '../../../composables/useTurnInBatch'
+import { useSettingsStore } from '../../../stores/settingsStore'
 import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
 import type { PlannedRoute } from '../../../types/tripRouter.specta'
 
 const gameState = useGameStateStore()
 const characterStore = useCharacterStore()
 const craftingStore = useCraftingStore()
+const settingsStore = useSettingsStore()
+const snapshotIdentityMismatch = computed(() => {
+  const snapshot = characterStore.selectedSnapshot
+  if (!snapshot) return false
+  return snapshot.character_name !== settingsStore.settings.activeCharacterName
+    || snapshot.server_name !== settingsStore.settings.activeServerName
+})
 
 type TurnInScope = 'quests' | 'orders' | 'both'
 
@@ -101,7 +112,7 @@ function useCurrentZone() {
 onMounted(useCurrentZone)
 
 async function planTurnIns() {
-  if (!startZone.value) return
+  if (!startZone.value || snapshotIdentityMismatch.value) return
   planning.value = true
   error.value = ''
   route.value = null

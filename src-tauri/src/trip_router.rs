@@ -1010,19 +1010,24 @@ fn quest_turn_in_statuses(
         .iter()
         .filter_map(|key| {
             let quest = data.resolve_quest(key)?;
-            let plan = quest_plan_committed(data, &quest.raw, &mut pool, 0, false);
+            let mut trial = pool.clone();
+            let plan = quest_plan_committed(data, &quest.raw, &mut trial, 0, false);
             let npc = if quest.raw.get("WorkOrderSkill").is_some() {
                 deliver_to_npc(&quest.raw).or_else(|| talk_to_npc(&quest.raw))
             } else {
                 talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw))
             };
+            let turn_in_zone = npc.and_then(|npc| turn_in_zone(data, &npc));
+            if turn_in_zone.is_some() {
+                pool = trial;
+            }
             Some(QuestTurnInStatus {
                 quest_key: key.clone(),
                 ready: !plan.objectives.is_empty()
                     && plan.objectives.iter().all(|o| o.status.missing == 0),
                 objectives: plan.objectives.iter().map(|o| o.status.clone()).collect(),
                 unverified: plan.unverified,
-                turn_in_zone: npc.and_then(|npc| turn_in_zone(data, &npc)),
+                turn_in_zone,
             })
         })
         .collect()
@@ -1601,10 +1606,14 @@ pub async fn get_quest_craftable_statuses(
     for key in quest_keys {
         let Some(quest) = data.resolve_quest(key.as_str()) else { continue };
         let raw = &quest.raw;
-        let npc = talk_to_npc(raw).or_else(|| deliver_to_npc(raw));
+        let npc = if raw.get("WorkOrderSkill").is_some() {
+            deliver_to_npc(raw).or_else(|| talk_to_npc(raw))
+        } else {
+            talk_to_npc(raw).or_else(|| deliver_to_npc(raw))
+        };
         let routable = npc.and_then(|n| turn_in_zone(&data, &n)).is_some();
-        let plan = quest_plan_committed(&data, raw, &mut pool, 0, true);
         let mut trial = pool.clone();
+        let plan = quest_plan_committed(&data, raw, &mut trial, 0, true);
         let mut can = routable && !plan.objectives.is_empty();
         for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
             if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.missing) {
@@ -3056,6 +3065,26 @@ mod tests {
         );
         assert!(statuses[0].ready);
         assert_eq!(statuses[0].turn_in_zone, None);
+    }
+
+    #[test]
+    fn test_non_routable_quest_does_not_reserve_stock_for_later_quest() {
+        let data = fixture_game_data();
+        let keys = vec![
+            "quest_no_npc".to_string(),
+            "quest_ordinary_sheyna".to_string(),
+        ];
+        let owned = vec![
+            stock("Shoddy Test Stool", 4, None),
+            stock("Plain Widget", 2, None),
+        ];
+        let statuses = quest_turn_in_statuses(&data, &keys, &owned);
+        assert!(statuses[0].ready);
+        assert_eq!(statuses[0].turn_in_zone, None);
+        assert!(
+            statuses[1].ready,
+            "a quest without a turn-in NPC must not consume the shared stack"
+        );
     }
 
     #[test]
