@@ -89,10 +89,7 @@
             @click="emit('plan-turn-in')">
             {{ planning ? 'Planning...' : 'Plan turn-in trip' }}
           </button>
-          <span v-else-if="!turnInStatus.ready" class="text-text-secondary">
-            Not turn-in-ready yet
-          </span>
-          <span v-else class="text-text-secondary">
+          <span v-else-if="turnInStatus.ready" class="text-text-secondary">
             No turn-in location known
           </span>
         </div>

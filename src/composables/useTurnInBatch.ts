@@ -95,12 +95,13 @@ export async function loadTurnInCandidates({
   return { statuses, craftableByKey, candidates, craftableError }
 }
 
-/** Ready includes craftable: a ready item belongs in either mode. */
+/** Both modes require a routable candidate; Ready includes craftable-ready items. */
 export function keysForMode(candidates: TurnInCandidate[], mode: TurnInMode): string[] {
   return candidates
-    .filter(c => mode === 'craftable' ? c.canMake : c.ready)
+    .filter(c => c.routable && (mode === 'craftable' ? c.canMake : c.ready))
     .map(c => c.key)
 }
+
 /** Split selected keys into quest keys and quantity-bearing work orders. */
 export async function planTurnInBatch({
   wantedKeys,

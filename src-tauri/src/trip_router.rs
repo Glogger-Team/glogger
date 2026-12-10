@@ -3323,6 +3323,7 @@ mod tests {
         };
         assert!(ingredient_matches_stack(Some(999), &keys, &resolved_other));
         assert!(!ingredient_matches_stack(None, &keys, &resolved_other));
+        assert!(!ingredient_matches_stack(Some(1000), &keys, &resolved_other));
     }
 }
 

@@ -100,7 +100,7 @@
               May craft
             </button>
           </div>
-          <span class="text-xs text-text-dim">count follows mode; filter affects rows only</span>
+          <span class="text-xs text-text-dim">tab count follows mode; inline counts follow the filter</span>
           <input
             v-model="batchFilter"
             placeholder="Filter by name"
@@ -123,7 +123,7 @@
           {{ batchGroups.canMake.length }} may craft ·
           {{ batchGroups.needs.length }} need items ·
           {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction">(best-effort: checks one recipe's skill level and owned ingredients; multi-step chains are not proven)</span>
+          <span>(best-effort: checks one recipe's skill level and owned ingredients; multi-step chains are not proven)</span>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
