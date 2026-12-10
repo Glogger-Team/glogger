@@ -378,7 +378,12 @@ async function planBatchTurnIns() {
       skills: skillLevelsForRouter.value,
     })
     const canMake = new Set(Object.keys(craftable).filter(k => craftable[k]))
-    const wanted = includeProduction.value ? canMake : ready
+    // May craft includes ready items too, matching the Quests tab. A ready
+    // quest can be missed by the craftability hint when no recipe check is
+    // needed, but it still belongs in the production route.
+    const wanted = includeProduction.value
+      ? new Set([...canMake, ...ready])
+      : ready
     if (wanted.size === 0) {
       batchError.value = includeProduction.value
         ? 'No active quests or work orders can be routed.'
