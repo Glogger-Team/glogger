@@ -665,7 +665,7 @@ fn classify_equipped_mods(
     if let Some(imbue) = imbue_power
         && !imbue.is_empty()
     {
-        let ambiguous = is_augmented && base_mod_count(rarity) == Some(mods.len().saturating_sub(1));
+        let ambiguous = base_mod_count(rarity).is_some_and(|base| mods.len() > base);
         mods.push(EquippedGearMod {
             power_name: imbue.to_string(),
             tier: imbue_tier.map(|t| t as i32),
@@ -1712,6 +1712,33 @@ mod equipped_gear_tests {
         assert!(uncertain);
         assert_eq!(mods.len(), 6);
         assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_with_over_full_powers_is_flagged_without_augment_flag() {
+        // Legacy rows can lack IsAugmented. An explicit imbue plus extra
+        // powers is still over-full and must not be imported unflagged.
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            false,
+            Some(&powers),
+            Some("Imbue"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+
+        let more = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
+        let (_, uncertain) = classify_equipped_mods(
+            true,
+            Some(&more),
+            Some("Imbue"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
     }
 
     /// The tsys_powers column is written by the inventory importer via
