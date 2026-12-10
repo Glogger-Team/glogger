@@ -665,7 +665,12 @@ fn classify_equipped_mods(
     if let Some(imbue) = imbue_power
         && !imbue.is_empty()
     {
-        let ambiguous = base_mod_count(rarity).is_some_and(|base| mods.len() > base);
+        let ambiguous = match base_mod_count(rarity) {
+            Some(base) if base > 0 => mods.len() > base,
+            // Common has zero mod slots in the planner; an imbue alone is not
+            // a confidently displayable augment shape.
+            _ => true,
+        };
         mods.push(EquippedGearMod {
             power_name: imbue.to_string(),
             tier: imbue_tier.map(|t| t as i32),
@@ -692,10 +697,12 @@ fn classify_equipped_mods(
 }
 
 /// Strip mods a planner slot cannot display. Belts have no augment slot; Racial
-/// items have no mod slots at all. Anything stripped is surfaced as uncertainty
-/// so the picker asks for manual review instead of hiding DB state.
+/// items have no mod slots at all. Anything stripped — and Common on a normal
+/// equipment slot, which the planner cannot represent — is surfaced as
+/// uncertainty so the picker asks for manual review instead of hiding state.
 fn mods_for_planner_slot(
     planner_slot: &str,
+    rarity: &str,
     mut mods: Vec<EquippedGearMod>,
     mut uncertain: bool,
 ) -> (Vec<EquippedGearMod>, bool) {
@@ -705,6 +712,9 @@ fn mods_for_planner_slot(
         uncertain |= mods.len() != before;
     } else if planner_slot == "Racial" && !mods.is_empty() {
         mods.clear();
+        uncertain = true;
+    }
+    if !matches!(planner_slot, "Belt" | "Racial") && rarity == "Common" {
         uncertain = true;
     }
     (mods, uncertain)
@@ -825,7 +835,7 @@ pub fn get_equipped_gear_candidates(
             &slot_rarity,
         );
         let (mods, augment_uncertain) =
-            mods_for_planner_slot(planner_slot, classified_mods, augment_uncertain);
+            mods_for_planner_slot(planner_slot, &slot_rarity, classified_mods, augment_uncertain);
 
         by_slot
             .entry(planner_slot)
@@ -1768,17 +1778,26 @@ mod equipped_gear_tests {
             EquippedGearMod { power_name: "Generic".into(), tier: Some(1), is_augment: false },
             EquippedGearMod { power_name: "BeltAug".into(), tier: Some(2), is_augment: true },
         ];
-        let (mods, uncertain) = mods_for_planner_slot("Belt", belt, false);
+        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", belt, false);
         assert_eq!(mods.len(), 1);
         assert_eq!(mods[0].power_name, "Generic");
         assert!(uncertain);
+
+        let plain_belt = vec![EquippedGearMod {
+            power_name: "Generic".into(),
+            tier: Some(1),
+            is_augment: false,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", plain_belt, false);
+        assert_eq!(mods.len(), 1);
+        assert!(!uncertain);
 
         let racial = vec![EquippedGearMod {
             power_name: "RacialPower".into(),
             tier: Some(3),
             is_augment: false,
         }];
-        let (mods, uncertain) = mods_for_planner_slot("Racial", racial, false);
+        let (mods, uncertain) = mods_for_planner_slot("Racial", "Common", racial, false);
         assert!(mods.is_empty());
         assert!(uncertain);
 
@@ -1787,9 +1806,26 @@ mod equipped_gear_tests {
             tier: Some(4),
             is_augment: true,
         }];
-        let (mods, uncertain) = mods_for_planner_slot("Head", head, false);
+        let (mods, uncertain) = mods_for_planner_slot("Head", "Epic", head, false);
         assert_eq!(mods.len(), 1);
         assert!(!uncertain);
+
+        let common_head = vec![EquippedGearMod {
+            power_name: "Unrepresentable".into(),
+            tier: Some(1),
+            is_augment: false,
+        }];
+        let (_, uncertain) = mods_for_planner_slot("Head", "Common", common_head, false);
+        assert!(uncertain);
+    }
+
+    #[test]
+    fn common_with_imbue_is_flagged_like_extra_power_shape() {
+        let (mods, uncertain) =
+            classify_equipped_mods(false, None, Some("Imbue"), Some(1), "Common");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 1);
+        assert!(mods[0].is_augment);
     }
 
     /// The tsys_powers column is written by the inventory importer via

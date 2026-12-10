@@ -194,10 +194,11 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. Confirmed slot→item choices are remembered per character and applied automatically
-  only to newly created presets (the picker still pre-selects them on later opens); reselecting a cleared
-  or edited preset never restores gear automatically. Duplicate type IDs and unclear augments are skipped
-  by auto-apply; the picker leaves unclear augments unselected for manual review.
+  the user confirms. Confirmed slot→item types are remembered per character (level/rarity/mods may differ
+  on reuse) and applied automatically only to newly created presets from scratch (the picker still
+  pre-selects them on later opens); reselecting a cleared or edited preset never restores gear automatically.
+  Duplicate item types and flagged items are skipped by auto-apply; the picker leaves flagged items
+  unselected for manual review.
 
 ### Slot Detail Panel (Center Panel)
 

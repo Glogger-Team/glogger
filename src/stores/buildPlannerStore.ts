@@ -706,6 +706,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       }),
       invoke<RememberedGearSlot[]>("get_remembered_build_gear", {
         characterId: getCharacterId(),
+      }).catch((e) => {
+        console.warn("[buildPlanner] Could not load remembered gear:", e)
+        return [] as RememberedGearSlot[]
       }),
     ])
     const remembered: Record<string, number> = {}
@@ -730,10 +733,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Reuse the last confirmed loadout for a newly created preset, without the picker. */
   async function autoApplyRememberedGear(presetId: number): Promise<void> {
     const generationAtStart = generation
-    if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0) return
+    if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || presetMods.value.length > 0) return
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates()
-      if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || reason !== null) return
+      if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || presetMods.value.length > 0 || reason !== null) return
       const selections: EquippedSelection[] = []
       for (const slot of slots) {
         const itemId = remembered[slot.equip_slot]
@@ -744,7 +747,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         if (matches.length !== 1 || matches[0].augment_uncertain) continue
         selections.push({ equip_slot: slot.equip_slot, item: matches[0] })
       }
-      if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0) {
+      if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0 && presetMods.value.length === 0) {
         await applyEquippedGear(selections)
       }
     } catch (e) {
@@ -802,7 +805,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           slot_level: item.slot_level,
           slot_rarity: item.slot_rarity,
           is_crafted: item.is_crafted,
-          is_masterwork: false,
+          is_masterwork: getSlotItem(equip_slot)?.is_masterwork ?? false,
         },
       })
     }

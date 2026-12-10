@@ -14,9 +14,10 @@
             <div class="mt-2 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2 leading-snug">
               <span class="font-semibold">⚠ Work in progress —</span>
               gear import isn't fully automatic yet. The game's report can't tell which item is worn
-              when you own several per slot. Your last confirmed choice is pre-selected when it is
-              still in the report and unambiguous; otherwise the likely-worn item (worn/attuned) is
-              shown. Unclear augments are left unselected. Review each slot before importing.
+              when you own several per slot. Your last confirmed item type is pre-selected when that
+              type is still in the report and unambiguous (level/rarity/mods may differ); otherwise
+              the best-guess item (worn/attuned first, then level) is shown. Flagged items are
+              left unselected. Review each slot before importing.
             </div>
           </div>
 
