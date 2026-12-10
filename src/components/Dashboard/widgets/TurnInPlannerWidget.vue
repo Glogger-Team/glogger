@@ -41,7 +41,7 @@
         {{ s.label }}
       </button>
     </div>
-    <div class="text-[0.6rem] text-text-dim">
+    <div v-if="includeProduction" class="text-[0.6rem] text-text-dim">
       May craft checks one recipe's skill and owned ingredients; multi-step chains are not proven.
     </div>
 

@@ -320,7 +320,7 @@ mod tests {
     fn test_graph_builds() {
         let g = ZoneGraph::new();
         assert!(g.zone_count() > 0);
-        // 15 overworld zones from the edges above
+        // 16 overworld zones from the edges above
         assert_eq!(g.zone_count(), 16);
     }
 

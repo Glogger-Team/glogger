@@ -16,6 +16,9 @@
         <button
           v-for="tab in tabs"
           :key="tab.key"
+          :title="tab.key === 'turn_ins'
+            ? `Count follows ${batchProduction ? 'May craft' : 'Ready'} mode; filter affects rows only`
+            : undefined"
           :class="[
             'text-xs px-3 py-1 rounded border cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60',
             activeTab === tab.key
@@ -67,7 +70,7 @@
         May craft hint unavailable: {{ craftableError }}
       </div>
       <div
-        v-if="!snapshotIdentityMismatch && readyQuestNames.length"
+        v-if="!snapshotIdentityMismatch && activeTab !== 'turn_ins' && readyQuestNames.length"
         class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base">
         Turn-in-ready:
         <span
@@ -97,7 +100,7 @@
               May craft
             </button>
           </div>
-          <span class="text-xs text-text-dim">tab count follows mode</span>
+          <span class="text-xs text-text-dim">count follows mode; filter affects rows only</span>
           <input
             v-model="batchFilter"
             placeholder="Filter by name"

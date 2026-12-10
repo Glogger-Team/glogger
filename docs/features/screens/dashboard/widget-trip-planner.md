@@ -63,6 +63,7 @@ The shared `ZONES` list in `useZoneKeys.ts` is the single source for overworld z
 | AreaKurMountains | Kur Mountains |
 | AreaCasino | Red Wing Casino |
 | AreaDesert1 | Ilmari |
+| AreaDesert2 | Phantom Ilmari Desert |
 | AreaRahu | Rahu |
 | AreaGazluk | Gazluk |
 | AreaFaeRealm1 | Fae Realm |

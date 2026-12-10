@@ -33,14 +33,15 @@ The CDN `areas.json` only provides zone names — no connectivity. The zone adja
 - <https://wiki.projectgorgon.com/wiki/Zones>
 - <https://wiki.projectgorgon.com/wiki/Dungeons>
 
-### Overworld Zones (15 nodes)
+### Overworld Zones (16 nodes)
 
 ```text
 Anagoge Island ─── Serbule ─── Serbule Hills
                       │
                    Eltibule ─── Red Wing Casino ─┬─ Rahu
                       │                          └─ Statehelm (moonphase-dependent)
-                 Kur Mountains ──── Ilmari ──────── Rahu
+                 Kur Mountains ──── Ilmari ─┬─ Rahu
+                                            └─ Phantom Ilmari
                    │       │
                 Gazluk   Sun Vale ─── Winter Nexus ─── Fae Realm
                    │
@@ -55,7 +56,7 @@ The graph is defined in `OVERWORLD_EDGES` — each entry is a bidirectional `(zo
 
 Dungeons and caves are mapped to their parent overworld zone via `SUBZONE_PARENTS`. When a player is in "Caves Beneath Gazluk" (`AreaGazlukCaves`), the router treats them as being in Gazluk (`AreaGazluk`).
 
-This means routing doesn't care about dungeon-to-dungeon paths — it only routes between the ~15 overworld zones.
+This means routing doesn't care about dungeon-to-dungeon paths — it only routes between the ~16 overworld zones.
 
 ### Casino Portal (Moonphase-Dependent)
 
@@ -153,7 +154,7 @@ The coordinator extracts "Primary Bind Location" and "Secondary Bind Location" o
 4. **Within-zone ordering** — stops in the same zone are sorted by execution rank: Pickup → VendorBuy → Craft → Gather → TurnIn → Deposit (from StopPurpose::rank; discriminants stay stable with Gather = 5 appended).
 5. **Travel step insertion** — between zone transitions, insert the appropriate travel step(s) based on the selected method (one step for walk/recall, two steps for TP machine).
 
-The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 15-node graph it produces good-enough results.
+The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 16-node graph it produces good-enough results.
 
 ## Tauri Commands
 
@@ -195,8 +196,9 @@ invoke('plan_trip', {
 }
 ```
 
-### `plan_work_order_trip`
+### `plan_work_order_trip` (legacy, backend-only)
 
+Legacy command kept for compatibility; no frontend caller. Work orders route through `plan_turn_in_batch`.
 Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when every Collect objective is fully owned by the consolidated stock ledger, the leg emits `Pickup` stops for the vaults holding each required stack before its `TurnIn`; a partially covered order picks up the covered objectives, plans production for the rest, and claims only the units it picks up. Stock is consumed across orders, so a stack consumed by two ready orders produces one pickup per order and per required stack, with quantities set by the shared ledger. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop.
 
 ### `get_quest_turn_in_statuses`

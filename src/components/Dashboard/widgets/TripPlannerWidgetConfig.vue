@@ -104,8 +104,9 @@ const ALL_LOCATIONS = [
   ...SUB_ZONE_LOCATIONS.map(name => ({ name })),
 ]
 
-// Mushroom circles exist in every overworld zone except these three.
-const NO_CIRCLE_ZONE_KEYS = new Set(['AreaNewbieIsland', 'AreaCasino', 'AreaPlanes'])
+// Mushroom circles exist in every overworld zone except these; Phantom Ilmari
+// stays excluded until a circle there is confirmed.
+const NO_CIRCLE_ZONE_KEYS = new Set(['AreaNewbieIsland', 'AreaCasino', 'AreaPlanes', 'AreaDesert2'])
 const CIRCLE_LOCATIONS = ZONES.filter(zone => !NO_CIRCLE_ZONE_KEYS.has(zone.key)).map(zone => ({ name: zone.name }))
 
 function loadConfig(): TripPlannerConfig {

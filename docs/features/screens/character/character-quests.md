@@ -36,7 +36,7 @@ Character state comes from the selected snapshot; quest details come from the CD
 - Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders, Uncompleted WOs and Turn-in planner each render a dedicated full-width panel.
 - Empty state when no snapshot is selected: import a character report to see quests.
 - Loading state while the CDN quest list is still empty for a selected snapshot.
-- Hint banner on the Completed and Uncompleted tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
+- Hint banner on the Completed, Uncompleted and Repeatables tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
 - A turn-in readiness banner lists active quests and accepted work orders whose item objectives are covered; a failed readiness lookup appears inline as an error instead of an empty list.
 - The quest list marks turn-in-ready rows and can order them first; the detail panel shows per-objective owned/required counts, missing quantities, unverified objectives, and a plan-trip action with the resulting route.
 
@@ -52,7 +52,7 @@ Character state comes from the selected snapshot; quest details come from the CD
 | `gameStateStore.ownedItemStock` (inventory plus storage) | After inventory/vault data loads | Aggregated held quantities used for readiness and pickup stops |
 | Backend `get_quest_turn_in_statuses` | When the CDN quest list is ready and quest keys are known | Per-objective covered/missing counts, unverified entries, turn-in zone, and the turn-in-ready flag |
 | Backend `plan_quest_trip` | On the quest detail's plan action | Pickup stops plus the turn-in stop for an ordinary quest |
-| Backend `get_quest_craftable_statuses` | When May craft mode is selected | Best-effort hint from one producing recipe, skill level and owned ingredients |
+| Backend `get_quest_craftable_statuses` | Whenever turn-in candidates load (mode gates display) | Best-effort hint from one producing recipe, skill level and owned ingredients |
 | Backend `plan_turn_in_batch` | On the Turn-in planner's batch action | Shared-ledger pickup/production and turn-in stops for quests and work orders |
 
 **Requirement evaluation** (detail panel only):

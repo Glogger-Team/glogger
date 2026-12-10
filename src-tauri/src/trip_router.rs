@@ -1571,6 +1571,21 @@ fn plan_turn_in_batch_route(
     Ok(PlannedRoute { steps, total_hops })
 }
 
+/// Canonical ID first; case-insensitive raw-name fallback only when either
+/// side has no resolved canonical ID. Mirrors `same_item` for objectives.
+fn ingredient_matches_stack(
+    ingredient_id: Option<u32>,
+    ingredient_keys: &[String],
+    stack: &StockStack,
+) -> bool {
+    match (ingredient_id, stack.item_id) {
+        (Some(id), Some(stack_id)) => id == stack_id,
+        _ => ingredient_keys
+            .iter()
+            .any(|key| stack.raw_name.eq_ignore_ascii_case(key)),
+    }
+}
+
 /// Best-effort craftability hint: one producing recipe, its skill requirement
 /// and scaled ingredient quantities against owned stock. It does not prove a
 /// multi-step production chain. Guards the "May craft" batch mode.
@@ -1611,11 +1626,11 @@ pub async fn get_quest_craftable_statuses(
                 if need == 0 { continue }
                 let mut remaining = need;
                 for stack in trial.iter_mut() {
-                    let matches = match (ingredient.item_id, stack.item_id) {
-                        (Some(id), Some(stack_id)) => id == stack_id,
-                        _ => ingredient.item_keys.iter()
-                            .any(|key| stack.raw_name.eq_ignore_ascii_case(key)),
-                    };
+                    let matches = ingredient_matches_stack(
+                        ingredient.item_id,
+                        &ingredient.item_keys,
+                        stack,
+                    );
                     if !matches { continue; }
                     let take = remaining.min(stack.remaining);
                     stack.remaining -= take;
@@ -3287,6 +3302,27 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("not turn-in-ready"));
+    }
+
+    #[test]
+    fn test_ingredient_matches_stack_uses_canonical_id_then_raw_fallback() {
+        let keys = vec!["Bronze Bar".to_string()];
+        let unresolved = StockStack {
+            raw_name: "bronze bar".to_string(),
+            item_id: None,
+            remaining: 3,
+            vault_key: None,
+        };
+        assert!(ingredient_matches_stack(Some(999), &keys, &unresolved));
+
+        let resolved_other = StockStack {
+            raw_name: "Iron Bar".to_string(),
+            item_id: Some(999),
+            remaining: 3,
+            vault_key: None,
+        };
+        assert!(ingredient_matches_stack(Some(999), &keys, &resolved_other));
+        assert!(!ingredient_matches_stack(None, &keys, &resolved_other));
     }
 }
 
