@@ -675,7 +675,10 @@ fn classify_equipped_mods(
     }
 
     if !is_augmented {
-        return (mods, false);
+        // Legacy rows can omit IsAugmented. An over-full item still has an
+        // unaccounted augment, so flag it instead of importing a wrong mod list.
+        let uncertain = base_mod_count(rarity).is_some_and(|base| mods.len() > base);
+        return (mods, uncertain);
     }
     match base_mod_count(rarity) {
         Some(base) if base > 0 && mods.len() == base + 1 => {
@@ -1487,10 +1490,15 @@ pub fn remember_build_gear(
     character_id: String,
     selections: Vec<RememberedGearInput>,
 ) -> Result<(), String> {
-    let conn = db
+    let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    remember_gear_in_conn(&conn, &character_id, &selections)
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
+    remember_gear_in_conn(&tx, &character_id, &selections)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit remembered gear: {e}"))
 }
 
 #[cfg(test)]
@@ -1675,6 +1683,35 @@ mod equipped_gear_tests {
         assert_eq!(mods[3].power_name, "ShamanicChestCrushingTraumaMitigation");
         assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
         assert!(mods[..3].iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_plus_extra_power_is_flagged_as_ambiguous() {
+        // Epic base = 4; five powers plus an explicit imbue means both signals
+        // claim an augment. The imbue wins; the item must still be flagged.
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            true,
+            Some(&powers),
+            Some("ShamanicChestCrushingTraumaMitigation"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert_eq!(mods[5].power_name, "ShamanicChestCrushingTraumaMitigation");
+        assert!(mods[5].is_augment);
+    }
+
+    #[test]
+    fn missing_augment_flag_on_over_full_item_is_flagged() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert!(mods.iter().all(|m| !m.is_augment));
     }
 
     /// The tsys_powers column is written by the inventory importer via
