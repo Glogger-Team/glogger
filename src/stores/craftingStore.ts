@@ -1530,8 +1530,11 @@ export const useCraftingStore = defineStore("crafting", () => {
       }),
     )];
     const itemMap = await gameData.resolveItemsBatch(itemRefs);
-    const recipeRefs = [...new Set(Object.values(itemMap).map((item) => String(item.id)))];
-    const recipeMap = await gameData.resolveRecipesBatch(recipeRefs);
+    const itemIds = [...new Set(Object.values(itemMap).map((item) => item.id))];
+    const recipesByItem = new Map<number, RecipeInfo[]>();
+    await Promise.all(itemIds.map(async (itemId) => {
+      recipesByItem.set(itemId, filterRecipes(await getCachedRecipesForItem(itemId)));
+    }));
 
     // Enrich each work order with quest + item + recipe data
     const results: EnrichedWorkOrder[] = [];
@@ -1557,8 +1560,7 @@ export const useCraftingStore = defineStore("crafting", () => {
         const item = itemMap[itemInternalName];
         if (item) {
           itemName = item.name;
-          const recipe = recipeMap[String(item.id)];
-          const recipes = filterRecipes(recipe ? [recipe] : []);
+          const recipes = recipesByItem.get(item.id) ?? [];
           if (recipes.length > 0) {
             recipeId = recipes[0].id;
             recipeName = recipes[0].name;
