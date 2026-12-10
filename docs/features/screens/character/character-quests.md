@@ -52,7 +52,7 @@ Character state comes from the selected snapshot; quest details come from the CD
 | `gameStateStore.ownedItemStock` (inventory plus storage) | After inventory/vault data loads | Aggregated held quantities used for readiness and pickup stops |
 | Backend `get_quest_turn_in_statuses` | When the CDN quest list is ready and quest keys are known | Per-objective covered/missing counts, unverified entries, turn-in zone, and the turn-in-ready flag |
 | Backend `plan_quest_trip` | On the quest detail's plan action | Pickup stops plus the turn-in stop for an ordinary quest |
-| Backend `get_quest_craftable_statuses` | Whenever turn-in candidates load (mode gates display) | Best-effort hint from one producing recipe, skill level and owned ingredients |
+| Backend `get_quest_craftable_statuses` | Whenever turn-in candidates load | Best-effort hint from one producing recipe, skill level and owned ingredients; selection does not depend on it |
 | Backend `plan_turn_in_batch` | On the Turn-in planner's batch action | Shared-ledger pickup/production and turn-in stops for quests and work orders |
 
 **Requirement evaluation** (detail panel only):
@@ -80,7 +80,7 @@ A repeatable work order can appear in both the active and completed export array
 | Tab | Key | Contents |
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
-| Turn-in planner | `turn_ins` | Dedicated batch panel with Ready, May craft, Need items and Not routable groups; shared `useTurnInBatch` selection and `plan_turn_in_batch` route |
+| Turn-in planner | `turn_ins` | Dedicated batch panel with Ready, Recipe hints, Need items and Not routable groups; shared `useTurnInBatch` selection and `plan_turn_in_batch` route |
 | Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), status filter (Open default, plus Completed and All), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
@@ -133,7 +133,7 @@ Text filter matches quest name, area, favor NPC, first keyword, internal name, o
 
 ### Turn-in planner tab
 
-Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft widens selection to all routable candidates and the backend adds Craft/Gather stops for missing objectives. A one-recipe skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
+Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, Recipe hints, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft widens selection to all routable candidates and the backend adds Craft/Gather stops for missing objectives. A one-recipe skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 

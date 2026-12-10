@@ -46,7 +46,7 @@
       </button>
     </div>
     <div v-if="includeProduction" class="text-[0.6rem] text-text-dim">
-      May craft plans any routable item; craft/gather/pickup stops are added at plan time.
+      May craft plans any routable item; craft/gather stops are added at plan time. The recipe/skill/ingredient check is display-only and does not prove multi-step production.
     </div>
 
     <button
@@ -56,7 +56,7 @@
       {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
     </button>
     <div v-if="error" class="text-accent-red text-xs">{{ error }}</div>
-    <div v-if="craftableError" class="text-accent-red text-xs">{{ craftableError }}</div>
+    <div v-if="craftableError" class="text-accent-red text-xs">May craft hint unavailable: {{ craftableError }}</div>
 
     <RouteStepsPanel
       v-if="route"
@@ -168,11 +168,9 @@ async function planTurnIns() {
     const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
     if (wanted.length === 0) {
       if (seq === planSeq) {
-        error.value = craftableError.value
-          ? ''
-          : mode
-            ? `No routable ${scopeName} to plan.`
-            : `No ${scopeName} are turn-in-ready.`
+        error.value = mode
+          ? `No routable ${scopeName} to plan.`
+          : `No ${scopeName} are turn-in-ready.`
       }
       return
     }

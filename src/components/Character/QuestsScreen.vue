@@ -67,7 +67,7 @@
         Turn-in readiness unavailable: {{ readinessError }}
       </div>
       <div
-        v-if="!snapshotIdentityMismatch && batchProduction && craftableError"
+        v-if="!snapshotIdentityMismatch && craftableError"
         class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
         May craft hint unavailable: {{ craftableError }}
       </div>
@@ -126,7 +126,7 @@
           {{ batchGroups.canMake.length }} recipe hints ·
           {{ batchGroups.needs.length }} need items ·
           {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction">May craft plans any routable item; the backend adds craft/gather/pickup stops. Groups below show whether a one-recipe hint exists.</span>
+          <span v-if="batchProduction">May craft plans any routable item; the backend adds Craft/Gather stops. The one-recipe hint is display-only and does not prove multi-step production.</span>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
