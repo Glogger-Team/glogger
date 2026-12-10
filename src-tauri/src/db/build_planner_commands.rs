@@ -1535,12 +1535,12 @@ pub fn remember_build_gear(
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    if !character_exists(&*conn, &character_id)? {
-        return Err(format!("cannot remember gear for unknown character {character_id}"));
-    }
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
+    if !character_exists(&*tx, &character_id)? {
+        return Err(format!("cannot remember gear for unknown character {character_id}"));
+    }
     remember_gear_in_conn(&tx, &character_id, &selections)?;
     tx.commit()
         .map_err(|e| format!("Failed to commit remembered gear: {e}"))

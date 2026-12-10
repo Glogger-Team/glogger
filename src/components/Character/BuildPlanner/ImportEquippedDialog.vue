@@ -15,9 +15,9 @@
               <span class="font-semibold">⚠ Work in progress —</span>
               gear import isn't fully automatic yet. The game's report can't tell which item is worn
               when you own several per slot. Your last confirmed item type is pre-selected when that
-              type is still in the report and unambiguous (level/rarity/mods may differ); otherwise
-              the best-guess item (worn/attuned first, then level) is shown unless it is flagged,
-              in which case the slot starts unselected. Review each slot before importing.
+              type is still in the report, unambiguous, and unflagged (level/rarity/mods may differ);
+              otherwise the best-guess item (worn/attuned first, then level) is shown unless it is
+              flagged, in which case the slot starts unselected. Review each slot before importing.
             </div>
           </div>
 
