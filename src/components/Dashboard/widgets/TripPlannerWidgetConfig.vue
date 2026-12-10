@@ -8,7 +8,7 @@
     </div>
 
     <label class="flex items-center gap-2 text-xs text-text-primary">
-      <input v-model="config.useTpMachine" type="checkbox" class="accent-accent-gold" @change="save" />
+      <input v-model="config.useTpMachine" type="checkbox" class="accent-accent-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @change="save" />
       Use TP Machine when routing (shared by all planners)
     </label>
     <!-- Primary Bind -->

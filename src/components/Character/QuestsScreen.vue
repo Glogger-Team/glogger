@@ -105,6 +105,7 @@
           <span class="text-xs text-text-dim">tab count follows mode; inline counts follow the filter</span>
           <input
             v-model="batchFilter"
+            aria-label="Filter turn-in candidates by name"
             placeholder="Filter by name"
             class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllReady">
@@ -443,7 +444,6 @@ watch(
     () => skillLevelsForRouter.value,
   ],
   async () => {
-    const priorSelection = batchSelection.value
     const seq = ++readinessSeq
     planSeq++
     questPlanSeq++
@@ -487,7 +487,7 @@ watch(
         batchCraftable.value = selection.craftableByKey
         batchCandidates.value = selection.candidates
         const wanted = new Set(keysForMode(selection.candidates, batchProduction.value ? 'craftable' : 'ready'))
-        batchSelection.value = priorSelection.filter(k => wanted.has(k))
+        batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
       }
     } catch (e) {
       if (seq === readinessSeq) {

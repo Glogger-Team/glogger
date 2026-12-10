@@ -176,7 +176,7 @@ Right panel composing the header and three section sub-components. Sections disp
 
 ### Turn-in readiness (quest detail)
 
-When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier and non-item objectives appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests with a resolvable turn-in location; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
+When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier, non-item objectives, and Collect objectives with no quantity appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests with a resolvable turn-in location; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
 
 ### QuestRequirementsSection (`src/components/Character/QuestDetailSections/QuestRequirementsSection.vue`)
 
