@@ -799,7 +799,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Remembering is character-scoped, and the UI reload is gated on the preset.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
-      if (requireStillEmpty && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
+      if (requireStillEmpty && isCurrent(generationAtStart, presetId) && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -816,7 +816,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    if (requireStillEmpty && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
+    if (requireStillEmpty && isCurrent(generationAtStart, presetId) && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
     // Remembering is best-effort: the preset itself was already written.
     if (generation === generationAtStart) {
