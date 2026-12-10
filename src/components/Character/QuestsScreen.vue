@@ -56,7 +56,8 @@
         class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
         Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
         {{ characterStore.selectedSnapshot?.server_name }} differs from active
-        {{ settingsStore.settings.activeCharacterName }} on {{ settingsStore.settings.activeServerName }}.
+        {{ settingsStore.settings.activeCharacterName ?? 'no active character' }} on
+        {{ settingsStore.settings.activeServerName ?? 'no server' }}.
         Select the matching snapshot in Character, or switch the active character in Settings.
       </div>
       <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
@@ -244,7 +245,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useCharacterStore } from '../../stores/characterStore'
 import { useGameDataStore } from '../../stores/gameDataStore'
@@ -423,12 +424,13 @@ watch(batchSelection, () => {
   batchRoute.value = null
   batchError.value = ''
   batchPlanning.value = false
-})
+}, { deep: true })
 watch(() => gameState.world.area?.area_name, () => {
   planSeq++
   batchRoute.value = null
   batchError.value = ''
   batchPlanning.value = false
+  clearQuestRoute()
 })
 watch(
   [
@@ -441,6 +443,7 @@ watch(
     () => skillLevelsForRouter.value,
   ],
   async () => {
+    const priorSelection = batchSelection.value
     const seq = ++readinessSeq
     planSeq++
     questPlanSeq++
@@ -454,7 +457,6 @@ watch(
     batchError.value = ''
     batchCandidates.value = []
     batchCraftable.value = {}
-    batchSelection.value = []
     batchPlanning.value = false
     const keys = readinessKeys.value
     if (
@@ -484,7 +486,8 @@ watch(
         craftableError.value = selection.craftableError ?? ''
         batchCraftable.value = selection.craftableByKey
         batchCandidates.value = selection.candidates
-        batchSelection.value = batchSelection.value.filter(k => keys.includes(k))
+        const wanted = new Set(keysForMode(selection.candidates, batchProduction.value ? 'craftable' : 'ready'))
+        batchSelection.value = priorSelection.filter(k => wanted.has(k))
       }
     } catch (e) {
       if (seq === readinessSeq) {
@@ -560,7 +563,7 @@ async function planBatchTurnIns() {
     if (seq === planSeq) batchPlanning.value = false
   }
 }
-const readyKeys = computed(() => new Set(batchCandidates.value.filter(c => c.ready).map(c => c.key)))
+const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))
 const selectedTurnInStatus = computed(() =>
   selectedQuestKey.value ? statusByKey.value.get(selectedQuestKey.value) ?? null : null,
 )
@@ -660,7 +663,15 @@ function clearQuestRoute() {
   routeError.value = ''
   questRoutePlanning.value = false
 }
-
+function onTravelConfigChanged() {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+  clearQuestRoute()
+}
+onMounted(() => window.addEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
+onUnmounted(() => window.removeEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
 function selectQuest(key: string) {
   selectedQuestKey.value = key
   clearQuestRoute()
@@ -689,12 +700,23 @@ async function planTurnInTrip() {
   try {
     const areaName = gameState.world.area?.area_name
     const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
-    const route = await invoke<PlannedRoute>('plan_quest_trip', {
-      questKey: key,
-      startZone,
-      ownedStock: gameState.ownedItemStock,
-      travelConfig: await loadTravelConfig(),
-    })
+    const workOrder = readinessWorkOrders.value.find(o => o.quest_key === key)
+    const travelConfig = await loadTravelConfig()
+    const route = workOrder
+      ? await invokeTurnInBatch({
+          wantedKeys: [key],
+          workOrders: [{ questKey: key, quantity: workOrder.quantity }],
+          ownedStock: gameState.ownedItemStock,
+          startZone,
+          travelConfig,
+          includeProduction: false,
+        })
+      : await invoke<PlannedRoute>('plan_quest_trip', {
+          questKey: key,
+          startZone,
+          ownedStock: gameState.ownedItemStock,
+          travelConfig,
+        })
     if (seq === questPlanSeq && selectedQuestKey.value === key) turnInRoute.value = route
   } catch (e) {
     if (seq === questPlanSeq && selectedQuestKey.value === key) {

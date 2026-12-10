@@ -3,7 +3,7 @@
     <div v-if="snapshotIdentityMismatch" class="text-accent-red text-xs">
       Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
       {{ characterStore.selectedSnapshot?.server_name }} differs from active
-      {{ settingsStore.settings.activeCharacterName }} on {{ settingsStore.settings.activeServerName }}.
+      {{ settingsStore.settings.activeCharacterName ?? 'no active character' }} on {{ settingsStore.settings.activeServerName ?? 'no server' }}.
       Select the matching snapshot in Character, or switch the active character in Settings.
     </div>
     <div class="flex items-center gap-1">
@@ -13,6 +13,7 @@
         aria-label="Turn-in start zone"
         class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
         <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
+        <option v-if="startZone && !ZONES.some(z => z.key === startZone)" :value="startZone">{{ zoneName(startZone) || startZone }}</option>
       </select>
       <button
         class="px-2 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
@@ -69,7 +70,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
-import { ZONES, resolveZoneKey } from '../../../composables/useZoneKeys'
+import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
 import { loadTravelConfig } from '../../../composables/useTravelConfig'
 import { loadTurnInCandidates, keysForMode, planTurnInBatch } from '../../../composables/useTurnInBatch'
 import { useSettingsStore } from '../../../stores/settingsStore'
