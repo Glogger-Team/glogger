@@ -47,7 +47,7 @@ not mention desktop apps; the WebView rendering model is the bridge.]
 1. Every long list or route gets **its own** scroll container with a visible
    affordance; there is no page-level scrollbar and the wheel follows the hover
    target (`ux-standards.md:13`, `:88-90`). Existing patterns to copy:
-   `src/components/Dashboard/widgets/TripPlannerWidget.vue:96`
+   `src/components/Dashboard/widgets/TripPlannerWidget.vue:78`
    (`overflow-y-auto max-h-64`) and `src/components/Inventory/ConsolidateTab.vue:111`
    (`max-h-32 overflow-y-auto`). [INFERENCE — attributing the reported "missing
    scrollbar on a long route" symptom to this pane-overflow rule rather than to
@@ -109,7 +109,7 @@ not mention desktop apps; the WebView rendering model is the bridge.]
       and a visible scroll affordance; keyboard selection scrolls into view;
       the focused row is never fully hidden by a sticky header
       (`ux-standards.md:88-90`; `useKeyboard.ts:77-82`; WCAG 2.4.11;
-      patterns at `TripPlannerWidget.vue:96`, `ConsolidateTab.vue:111`).
+      patterns at `TripPlannerWidget.vue:78`, `ConsolidateTab.vue:111`).
 - [ ] **Pane ownership:** left/center/right roles match `ux-standards.md:92-100`;
       secondary content from the crowded Active tab moved out of the center
       pane; no new raw `<table>` outside the census (`check-grid-standards.py`).

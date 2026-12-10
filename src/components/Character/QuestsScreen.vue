@@ -97,6 +97,7 @@
               May craft
             </button>
           </div>
+          <span class="text-xs text-text-dim">tab count follows mode</span>
           <input
             v-model="batchFilter"
             placeholder="Filter by name"
@@ -364,8 +365,9 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
   return out
 })
 
-// Readiness is material-only. Ordinary active quests and uncompleted work
-// orders both go through one command; work orders keep their own trip planner.
+// Readiness is material-only. Ordinary active quests and accepted work orders
+// share the status command and batch planner; work orders route through the
+// same Turn-in planner surfaces.
 const turnInStatuses = ref<QuestTurnInStatus[]>([])
 const batchProduction = ref(false)
 const batchSelection = ref<string[]>([])

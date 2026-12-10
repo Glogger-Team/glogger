@@ -41,6 +41,9 @@
         {{ s.label }}
       </button>
     </div>
+    <div class="text-[0.6rem] text-text-dim">
+      May craft checks one recipe's skill and owned ingredients; multi-step chains are not proven.
+    </div>
 
     <button
       class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
@@ -153,7 +156,7 @@ async function planTurnIns() {
     if (wanted.length === 0) {
       if (seq === planSeq) {
         error.value = craftableError.value
-          ? 'May craft hint unavailable; use Ready mode or retry.'
+          ? ''
           : mode
             ? `No active ${scopeName} can be made with your skills and materials.`
             : `No ${scopeName} are turn-in-ready.`

@@ -1611,11 +1611,10 @@ pub async fn get_quest_craftable_statuses(
                 if need == 0 { continue }
                 let mut remaining = need;
                 for stack in trial.iter_mut() {
-                    let matches = if let Some(id) = ingredient.item_id {
-                        stack.item_id == Some(id)
-                    } else {
-                        let name = ingredient.item_keys.first().cloned().unwrap_or_default();
-                        stack.raw_name.eq_ignore_ascii_case(&name)
+                    let matches = match (ingredient.item_id, stack.item_id) {
+                        (Some(id), Some(stack_id)) => id == stack_id,
+                        _ => ingredient.item_keys.iter()
+                            .any(|key| stack.raw_name.eq_ignore_ascii_case(key)),
                     };
                     if !matches { continue; }
                     let take = remaining.min(stack.remaining);
@@ -2480,6 +2479,27 @@ mod tests {
     }
 
     #[test]
+    fn test_same_vault_stacks_merge_into_one_pickup() {
+        let data = fixture_game_data();
+        let owned = vec![
+            stock("Shoddy Test Stool", 5, Some("NPC_Fitz")),
+            stock("Shoddy Test Stool", 5, Some("NPC_Fitz")),
+        ];
+        let stops = build_work_order_stops(
+            &data,
+            &[wo_item("quest_wo_fitz", 10)],
+            &owned,
+        )
+        .unwrap();
+        let pickups: Vec<_> = stops
+            .iter()
+            .filter(|s| s.purpose == StopPurpose::Pickup)
+            .collect();
+        assert_eq!(pickups.len(), 1);
+        assert!(pickups[0].details.contains("10x Shoddy Test Stool"));
+    }
+
+    #[test]
     fn test_covered_quest_uses_internal_name_index_and_caps_pickups() {
         let data = fixture_game_data();
         // Internal name in stock is accepted as a display-name fallback.
@@ -3284,7 +3304,6 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<TravelConfig>()
         .register::<WorkOrderTripItem>()
         .register::<OwnedItemStock>()
-        .register::<CoveredQuest>()
         .register::<QuestObjectiveStatus>()
         .register::<QuestTurnInStatus>()
         .register::<QuestPickup>()

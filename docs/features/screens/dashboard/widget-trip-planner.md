@@ -22,8 +22,8 @@ Accessed via the gear icon on the widget card. Allows manual configuration of:
 
 - **Primary Bind** — teleport pad bind location (dropdown of all zones + key sub-zones like Caves Beneath Gazluk)
 - **Secondary Bind** — second pad bind (unlocked later in game)
-- **Mushroom Circle 1** — attuned circle location (dropdown of zones known to have circles)
-- **Mushroom Circle 2** — second circle attunement
+- **Mushroom Circle** — attuned circle location (dropdown of zones known to have circles)
+- **Use TP Machine** — persisted routing preference also used by the shared travel-config loader
 
 - **Home Zone** — per-character home zone for quick start zone selection via the "Home" button
 

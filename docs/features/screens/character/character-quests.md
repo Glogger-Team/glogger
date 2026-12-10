@@ -14,7 +14,7 @@ Character state comes from the selected snapshot; quest details come from the CD
 ┌─────────────────────────────────────────────────────────────────┐
 │  CharacterName · ServerName                                      │
 │  [Active (12)] [Turn-in planner (21)] [Work Orders (8)]          │
-│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Repeatables]     │
+│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Repeatables (376)]│
 │  [Completed (45)]                                                │
 ├──────────────────────────────────┬──────────────────────────────┤
 │  QUEST LIST (w-80)               │  QUEST DETAIL PANEL          │
@@ -52,6 +52,8 @@ Character state comes from the selected snapshot; quest details come from the CD
 | `gameStateStore.ownedItemStock` (inventory plus storage) | After inventory/vault data loads | Aggregated held quantities used for readiness and pickup stops |
 | Backend `get_quest_turn_in_statuses` | When the CDN quest list is ready and quest keys are known | Per-objective covered/missing counts, unverified entries, turn-in zone, and the turn-in-ready flag |
 | Backend `plan_quest_trip` | On the quest detail's plan action | Pickup stops plus the turn-in stop for an ordinary quest |
+| Backend `get_quest_craftable_statuses` | When May craft mode is selected | Best-effort hint from one producing recipe, skill level and owned ingredients |
+| Backend `plan_turn_in_batch` | On the Turn-in planner's batch action | Shared-ledger pickup/production and turn-in stops for quests and work orders |
 
 **Requirement evaluation** (detail panel only):
 
@@ -174,7 +176,7 @@ Right panel composing the header and three section sub-components. Sections disp
 
 ### Turn-in readiness (quest detail)
 
-When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier and non-item objectives appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
+When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier and non-item objectives appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests with a resolvable turn-in location; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
 
 ### QuestRequirementsSection (`src/components/Character/QuestDetailSections/QuestRequirementsSection.vue`)
 

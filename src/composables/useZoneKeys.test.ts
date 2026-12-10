@@ -13,7 +13,7 @@ describe('zone resolution', () => {
   it('resolves a canonical friendly name to its CDN zone key', () => {
     assert.equal(resolveZoneKey('Serbule'), 'AreaSerbule')
     assert.equal(resolveZoneKey('Anagoge Island'), 'AreaNewbieIsland')
-    assert.equal(resolveZoneKey('Winter Nexus'), 'AreaPlanes')
+    assert.equal(resolveZoneKey('Phantom Ilmari Desert'), 'AreaDesert2')
   })
 
   it('resolves game-state aliases to the same keys', () => {
@@ -24,7 +24,7 @@ describe('zone resolution', () => {
 
   it('passes a CDN area key through unchanged', () => {
     assert.equal(resolveZoneKey('AreaRahu'), 'AreaRahu')
-    assert.equal(resolveZoneKey('AreaCasino'), 'AreaCasino')
+    assert.equal(resolveZoneKey('AreaDesert2'), 'AreaDesert2')
     assert.equal(resolveZoneKey('AreaRahu2'), 'AreaRahu2')
   })
 

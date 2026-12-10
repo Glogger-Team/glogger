@@ -7,6 +7,10 @@
       You can also set them manually here.
     </div>
 
+    <label class="flex items-center gap-2 text-xs text-text-primary">
+      <input v-model="config.useTpMachine" type="checkbox" class="accent-accent-gold" @change="save" />
+      Use TP Machine when routing (shared by all planners)
+    </label>
     <!-- Primary Bind -->
     <div>
       <label class="text-[0.6rem] text-text-dim uppercase tracking-wide">Primary Bind</label>
@@ -83,12 +87,14 @@ interface TripPlannerConfig {
   primaryBind: string | null
   secondaryBind: string | null
   mushroomCircle: string | null
+  useTpMachine: boolean
 }
 
 const defaultConfig: TripPlannerConfig = {
   primaryBind: null,
   secondaryBind: null,
   mushroomCircle: null,
+  useTpMachine: false,
 }
 
 // Bind pads can be overworld zones or sub-zones that have no CDN zone key.

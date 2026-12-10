@@ -4,13 +4,13 @@
 
 A reusable multi-zone route planner for Project: Gorgon. Given a set of stops (zone + purpose), produces an ordered trip plan that accounts for the player's available travel methods (walking, bind recall, mushroom circle recall, TP machine).
 
-The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Turn-in Planner widget, Turn-in planner tab, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader.
+The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Turn-in Planner widget, Turn-in planner tab, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader. `plan_work_order_trip` remains registered for compatibility but has no frontend caller; work orders route through `plan_turn_in_batch`.
 
 ## Architecture
 
 ```text
 Frontend feature           Tauri command       Rust solver
-(Trip Planner, Turn-in Planner, Turn-in planner tab, Consolidation, Statehelm, quest detail) → plan_trip() / plan_work_order_trip() / plan_quest_trip() / plan_turn_in_batch() ─→ trip_router::plan_route()
+(Trip Planner, Turn-in Planner, Turn-in planner tab, Consolidation, Statehelm, quest detail) → plan_trip() / plan_quest_trip() / plan_turn_in_batch() ─→ trip_router::plan_route(); plan_work_order_trip() is backend-only legacy
                                                   │
                                             zone_graph::ZoneGraph
                                             (static adjacency + BFS)
@@ -66,7 +66,7 @@ The Red Wing Casino has two portal exits. Which one is active depends on the moo
 | New Moon, Quarter Moon, Full Moon, Last Quarter | Rahu |
 | Waxing Crescent, Waning Crescent, Waxing Gibbous, Waning Gibbous | Statehelm |
 
-Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. Every route command filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The shared travel-config loader maps `get_current_moon_phase` with the same phase table as `ContextBar.vue`, and every command builds its graph through `graph_for_config` (which calls `ZoneGraph::new_excluding`) before BFS runs.
+Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. Every route command filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The shared travel-config loader maps `get_current_moon_phase` with the same phase table as `ContextBar.vue`, and every command builds its graph through `graph_for_config`, which calls `ZoneGraph::new_excluding` when an edge must be removed before BFS runs.
 
 ### Friendly Name Resolution
 
@@ -265,7 +265,7 @@ Rust tests cover the graph and router behaviour directly; no test count is pinne
 
 ### Consumer integration
 
-Work-order turn-in routes (`plan_work_order_trip`), batch turn-in routes (`plan_turn_in_batch`) and the Trip Planner, Turn-in Planner, Turn-in planner tab, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. Every consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
+Batch turn-in routes (`plan_turn_in_batch`) and the Trip Planner, Turn-in Planner, Turn-in planner tab, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. `plan_work_order_trip` is a backend-only legacy command with no current frontend caller. Every active consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
 
 - **Vendor buys and craft stations** — stops beyond the current pickup/turn-in and production stops; station detection still parses description text.
 - **Crafting project pickup lists** — route-order the existing pickup list output by zone.

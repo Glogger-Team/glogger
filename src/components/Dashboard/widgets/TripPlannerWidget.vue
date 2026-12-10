@@ -97,7 +97,6 @@ const settingsStore = useSettingsStore()
 const startZone = ref(ZONES[1].key) // default: Serbule
 const endZone = ref(ZONES[8].key)   // default: Rahu
 const useTeleports = ref(false)
-const useTpMachine = ref(false)
 const planning = ref(false)
 const error = ref('')
 
@@ -140,12 +139,14 @@ interface TripPlannerConfig {
   primaryBind: string | null
   secondaryBind: string | null
   mushroomCircle: string | null
+  useTpMachine: boolean
 }
 
 const defaultConfig: TripPlannerConfig = {
   primaryBind: null,
   secondaryBind: null,
   mushroomCircle: null,
+  useTpMachine: false,
 }
 
 function loadConfig(): TripPlannerConfig {
@@ -157,6 +158,14 @@ function loadConfig(): TripPlannerConfig {
 }
 
 const config = reactive<TripPlannerConfig>(loadConfig())
+const useTpMachine = computed({
+  get: () => config.useTpMachine,
+  set: (value: boolean) => {
+    config.useTpMachine = value
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+    window.dispatchEvent(new Event('tripPlannerConfigChanged'))
+  },
+})
 
 // Listen for config changes from config panel
 function onConfigChanged() {

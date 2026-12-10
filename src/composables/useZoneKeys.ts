@@ -18,6 +18,7 @@ export const ZONES: readonly ZoneOption[] = [
   { key: 'AreaGazluk', name: 'Gazluk' },
   { key: 'AreaFaeRealm1', name: 'Fae Realm' },
   { key: 'AreaPovus', name: 'Povus' },
+  { key: 'AreaDesert2', name: 'Phantom Ilmari Desert' },
   { key: 'AreaVidaria', name: 'Vidaria' },
   { key: 'AreaStatehelm', name: 'Statehelm' },
   { key: 'AreaPlanes', name: 'Winter Nexus' },
@@ -32,6 +33,7 @@ for (const zone of ZONES) {
 FRIENDLY_TO_KEY['Ilmari Desert'] = 'AreaDesert1'
 FRIENDLY_TO_KEY['Gazluk Plateau'] = 'AreaGazluk'
 FRIENDLY_TO_KEY['Existential Planes'] = 'AreaPlanes'
+FRIENDLY_TO_KEY['Phantom Ilmari Desert'] = 'AreaDesert2'
 
 /** Resolve a friendly area name (or its game-state alias) to a CDN zone key. */
 export function resolveZoneKey(name: string | null | undefined): string | undefined {
