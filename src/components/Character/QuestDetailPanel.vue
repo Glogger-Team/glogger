@@ -84,12 +84,16 @@
           <button
             v-if="turnInStatus.ready && turnInStatus.turnInZone"
             type="button"
-            class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            :disabled="planning"
+            class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
             @click="emit('plan-turn-in')">
-            Plan turn-in trip
+            {{ planning ? 'Planning...' : 'Plan turn-in trip' }}
           </button>
+          <span v-else-if="!turnInStatus.ready" class="text-text-secondary">
+            Not turn-in-ready yet
+          </span>
           <span v-else class="text-text-secondary">
-            No route available for this quest
+            No turn-in location known
           </span>
         </div>
         <div
@@ -161,6 +165,7 @@ const props = defineProps<{
   turnInStatus?: QuestTurnInStatus | null
   route?: PlannedRoute | null
   routeError?: string
+  planning?: boolean
 }>()
 
 const emit = defineEmits<{ 'plan-turn-in': [] }>()

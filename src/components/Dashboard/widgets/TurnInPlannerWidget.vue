@@ -49,6 +49,7 @@
       {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
     </button>
     <div v-if="error" class="text-accent-red text-xs">{{ error }}</div>
+    <div v-if="craftableError" class="text-accent-red text-xs">{{ craftableError }}</div>
 
     <RouteStepsPanel
       v-if="route"
@@ -93,12 +94,14 @@ const includeProduction = ref(false)
 const turnInScope = ref<TurnInScope>('both')
 const planning = ref(false)
 const error = ref('')
+const craftableError = ref('')
 const route = ref<PlannedRoute | null>(null)
 let planSeq = 0
-watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch], () => {
+watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => gameState.ownedItemStock], () => {
   planSeq++
   route.value = null
   error.value = ''
+  craftableError.value = ''
   planning.value = false
 })
 
@@ -125,6 +128,7 @@ async function planTurnIns() {
   const zone = startZone.value
   planning.value = true
   error.value = ''
+  craftableError.value = ''
   route.value = null
   try {
     const scope = turnInScope.value
@@ -144,6 +148,7 @@ async function planTurnIns() {
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
     })
+    if (mode) craftableError.value = selection.craftableError ?? ''
     const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
     if (wanted.length === 0) {
       if (seq === planSeq) {

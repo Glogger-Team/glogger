@@ -62,6 +62,11 @@
         Turn-in readiness unavailable: {{ readinessError }}
       </div>
       <div
+        v-if="!snapshotIdentityMismatch && batchProduction && craftableError"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        May craft hint unavailable: {{ craftableError }}
+      </div>
+      <div
         v-if="!snapshotIdentityMismatch && readyQuestNames.length"
         class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base">
         Turn-in-ready:
@@ -78,12 +83,14 @@
           <span class="font-medium text-text-primary">Turn-in planner</span>
           <div class="flex rounded overflow-hidden border border-border-light">
             <button
+              :aria-pressed="!batchProduction"
               class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
               :class="batchProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
               @click="batchProduction = false">
               Ready
             </button>
             <button
+              :aria-pressed="batchProduction"
               class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
               :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
               @click="batchProduction = true">
@@ -95,7 +102,7 @@
             placeholder="Filter by name"
             class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllReady">
-            Select ready
+            {{ batchProduction ? 'Select may craft' : 'Select ready' }}
           </button>
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="clearBatchSelection">
             Clear
@@ -200,6 +207,7 @@
           :turn-in-status="selectedTurnInStatus"
           :route="turnInRoute"
           :route-error="routeError"
+          :planning="questRoutePlanning"
           @plan-turn-in="planTurnInTrip" />
       </div>
 
@@ -223,6 +231,7 @@
           :turn-in-status="selectedTurnInStatus"
           :route="turnInRoute"
           :route-error="routeError"
+          :planning="questRoutePlanning"
           @plan-turn-in="planTurnInTrip" />
       </div>
     </div>
@@ -365,6 +374,7 @@ const batchError = ref('')
 const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 const batchCandidates = ref<TurnInCandidate[]>([])
+const craftableError = ref('')
 watch(batchProduction, () => {
   planSeq++
   const wanted = new Set(keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready'))
@@ -384,6 +394,7 @@ const snapshotIdentityMismatch = computed(() => {
 })
 const readinessError = ref('')
 const turnInRoute = ref<PlannedRoute | null>(null)
+const questRoutePlanning = ref(false)
 const routeError = ref('')
 const skillLevelsForRouter = computed(() => {
   const levels: Record<string, number> = {}
@@ -400,6 +411,7 @@ const readinessKeys = computed(() =>
 const turnInKeySignature = computed(() => readinessKeys.value.join('\u0000'))
 let readinessSeq = 0
 let planSeq = 0
+let questPlanSeq = 0
 watch(
   [
     () => gameData.status,
@@ -412,6 +424,7 @@ watch(
   async () => {
     const seq = ++readinessSeq
     planSeq++
+    questPlanSeq++
     turnInRoute.value = null
     batchRoute.value = null
     batchError.value = ''
@@ -427,8 +440,9 @@ watch(
     ) {
       turnInStatuses.value = []
       readinessError.value = ''
+      craftableError.value = ''
       return
-}
+    }
     try {
       const selection = await loadTurnInCandidates({
         questKeys: keys.filter(k => !orderKeySet.value.has(k)),
@@ -443,6 +457,7 @@ watch(
       if (seq === readinessSeq) {
         turnInStatuses.value = selection.statuses
         readinessError.value = ''
+        craftableError.value = selection.craftableError ?? ''
         batchCraftable.value = selection.craftableByKey
         batchCandidates.value = selection.candidates
         batchSelection.value = batchSelection.value.filter(k => keys.includes(k))
@@ -451,6 +466,7 @@ watch(
       if (seq === readinessSeq) {
         turnInStatuses.value = []
         readinessError.value = String(e)
+        craftableError.value = ''
         batchCandidates.value = []
         batchCraftable.value = {}
         batchSelection.value = []
@@ -474,10 +490,10 @@ const batchGroups = computed(() => {
 })
 
 function selectAllReady() {
-  batchSelection.value = keysForMode(
-    batchCandidates.value,
-    batchProduction.value ? 'craftable' : 'ready',
-  )
+  const list = batchProduction.value
+    ? [...batchGroups.value.ready, ...batchGroups.value.canMake]
+    : batchGroups.value.ready
+  batchSelection.value = list.map(c => c.key)
 }
 
 function clearBatchSelection() {
@@ -561,7 +577,7 @@ const repeatableList = computed<QuestInfo[]>(() => {
 
 const tabs = computed(() => [
   { key: 'active' as const, label: 'Active', count: activeQuestList.value.length },
-  { key: 'turn_ins' as const, label: 'Turn-in planner', count: batchGroups.value.ready.length + batchGroups.value.canMake.length },
+  { key: 'turn_ins' as const, label: 'Turn-in planner', count: keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready').length },
   { key: 'work_orders' as const, label: 'Work Orders', count: workOrderList.value.length },
   { key: 'work_orders_todo' as const, label: 'Uncompleted WOs', count: workOrderTodos.value.length },
   { key: 'uncompleted' as const, label: 'Uncompleted', count: uncompletedList.value.length },
@@ -635,7 +651,9 @@ function selectTab(key: TabKey) {
 async function planTurnInTrip() {
   const key = selectedQuestKey.value
   if (!key || !selectedTurnInStatus.value?.ready) return
-  const seq = ++planSeq
+  const seq = ++questPlanSeq
+  questRoutePlanning.value = true
+  turnInRoute.value = null
   routeError.value = ''
   try {
     const areaName = gameState.world.area?.area_name
@@ -646,12 +664,14 @@ async function planTurnInTrip() {
       ownedStock: gameState.ownedItemStock,
       travelConfig: await loadTravelConfig(),
     })
-    if (seq === planSeq && selectedQuestKey.value === key) turnInRoute.value = route
+    if (seq === questPlanSeq && selectedQuestKey.value === key) turnInRoute.value = route
   } catch (e) {
-    if (seq === planSeq && selectedQuestKey.value === key) {
+    if (seq === questPlanSeq && selectedQuestKey.value === key) {
       turnInRoute.value = null
       routeError.value = String(e)
     }
+  } finally {
+    if (seq === questPlanSeq) questRoutePlanning.value = false
   }
 }
 

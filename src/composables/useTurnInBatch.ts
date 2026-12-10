@@ -30,6 +30,7 @@ interface LoadCandidatesParams {
 interface LoadCandidatesResult {
   statuses: QuestTurnInStatus[]
   craftableByKey: Record<string, boolean>
+  craftableError?: string
   candidates: TurnInCandidate[]
 }
 
@@ -58,6 +59,7 @@ export async function loadTurnInCandidates({
     quantityOverrides,
   })
   let craftableByKey: Record<string, boolean> = {}
+  let craftableError = ''
   try {
     craftableByKey = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
       questKeys: allKeys,
@@ -65,8 +67,9 @@ export async function loadTurnInCandidates({
       skills,
       quantityOverrides,
     })
-  } catch {
+  } catch (e) {
     craftableByKey = {}
+    craftableError = `Craftability lookup failed: ${String(e)}`
   }
   const statusByKey = new Map(statuses.map(s => [s.questKey, s]))
   const orderKeys = new Set(workOrders.map(o => o.questKey))
@@ -89,7 +92,7 @@ export async function loadTurnInCandidates({
       isWorkOrder: orderKeys.has(key),
     }
   })
-  return { statuses, craftableByKey, candidates }
+  return { statuses, craftableByKey, candidates, craftableError }
 }
 
 /** Ready includes craftable: a ready item belongs in either mode. */
