@@ -15,6 +15,8 @@ import type {
   EquippedSlotCandidates,
   EquippedCandidatesResult,
   EquippedSelection,
+  RememberedGearInput,
+  RememberedGearSlot,
 } from "../types/buildPlanner"
 import {
   EQUIPMENT_SLOTS,
@@ -274,6 +276,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Select the new preset
     const preset = presets.value.find(p => p.id === id)
     if (preset) await selectPreset(preset)
+    // New presets start empty; reuse the confirmed loadout instead of asking again.
+    await autoApplyRememberedGear(id)
     return id
   }
 
@@ -689,18 +693,66 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * The report can't flag which item is actually worn, so the user confirms.
    */
   async function fetchEquippedCandidates(): Promise<EquippedCandidatesResult> {
-    if (!activePreset.value) return { reason: "no-preset", slots: [] }
+    if (!activePreset.value) return { reason: "no-preset", slots: [], remembered: {} }
     const settings = useSettingsStore()
     const characterName = settings.settings.activeCharacterName
     const serverName = settings.settings.activeServerName
-    if (!characterName) return { reason: "no-character", slots: [] }
+    if (!characterName) return { reason: "no-character", slots: [], remembered: {} }
 
-    const slots = await invoke<EquippedSlotCandidates[]>("get_equipped_gear_candidates", {
-      characterName,
-      serverName: serverName || undefined,
+    const [slots, rememberedRows] = await Promise.all([
+      invoke<EquippedSlotCandidates[]>("get_equipped_gear_candidates", {
+        characterName,
+        serverName: serverName || undefined,
+      }),
+      invoke<RememberedGearSlot[]>("get_remembered_build_gear", {
+        characterId: getCharacterId(),
+      }).catch((e) => {
+        console.warn("[buildPlanner] Could not load remembered gear:", e)
+        return [] as RememberedGearSlot[]
+      }),
+    ])
+    const remembered: Record<string, number> = {}
+    for (const row of rememberedRows) remembered[row.equip_slot] = row.item_id
+    if (slots.length === 0) return { reason: "no-gear", slots, remembered }
+    return { reason: null, slots, remembered }
+  }
+
+  /** Persist the user's confirmed slot→item choices for this character. */
+  async function rememberEquippedGear(selections: EquippedSelection[]): Promise<void> {
+    if (selections.length === 0) return
+    const remember: RememberedGearInput[] = selections.map(({ equip_slot, item }) => ({
+      equip_slot,
+      item_id: item.item_id,
+    }))
+    await invoke("remember_build_gear", {
+      characterId: getCharacterId(),
+      selections: remember,
     })
-    if (slots.length === 0) return { reason: "no-gear", slots: [] }
-    return { reason: null, slots }
+  }
+
+  /** Reuse the last confirmed loadout for a newly created preset, without the picker. */
+  async function autoApplyRememberedGear(presetId: number): Promise<void> {
+    const generationAtStart = generation
+    if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || presetMods.value.length > 0) return
+    try {
+      const { reason, slots, remembered } = await fetchEquippedCandidates()
+      if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || presetMods.value.length > 0 || reason !== null) return
+      const selections: EquippedSelection[] = []
+      for (const slot of slots) {
+        const itemId = remembered[slot.equip_slot]
+        if (itemId === undefined) continue
+        // type_id is not unique in the report; reuse only an unambiguous,
+        // confidently classified item. Ambiguous slots stay in the picker.
+        const matches = slot.candidates.filter(c => c.item_id === itemId)
+        if (matches.length !== 1 || matches[0].augment_uncertain) continue
+        selections.push({ equip_slot: slot.equip_slot, item: matches[0] })
+      }
+      if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0 && presetMods.value.length === 0) {
+        await applyEquippedGear(selections)
+      }
+    } catch (e) {
+      console.warn("[buildPlanner] Could not reuse remembered gear:", e)
+    }
   }
 
   /**
@@ -713,7 +765,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!activePreset.value || selections.length === 0) return 0
     const presetId = activePreset.value.id
     const generationAtStart = generation
+    if (!isCurrent(generationAtStart, presetId)) return 0
     const targetSlots = new Set(selections.map(s => s.equip_slot))
+    // Snapshot before the awaits: a preset switch mid-apply must not read the
+    // new preset's masterwork flags for writes targeting the captured preset.
+    const priorItems = new Map(slotItems.value.map(s => [s.equip_slot, s]))
 
     // Rebuild the full mod list: keep mods on untouched slots, replace the
     // chosen slots' mods with the selected item's powers.
@@ -738,9 +794,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    // Every write below targets the captured presetId in its own committed
-    // transaction: aborting between slot upserts or before the mod replacement
-    // would leave that preset half-applied, so only the final UI write is gated.
+    // Writes target the captured preset in their own committed transactions; a
+    // switch mid-apply must not abort between them. Emptiness is checked before
+    // apply starts; mid-write edits stay in the accepted concurrent-edit backlog.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
       await invoke("set_build_preset_slot_item", {
@@ -752,17 +808,28 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           slot_level: item.slot_level,
           slot_rarity: item.slot_rarity,
           is_crafted: item.is_crafted,
-          is_masterwork: false,
+          is_masterwork: priorItems.get(equip_slot)?.item_id === item.item_id && item.slot_rarity === 'Legendary'
+            ? (priorItems.get(equip_slot)?.is_masterwork ?? false)
+            : false,
         },
       })
     }
 
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
+    // Remembering is best-effort: the preset itself was already written.
+    if (generation === generationAtStart) {
+      try {
+        await rememberEquippedGear(selections)
+      } catch (e) {
+        console.warn("[buildPlanner] Could not save gear choices:", e)
+      }
+    }
 
-    // Reload slot items (+ resolve icons/keywords) and mods from the DB.
-    await loadSlotItems()
-    const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
-    if (isCurrent(generationAtStart, presetId)) presetMods.value = mods
+    if (isCurrent(generationAtStart, presetId)) {
+      await loadSlotItems()
+      const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
+      if (isCurrent(generationAtStart, presetId)) presetMods.value = mods
+    }
 
     return selections.length
   }

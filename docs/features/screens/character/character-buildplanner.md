@@ -64,14 +64,14 @@ Abilities are assigned per-slot (discrete positions matching the in-game bar). O
 
 ### References
 
-- https://wiki.projectgorgon.com/wiki/Items
-- https://wiki.projectgorgon.com/wiki/Augmentation
-- https://wiki.projectgorgon.com/wiki/Treasure_Effects
-- https://wiki.projectgorgon.com/wiki/Shamanic_Infusion
-- https://wiki.projectgorgon.com/wiki/Belt
-- https://wiki.projectgorgon.com/wiki/Combat
-- https://wiki.projectgorgon.com/wiki/Armor
-- https://www.gorgonexplorer.com/
+- <https://wiki.projectgorgon.com/wiki/Items>
+- <https://wiki.projectgorgon.com/wiki/Augmentation>
+- <https://wiki.projectgorgon.com/wiki/Treasure_Effects>
+- <https://wiki.projectgorgon.com/wiki/Shamanic_Infusion>
+- <https://wiki.projectgorgon.com/wiki/Belt>
+- <https://wiki.projectgorgon.com/wiki/Combat>
+- <https://wiki.projectgorgon.com/wiki/Armor>
+- <https://www.gorgonexplorer.com/>
 
 ---
 
@@ -109,6 +109,7 @@ A precomputed bidirectional index built once at CDN load time (`build_tsys_abili
 3. **Text name matching** (fallback): Searches for ability display names in text effect descriptions, with prefix disambiguation to avoid "Pound" matching "Pound To Slag" (longer names get priority, only names 4+ chars)
 
 Stored as two `HashMap`s in `GameData`:
+
 - `tsys_to_abilities: HashMap<String, Vec<u32>>` — TSys key → all ability IDs (all tiers of matched families)
 - `ability_to_tsys: HashMap<u32, Vec<String>>` — ability ID → TSys keys
 
@@ -153,10 +154,11 @@ All in `src/components/Character/BuildPlanner/`:
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Same recipe can appear multiple times (stackable) |
+| `build_remembered_gear` | v108 | Last confirmed slot→item choice per character, used to pre-fill new presets |
 
 ### Data Flow
 
-```
+```text
 CDN (tsysclientinfo, tsysprofiles, abilities, skills, recipes)
   | parsed at startup
 GameData (Rust, in-memory)
@@ -166,7 +168,7 @@ buildPlannerStore (Pinia)
   | reactive state
 BuildPlanner components (Vue)
   | user edits
-Tauri commands -> SQLite (5 tables with cascade deletes)
+Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cleaned explicitly)
 ```
 
 ---
@@ -191,6 +193,12 @@ Tauri commands -> SQLite (5 tables with cascade deletes)
 - Each slot indicator shows: item icon, slot name, mod fill count, completion status (border color)
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
+- "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
+  the user confirms. Confirmed slot→item types are remembered per character (level/rarity/mods may differ
+  on reuse) and applied automatically only to newly created presets from scratch (the picker still
+  pre-selects them on later opens); reselecting a cleared or edited preset never restores gear automatically.
+  Duplicate item types and flagged items are skipped by auto-apply; the picker leaves flagged items
+  unselected for manual review.
 
 ### Slot Detail Panel (Center Panel)
 
@@ -203,18 +211,21 @@ When a slot is selected, the center panel shows:
 **Two-column layout**:
 
 **Left column** -- "What's on the item":
+
 - **Item card**: Icon, name, level (editable inline), vendor value, rarity selector, crafted checkbox, masterwork/foretold checkbox (legendary only), resolved effect descriptions, change/clear buttons. Clicking "Change" opens the item picker dialog. Empty state shows "Select Base Item..." placeholder
 - **Mod slots**: Vertical stack of 0-5 slots. Empty slots show what types of mods are allowed based on the constraint solver (e.g., "Ice Magic, Knife Fighting, or Generic", "Ice Magic only", "Generic / Endurance only"). "Slot Rules" hover tooltip shows the rarity's valid configurations, current skill counts, and remaining slot allowances
 - **Augment slot**: Single augment slot (100 CP). Not shown for belts
 - **Craft Points**: CP progress bar, assigned CP recipes grouped with counters (e.g., "Enhance Add Pockets To Cloth Shirt 12 CP x3"), minus button to remove one at a time. Not shown for belts
 
 **Right column** -- "What's available" (tabbed):
+
 - **Mods tab**: Skill filter dropdown (defaults to build skills + generic + endurance), text search, "My abilities" filter (uses precomputed TSys↔Ability index to show only ability-related mods), compact mode toggle. Click a mod row to add as regular mod; "+ Aug" button to add as augment (replaces existing). Each mod shows: icon, skill badge, display name, effects, equip slot chips, tier selector, ability boost labels
 - **Craft Points tab**: Available CP recipes for this slot (shamanic infusions filtered by slot compatibility; crafting enhancements filtered by slot body part via recipe name matching). Recipes disabled when insufficient CP. Same recipe can be added multiple times
 
 ### Mod Distribution Enforcement
 
 The planner enforces valid mod configurations using a constraint solver:
+
 - Each rarity has a set of valid configurations (`RARITY_CONFIGS` in `buildPlanner.ts`, derived from `MAX_MODS_PER_SKILL` — generic mods are free filler, any one skill is capped at 3)
 - As mods are added, impossible configurations are eliminated
 - The constraint solver (`computeSlotConstraints`) determines: which existing skills can grow, whether generic mods can be added, whether new skills can be introduced
@@ -229,6 +240,10 @@ The planner enforces valid mod configurations using a constraint solver:
   - **Left panel**: Full search with name text, skill filter, armor type filter, level range, effect text search (backend resolves `{TOKEN}{VALUE}` format effects before matching)
   - **Right panel** (384px): Item preview showing full ItemTooltip (icon, name, price, description, keywords, resolved effects, vendors, stack size), skill requirements, armor type badge, CP info
   - Click an item in the list to preview it, then click "Select [name]" to confirm
+
+- **Augment classification on import**: when no imbue field is present, an augmented item carries one
+  power beyond its rarity's base count; the last power is treated as the augment (verified against live
+  items). An explicit imbue power wins; any mod list that does not fit either shape is flagged.
 
 ### Ability Bar Planning
 
@@ -260,6 +275,7 @@ Persistent right pane (550px default, resizable to 900px) with tabbed effect vie
 ### Cross-Referencing (TSys ↔ Ability)
 
 Built on the precomputed backend index (see Architecture section above):
+
 - `useBuildCrossRef.ts` composable makes one `getTsysAbilityMap()` batch call when slot powers change, caches the result
 - `isAbilityRelated()` and `getAbilitiesForPower()` are pure in-memory lookups after the initial call
 - ModBrowserItem shows "boosts: X, Y" labels for ability-related mods
@@ -270,6 +286,7 @@ Built on the precomputed backend index (see Architecture section above):
 ### Crafting Points Budget
 
 Three CP consumers tracked per slot:
+
 - **Augments** (100 CP, max 1) -- not available on belts
 - **Shamanic Infusion** (100 CP, max 1) -- fixed effects, from recipe `ResultEffects: AddItemTSysPower()`
 - **Crafting Enhancements** (5-20 CP, stackable) -- from recipe `ResultEffects: CraftingEnhanceItem*()`
@@ -287,3 +304,6 @@ Backend `get_cp_recipes_for_slot` parses recipe `ResultEffects` to find applicab
 - Show `skill_reqs` vs character's current skill levels with pass/fail indicators
 - Build sharing (export as text/image/link, import from shared format)
 - Current gear comparison (compare planned vs equipped gear, generate shopping list)
+- Auto-import of the currently active skills / bar and sidebar positions — report-gated: the Character
+  export has no active-skill pair or per-slot bar contents, and the `LocalPlayer:` log stream is dark
+  since the 10/21 client. Ability assignment stays manual.

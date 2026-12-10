@@ -192,6 +192,7 @@
     <ImportEquippedDialog
       :show="showImportEquipped"
       :slots="equipCandidates"
+      :remembered="equipRemembered"
       @update:show="showImportEquipped = $event"
       @confirm="handleImportEquipped" />
 
@@ -268,6 +269,7 @@ const showImport = ref(false)
 const showImportEquipped = ref(false)
 const importingEquipped = ref(false)
 const equipCandidates = ref<EquippedSlotCandidates[]>([])
+const equipRemembered = ref<Record<string, number>>({})
 const exportMessage = ref('')
 const importError = ref('')
 const equipMessage = ref('')
@@ -338,6 +340,7 @@ async function openImportEquipped() {
       equipMessage.value = 'No equippable items found — import an items report first.'
     } else if (result.reason === null) {
       equipCandidates.value = result.slots
+      equipRemembered.value = result.remembered
       showImportEquipped.value = true
     }
   } catch (e) {

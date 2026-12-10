@@ -14,9 +14,10 @@
             <div class="mt-2 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2 leading-snug">
               <span class="font-semibold">⚠ Work in progress —</span>
               gear import isn't fully automatic yet. The game's report can't tell which item is worn
-              when you own several per slot, so imported gear still needs manual fine-tuning.
-              Likely-worn items (<span class="text-accent-green">worn</span>/attuned) are pre-selected —
-              review each slot before importing, then double-check mods and levels afterward.
+              when you own several per slot. A confirmed item type is pre-selected only when it is
+              still in the report, unambiguous, and unflagged; flagged picks start unselected.
+              Unflagged slots without a usable remembered match show a best guess (worn/attuned
+              first, then level). Review each slot before importing.
             </div>
           </div>
 
@@ -72,6 +73,7 @@ import StyledSelect from '../../Shared/StyledSelect.vue'
 const props = defineProps<{
   show: boolean
   slots: EquippedSlotCandidates[]
+  remembered?: Record<string, number>
 }>()
 
 const emit = defineEmits<{
@@ -91,15 +93,22 @@ const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
 let previouslyFocused: HTMLElement | null = null
 const dialogRef = ref<HTMLElement | null>(null)
 
- // When the dialog opens, default every slot with candidates to the best guess
- // (index 0, which the backend ordered worn/attuned/level-first).
+ // On open, prefer the last confirmed item per slot; fall back to the best
+ // guess (index 0, ordered worn/attuned/level-first by the backend).
  watch(() => props.show, (open) => {
   if (open) {
     previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     nextTick(() => dialogRef.value?.focus())
     const next: Record<string, number> = {}
     for (const s of props.slots) {
-      next[s.equip_slot] = s.candidates.length > 0 ? 0 : -1
+      const rememberedId = props.remembered?.[s.equip_slot]
+      const matches = rememberedId === undefined
+        ? []
+        : s.candidates.filter(c => c.item_id === rememberedId)
+      const index = matches.length === 1
+        ? s.candidates.indexOf(matches[0])
+        : (s.candidates.length > 0 ? 0 : -1)
+      next[s.equip_slot] = index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index
     }
     selection.value = next
   } else {
@@ -109,14 +118,21 @@ const dialogRef = ref<HTMLElement | null>(null)
  }, { immediate: true })
 
 function candidateLabel(c: EquippedCandidate): string {
+  const base = `${c.item_name ?? 'Unknown'} — L${c.slot_level} ${c.slot_rarity} · ${modCountText(c)}${suffixFor(c)}`
+  return c.augment_uncertain ? `⚠ augment unclear · ${base}` : base
+}
+
+function modCountText(c: EquippedCandidate): string {
+  const modCount = c.mods.filter(m => !m.is_augment).length
+  const aug = c.mods.some(m => m.is_augment) ? '+aug' : ''
+  return modCount > 0 ? `${modCount}${aug} mods` : (aug ? aug : 'no mods')
+}
+
+function suffixFor(c: EquippedCandidate): string {
   const tags: string[] = []
   if (c.is_worn) tags.push('worn')
   if (c.is_attuned) tags.push('attuned')
-  const modCount = c.mods.filter(m => !m.is_augment).length
-  const aug = c.mods.some(m => m.is_augment) ? '+aug' : ''
-  const modStr = modCount > 0 ? `${modCount}${aug} mods` : (aug ? aug : 'no mods')
-  const suffix = tags.length ? ` · ${tags.join('/')}` : ''
-  return `${c.item_name ?? 'Unknown'} — L${c.slot_level} ${c.slot_rarity} · ${modStr}${suffix}`
+  return tags.length ? ` · ${tags.join('/')}` : ''
 }
 
 function optionsForSlot(slotId: string) {
