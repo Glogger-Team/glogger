@@ -61,39 +61,33 @@
         </span>
       </div>
     </details>
-
-    <!-- Plan actions: route, work orders, and batch turn-ins -->
-    <div class="grid grid-cols-2 gap-1">
-      <button
-        class="px-2 py-1.5 rounded text-xs font-medium bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40"
-        :disabled="!startZone || !endZone || startZone === endZone || planning"
-        @click="planRoute">
-        {{ planning ? 'Planning...' : 'Route' }}
-      </button>
-      <button
-        class="px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
-        :disabled="!startZone || woPlanning"
-        :title="includeProduction ? 'Make missing items, pick up owned ones, then turn in work orders' : 'Turn in work orders covered by owned stock'"
-        @click="planWorkOrders">
-        {{ woPlanning ? 'Planning...' : 'Work Orders' }}
-      </button>
-    </div>
+    <button
+      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40"
+      :disabled="!startZone || !endZone || startZone === endZone || planning"
+      @click="planRoute">
+      {{ planning ? 'Planning...' : 'Route' }}
+    </button>
+    <!-- Turn-in actions: mode plus explicit scope -->
     <div class="flex items-center gap-1">
+      <span class="text-xs text-text-secondary shrink-0">Turn in</span>
       <select
         v-model="includeProduction"
-        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+        aria-label="Turn-in mode"
+        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
         <option :value="false">Ready</option>
         <option :value="true">May craft</option>
       </select>
       <button
-        class="flex-1 px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+        v-for="s in scopes"
+        :key="s.key"
+        class="px-1.5 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
         :disabled="!startZone || batchPlanning"
-        @click="planBatchTurnIns">
-        {{ batchPlanning ? 'Planning...' : 'Turn-ins' }}
+        :title="s.title"
+        @click="planTurnIns(s.key)">
+        {{ batchPlanning ? '...' : s.label }}
       </button>
     </div>
     <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
-    <div v-if="woError" class="text-accent-red text-xs">{{ woError }}</div>
 
     <!-- Route display -->
     <RouteStepsPanel
@@ -130,8 +124,6 @@ const useTeleports = ref(false)
 const useTpMachine = ref(false)
 const planning = ref(false)
 const error = ref('')
-const woPlanning = ref(false)
-const woError = ref('')
 
 const batchPlanning = ref(false)
 const skillLevelsForRouter = computed(() => {
@@ -292,51 +284,6 @@ async function planRoute() {
   }
 }
 
-async function planWorkOrders() {
-  if (!startZone.value) return
-  woPlanning.value = true
-  woError.value = ''
-  error.value = ''
-  route.value = null
-
-  try {
-    const orders = (await craftingStore.getWorkOrders())
-      .filter(o => o.is_active)
-      .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
-    if (orders.length === 0) {
-      woError.value = 'No active work orders.'
-      return
-    }
-    const selection = await loadTurnInCandidates({
-      questKeys: [],
-      workOrders: orders,
-      ownedStock: gameState.ownedItemStock,
-      skills: skillLevelsForRouter.value,
-    })
-    const wanted = keysForMode(
-      selection.candidates,
-      includeProduction.value ? 'craftable' : 'ready',
-    )
-    if (wanted.length === 0) {
-      woError.value = includeProduction.value
-        ? 'No active work orders can be made with your skills and materials.'
-        : 'No active work orders are turn-in-ready.'
-      return
-    }
-    route.value = await invokeTurnInBatch({
-      wantedKeys: wanted,
-      workOrders: orders,
-      ownedStock: gameState.ownedItemStock,
-      startZone: startZone.value,
-      travelConfig: await buildTravelConfig(),
-      includeProduction: includeProduction.value,
-    })
-  } catch (e) {
-    woError.value = String(e)
-  } finally {
-    woPlanning.value = false
-  }
-}
 
 // Clear route when zones change
 watch([startZone, endZone], () => {
@@ -344,19 +291,31 @@ watch([startZone, endZone], () => {
 
 })
 
-async function planBatchTurnIns() {
+type TurnInScope = 'quests' | 'orders' | 'both'
+
+const scopes: { key: TurnInScope; label: string; title: string }[] = [
+  { key: 'quests', label: 'Quests', title: 'Plan ordinary quest turn-ins only' },
+  { key: 'orders', label: 'Orders', title: 'Plan work-order turn-ins only' },
+  { key: 'both', label: 'Both', title: 'Plan ordinary quests and work orders together' },
+]
+
+async function planTurnIns(scope: TurnInScope) {
   if (!startZone.value) return
   batchPlanning.value = true
   batchError.value = ''
   error.value = ''
   route.value = null
   try {
-    const quests = characterStore.activeQuests
+    const allQuests = characterStore.activeQuests
       .filter(q => q.category === 'active')
       .map(q => q.quest_key)
-    const orders = (await craftingStore.getWorkOrders())
+    const allOrders = (await craftingStore.getWorkOrders())
       .filter(o => o.is_active)
       .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
+    const quests = scope === 'orders' ? [] : allQuests
+    const orders = scope === 'quests' ? [] : allOrders
+    const scopeName = scope === 'quests' ? 'quests'
+      : scope === 'orders' ? 'work orders' : 'quests or work orders'
     const selection = await loadTurnInCandidates({
       questKeys: quests,
       workOrders: orders,
@@ -369,8 +328,8 @@ async function planBatchTurnIns() {
     )
     if (wanted.length === 0) {
       batchError.value = includeProduction.value
-        ? 'No active quests or work orders can be routed.'
-        : 'No quests or work orders are turn-in-ready.'
+        ? `No active ${scopeName} can be made with your skills and materials.`
+        : `No ${scopeName} are turn-in-ready.`
       return
     }
     route.value = await invokeTurnInBatch({
