@@ -748,7 +748,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         selections.push({ equip_slot: slot.equip_slot, item: matches[0] })
       }
       if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0 && presetMods.value.length === 0) {
-        await applyEquippedGear(selections)
+        await applyEquippedGear(selections, true)
       }
     } catch (e) {
       console.warn("[buildPlanner] Could not reuse remembered gear:", e)
@@ -761,7 +761,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * mods with the item's TSys powers plus any imbued augment. Slots the user left
    * unselected are untouched. Returns the number of slots applied.
    */
-  async function applyEquippedGear(selections: EquippedSelection[]): Promise<number> {
+  async function applyEquippedGear(selections: EquippedSelection[], requireStillEmpty = false): Promise<number> {
     if (!activePreset.value || selections.length === 0) return 0
     const presetId = activePreset.value.id
     const generationAtStart = generation
@@ -799,6 +799,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Remembering is character-scoped, and the UI reload is gated on the preset.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
+      if (requireStillEmpty && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -815,6 +816,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
+    if (requireStillEmpty && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
     // Remembering is best-effort: the preset itself was already written.
     if (generation === generationAtStart) {

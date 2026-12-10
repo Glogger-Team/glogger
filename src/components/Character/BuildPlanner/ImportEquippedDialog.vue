@@ -14,10 +14,10 @@
             <div class="mt-2 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2 leading-snug">
               <span class="font-semibold">⚠ Work in progress —</span>
               gear import isn't fully automatic yet. The game's report can't tell which item is worn
-              when you own several per slot. Your last confirmed item type is pre-selected when that
-              type is still in the report, unambiguous, and unflagged (level/rarity/mods may differ);
-              otherwise the best-guess item (worn/attuned first, then level) is shown unless it is
-              flagged, in which case the slot starts unselected. Review each slot before importing.
+              when you own several per slot. A confirmed item type is pre-selected only when it is
+              still in the report, unambiguous, and unflagged; flagged picks start unselected.
+              Unflagged slots without a usable remembered match show a best guess (worn/attuned
+              first, then level). Review each slot before importing.
             </div>
           </div>
 
