@@ -561,6 +561,10 @@ pub struct EquippedCandidate {
     pub is_worn: bool,
     pub is_attuned: bool,
     pub mods: Vec<EquippedGearMod>,
+    /// True when the report says the item is augmented but the power list
+    /// doesn't match the expected base-slots + 1 shape, so no augment could be
+    /// identified. The picker shows a warning instead of guessing.
+    pub augment_uncertain: bool,
 }
 
 /// All candidate items for one build-planner slot, ordered best-guess first.
@@ -601,6 +605,72 @@ fn rarity_rank(rarity: &str) -> i32 {
     }
 }
 
+/// Base mod slots by rarity, mirroring `RARITY_DEFS` in `src/types/buildPlanner.ts`.
+/// An augmented item carries exactly one extra power in the report's
+/// `TSysPowers` list; the game does not expose a separate field for it.
+fn base_mod_count(rarity: &str) -> Option<usize> {
+    match rarity {
+        "Common" => Some(0),
+        "Uncommon" | "Rare" | "Exceptional" => Some(3),
+        "Epic" => Some(4),
+        "Legendary" => Some(5),
+        _ => None,
+    }
+}
+
+/// Translate one stored item row's power fields into planner mods.
+/// Returns `(mods, uncertain)`: uncertain means the report claims an augment
+/// but its position could not be proven, so the caller must flag the item.
+fn classify_equipped_mods(
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+    imbue_tier: Option<i64>,
+    rarity: &str,
+) -> (Vec<EquippedGearMod>, bool) {
+    use super::inventory_commands::TsysPower;
+
+    let mut mods = Vec::new();
+    if let Some(json) = tsys_powers
+        && let Ok(powers) = serde_json::from_str::<Vec<TsysPower>>(json)
+    {
+        for p in powers {
+            mods.push(EquippedGearMod {
+                power_name: p.power,
+                tier: Some(p.tier as i32),
+                is_augment: false,
+            });
+        }
+    }
+
+    // `TSysImbuePower` is an explicit augment signal; it wins over the count
+    // heuristic. If both signals exist, surface the conflict to the user.
+    if let Some(imbue) = imbue_power
+        && !imbue.is_empty()
+    {
+        let ambiguous = is_augmented && base_mod_count(rarity) == Some(mods.len().saturating_sub(1));
+        mods.push(EquippedGearMod {
+            power_name: imbue.to_string(),
+            tier: imbue_tier.map(|t| t as i32),
+            is_augment: true,
+        });
+        return (mods, ambiguous);
+    }
+
+    if !is_augmented {
+        return (mods, false);
+    }
+    match base_mod_count(rarity) {
+        Some(base) if base > 0 && mods.len() == base + 1 => {
+            if let Some(last) = mods.last_mut() {
+                last.is_augment = true;
+            }
+            (mods, false)
+        }
+        _ => (mods, true),
+    }
+}
+
 /// Collect every equippable item from the character's latest items snapshot,
 /// grouped by build-planner slot, for the "Import Equipped" loadout picker.
 ///
@@ -614,7 +684,6 @@ pub fn get_equipped_gear_candidates(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
-    use super::inventory_commands::TsysPower;
     use std::collections::HashMap;
 
     let conn = db
@@ -649,9 +718,9 @@ pub fn get_equipped_gear_candidates(
         .prepare(
             "SELECT type_id, item_name, rarity, slot, level, is_crafted,
                     tsys_powers, tsys_imbue_power, tsys_imbue_power_tier,
-                    durability, attuned_to
+                    durability, attuned_to, is_augmented
              FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1
+               WHERE item_snapshot_id = ?1
                AND slot IS NOT NULL
                AND (storage_vault IS NULL OR storage_vault = '')",
         )
@@ -669,6 +738,7 @@ pub fn get_equipped_gear_candidates(
         imbue_tier: Option<i64>,
         durability: Option<f64>,
         attuned_to: Option<String>,
+        is_augmented: bool,
     }
 
     let rows = stmt
@@ -685,6 +755,10 @@ pub fn get_equipped_gear_candidates(
                 imbue_tier: row.get(8)?,
                 durability: row.get(9)?,
                 attuned_to: row.get(10)?,
+                is_augmented: row
+                    .get::<_, Option<i32>>(11)?
+                    .map(|v| v != 0)
+                    .unwrap_or(false),
             })
         })
         .map_err(|e| format!("Query failed: {e}"))?;
@@ -704,25 +778,13 @@ pub fn get_equipped_gear_candidates(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(&character_name));
 
-        let mut mods: Vec<EquippedGearMod> = Vec::new();
-        if let Some(ref json) = row.tsys_powers
-            && let Ok(powers) = serde_json::from_str::<Vec<TsysPower>>(json) {
-                for p in powers {
-                    mods.push(EquippedGearMod {
-                        power_name: p.power,
-                        tier: Some(p.tier as i32),
-                        is_augment: false,
-                    });
-                }
-            }
-        if let Some(imbue) = row.imbue_power.clone()
-            && !imbue.is_empty() {
-                mods.push(EquippedGearMod {
-                    power_name: imbue,
-                    tier: row.imbue_tier.map(|t| t as i32),
-                    is_augment: true,
-                });
-            }
+        let (mods, augment_uncertain) = classify_equipped_mods(
+            row.is_augmented,
+            row.tsys_powers.as_deref(),
+            row.imbue_power.as_deref(),
+            row.imbue_tier,
+            &slot_rarity,
+        );
 
         by_slot
             .entry(planner_slot)
@@ -736,6 +798,7 @@ pub fn get_equipped_gear_candidates(
                 is_worn: row.durability.is_some(),
                 is_attuned,
                 mods,
+                augment_uncertain,
             });
     }
 
@@ -1342,6 +1405,19 @@ mod equipped_gear_tests {
     use super::*;
     use crate::db::inventory_commands::TsysPower;
 
+    fn powers_json(powers: &[(&str, i64)]) -> String {
+        serde_json::to_string(
+            &powers
+                .iter()
+                .map(|(power, tier)| TsysPower {
+                    power: (*power).to_string(),
+                    tier: *tier,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
+
     #[test]
     fn maps_game_slots_to_planner_slots() {
         assert_eq!(planner_slot_for("Waist"), Some("Belt"));
@@ -1361,6 +1437,95 @@ mod equipped_gear_tests {
         assert!(rarity_rank("Rare") > rarity_rank("Uncommon"));
         assert_eq!(rarity_rank("Common"), 0);
         assert_eq!(rarity_rank("nonsense"), 0);
+    }
+
+    /// Real row: "Infuriating Truffle Hat of Bovinity" from the 2026-12-10
+    /// Storage report. Legendary has 5 base slots; the 6th power is the
+    /// augment (confirmed against the in-game item card by the user).
+    #[test]
+    fn augmented_legendary_marks_last_extra_power_as_augment() {
+        use crate::db::inventory_commands::TsysPower;
+        let powers = serde_json::to_string(&vec![
+            TsysPower { tier: 18, power: "CowTauntBoost".to_string() },
+            TsysPower { tier: 18, power: "UnarmedMeleeEvasion".to_string() },
+            TsysPower { tier: 12, power: "InfuriatingFistEliteMitigation".to_string() },
+            TsysPower { tier: 6, power: "CowStampedeMitigation".to_string() },
+            TsysPower { tier: 18, power: "UnarmedTaunt".to_string() },
+            TsysPower { tier: 9, power: "CowBoost".to_string() },
+        ])
+        .unwrap();
+
+        let (mods, uncertain) = classify_equipped_mods(
+            true,
+            Some(&powers),
+            None,
+            None,
+            "Legendary",
+        );
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert_eq!(mods[5].power_name, "CowBoost");
+        assert!(mods[5].is_augment);
+        assert!(mods[..5].iter().all(|m| !m.is_augment));
+    }
+
+    /// Real row: "Cud-Toughened Fae Soldier Jumpsuit of Elite Fury" from the
+    /// same report. Epic has 4 base slots; its 5th power is the augment.
+    #[test]
+    fn augmented_epic_marks_last_extra_power_as_augment() {
+        let powers = powers_json(&[
+            ("PunchReflectPhysical", 20),
+            ("CowEliteResist", 10),
+            ("ChewCudMitigationPhysicalB", 10),
+            ("InfuriatingFistEliteMitigation", 14),
+            ("ShamanicChestCrushingTraumaMitigation", 4),
+        ]);
+
+        let (mods, uncertain) =
+            classify_equipped_mods(true, Some(&powers), None, None, "Epic");
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 5);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[4].is_augment);
+        assert_eq!(mods[4].power_name, "ShamanicChestCrushingTraumaMitigation");
+    }
+
+    #[test]
+    fn unaugmented_items_keep_every_mod_regular() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+        assert!(!uncertain);
+        assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn augmented_item_with_unexpected_mod_count_is_flagged() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(true, Some(&powers), None, None, "Legendary");
+        assert!(uncertain);
+        assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_power_is_the_augment_without_double_counting() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            false,
+            Some(&powers),
+            Some("ShamanicChestCrushingTraumaMitigation"),
+            Some(4),
+            "Legendary",
+        );
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 4);
+        assert_eq!(mods[3].power_name, "ShamanicChestCrushingTraumaMitigation");
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[..3].iter().all(|m| !m.is_augment));
     }
 
     /// The tsys_powers column is written by the inventory importer via

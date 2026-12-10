@@ -108,6 +108,12 @@ export type EquippedCandidate = {
 	is_worn: boolean,
 	is_attuned: boolean,
 	mods: EquippedGearMod[],
+	/**
+	 *  True when the report says the item is augmented but the power list
+	 *  doesn't match the expected base-slots + 1 shape, so no augment could be
+	 *  identified. The picker shows a warning instead of guessing.
+	 */
+	augment_uncertain: boolean,
 };
 
 /**  A mod pulled from an equipped item's TSys powers (or its imbued augment). */
@@ -122,6 +128,18 @@ export type EquippedSlotCandidates = {
 	/**  Build-planner slot id (e.g. "Belt", not the game's "Waist"). */
 	equip_slot: string,
 	candidates: EquippedCandidate[],
+};
+
+/**  A single slot→item choice the user confirmed in the loadout picker. */
+export type RememberedGearInput = {
+	equip_slot: string,
+	item_id: number,
+};
+
+/**  The same choice returned to the frontend so the picker can pre-select it. */
+export type RememberedGearSlot = {
+	equip_slot: string,
+	item_id: number,
 };
 
 export type SetSlotItemInput = {
