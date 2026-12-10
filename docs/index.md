@@ -77,6 +77,7 @@ Per-screen documentation organized by view.
   - [widget-death-tracker.md](features/screens/dashboard/widget-death-tracker.md) — Death Tracker widget: recent deaths, rez tracking, top rezzers.
   - [widget-words-of-power.md](features/screens/dashboard/widget-words-of-power.md) — Words of Power widget: auto-captured crafted words with age counters and click-to-copy.
   - [widget-trip-planner.md](features/screens/dashboard/widget-trip-planner.md) — Trip Planner widget: zone-to-zone route planner with teleport-aware solver.
+  - [widget-turn-in-planner.md](features/screens/dashboard/widget-turn-in-planner.md) — Turn-in Planner widget: ready/may-craft batch routes for quests and work orders.
 
 ### Character
 

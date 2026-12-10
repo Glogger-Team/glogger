@@ -4,7 +4,7 @@
 
 Interactive zone-to-zone route planner. Pick a start and end zone, optionally enable teleportation shortcuts, and get a step-by-step travel plan.
 
-Quest and work-order turn-ins live in the separate **Turn-in Planner** widget (`turn-in-planner`). This widget is only point-to-point travel.
+Quest and work-order turn-ins live in the separate [Turn-in Planner](widget-turn-in-planner.md) widget (`turn-in-planner`). This widget is only point-to-point travel.
 
 ## Features
 
