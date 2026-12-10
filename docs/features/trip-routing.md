@@ -4,13 +4,13 @@
 
 A reusable multi-zone route planner for Project: Gorgon. Given a set of stops (zone + purpose), produces an ordered trip plan that accounts for the player's available travel methods (walking, bind recall, mushroom circle recall, TP machine).
 
-The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader.
+The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Turn-in Planner widget, Turn-in planner tab, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader.
 
 ## Architecture
 
 ```text
 Frontend feature           Tauri command       Rust solver
-(Trip Planner, Consolidation, Statehelm, quest detail) → plan_trip() / plan_work_order_trip() / plan_quest_trip() ─→ trip_router::plan_route()
+(Trip Planner, Turn-in Planner, Turn-in planner tab, Consolidation, Statehelm, quest detail) → plan_trip() / plan_work_order_trip() / plan_quest_trip() / plan_turn_in_batch() ─→ trip_router::plan_route()
                                                   │
                                             zone_graph::ZoneGraph
                                             (static adjacency + BFS)
@@ -265,7 +265,7 @@ Rust tests cover the graph and router behaviour directly; no test count is pinne
 
 ### Consumer integration
 
-Work-order turn-in routes (`plan_work_order_trip`) and the Trip Planner, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. Every consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
+Work-order turn-in routes (`plan_work_order_trip`), batch turn-in routes (`plan_turn_in_batch`) and the Trip Planner, Turn-in Planner, Turn-in planner tab, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. Every consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
 
 - **Vendor buys and craft stations** — stops beyond the current pickup/turn-in and production stops; station detection still parses description text.
 - **Crafting project pickup lists** — route-order the existing pickup list output by zone.

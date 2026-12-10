@@ -1000,10 +1000,25 @@ fn quest_plan_committed(
 }
 
 /// Pure core of `get_quest_turn_in_statuses`, exposed for tests.
+#[cfg(test)]
 fn quest_turn_in_statuses(
     data: &GameData,
     quest_keys: &[String],
     owned_stock: &[OwnedItemStock],
+) -> Vec<QuestTurnInStatus> {
+    quest_turn_in_statuses_with_overrides(
+        data,
+        quest_keys,
+        owned_stock,
+        &std::collections::HashMap::new(),
+    )
+}
+
+fn quest_turn_in_statuses_with_overrides(
+    data: &GameData,
+    quest_keys: &[String],
+    owned_stock: &[OwnedItemStock],
+    quantity_overrides: &std::collections::HashMap<String, u32>,
 ) -> Vec<QuestTurnInStatus> {
     let mut pool = stock_pool(data, owned_stock);
     quest_keys
@@ -1011,7 +1026,8 @@ fn quest_turn_in_statuses(
         .filter_map(|key| {
             let quest = data.resolve_quest(key)?;
             let mut trial = pool.clone();
-            let plan = quest_plan_committed(data, &quest.raw, &mut trial, 0, false);
+            let required_override = quantity_overrides.get(key).copied().unwrap_or(0);
+            let plan = quest_plan_committed(data, &quest.raw, &mut trial, required_override, false);
             let npc = if quest.raw.get("WorkOrderSkill").is_some() {
                 deliver_to_npc(&quest.raw).or_else(|| talk_to_npc(&quest.raw))
             } else {
@@ -1041,10 +1057,16 @@ pub async fn get_quest_turn_in_statuses(
     game_data: State<'_, GameDataState>,
     quest_keys: Vec<String>,
     owned_stock: Vec<OwnedItemStock>,
+    quantity_overrides: std::collections::HashMap<String, u32>,
 ) -> Result<Vec<QuestTurnInStatus>, String> {
     // Scoped read: pure in-memory correlation under the CDN lock, no I/O.
     let data = game_data.read().await;
-    Ok(quest_turn_in_statuses(&data, &quest_keys, &owned_stock))
+    Ok(quest_turn_in_statuses_with_overrides(
+        &data,
+        &quest_keys,
+        &owned_stock,
+        &quantity_overrides,
+    ))
 }
 
 /// All item objectives covered by owned stock. Kept as the single-quest view
@@ -1473,10 +1495,15 @@ fn build_turn_in_batch_stops(
             ));
         }
         append_objective_stops(game_data, &plan, &zone, skill, name, &mut stops);
+        let summary: Vec<String> = plan
+            .objectives
+            .iter()
+            .map(|c| format!("{}x {}", c.status.required, c.item.display_name))
+            .collect();
         stops.push(RouteStop {
             zone,
             purpose: StopPurpose::TurnIn,
-            details: format!("Turn in work order '{name}' to {npc}"),
+            details: format!("Turn in {} (total) to {npc} - '{name}'", summary.join(", ")),
         });
     }
     Ok(stops)
@@ -1553,6 +1580,7 @@ pub async fn get_quest_craftable_statuses(
     quest_keys: Vec<String>,
     owned_stock: Vec<OwnedItemStock>,
     skills: std::collections::HashMap<String, f32>,
+    quantity_overrides: std::collections::HashMap<String, u32>,
 ) -> Result<std::collections::HashMap<String, bool>, String> {
     fn recipe_usable(
         data: &GameData,
@@ -1581,16 +1609,21 @@ pub async fn get_quest_craftable_statuses(
             for ingredient in &recipe.ingredients {
                 let need = (ingredient.stack_size.ceil() as u32).saturating_mul(crafts);
                 if need == 0 { continue }
-                let found = if let Some(id) = ingredient.item_id {
-                    trial.iter_mut().find(|s| s.item_id == Some(id))
-                } else {
-                    let name = ingredient.item_keys.first().cloned().unwrap_or_default();
-                    trial.iter_mut().find(|s| s.raw_name.eq_ignore_ascii_case(&name))
-                };
-                match found {
-                    Some(stack) if stack.remaining >= need => stack.remaining -= need,
-                    _ => { ok = false; break }
+                let mut remaining = need;
+                for stack in trial.iter_mut() {
+                    let matches = if let Some(id) = ingredient.item_id {
+                        stack.item_id == Some(id)
+                    } else {
+                        let name = ingredient.item_keys.first().cloned().unwrap_or_default();
+                        stack.raw_name.eq_ignore_ascii_case(&name)
+                    };
+                    if !matches { continue; }
+                    let take = remaining.min(stack.remaining);
+                    stack.remaining -= take;
+                    remaining -= take;
+                    if remaining == 0 { break; }
                 }
+                if remaining > 0 { ok = false; break; }
             }
             if ok {
                 pool.clone_from_slice(&trial);
@@ -1613,7 +1646,8 @@ pub async fn get_quest_craftable_statuses(
         };
         let routable = npc.and_then(|n| turn_in_zone(&data, &n)).is_some();
         let mut trial = pool.clone();
-        let plan = quest_plan_committed(&data, raw, &mut trial, 0, true);
+        let required_override = quantity_overrides.get(key.as_str()).copied().unwrap_or(0);
+        let plan = quest_plan_committed(&data, raw, &mut trial, required_override, true);
         let mut can = routable && !plan.objectives.is_empty();
         for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
             if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.missing) {
@@ -2874,6 +2908,91 @@ mod tests {
         );
         assert!(statuses[0].objectives.is_empty());
         assert_eq!(statuses[0].unverified, vec!["Talk to Sheyna".to_string()]);
+    }
+
+    #[test]
+    fn test_status_uses_work_order_quantity_override() {
+        let data = fixture_game_data();
+        let keys = vec!["quest_wo_fitz".to_string()];
+        let owned = vec![stock("Shoddy Test Stool", 5, None)];
+        let mut overrides = std::collections::HashMap::new();
+        overrides.insert("quest_wo_fitz".to_string(), 5);
+        let status = quest_turn_in_statuses_with_overrides(&data, &keys, &owned, &overrides);
+        assert!(status[0].ready);
+        assert_eq!(status[0].objectives[0].required, 5);
+        let plain = quest_turn_in_statuses(&data, &keys, &owned);
+        assert!(!plain[0].ready);
+    }
+
+    #[test]
+    fn test_zero_quantity_collect_is_unverified_not_ready() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_zero_qty".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "ZeroQty".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Zero Quantity",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "TestStool", "Number": 0, "Description": "Obtain a Test Stool"},
+                        {"Type": "Scripted", "Description": "Talk to Sheyna"}
+                    ],
+                }),
+            },
+        );
+        let statuses = quest_turn_in_statuses(
+            &data,
+            &["quest_zero_qty".to_string()],
+            &[stock("Shoddy Test Stool", 10, None)],
+        );
+        assert!(!statuses[0].ready);
+        assert!(statuses[0].objectives.is_empty());
+        assert!(statuses[0].unverified.iter().any(|s| s.contains("Obtain a Test Stool")));
+    }
+
+    #[test]
+    fn test_work_order_with_only_zero_quantity_objective_errors() {
+        let mut data = fixture_game_data();
+        data.quests.insert(
+            "quest_wo_zero".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "ZeroQtyOrder".to_string(),
+                raw: serde_json::json!({
+                    "Name": "Zero Quantity Order",
+                    "WorkOrderSkill": "Carpentry",
+                    "Objectives": [
+                        {"Type": "Collect", "ItemName": "TestStool", "Number": 0, "Description": "Obtain a Test Stool"},
+                        {"Type": "Scripted", "Description": "Deliver to Fitz the Boatman"}
+                    ],
+                }),
+            },
+        );
+        let err = build_work_order_stops(
+            &data,
+            &[wo_item("quest_wo_zero", 0)],
+            &[stock("Shoddy Test Stool", 10, None)],
+        )
+        .unwrap_err();
+        assert!(err.contains("quest_wo_zero"));
+        assert!(err.contains("no item objective"));
+    }
+
+    #[test]
+    fn test_batch_work_order_turn_in_includes_item_summary() {
+        let data = fixture_game_data();
+        let stops = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_fitz", 10)],
+            &[stock("Shoddy Test Stool", 10, None)],
+            false,
+        )
+        .unwrap();
+        let turn_in = stops
+            .iter()
+            .find(|s| s.purpose == StopPurpose::TurnIn)
+            .unwrap();
+        assert!(turn_in.details.contains("Shoddy Test Stool"));
     }
 
     #[test]

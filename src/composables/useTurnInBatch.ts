@@ -51,9 +51,11 @@ export async function loadTurnInCandidates({
   displayName,
 }: LoadCandidatesParams): Promise<LoadCandidatesResult> {
   const allKeys = [...new Set([...questKeys, ...workOrders.map(o => o.questKey)])]
+  const quantityOverrides = Object.fromEntries(workOrders.map(o => [o.questKey, o.quantity]))
   const statuses = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
     questKeys: allKeys,
     ownedStock,
+    quantityOverrides,
   })
   let craftableByKey: Record<string, boolean> = {}
   try {
@@ -61,6 +63,7 @@ export async function loadTurnInCandidates({
       questKeys: allKeys,
       ownedStock,
       skills,
+      quantityOverrides,
     })
   } catch {
     craftableByKey = {}

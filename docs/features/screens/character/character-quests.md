@@ -78,6 +78,7 @@ A repeatable work order can appear in both the active and completed export array
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
 | Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), status filter (Open default, plus Completed and All), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
+| Turn-in planner | `turn_ins` | Dedicated batch panel with Ready, May craft, Need items and Not routable groups; shared `useTurnInBatch` selection and `plan_turn_in_batch` route |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
 | Completed | `completed` | Snapshot rows with category `completed`, resolved to CDN details |
@@ -102,7 +103,7 @@ Any quest with a `ReuseTime_Minutes` or `ReuseTime_Days` CDN field counts as rep
 
 ### QuestsScreen (`src/components/Character/QuestsScreen.vue`)
 
-Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the tab lists above, and renders `WorkOrdersPanel` (Work Orders), `WorkOrdersTodoPanel` (Uncompleted WOs), or the quest list + detail panels (other tabs).
+Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the tab lists above, and renders `WorkOrdersPanel` (Work Orders), `WorkOrdersTodoPanel` (Uncompleted WOs), the dedicated Turn-in planner panel (`turn_ins`), or the quest list + detail panels (other tabs).
 
 ### QuestListPanel (`src/components/Character/QuestListPanel.vue`)
 
@@ -128,7 +129,7 @@ Text filter matches quest name, area, favor NPC, first keyword, internal name, o
 
 ### Turn-in planner tab
 
-Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Needs materials and Blocked sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft adds best-effort production hints for one producing recipe with sufficient skill and ingredients. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
+Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft adds best-effort production hints for one producing recipe with sufficient skill and ingredients. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 
