@@ -209,7 +209,7 @@ Plans a route for a turn-in-ready ordinary quest from its quest key, start zone,
 
 ### `plan_turn_in_batch`
 
-Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` adds a `Craft` or `Gather` stop for each missing objective; craftability is a best-effort hint with no ingredient-pickup stops, so this is the May craft mode. The Turn-in planner tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` emits a `Craft` or `Gather` stop for each missing objective but performs no skill or ingredient check; this is the May craft mode. The UI's best-effort hint comes from `get_quest_craftable_statuses` and adds no ingredient-pickup stops. The Turn-in planner tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
 
 ### `get_quest_craftable_statuses`
 

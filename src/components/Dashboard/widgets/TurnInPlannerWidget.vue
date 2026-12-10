@@ -94,8 +94,11 @@ const turnInScope = ref<TurnInScope>('both')
 const planning = ref(false)
 const error = ref('')
 const route = ref<PlannedRoute | null>(null)
+let planSeq = 0
 watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch], () => {
+  planSeq++
   route.value = null
+  error.value = ''
 })
 
 const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
@@ -116,6 +119,9 @@ onMounted(useCurrentZone)
 
 async function planTurnIns() {
   if (!startZone.value || snapshotIdentityMismatch.value) return
+  const seq = ++planSeq
+  const mode = includeProduction.value
+  const zone = startZone.value
   planning.value = true
   error.value = ''
   route.value = null
@@ -137,26 +143,26 @@ async function planTurnIns() {
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
     })
-    const wanted = keysForMode(
-      selection.candidates,
-      includeProduction.value ? 'craftable' : 'ready',
-    )
+    const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
     if (wanted.length === 0) {
-      error.value = includeProduction.value
-        ? `No active ${scopeName} can be made with your skills and materials.`
-        : `No ${scopeName} are turn-in-ready.`
+      if (seq === planSeq) {
+        error.value = mode
+          ? `No active ${scopeName} can be made with your skills and materials.`
+          : `No ${scopeName} are turn-in-ready.`
+      }
       return
     }
-    route.value = await planTurnInBatch({
+    const planned = await planTurnInBatch({
       wantedKeys: wanted,
       workOrders: orders,
       ownedStock: gameState.ownedItemStock,
-      startZone: startZone.value,
+      startZone: zone,
       travelConfig: await loadTravelConfig(),
-      includeProduction: includeProduction.value,
+      includeProduction: mode,
     })
+    if (seq === planSeq) route.value = planned
   } catch (e) {
-    error.value = String(e)
+    if (seq === planSeq) error.value = String(e)
   } finally {
     planning.value = false
   }

@@ -365,6 +365,12 @@ const batchError = ref('')
 const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 const batchCandidates = ref<TurnInCandidate[]>([])
+watch(batchProduction, () => {
+  const wanted = new Set(keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready'))
+  batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
+  batchRoute.value = null
+  batchError.value = ''
+})
 
 const snapshotIdentityMismatch = computed(() => {
   const snapshot = characterStore.selectedSnapshot
