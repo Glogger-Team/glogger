@@ -132,6 +132,7 @@
                   v-model="batchSelection"
                   type="checkbox"
                   :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
+                  :value="c.key"
                   class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
                 <span class="flex flex-col">
                   <span class="truncate">{{ c.name }}</span>
