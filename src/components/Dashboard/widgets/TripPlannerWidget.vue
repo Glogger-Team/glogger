@@ -7,18 +7,18 @@
         <div class="flex items-center gap-1">
           <select
             v-model="startZone"
-            class="flex-1 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+            class="flex-1 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
             <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
           </select>
           <button
-            class="px-1.5 py-1 rounded text-[0.6rem] bg-surface-elevated border border-border-light text-text-muted hover:text-text-primary shrink-0"
+            class="px-1.5 py-1 rounded text-[0.6rem] bg-surface-elevated border border-border-light text-text-muted hover:text-text-primary shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             title="Use current zone"
             @click="useCurrentZone">
             Current
           </button>
           <button
             v-if="homeZone"
-            class="px-1.5 py-1 rounded text-[0.6rem] bg-surface-elevated border border-border-light text-text-muted hover:text-text-primary shrink-0"
+            class="px-1.5 py-1 rounded text-[0.6rem] bg-surface-elevated border border-border-light text-text-muted hover:text-text-primary shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             title="Use home zone"
             @click="useHomeZone">
             Home
@@ -32,12 +32,11 @@
         <label class="text-[0.6rem] text-text-dim uppercase tracking-wide">To</label>
         <div class="flex items-center gap-1">
           <select
-            v-model="endZone"
-            class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+            class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
             <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
           </select>
           <button
-            class="px-2 py-1 rounded text-xs bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40 shrink-0"
+            class="px-2 py-1 rounded text-xs bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             title="Plan a point-to-point travel route to this zone"
             :disabled="!startZone || !endZone || startZone === endZone || planning"
             @click="planRoute">
@@ -105,6 +104,13 @@ interface PlannedRoute {
   total_hops: number
 }
 const route = ref<PlannedRoute | null>(null)
+let routeSeq = 0
+function clearRoute() {
+  routeSeq++
+  route.value = null
+  error.value = ''
+  planning.value = false
+}
 
 // ── Home Zone (per-character) ──────────────────────────────────────────────
 
@@ -171,6 +177,7 @@ const useTpMachine = computed({
 function onConfigChanged() {
   Object.assign(config, loadConfig())
   loadHomeZone()
+  clearRoute()
 }
 onMounted(() => {
   window.addEventListener('tripPlannerConfigChanged', onConfigChanged)
@@ -244,28 +251,27 @@ async function buildTravelConfig() {
 
 async function planRoute() {
   if (!startZone.value || !endZone.value) return
+  const seq = ++routeSeq
   planning.value = true
   error.value = ''
   route.value = null
 
   try {
-    route.value = await invoke<PlannedRoute>('plan_trip', {
+    const planned = await invoke<PlannedRoute>('plan_trip', {
       startZone: startZone.value,
       stops: [{ zone: endZone.value, purpose: 'pickup', details: `Arrive at ${zoneName(endZone.value)}` }],
       travelConfig: await buildTravelConfig(),
     })
+    if (seq === routeSeq) route.value = planned
   } catch (e) {
-    error.value = String(e)
+    if (seq === routeSeq) error.value = String(e)
   } finally {
-    planning.value = false
+    if (seq === routeSeq) planning.value = false
   }
 }
 
 
 // Clear route when zones change
-watch([startZone, endZone], () => {
-  route.value = null
-
-})
+watch([startZone, endZone, useTeleports, useTpMachine], clearRoute)
 
 </script>

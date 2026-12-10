@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { PlannedRoute, QuestTurnInStatus } from '../types/tripRouter.specta'
+import type { OwnedItemStock, PlannedRoute, QuestTurnInStatus, TravelConfig } from '../types/tripRouter.specta'
 
 export interface TurnInWorkOrder {
   questKey: string
@@ -22,7 +22,7 @@ export type TurnInMode = 'ready' | 'craftable'
 interface LoadCandidatesParams {
   questKeys: string[]
   workOrders: TurnInWorkOrder[]
-  ownedStock: unknown[]
+  ownedStock: OwnedItemStock[]
   skills: Record<string, number>
   displayName?: (key: string) => string
 }
@@ -37,9 +37,9 @@ interface LoadCandidatesResult {
 interface PlanBatchParams {
   wantedKeys: string[]
   workOrders: TurnInWorkOrder[]
-  ownedStock: unknown[]
+  ownedStock: OwnedItemStock[]
   startZone: string
-  travelConfig: unknown
+  travelConfig: TravelConfig
   includeProduction: boolean
 }
 

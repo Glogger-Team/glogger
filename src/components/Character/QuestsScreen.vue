@@ -51,12 +51,13 @@
         No completed-quest data in this export. Completed quests are only recorded by newer game
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
-
       <div
         v-if="snapshotIdentityMismatch"
-        class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
-        Switch to {{ characterStore.selectedSnapshot?.character_name }} on
-        {{ characterStore.selectedSnapshot?.server_name }} to check turn-in readiness.
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
+        {{ characterStore.selectedSnapshot?.server_name }} differs from active
+        {{ settingsStore.settings.activeCharacterName }} on {{ settingsStore.settings.activeServerName }}.
+        Select the matching snapshot in Character, or switch the active character in Settings.
       </div>
       <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
       <div
@@ -417,6 +418,18 @@ const turnInKeySignature = computed(() => readinessKeys.value.join('\u0000'))
 let readinessSeq = 0
 let planSeq = 0
 let questPlanSeq = 0
+watch(batchSelection, () => {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+})
+watch(() => gameState.world.area?.area_name, () => {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+})
 watch(
   [
     () => gameData.status,
@@ -425,6 +438,7 @@ watch(
     () => settingsStore.settings.activeCharacterName,
     () => settingsStore.settings.activeServerName,
     () => characterStore.selectedSnapshot?.id,
+    () => skillLevelsForRouter.value,
   ],
   async () => {
     const seq = ++readinessSeq
@@ -433,6 +447,9 @@ watch(
     turnInRoute.value = null
     routeError.value = ''
     questRoutePlanning.value = false
+    turnInStatuses.value = []
+    readinessError.value = ''
+    craftableError.value = ''
     batchRoute.value = null
     batchError.value = ''
     batchCandidates.value = []
@@ -519,6 +536,11 @@ async function planBatchTurnIns() {
       keysForMode(batchCandidates.value, mode ? 'craftable' : 'ready')
         .filter(k => batchSelection.value.includes(k)),
     )
+    if (wanted.size === 0) {
+      batchError.value = 'Select quests or work orders that are still routable in this mode.'
+      batchPlanning.value = false
+      return
+    }
     const areaName = gameState.world.area?.area_name
     const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
     const route = await invokeTurnInBatch({
@@ -538,7 +560,7 @@ async function planBatchTurnIns() {
     if (seq === planSeq) batchPlanning.value = false
   }
 }
-const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))
+const readyKeys = computed(() => new Set(batchCandidates.value.filter(c => c.ready).map(c => c.key)))
 const selectedTurnInStatus = computed(() =>
   selectedQuestKey.value ? statusByKey.value.get(selectedQuestKey.value) ?? null : null,
 )

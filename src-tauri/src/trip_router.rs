@@ -631,7 +631,7 @@ pub struct CoveredQuest {
     pub in_inventory: u32,
     pub pickups: Vec<QuestPickup>,
     pub objectives: Vec<QuestObjectiveStatus>,
-    /// Non-item objectives and objectives without an item identifier.
+    /// Non-item objectives, objectives without an item identifier, and Collect objectives with no quantity.
     pub unverified: Vec<String>,
 }
 
@@ -657,7 +657,7 @@ pub struct QuestTurnInStatus {
     pub quest_key: String,
     pub ready: bool,
     pub objectives: Vec<QuestObjectiveStatus>,
-    /// Objectives glogger cannot verify (non-item, or no item identifier).
+    /// Objectives glogger cannot verify (non-item, no item identifier, or no quantity).
     pub unverified: Vec<String>,
     /// Overworld CDN area key of the turn-in NPC, when resolvable.
     pub turn_in_zone: Option<String>,
@@ -1347,7 +1347,7 @@ fn build_quest_stops(
     })?;
 
     let mut pool = stock_pool(game_data, owned_stock);
-    let plan = quest_plan_committed(game_data, raw, &mut pool, 0, true);
+    let plan = quest_plan_committed(game_data, raw, &mut pool, 0, false);
     if plan.objectives.is_empty() {
         return Err(format!("Quest '{quest_key}' has no item objective"));
     }

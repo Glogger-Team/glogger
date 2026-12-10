@@ -1,18 +1,21 @@
 <template>
   <div class="flex flex-col gap-2">
     <div v-if="snapshotIdentityMismatch" class="text-accent-red text-xs">
-      Switch to the active character to plan turn-ins.
+      Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
+      {{ characterStore.selectedSnapshot?.server_name }} differs from active
+      {{ settingsStore.settings.activeCharacterName }} on {{ settingsStore.settings.activeServerName }}.
+      Select the matching snapshot in Character, or switch the active character in Settings.
     </div>
     <div class="flex items-center gap-1">
       <span class="text-xs text-text-secondary shrink-0">From</span>
       <select
         v-model="startZone"
         aria-label="Turn-in start zone"
-        class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+        class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60">
         <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
       </select>
       <button
-        class="px-2 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+        class="px-2 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
         title="Use current zone"
         @click="useCurrentZone">
         Current
@@ -46,7 +49,7 @@
     </div>
 
     <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
       :disabled="!startZone || planning || snapshotIdentityMismatch"
       @click="planTurnIns">
       {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
@@ -62,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useGameStateStore } from '../../../stores/gameStateStore'
 import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
@@ -107,6 +110,15 @@ watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () =
   craftableError.value = ''
   planning.value = false
 })
+function onTravelConfigChanged() {
+  planSeq++
+  route.value = null
+  error.value = ''
+  craftableError.value = ''
+  planning.value = false
+}
+onMounted(() => window.addEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
+onUnmounted(() => window.removeEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
 
 const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
 const skillLevelsForRouter = computed(() => {
