@@ -245,6 +245,8 @@ import QuestDetailPanel from './QuestDetailPanel.vue'
 import WorkOrdersTodoPanel from './WorkOrdersTodoPanel.vue'
 import WorkOrdersPanel from './WorkOrdersPanel.vue'
 import { loadTravelConfig } from '../../composables/useTravelConfig'
+import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch } from '../../composables/useTurnInBatch'
+import type { TurnInCandidate } from '../../composables/useTurnInBatch'
 import { resolveZoneKey } from '../../composables/useZoneKeys'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
@@ -408,29 +410,27 @@ watch(
       return
 }
     try {
-      const result = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
-        questKeys: keys,
+      const selection = await loadTurnInCandidates({
+        questKeys: keys.filter(k => !orderKeySet.value.has(k)),
+        workOrders: readinessWorkOrders.value
+          .filter(o => keys.includes(o.quest_key))
+          .map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
         ownedStock: gameState.ownedItemStock,
+        skills: skillLevelsForRouter.value,
+        displayName: key =>
+          `${orderKeySet.value.has(key) ? 'Work order: ' : ''}${toQuestInfo(key).raw?.Name ?? key}`,
       })
       if (seq === readinessSeq) {
-        turnInStatuses.value = result
+        turnInStatuses.value = selection.statuses
         readinessError.value = ''
+        batchCraftable.value = selection.craftableByKey
+        batchCandidates.value = selection.candidates
       }
     } catch (e) {
       if (seq === readinessSeq) {
         turnInStatuses.value = []
         readinessError.value = String(e)
       }
-    }
-    try {
-      const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
-        questKeys: keys,
-        ownedStock: gameState.ownedItemStock,
-        skills: skillLevelsForRouter.value,
-      })
-      if (seq === readinessSeq) batchCraftable.value = craftable
-    } catch {
-      if (seq === readinessSeq) batchCraftable.value = {}
     }
   },
   { immediate: true },
@@ -444,34 +444,7 @@ const batchError = ref('')
 const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 
-type BatchCandidate = {
-  key: string
-  name: string
-  ready: boolean
-  routable: boolean
-  note: string
-  missing: string[]
-  canMake: boolean
-}
-
-const batchCandidates = computed<BatchCandidate[]>(() =>
-  readinessKeys.value.map((key) => {
-    const status = statusByKey.value.get(key)
-    const hasItems = !!status?.objectives.length
-    const hasZone = !!status?.turnInZone
-    return {
-      key,
-      name: `${orderKeySet.value.has(key) ? 'Work order: ' : ''}${toQuestInfo(key).raw?.Name ?? key}`,
-      ready: !!status?.ready && hasItems && hasZone,
-      canMake: (!!status?.ready && hasItems && hasZone) || !!batchCraftable.value[key],
-      routable: hasItems && hasZone,
-      missing: status?.objectives
-        .filter(o => o.missing > 0)
-        .map(o => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
-      note: !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
-    }
-  }),
-)
+const batchCandidates = ref<TurnInCandidate[]>([])
 
 const batchGroups = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase()
@@ -485,9 +458,10 @@ const batchGroups = computed(() => {
 })
 
 function selectAllReady() {
-  batchSelection.value = batchProduction.value
-    ? batchGroups.value.ready.concat(batchGroups.value.canMake).map(c => c.key)
-    : batchGroups.value.ready.map(c => c.key)
+  batchSelection.value = keysForMode(
+    batchCandidates.value,
+    batchProduction.value ? 'craftable' : 'ready',
+  )
 }
 
 function clearBatchSelection() {
@@ -501,25 +475,17 @@ async function planBatchTurnIns() {
   batchError.value = ''
   batchRoute.value = null
   try {
-    const selected = new Set(
-      batchSelection.value.filter(k => {
-        const c = batchCandidates.value.find(x => x.key === k)
-        return c && (batchProduction.value ? c.canMake : c.ready)
-      }),
+    const wanted = new Set(
+      keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready')
+        .filter(k => batchSelection.value.includes(k)),
     )
-    const orderKeys = new Set(readinessWorkOrders.value.map(o => o.quest_key))
-    const questKeys = [...selected].filter(k => !orderKeys.has(k))
-    const workOrders = [...selected]
-      .filter(k => orderKeys.has(k))
-      .map(k => ({
-        questKey: k,
-        quantity: readinessWorkOrders.value.find(o => o.quest_key === k)?.quantity ?? 0,
-      }))
     const areaName = gameState.world.area?.area_name
     const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
-    const route = await invoke<PlannedRoute>('plan_turn_in_batch', {
-      questKeys,
-      workOrders,
+    const route = await invokeTurnInBatch({
+      wantedKeys: [...wanted],
+      workOrders: readinessWorkOrders.value
+        .filter(o => wanted.has(o.quest_key))
+        .map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
       ownedStock: gameState.ownedItemStock,
       startZone,
       travelConfig: await loadTravelConfig(),

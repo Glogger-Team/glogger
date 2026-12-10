@@ -50,70 +50,46 @@
       </label>
     </div>
 
-    <!-- Bind summary (compact) -->
-    <div v-if="useTeleports" class="flex flex-wrap gap-x-3 gap-y-0.5 text-[0.6rem] text-text-dim">
-      <span v-if="config.primaryBind">
-        Bind 1: <span class="text-text-secondary">{{ config.primaryBind }}</span>
-      </span>
-      <span v-if="config.secondaryBind">
-        Bind 2: <span class="text-text-secondary">{{ config.secondaryBind }}</span>
-      </span>
-      <span v-if="config.mushroomCircle">
-        Circle: <span class="text-text-secondary">{{ config.mushroomCircle }}</span>
-      </span>
-      <span
-        v-if="!config.primaryBind && !config.secondaryBind && !config.mushroomCircle"
-        class="italic">
-        No binds configured — use settings gear
-      </span>
-    </div>
-
-    <!-- Home zone indicator -->
-    <div v-if="homeZone" class="flex items-center gap-1 text-[0.6rem] text-text-dim">
-      <span>Home:</span>
-      <span class="text-text-secondary">{{ zoneName(homeZone) }}</span>
-    </div>
-
-    <!-- Plan button -->
-    <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors"
-      :disabled="!startZone || !endZone || startZone === endZone || planning"
-      @click="planRoute">
-      {{ planning ? 'Planning...' : 'Plan Route' }}
-    </button>
-
-    <!-- Plan work orders button -->
-    <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
-      :disabled="!startZone || woPlanning"
-      title="Plan pickups for owned work-order items, crafting for the rest, then turn-ins"
-      @click="planWorkOrders">
-      {{ woPlanning ? 'Planning work orders...' : 'Plan Work Orders' }}
-    </button>
-    <!-- Batch turn-ins: one action, two modes -->
-    <div class="flex items-center gap-1">
-      <div class="flex rounded overflow-hidden border border-border-light">
-        <button
-          :class="includeProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
-          class="px-2 py-1 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          @click="includeProduction = false">
-          Ready
-        </button>
-        <button
-          :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-          class="px-2 py-1 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          @click="includeProduction = true">
-          May craft
-        </button>
+    <details v-if="useTeleports" class="text-[0.6rem] text-text-dim">
+      <summary class="cursor-pointer">Travel binds</summary>
+      <div class="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+        <span v-if="config.primaryBind">Bind 1: <span class="text-text-secondary">{{ config.primaryBind }}</span></span>
+        <span v-if="config.secondaryBind">Bind 2: <span class="text-text-secondary">{{ config.secondaryBind }}</span></span>
+        <span v-if="config.mushroomCircle">Circle: <span class="text-text-secondary">{{ config.mushroomCircle }}</span></span>
+        <span v-if="!config.primaryBind && !config.secondaryBind && !config.mushroomCircle" class="italic">
+          No binds configured — use settings gear
+        </span>
       </div>
+    </details>
+
+    <!-- Plan actions: route, work orders, and batch turn-ins -->
+    <div class="grid grid-cols-2 gap-1">
+      <button
+        class="px-2 py-1.5 rounded text-xs font-medium bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40"
+        :disabled="!startZone || !endZone || startZone === endZone || planning"
+        @click="planRoute">
+        {{ planning ? 'Planning...' : 'Route' }}
+      </button>
+      <button
+        class="px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
+        :disabled="!startZone || woPlanning"
+        :title="includeProduction ? 'Make missing items, pick up owned ones, then turn in work orders' : 'Turn in work orders covered by owned stock'"
+        @click="planWorkOrders">
+        {{ woPlanning ? 'Planning...' : 'Work Orders' }}
+      </button>
+    </div>
+    <div class="flex items-center gap-1">
+      <select
+        v-model="includeProduction"
+        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+        <option :value="false">Ready</option>
+        <option :value="true">May craft</option>
+      </select>
       <button
         class="flex-1 px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40"
         :disabled="!startZone || batchPlanning"
-        :title="includeProduction
-          ? 'Pick up owned items, make missing ones, then turn in active quests and work orders'
-          : 'Turn in every ready quest and work order in one trip'"
         @click="planBatchTurnIns">
-        {{ batchPlanning ? 'Planning...' : 'Plan Turn-ins' }}
+        {{ batchPlanning ? 'Planning...' : 'Turn-ins' }}
       </button>
     </div>
     <div v-if="batchError" class="text-accent-red text-xs">{{ batchError }}</div>
@@ -138,6 +114,7 @@ import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
 import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
 import { loadTravelConfig } from '../../../composables/useTravelConfig'
+import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch } from '../../../composables/useTurnInBatch'
 import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
 
 const gameState = useGameStateStore()
@@ -323,17 +300,36 @@ async function planWorkOrders() {
   route.value = null
 
   try {
-    const orders = await craftingStore.getWorkOrders()
-    const active = orders.filter(o => o.is_active)
-    if (active.length === 0) {
+    const orders = (await craftingStore.getWorkOrders())
+      .filter(o => o.is_active)
+      .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
+    if (orders.length === 0) {
       woError.value = 'No active work orders.'
       return
     }
-    route.value = await invoke<PlannedRoute>('plan_work_order_trip', {
-      startZone: startZone.value,
-      orders: active.map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
+    const selection = await loadTurnInCandidates({
+      questKeys: [],
+      workOrders: orders,
       ownedStock: gameState.ownedItemStock,
+      skills: skillLevelsForRouter.value,
+    })
+    const wanted = keysForMode(
+      selection.candidates,
+      includeProduction.value ? 'craftable' : 'ready',
+    )
+    if (wanted.length === 0) {
+      woError.value = includeProduction.value
+        ? 'No active work orders can be made with your skills and materials.'
+        : 'No active work orders are turn-in-ready.'
+      return
+    }
+    route.value = await invokeTurnInBatch({
+      wantedKeys: wanted,
+      workOrders: orders,
+      ownedStock: gameState.ownedItemStock,
+      startZone: startZone.value,
       travelConfig: await buildTravelConfig(),
+      includeProduction: includeProduction.value,
     })
   } catch (e) {
     woError.value = String(e)
@@ -361,40 +357,25 @@ async function planBatchTurnIns() {
     const orders = (await craftingStore.getWorkOrders())
       .filter(o => o.is_active)
       .map(o => ({ questKey: o.quest_key, quantity: o.quantity }))
-    const allKeys = [...new Set([...quests, ...orders.map(o => o.questKey)])]
-    const statuses = await invoke<{ questKey: string; ready: boolean; turnInZone: string | null; objectives: unknown[] }[]>(
-      'get_quest_turn_in_statuses',
-      { questKeys: allKeys, ownedStock: gameState.ownedItemStock },
-    )
-    const routable = new Set(statuses
-      .filter(s => s.turnInZone && s.objectives.length > 0)
-      .map(s => s.questKey))
-    const ready = new Set(statuses
-      .filter(s => s.ready && routable.has(s.questKey))
-      .map(s => s.questKey))
-    const craftable = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
-      questKeys: allKeys,
+    const selection = await loadTurnInCandidates({
+      questKeys: quests,
+      workOrders: orders,
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
     })
-    const canMake = new Set(Object.keys(craftable).filter(k => craftable[k]))
-    // May craft includes ready items too, matching the Quests tab. A ready
-    // quest can be missed by the craftability hint when no recipe check is
-    // needed, but it still belongs in the production route.
-    const wanted = includeProduction.value
-      ? new Set([...canMake, ...ready])
-      : ready
-    if (wanted.size === 0) {
+    const wanted = keysForMode(
+      selection.candidates,
+      includeProduction.value ? 'craftable' : 'ready',
+    )
+    if (wanted.length === 0) {
       batchError.value = includeProduction.value
         ? 'No active quests or work orders can be routed.'
         : 'No quests or work orders are turn-in-ready.'
       return
     }
-    const questKeys = quests.filter(k => wanted.has(k))
-    const workOrders = orders.filter(o => wanted.has(o.questKey))
-    route.value = await invoke<PlannedRoute>('plan_turn_in_batch', {
-      questKeys,
-      workOrders,
+    route.value = await invokeTurnInBatch({
+      wantedKeys: wanted,
+      workOrders: orders,
       ownedStock: gameState.ownedItemStock,
       startZone: startZone.value,
       travelConfig: await buildTravelConfig(),
