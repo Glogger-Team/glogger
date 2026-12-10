@@ -28,13 +28,22 @@
 
       <span class="text-text-muted text-xs mt-3.5">&rarr;</span>
 
-      <div class="flex-1">
+      <div class="flex-1 min-w-0">
         <label class="text-[0.6rem] text-text-dim uppercase tracking-wide">To</label>
-        <select
-          v-model="endZone"
-          class="w-full px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
-          <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
-        </select>
+        <div class="flex items-center gap-1">
+          <select
+            v-model="endZone"
+            class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary">
+            <option v-for="z in ZONES" :key="z.key" :value="z.key">{{ z.name }}</option>
+          </select>
+          <button
+            class="px-2 py-1 rounded text-xs bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40 shrink-0"
+            title="Plan a point-to-point travel route to this zone"
+            :disabled="!startZone || !endZone || startZone === endZone || planning"
+            @click="planRoute">
+            Route
+          </button>
+        </div>
       </div>
     </div>
 
@@ -61,12 +70,6 @@
         </span>
       </div>
     </details>
-    <button
-      class="w-full px-2 py-1.5 rounded text-xs font-medium bg-accent-gold/15 border border-accent-gold/30 text-accent-gold hover:bg-accent-gold/25 cursor-pointer transition-colors disabled:opacity-40"
-      :disabled="!startZone || !endZone || startZone === endZone || planning"
-      @click="planRoute">
-      {{ planning ? 'Planning...' : 'Route' }}
-    </button>
     <!-- Turn-in scope and mode selectors -->
     <div class="flex items-center gap-1">
       <span class="text-xs text-text-secondary shrink-0">Turn in</span>
