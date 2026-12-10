@@ -748,7 +748,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         selections.push({ equip_slot: slot.equip_slot, item: matches[0] })
       }
       if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0 && presetMods.value.length === 0) {
-        await applyEquippedGear(selections, true)
+        await applyEquippedGear(selections)
       }
     } catch (e) {
       console.warn("[buildPlanner] Could not reuse remembered gear:", e)
@@ -761,7 +761,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * mods with the item's TSys powers plus any imbued augment. Slots the user left
    * unselected are untouched. Returns the number of slots applied.
    */
-  async function applyEquippedGear(selections: EquippedSelection[], requireStillEmpty = false): Promise<number> {
+  async function applyEquippedGear(selections: EquippedSelection[]): Promise<number> {
     if (!activePreset.value || selections.length === 0) return 0
     const presetId = activePreset.value.id
     const generationAtStart = generation
@@ -795,11 +795,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
 
     // Writes target the captured preset in their own committed transactions; a
-    // switch mid-apply must not abort between them and half-apply that preset.
-    // Remembering is character-scoped, and the UI reload is gated on the preset.
+    // switch mid-apply must not abort between them. Emptiness is checked before
+    // apply starts; mid-write edits stay in the accepted concurrent-edit backlog.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
-      if (requireStillEmpty && isCurrent(generationAtStart, presetId) && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -816,7 +815,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    if (requireStillEmpty && isCurrent(generationAtStart, presetId) && (slotItems.value.length > 0 || presetMods.value.length > 0)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
     // Remembering is best-effort: the preset itself was already written.
     if (generation === generationAtStart) {
