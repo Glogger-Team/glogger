@@ -123,16 +123,16 @@
         </div>
         <div class="text-text-secondary">
           {{ batchGroups.ready.length }} ready ·
-          {{ batchGroups.canMake.length }} may craft ·
+          {{ batchGroups.canMake.length }} recipe hints ·
           {{ batchGroups.needs.length }} need items ·
           {{ batchGroups.blocked.length }} not routable
-          <span>(best-effort: checks one recipe's skill level and owned ingredients; multi-step chains are not proven)</span>
+          <span v-if="batchProduction">May craft plans any routable item; the backend adds craft/gather/pickup stops. Groups below show whether a one-recipe hint exists.</span>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
             <div v-for="group in [
               { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
-              { title: 'May craft', rows: batchGroups.canMake, tone: 'text-accent-gold' },
+              { title: 'Recipe hints', rows: batchGroups.canMake, tone: 'text-accent-gold' },
               { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
               { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-secondary' },
             ]" :key="group.title" class="flex flex-col gap-0.5">
@@ -141,11 +141,11 @@
                 v-for="c in group.rows"
                 :key="c.key"
                 class="flex items-start gap-1 cursor-pointer text-text-secondary"
-                :class="{ 'opacity-50 cursor-not-allowed': !c.routable || (batchProduction ? !c.canMake : !c.ready) }">
+                :class="{ 'opacity-50 cursor-not-allowed': !c.routable || (!batchProduction && !c.ready) }">
                 <input
                   v-model="batchSelection"
                   type="checkbox"
-                  :disabled="!c.routable || (batchProduction ? !c.canMake : !c.ready)"
+                  :disabled="!c.routable || (!batchProduction && !c.ready)"
                   :value="c.key"
                   class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
                 <span class="flex flex-col">
@@ -518,7 +518,7 @@ const batchGroups = computed(() => {
 
 function selectAllReady() {
   const list = batchProduction.value
-    ? [...batchGroups.value.ready, ...batchGroups.value.canMake]
+    ? [...batchGroups.value.ready, ...batchGroups.value.canMake, ...batchGroups.value.needs]
     : batchGroups.value.ready
   batchSelection.value = list.map(c => c.key)
 }

@@ -133,7 +133,7 @@ Text filter matches quest name, area, favor NPC, first keyword, internal name, o
 
 ### Turn-in planner tab
 
-Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft adds best-effort production hints for one producing recipe with sufficient skill and ingredients. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
+Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, May craft, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft widens selection to all routable candidates and the backend adds Craft/Gather stops for missing objectives. A one-recipe skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 

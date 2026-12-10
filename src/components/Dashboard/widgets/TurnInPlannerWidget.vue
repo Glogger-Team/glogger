@@ -46,7 +46,7 @@
       </button>
     </div>
     <div v-if="includeProduction" class="text-[0.6rem] text-text-dim">
-      May craft checks one recipe's skill and owned ingredients; multi-step chains are not proven.
+      May craft plans any routable item; craft/gather/pickup stops are added at plan time.
     </div>
 
     <button
@@ -171,7 +171,7 @@ async function planTurnIns() {
         error.value = craftableError.value
           ? ''
           : mode
-            ? `No active ${scopeName} can be made with your skills and materials.`
+            ? `No routable ${scopeName} to plan.`
             : `No ${scopeName} are turn-in-ready.`
       }
       return

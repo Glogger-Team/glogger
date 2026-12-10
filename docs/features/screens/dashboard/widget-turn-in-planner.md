@@ -7,7 +7,7 @@ Plans a single trip that picks up owned items, makes missing ones when possible,
 ## Features
 
 - **Start zone** — defaults to the current zone; `Current` re-reads live game state.
-- **Ready / May craft** — Ready includes only turn-in-ready items. May craft includes items whose missing objectives have a producing recipe, sufficient skill level and owned ingredients; it is a best-effort hint, not a proof of multi-step production.
+- **Ready / May craft** — Ready selects material-ready routable items. May craft selects any routable item; the backend emits Craft/Gather stops for missing objectives. A producing-recipe, skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production.
 - **Quests / Orders / Both** — scope selectors. The selected scope is highlighted and the plan button names it.
 - **Plan action** — calls `plan_turn_in_batch`; route steps render in the shared `RouteStepsPanel`.
 
