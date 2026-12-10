@@ -154,6 +154,7 @@ All in `src/components/Character/BuildPlanner/`:
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Same recipe can appear multiple times (stackable) |
+| `build_remembered_gear` | v108 | Last confirmed slot→item choice per character, used to pre-fill new presets |
 
 ### Data Flow
 
@@ -167,7 +168,7 @@ buildPlannerStore (Pinia)
   | reactive state
 BuildPlanner components (Vue)
   | user edits
-Tauri commands -> SQLite (5 tables with cascade deletes)
+Tauri commands -> SQLite (6 tables with cascade deletes)
 ```
 
 ---
@@ -193,9 +194,10 @@ Tauri commands -> SQLite (5 tables with cascade deletes)
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. Confirmed slot→item choices are remembered per character and pre-fill newly created
-  presets only; reselecting a cleared or edited preset never restores gear automatically. Duplicate type
-  IDs and items with an unclear augment stay in the picker for manual confirmation.
+  the user confirms. Confirmed slot→item choices are remembered per character and applied automatically
+  only to newly created presets (the picker still pre-selects them on later opens); reselecting a cleared
+  or edited preset never restores gear automatically. Duplicate type IDs and unclear augments are skipped
+  by auto-apply; the picker leaves unclear augments unselected for manual review.
 
 ### Slot Detail Panel (Center Panel)
 
@@ -238,9 +240,9 @@ The planner enforces valid mod configurations using a constraint solver:
   - **Right panel** (384px): Item preview showing full ItemTooltip (icon, name, price, description, keywords, resolved effects, vendors, stack size), skill requirements, armor type badge, CP info
   - Click an item in the list to preview it, then click "Select [name]" to confirm
 
-- **Augment classification on import**: an augmented item carries one power beyond its rarity's base
-  count and no separate imbue field; the last power is treated as the augment (verified against live
-  items). Items that don't fit that shape are flagged instead of guessed.
+- **Augment classification on import**: when no imbue field is present, an augmented item carries one
+  power beyond its rarity's base count; the last power is treated as the augment (verified against live
+  items). An explicit imbue power wins; any mod list that does not fit either shape is flagged.
 
 ### Ability Bar Planning
 

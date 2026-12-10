@@ -26,10 +26,12 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 - [ ] Current gear display — **report-gated, not log-gated.** The `ProcessUpdateItemCode` appearance-key path is dead, but the replacement is an export field, not a parser: per-slot equipped item identity in the Character export. Report already carries full inventory; only worn-vs-carried is missing. Appearance-only view built and reverted.
   - **Unblocks when:** a per-slot equipped-item field lands in the Character export. **Effort: unknown (game-side) + Small (import + view) | Impact: Medium**
-  - **Worn-heuristic precedent (verified 2026-12-08):** `get_equipped_gear_candidates` (`src-tauri/src/db/build_planner_commands.rs:612-767`) infers worn from `durability.is_some()`; the storage report carries no equipped flag. The view still waits on an export field.
+  - **Worn-heuristic precedent (verified 2026-12-08):** `get_equipped_gear_candidates` in
+    `src-tauri/src/db/build_planner_commands.rs` infers worn from `durability.is_some()`; the storage
+    report carries no equipped flag. The view still waits on an export field.
   - **Mitigation shipped:** the picker remembers the user's confirmed slot→item choices per character
-    and pre-fills newly created presets only; cleared/edited presets are never restored automatically.
-    Worn identity itself still waits on an export field.
+    and applies them automatically only to newly created presets; cleared/edited presets are never
+    restored automatically. Worn identity itself still waits on an export field.
 - [ ] Build planner: import currently set skills from skill bars / sidebar — **report-gated.** The
   Character export carries skill levels and known abilities, but no active-skill pair and no bar or
   sidebar slot assignments. The old `ProcessSetActiveSkills` / `ProcessLoadAbilities` `LocalPlayer:`

@@ -14,10 +14,9 @@
             <div class="mt-2 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2 leading-snug">
               <span class="font-semibold">⚠ Work in progress —</span>
               gear import isn't fully automatic yet. The game's report can't tell which item is worn
-              when you own several per slot. Your last confirmed choice is pre-selected; new slots
-              default to the likely-worn item (worn/attuned). Review each slot before importing.
-              Items marked "augment unclear" need a manual check — the report's extra mod
-              could not be identified.
+              when you own several per slot. Your last confirmed choice is pre-selected when it is
+              still in the report and unambiguous; otherwise the likely-worn item (worn/attuned) is
+              shown. Unclear augments are left unselected. Review each slot before importing.
             </div>
           </div>
 
@@ -105,9 +104,13 @@ const dialogRef = ref<HTMLElement | null>(null)
       const matches = rememberedId === undefined
         ? []
         : s.candidates.filter(c => c.item_id === rememberedId)
-      next[s.equip_slot] = matches.length === 1
-        ? s.candidates.indexOf(matches[0])
-        : (s.candidates.length > 0 ? 0 : -1)
+      if (matches.length === 1 && matches[0].augment_uncertain) {
+        next[s.equip_slot] = -1
+      } else {
+        next[s.equip_slot] = matches.length === 1
+          ? s.candidates.indexOf(matches[0])
+          : (s.candidates.length > 0 ? 0 : -1)
+      }
     }
     selection.value = next
   } else {
@@ -117,15 +120,21 @@ const dialogRef = ref<HTMLElement | null>(null)
  }, { immediate: true })
 
 function candidateLabel(c: EquippedCandidate): string {
+  const base = `${c.item_name ?? 'Unknown'} — L${c.slot_level} ${c.slot_rarity} · ${modCountText(c)}${suffixFor(c)}`
+  return c.augment_uncertain ? `⚠ augment unclear · ${base}` : base
+}
+
+function modCountText(c: EquippedCandidate): string {
+  const modCount = c.mods.filter(m => !m.is_augment).length
+  const aug = c.mods.some(m => m.is_augment) ? '+aug' : ''
+  return modCount > 0 ? `${modCount}${aug} mods` : (aug ? aug : 'no mods')
+}
+
+function suffixFor(c: EquippedCandidate): string {
   const tags: string[] = []
   if (c.is_worn) tags.push('worn')
   if (c.is_attuned) tags.push('attuned')
-  if (c.augment_uncertain) tags.push('augment unclear')
-  const modCount = c.mods.filter(m => !m.is_augment).length
-  const aug = c.mods.some(m => m.is_augment) ? '+aug' : ''
-  const modStr = modCount > 0 ? `${modCount}${aug} mods` : (aug ? aug : 'no mods')
-  const suffix = tags.length ? ` · ${tags.join('/')}` : ''
-  return `${c.item_name ?? 'Unknown'} — L${c.slot_level} ${c.slot_rarity} · ${modStr}${suffix}`
+  return tags.length ? ` · ${tags.join('/')}` : ''
 }
 
 function optionsForSlot(slotId: string) {

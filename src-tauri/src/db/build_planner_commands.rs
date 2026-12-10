@@ -578,9 +578,9 @@ pub struct EquippedCandidate {
     pub is_worn: bool,
     pub is_attuned: bool,
     pub mods: Vec<EquippedGearMod>,
-    /// True when the report says the item is augmented but the power list
-    /// doesn't match the expected base-slots + 1 shape, so no augment could be
-    /// identified. The picker shows a warning instead of guessing.
+    /// True when the mod list does not match the expected shape (missing augment
+    /// flag, imbue conflict, or powers a planner slot cannot display), so the
+    /// picker asks for manual review instead of guessing.
     pub augment_uncertain: bool,
 }
 
@@ -691,6 +691,25 @@ fn classify_equipped_mods(
     }
 }
 
+/// Strip mods a planner slot cannot display. Belts have no augment slot; Racial
+/// items have no mod slots at all. Anything stripped is surfaced as uncertainty
+/// so the picker asks for manual review instead of hiding DB state.
+fn mods_for_planner_slot(
+    planner_slot: &str,
+    mut mods: Vec<EquippedGearMod>,
+    mut uncertain: bool,
+) -> (Vec<EquippedGearMod>, bool) {
+    if planner_slot == "Belt" {
+        let before = mods.len();
+        mods.retain(|m| !m.is_augment);
+        uncertain |= mods.len() != before;
+    } else if planner_slot == "Racial" && !mods.is_empty() {
+        mods.clear();
+        uncertain = true;
+    }
+    (mods, uncertain)
+}
+
 /// Collect every equippable item from the character's latest items snapshot,
 /// grouped by build-planner slot, for the "Import Equipped" loadout picker.
 ///
@@ -798,13 +817,15 @@ pub fn get_equipped_gear_candidates(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(&character_name));
 
-        let (mods, augment_uncertain) = classify_equipped_mods(
+        let (classified_mods, augment_uncertain) = classify_equipped_mods(
             row.is_augmented,
             row.tsys_powers.as_deref(),
             row.imbue_power.as_deref(),
             row.imbue_tier,
             &slot_rarity,
         );
+        let (mods, augment_uncertain) =
+            mods_for_planner_slot(planner_slot, classified_mods, augment_uncertain);
 
         by_slot
             .entry(planner_slot)
@@ -1739,6 +1760,36 @@ mod equipped_gear_tests {
             "Epic",
         );
         assert!(uncertain);
+    }
+
+    #[test]
+    fn hidden_slot_mods_are_stripped_and_flagged() {
+        let belt = vec![
+            EquippedGearMod { power_name: "Generic".into(), tier: Some(1), is_augment: false },
+            EquippedGearMod { power_name: "BeltAug".into(), tier: Some(2), is_augment: true },
+        ];
+        let (mods, uncertain) = mods_for_planner_slot("Belt", belt, false);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].power_name, "Generic");
+        assert!(uncertain);
+
+        let racial = vec![EquippedGearMod {
+            power_name: "RacialPower".into(),
+            tier: Some(3),
+            is_augment: false,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Racial", racial, false);
+        assert!(mods.is_empty());
+        assert!(uncertain);
+
+        let head = vec![EquippedGearMod {
+            power_name: "Kept".into(),
+            tier: Some(4),
+            is_augment: true,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Head", head, false);
+        assert_eq!(mods.len(), 1);
+        assert!(!uncertain);
     }
 
     /// The tsys_powers column is written by the inventory importer via

@@ -463,6 +463,13 @@ fn delete_character_on_write_conn(
         )
         .map_err(|e| format!("Delete failed: {e}"))?;
     }
+    // Remembered gear is keyed by Name@Server like presets. Unlike retained
+    // preset history, silent auto-apply must not inherit a deleted identity.
+    conn.execute(
+        "DELETE FROM build_remembered_gear WHERE character_id = ?1",
+        rusqlite::params![format!("{character_name}@{server_name}")],
+    )
+    .map_err(|e| format!("Delete failed: {e}"))?;
 
     // Group 3: child rows deleted via their parent ids (FK order: children
     // before parents). character_snapshots children all CASCADE, but explicit
@@ -1576,12 +1583,33 @@ mod tests {
             rusqlite::params![CHAR, SERVER],
         )
         .unwrap();
+        // Remembered gear is deleted with its identity; OTHER stays.
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{OTHER}@{SERVER}"), 2),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', ?2)",
+                rusqlite::params![id, item_id],
+            )
+            .unwrap();
+        }
 
         delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
 
         for table in SCOPED_TABLES {
             assert_eq!(count(&conn, table, CHAR), 0, "table {table} still has {CHAR} rows");
             assert_eq!(count(&conn, table, OTHER), 1, "table {table} lost {OTHER} rows");
+        }
+        for (id, want) in [(format!("{CHAR}@{SERVER}"), 0), (format!("{OTHER}@{SERVER}"), 1)] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM build_remembered_gear WHERE character_id = ?1",
+                    rusqlite::params![id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, want, "build_remembered_gear {id} count wrong");
         }
         // Singleton cleared with the deleted character.
         let session_left: i64 = conn

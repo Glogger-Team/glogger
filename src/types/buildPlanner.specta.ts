@@ -109,9 +109,9 @@ export type EquippedCandidate = {
 	is_attuned: boolean,
 	mods: EquippedGearMod[],
 	/**
-	 *  True when the report says the item is augmented but the power list
-	 *  doesn't match the expected base-slots + 1 shape, so no augment could be
-	 *  identified. The picker shows a warning instead of guessing.
+	 *  True when the mod list does not match the expected shape (missing augment
+	 *  flag, imbue conflict, or powers a planner slot cannot display), so the
+	 *  picker asks for manual review instead of guessing.
 	 */
 	augment_uncertain: boolean,
 };

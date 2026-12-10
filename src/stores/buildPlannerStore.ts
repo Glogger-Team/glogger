@@ -733,7 +733,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0) return
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates()
-      if (!isCurrent(generationAtStart, presetId) || reason !== null) return
+      if (!isCurrent(generationAtStart, presetId) || slotItems.value.length > 0 || reason !== null) return
       const selections: EquippedSelection[] = []
       for (const slot of slots) {
         const itemId = remembered[slot.equip_slot]
@@ -744,7 +744,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         if (matches.length !== 1 || matches[0].augment_uncertain) continue
         selections.push({ equip_slot: slot.equip_slot, item: matches[0] })
       }
-      if (selections.length > 0 && isCurrent(generationAtStart, presetId)) {
+      if (selections.length > 0 && isCurrent(generationAtStart, presetId) && slotItems.value.length === 0) {
         await applyEquippedGear(selections)
       }
     } catch (e) {
@@ -762,6 +762,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!activePreset.value || selections.length === 0) return 0
     const presetId = activePreset.value.id
     const generationAtStart = generation
+    if (!isCurrent(generationAtStart, presetId)) return 0
     const targetSlots = new Set(selections.map(s => s.equip_slot))
 
     // Rebuild the full mod list: keep mods on untouched slots, replace the
@@ -787,11 +788,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
-    // Every write below targets the captured presetId in its own committed
-    // transaction: aborting between slot upserts or before the mod replacement
-    // would leave that preset half-applied, so only the final UI write is gated.
+    // Every write targets the captured presetId in its own committed transaction;
+    // a switch mid-apply aborts remaining writes and skips the UI reload so a
+    // different preset's state cannot be shown as the imported loadout.
     // Set the base item for each chosen slot.
     for (const { equip_slot, item } of selections) {
+      if (!isCurrent(generationAtStart, presetId)) return 0
       await invoke("set_build_preset_slot_item", {
         input: {
           preset_id: presetId,
@@ -806,6 +808,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       })
     }
 
+    if (!isCurrent(generationAtStart, presetId)) return 0
     await invoke("set_build_preset_mods", { presetId, mods: newMods })
     // Remembering is best-effort: the preset itself was already written.
     if (isCurrent(generationAtStart, presetId)) {
@@ -816,10 +819,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       }
     }
 
-    // Reload slot items (+ resolve icons/keywords) and mods from the DB.
-    await loadSlotItems()
-    const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
-    if (isCurrent(generationAtStart, presetId)) presetMods.value = mods
+    if (isCurrent(generationAtStart, presetId)) {
+      await loadSlotItems()
+      const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", { presetId })
+      presetMods.value = mods
+    }
 
     return selections.length
   }
