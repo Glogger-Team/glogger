@@ -366,10 +366,12 @@ const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 const batchCandidates = ref<TurnInCandidate[]>([])
 watch(batchProduction, () => {
+  planSeq++
   const wanted = new Set(keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready'))
   batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
   batchRoute.value = null
   batchError.value = ''
+  batchPlanning.value = false
 })
 
 const snapshotIdentityMismatch = computed(() => {
@@ -416,6 +418,7 @@ watch(
     batchCandidates.value = []
     batchCraftable.value = {}
     batchSelection.value = []
+    batchPlanning.value = false
     const keys = readinessKeys.value
     if (
       snapshotIdentityMismatch.value
@@ -484,12 +487,13 @@ function clearBatchSelection() {
 async function planBatchTurnIns() {
   if (batchSelection.value.length === 0) return
   const seq = ++planSeq
+  const mode = batchProduction.value
   batchPlanning.value = true
   batchError.value = ''
   batchRoute.value = null
   try {
     const wanted = new Set(
-      keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready')
+      keysForMode(batchCandidates.value, mode ? 'craftable' : 'ready')
         .filter(k => batchSelection.value.includes(k)),
     )
     const areaName = gameState.world.area?.area_name
@@ -502,13 +506,13 @@ async function planBatchTurnIns() {
       ownedStock: gameState.ownedItemStock,
       startZone,
       travelConfig: await loadTravelConfig(),
-      includeProduction: batchProduction.value,
+      includeProduction: mode,
     })
     if (seq === planSeq) batchRoute.value = route
   } catch (e) {
     if (seq === planSeq) batchError.value = String(e)
   } finally {
-    batchPlanning.value = false
+    if (seq === planSeq) batchPlanning.value = false
   }
 }
 const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))

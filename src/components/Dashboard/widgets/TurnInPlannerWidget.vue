@@ -99,6 +99,7 @@ watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch], () 
   planSeq++
   route.value = null
   error.value = ''
+  planning.value = false
 })
 
 const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
@@ -164,7 +165,7 @@ async function planTurnIns() {
   } catch (e) {
     if (seq === planSeq) error.value = String(e)
   } finally {
-    planning.value = false
+    if (seq === planSeq) planning.value = false
   }
 }
 </script>
