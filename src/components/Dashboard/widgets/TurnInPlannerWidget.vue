@@ -106,7 +106,7 @@ const error = ref('')
 const craftableError = ref('')
 const route = ref<PlannedRoute | null>(null)
 let planSeq = 0
-watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
+watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
   planSeq++
   route.value = null
   error.value = ''

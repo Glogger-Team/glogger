@@ -11,7 +11,7 @@ Quest and work-order turn-ins live in the separate [Turn-in Planner](widget-turn
 - **Zone dropdowns** — select from the shared overworld zone list for start and destination
 - **"Current" button** — sets the start zone to the player's current zone (from live game state)
 - **"Home" button** — sets the start zone to the player's configured home zone (quick shortcut next to "Current")
-- **Teleport toggle** — enable/disable bind recall, mushroom circle, and TP machine shortcuts
+- **Teleport toggle** — enable/disable bind recall and mushroom circle shortcuts
 - **TP Machine toggle** — separately enable TP machine routing (only visible when teleports are on)
 - **Bind summary** — shows configured bind pads and mushroom circles at a glance
 - **Route display** — ordered step list with hop count, travel steps styled differently from action steps
