@@ -17,6 +17,7 @@ export type {
   EquippedCandidate,
   EquippedSlotCandidates,
 } from './buildPlanner.specta'
+export type { RememberedGearInput, RememberedGearSlot } from './buildPlanner.specta'
 import type { TsysTierSummary } from './cdn.specta'
 export type { TsysTierSummary }
 import type {
@@ -52,6 +53,8 @@ export interface CpRecipeOption {
 export interface EquippedCandidatesResult {
   reason: 'no-preset' | 'no-character' | 'no-gear' | null
   slots: EquippedSlotCandidates[]
+  /** item_id per slot from the user's last confirmed loadout */
+  remembered: Record<string, number>
 }
 
 /** A user-confirmed slot→item choice to apply from the loadout picker */

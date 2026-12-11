@@ -1,6 +1,7 @@
-use super::DbPool;
+use super::{DbPool, DbRead};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
+use rusqlite::Connection;
 /// Build planner persistence commands
 use tauri::State;
 
@@ -145,6 +146,22 @@ pub struct BuildPresetCpRecipe {
     pub effect_type: String,
     pub effect_key: String,
     pub sort_order: i32,
+}
+
+/// A single slot→item choice the user confirmed in the loadout picker.
+#[derive(Deserialize, specta::Type)]
+pub struct RememberedGearInput {
+    pub equip_slot: String,
+    #[specta(type = u32)]
+    pub item_id: i64,
+}
+
+/// The same choice returned to the frontend so the picker can pre-select it.
+#[derive(Serialize, specta::Type)]
+pub struct RememberedGearSlot {
+    pub equip_slot: String,
+    #[specta(type = u32)]
+    pub item_id: i64,
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────
@@ -561,6 +578,10 @@ pub struct EquippedCandidate {
     pub is_worn: bool,
     pub is_attuned: bool,
     pub mods: Vec<EquippedGearMod>,
+    /// True when the mod list does not match the expected shape (missing augment
+    /// flag, imbue conflict, or powers a planner slot cannot display), so the
+    /// picker asks for manual review instead of guessing.
+    pub augment_uncertain: bool,
 }
 
 /// All candidate items for one build-planner slot, ordered best-guess first.
@@ -601,6 +622,104 @@ fn rarity_rank(rarity: &str) -> i32 {
     }
 }
 
+/// Base mod slots by rarity, mirroring `RARITY_DEFS` in `src/types/buildPlanner.ts`.
+/// An augmented item carries exactly one extra power in the report's
+/// `TSysPowers` list; the game does not expose a separate field for it.
+fn base_mod_count(rarity: &str) -> Option<usize> {
+    match rarity {
+        "Common" => Some(0),
+        "Uncommon" | "Rare" | "Exceptional" => Some(3),
+        "Epic" => Some(4),
+        "Legendary" => Some(5),
+        _ => None,
+    }
+}
+
+/// Translate one stored item row's power fields into planner mods.
+/// Returns `(mods, uncertain)`: uncertain means the report claims an augment
+/// but its position could not be proven, so the caller must flag the item.
+fn classify_equipped_mods(
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+    imbue_tier: Option<i64>,
+    rarity: &str,
+) -> (Vec<EquippedGearMod>, bool) {
+    use super::inventory_commands::TsysPower;
+
+    let mut mods = Vec::new();
+    if let Some(json) = tsys_powers
+        && let Ok(powers) = serde_json::from_str::<Vec<TsysPower>>(json)
+    {
+        for p in powers {
+            mods.push(EquippedGearMod {
+                power_name: p.power,
+                tier: Some(p.tier as i32),
+                is_augment: false,
+            });
+        }
+    }
+
+    // `TSysImbuePower` is an explicit augment signal; it wins over the count
+    // heuristic. If both signals exist, surface the conflict to the user.
+    if let Some(imbue) = imbue_power
+        && !imbue.is_empty()
+    {
+        let ambiguous = match base_mod_count(rarity) {
+            Some(base) if base > 0 => mods.len() > base,
+            // Common has zero mod slots in the planner; an imbue alone is not
+            // a confidently displayable augment shape.
+            _ => true,
+        };
+        mods.push(EquippedGearMod {
+            power_name: imbue.to_string(),
+            tier: imbue_tier.map(|t| t as i32),
+            is_augment: true,
+        });
+        return (mods, ambiguous);
+    }
+
+    if !is_augmented {
+        // Legacy rows can omit IsAugmented. An over-full item still has an
+        // unaccounted augment, so flag it instead of importing a wrong mod list.
+        let uncertain = base_mod_count(rarity).is_some_and(|base| mods.len() > base);
+        return (mods, uncertain);
+    }
+    match base_mod_count(rarity) {
+        Some(base) if base > 0 && mods.len() == base + 1 => {
+            if let Some(last) = mods.last_mut() {
+                last.is_augment = true;
+            }
+            (mods, false)
+        }
+        _ => (mods, true),
+    }
+}
+
+/// Strip mods a planner slot cannot display. Belts have no augment slot; Racial
+/// items have no mod slots at all. Anything stripped — and Common on a normal
+/// equipment slot, which the planner cannot represent — is surfaced as
+/// uncertainty so the picker asks for manual review instead of hiding state.
+fn mods_for_planner_slot(
+    planner_slot: &str,
+    rarity: &str,
+    mut mods: Vec<EquippedGearMod>,
+    mut uncertain: bool,
+) -> (Vec<EquippedGearMod>, bool) {
+    if planner_slot == "Belt" {
+        let before = mods.len();
+        mods.retain(|m| !m.is_augment);
+        uncertain |= mods.len() != before;
+    } else if planner_slot == "Racial" && !mods.is_empty() {
+        mods.clear();
+        uncertain = true;
+    }
+    if !matches!(planner_slot, "Belt" | "Racial") && rarity == "Common" {
+        uncertain = true;
+    }
+    (mods, uncertain)
+}
+
 /// Collect every equippable item from the character's latest items snapshot,
 /// grouped by build-planner slot, for the "Import Equipped" loadout picker.
 ///
@@ -614,7 +733,6 @@ pub fn get_equipped_gear_candidates(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
-    use super::inventory_commands::TsysPower;
     use std::collections::HashMap;
 
     let conn = db
@@ -649,9 +767,9 @@ pub fn get_equipped_gear_candidates(
         .prepare(
             "SELECT type_id, item_name, rarity, slot, level, is_crafted,
                     tsys_powers, tsys_imbue_power, tsys_imbue_power_tier,
-                    durability, attuned_to
+                    durability, attuned_to, is_augmented
              FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1
+               WHERE item_snapshot_id = ?1
                AND slot IS NOT NULL
                AND (storage_vault IS NULL OR storage_vault = '')",
         )
@@ -669,6 +787,7 @@ pub fn get_equipped_gear_candidates(
         imbue_tier: Option<i64>,
         durability: Option<f64>,
         attuned_to: Option<String>,
+        is_augmented: bool,
     }
 
     let rows = stmt
@@ -685,6 +804,10 @@ pub fn get_equipped_gear_candidates(
                 imbue_tier: row.get(8)?,
                 durability: row.get(9)?,
                 attuned_to: row.get(10)?,
+                is_augmented: row
+                    .get::<_, Option<i32>>(11)?
+                    .map(|v| v != 0)
+                    .unwrap_or(false),
             })
         })
         .map_err(|e| format!("Query failed: {e}"))?;
@@ -704,25 +827,15 @@ pub fn get_equipped_gear_candidates(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(&character_name));
 
-        let mut mods: Vec<EquippedGearMod> = Vec::new();
-        if let Some(ref json) = row.tsys_powers
-            && let Ok(powers) = serde_json::from_str::<Vec<TsysPower>>(json) {
-                for p in powers {
-                    mods.push(EquippedGearMod {
-                        power_name: p.power,
-                        tier: Some(p.tier as i32),
-                        is_augment: false,
-                    });
-                }
-            }
-        if let Some(imbue) = row.imbue_power.clone()
-            && !imbue.is_empty() {
-                mods.push(EquippedGearMod {
-                    power_name: imbue,
-                    tier: row.imbue_tier.map(|t| t as i32),
-                    is_augment: true,
-                });
-            }
+        let (classified_mods, augment_uncertain) = classify_equipped_mods(
+            row.is_augmented,
+            row.tsys_powers.as_deref(),
+            row.imbue_power.as_deref(),
+            row.imbue_tier,
+            &slot_rarity,
+        );
+        let (mods, augment_uncertain) =
+            mods_for_planner_slot(planner_slot, &slot_rarity, classified_mods, augment_uncertain);
 
         by_slot
             .entry(planner_slot)
@@ -736,6 +849,7 @@ pub fn get_equipped_gear_candidates(
                 is_worn: row.durability.is_some(),
                 is_attuned,
                 mods,
+                augment_uncertain,
             });
     }
 
@@ -1337,10 +1451,186 @@ pub fn import_build_preset(
     Ok(new_id)
 }
 
+// ── Remembered gear ─────────────────────────────────────────────────────────
+
+fn remembered_gear_from_conn(
+    conn: &impl DbRead,
+    character_id: &str,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT equip_slot, item_id FROM build_remembered_gear
+             WHERE character_id = ?1 ORDER BY equip_slot",
+        )
+        .map_err(|e| format!("Failed to prepare remembered gear query: {e}"))?;
+    let rows = stmt
+        .query_map([character_id], |row| {
+            Ok(RememberedGearSlot {
+                equip_slot: row.get(0)?,
+                item_id: row.get(1)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| format!("Row parse error: {e}"))?);
+    }
+    Ok(out)
+}
+
+fn remember_gear_in_conn(
+    conn: &Connection,
+    character_id: &str,
+    selections: &[RememberedGearInput],
+) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare(
+            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(character_id, equip_slot)
+             DO UPDATE SET item_id = excluded.item_id, updated_at = datetime('now')",
+        )
+        .map_err(|e| format!("Failed to prepare remembered gear upsert: {e}"))?;
+    for selection in selections {
+        stmt.execute(rusqlite::params![
+            character_id,
+            selection.equip_slot,
+            selection.item_id
+        ])
+        .map_err(|e| format!("Failed to remember gear: {e}"))?;
+    }
+    Ok(())
+}
+
+fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, String> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM user_characters WHERE character_name || '@' || server_name = ?1",
+            rusqlite::params![character_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to check character identity: {e}"))?;
+    Ok(exists > 0)
+}
+
+/// Read the confirmed loadout so the picker pre-selects it instead of asking again.
+#[tauri::command]
+pub fn get_remembered_build_gear(
+    db: State<'_, DbPool>,
+    character_id: String,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let conn = db
+        .get()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    remembered_gear_from_conn(&conn, &character_id)
+}
+
+/// Persist a confirmed loadout. Called after the user accepts the picker.
+#[tauri::command]
+pub fn remember_build_gear(
+    db: State<'_, DbPool>,
+    character_id: String,
+    selections: Vec<RememberedGearInput>,
+) -> Result<(), String> {
+    let mut conn = db
+        .get_write()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
+    if !character_exists(&*tx, &character_id)? {
+        return Err(format!("cannot remember gear for unknown character {character_id}"));
+    }
+    remember_gear_in_conn(&tx, &character_id, &selections)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit remembered gear: {e}"))
+}
+
+#[cfg(test)]
+mod remembered_gear_tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn remembering_requires_an_existing_character() {
+        let conn = setup();
+        assert!(!character_exists(&conn, "Alice@Dreva").unwrap());
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+    }
+
+    #[test]
+    fn remembers_and_replaces_a_slot_choice() {
+        let conn = setup();
+        remember_gear_in_conn(
+            &conn,
+            "TwinkleofToes@Dreva",
+            &[
+                RememberedGearInput { equip_slot: "Head".to_string(), item_id: 42096 },
+                RememberedGearInput { equip_slot: "Chest".to_string(), item_id: 41344 },
+            ],
+        )
+        .unwrap();
+        remember_gear_in_conn(
+            &conn,
+            "TwinkleofToes@Dreva",
+            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 99999 }],
+        )
+        .unwrap();
+
+        let rows = remembered_gear_from_conn(&conn, "TwinkleofToes@Dreva").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows.iter().find(|r| r.equip_slot == "Head").unwrap().item_id,
+            99999
+        );
+        assert_eq!(
+            rows.iter().find(|r| r.equip_slot == "Chest").unwrap().item_id,
+            41344
+        );
+    }
+
+    #[test]
+    fn remembered_gear_is_scoped_by_character() {
+        let conn = setup();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 1 }],
+        )
+        .unwrap();
+        assert!(remembered_gear_from_conn(&conn, "Bob@Dreva")
+            .unwrap()
+            .is_empty());
+    }
+}
+
 #[cfg(test)]
 mod equipped_gear_tests {
     use super::*;
     use crate::db::inventory_commands::TsysPower;
+
+    fn powers_json(powers: &[(&str, i64)]) -> String {
+        serde_json::to_string(
+            &powers
+                .iter()
+                .map(|(power, tier)| TsysPower {
+                    power: (*power).to_string(),
+                    tier: *tier,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
 
     #[test]
     fn maps_game_slots_to_planner_slots() {
@@ -1361,6 +1651,207 @@ mod equipped_gear_tests {
         assert!(rarity_rank("Rare") > rarity_rank("Uncommon"));
         assert_eq!(rarity_rank("Common"), 0);
         assert_eq!(rarity_rank("nonsense"), 0);
+    }
+
+    /// Real row: "Infuriating Truffle Hat of Bovinity" from the 2026-12-10
+    /// Storage report. Legendary has 5 base slots; the 6th power is the
+    /// augment (confirmed against the in-game item card by the user).
+    #[test]
+    fn augmented_legendary_marks_last_extra_power_as_augment() {
+        use crate::db::inventory_commands::TsysPower;
+        let powers = serde_json::to_string(&vec![
+            TsysPower { tier: 18, power: "CowTauntBoost".to_string() },
+            TsysPower { tier: 18, power: "UnarmedMeleeEvasion".to_string() },
+            TsysPower { tier: 12, power: "InfuriatingFistEliteMitigation".to_string() },
+            TsysPower { tier: 6, power: "CowStampedeMitigation".to_string() },
+            TsysPower { tier: 18, power: "UnarmedTaunt".to_string() },
+            TsysPower { tier: 9, power: "CowBoost".to_string() },
+        ])
+        .unwrap();
+
+        let (mods, uncertain) = classify_equipped_mods(
+            true,
+            Some(&powers),
+            None,
+            None,
+            "Legendary",
+        );
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert_eq!(mods[5].power_name, "CowBoost");
+        assert!(mods[5].is_augment);
+        assert!(mods[..5].iter().all(|m| !m.is_augment));
+    }
+
+    /// Real row: "Cud-Toughened Fae Soldier Jumpsuit of Elite Fury" from the
+    /// same report. Epic has 4 base slots; its 5th power is the augment.
+    #[test]
+    fn augmented_epic_marks_last_extra_power_as_augment() {
+        let powers = powers_json(&[
+            ("PunchReflectPhysical", 20),
+            ("CowEliteResist", 10),
+            ("ChewCudMitigationPhysicalB", 10),
+            ("InfuriatingFistEliteMitigation", 14),
+            ("ShamanicChestCrushingTraumaMitigation", 4),
+        ]);
+
+        let (mods, uncertain) =
+            classify_equipped_mods(true, Some(&powers), None, None, "Epic");
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 5);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[4].is_augment);
+        assert_eq!(mods[4].power_name, "ShamanicChestCrushingTraumaMitigation");
+    }
+
+    #[test]
+    fn unaugmented_items_keep_every_mod_regular() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+        assert!(!uncertain);
+        assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn augmented_item_with_unexpected_mod_count_is_flagged() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(true, Some(&powers), None, None, "Legendary");
+        assert!(uncertain);
+        assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_power_is_the_augment_without_double_counting() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            false,
+            Some(&powers),
+            Some("ShamanicChestCrushingTraumaMitigation"),
+            Some(4),
+            "Legendary",
+        );
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 4);
+        assert_eq!(mods[3].power_name, "ShamanicChestCrushingTraumaMitigation");
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[..3].iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_plus_extra_power_is_flagged_as_ambiguous() {
+        // Epic base = 4; five powers plus an explicit imbue means both signals
+        // claim an augment. The imbue wins; the item must still be flagged.
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            true,
+            Some(&powers),
+            Some("ShamanicChestCrushingTraumaMitigation"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert_eq!(mods[5].power_name, "ShamanicChestCrushingTraumaMitigation");
+        assert!(mods[5].is_augment);
+    }
+
+    #[test]
+    fn missing_augment_flag_on_over_full_item_is_flagged() {
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
+        let (mods, uncertain) =
+            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn imbue_with_over_full_powers_is_flagged_without_augment_flag() {
+        // Legacy rows can lack IsAugmented. An explicit imbue plus extra
+        // powers is still over-full and must not be imported unflagged.
+        let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let (mods, uncertain) = classify_equipped_mods(
+            false,
+            Some(&powers),
+            Some("Imbue"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+
+        let more = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
+        let (_, uncertain) = classify_equipped_mods(
+            true,
+            Some(&more),
+            Some("Imbue"),
+            Some(4),
+            "Epic",
+        );
+        assert!(uncertain);
+    }
+
+    #[test]
+    fn hidden_slot_mods_are_stripped_and_flagged() {
+        let belt = vec![
+            EquippedGearMod { power_name: "Generic".into(), tier: Some(1), is_augment: false },
+            EquippedGearMod { power_name: "BeltAug".into(), tier: Some(2), is_augment: true },
+        ];
+        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", belt, false);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].power_name, "Generic");
+        assert!(uncertain);
+
+        let plain_belt = vec![EquippedGearMod {
+            power_name: "Generic".into(),
+            tier: Some(1),
+            is_augment: false,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", plain_belt, false);
+        assert_eq!(mods.len(), 1);
+        assert!(!uncertain);
+
+        let racial = vec![EquippedGearMod {
+            power_name: "RacialPower".into(),
+            tier: Some(3),
+            is_augment: false,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Racial", "Common", racial, false);
+        assert!(mods.is_empty());
+        assert!(uncertain);
+
+        let head = vec![EquippedGearMod {
+            power_name: "Kept".into(),
+            tier: Some(4),
+            is_augment: true,
+        }];
+        let (mods, uncertain) = mods_for_planner_slot("Head", "Epic", head, false);
+        assert_eq!(mods.len(), 1);
+        assert!(!uncertain);
+
+        let common_head = vec![EquippedGearMod {
+            power_name: "Unrepresentable".into(),
+            tier: Some(1),
+            is_augment: false,
+        }];
+        let (_, uncertain) = mods_for_planner_slot("Head", "Common", common_head, false);
+        assert!(uncertain);
+    }
+
+    #[test]
+    fn common_with_imbue_is_flagged_like_extra_power_shape() {
+        let (mods, uncertain) =
+            classify_equipped_mods(false, None, Some("Imbue"), Some(1), "Common");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 1);
+        assert!(mods[0].is_augment);
     }
 
     /// The tsys_powers column is written by the inventory importer via
@@ -1412,6 +1903,8 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<EquippedGearMod>()
         .register::<EquippedCandidate>()
         .register::<EquippedSlotCandidates>()
+        .register::<RememberedGearInput>()
+        .register::<RememberedGearSlot>()
         ;
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
