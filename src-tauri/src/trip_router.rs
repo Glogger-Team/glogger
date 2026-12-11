@@ -647,10 +647,8 @@ pub struct QuestObjectiveStatus {
     pub missing: u32,
 }
 
-/// Material-only readiness for one quest.
-///
-/// `ready` says every item objective is covered; it makes no claim about the
-/// objectives listed in `unverified`.
+/// Material-only readiness for one quest. `ready` says every item objective is
+/// covered; it makes no claim about the objectives listed in `unverified`.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QuestTurnInStatus {

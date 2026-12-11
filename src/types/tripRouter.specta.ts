@@ -42,10 +42,8 @@ export type QuestPickup = {
 };
 
 /**
- *  Material-only readiness for one quest.
- * 
- *  `ready` says every item objective is covered; it makes no claim about the
- *  objectives listed in `unverified`.
+ *  Material-only readiness for one quest. `ready` says every item objective is
+ *  covered; it makes no claim about the objectives listed in `unverified`.
  */
 export type QuestTurnInStatus = {
 	questKey: string,
