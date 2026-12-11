@@ -724,6 +724,25 @@ fn scripted_npc(raw: &serde_json::Value, prefix: &str) -> Option<String> {
     None
 }
 
+fn scripted_npcs(raw: &serde_json::Value, prefix: &str) -> Vec<String> {
+    let Some(objectives) = raw.get("Objectives").and_then(|o| o.as_array()) else {
+        return Vec::new();
+    };
+    objectives.iter().filter_map(|objective| {
+        if objective.get("Type").and_then(|t| t.as_str()) != Some("Scripted") { return None; }
+        let desc = objective.get("Description").and_then(|d| d.as_str())?;
+        let head = desc.get(..prefix.len())?;
+        if !head.eq_ignore_ascii_case(prefix) { return None; }
+        let npc = desc[prefix.len()..].trim();
+        if npc.is_empty() { None } else { Some(npc.to_string()) }
+    }).collect()
+}
+
+fn npc_name_key(name: &str) -> String {
+    let name = name.rsplit('/').next().unwrap_or(name);
+    name.strip_prefix("NPC_").unwrap_or(name).replace('_', " ").to_ascii_lowercase()
+}
+
 /// Work orders name their board with `Deliver to <NPC>`. Mirrors
 /// `parseWorkOrderBoard` in `src/utils/questDisplay.ts` — the two must agree on
 /// which objective carries the NPC.
@@ -733,7 +752,12 @@ fn deliver_to_npc(raw: &serde_json::Value) -> Option<String> {
 
 /// Ordinary quests name their turn-in NPC with `Talk to <NPC>`.
 fn talk_to_npc(raw: &serde_json::Value) -> Option<String> {
-    scripted_npc(raw, "talk to ")
+    let candidates = scripted_npcs(raw, "talk to ");
+    let favor = raw.get("FavorNpc").and_then(|f| f.as_str()).map(npc_name_key);
+    candidates.iter()
+        .find(|npc| favor.as_deref() == Some(npc_name_key(npc).as_str()))
+        .cloned()
+        .or_else(|| candidates.last().cloned())
 }
 
 /// One item objective from a quest's CDN JSON.
@@ -1135,10 +1159,10 @@ fn station_for_item(game_data: &GameData, item_internal_name: &str) -> Option<St
     None
 }
 
-/// Resolve the turn-in board NPC to its overworld zone: CDN `area_name`
-/// first (exact key/display-name, then a case-insensitive display-name scan
-/// for CDN case drift), then the static nine-board fallback. `None` fails
-/// the plan loudly at the call site — a work order never silently drops.
+/// Resolve the turn-in NPC's CDN area key (overworld or sub-zone): CDN
+/// `area_name` first (exact key/display-name, then a case-insensitive
+/// display-name scan for CDN case drift), then the static nine-board fallback.
+/// `None` fails the plan loudly at the call site — a work order never silently drops.
 fn turn_in_zone(game_data: &GameData, npc_name: &str) -> Option<String> {
     if let Some(area) = game_data
         .resolve_npc(npc_name)
@@ -3122,6 +3146,25 @@ mod tests {
             ],
         });
         assert_eq!(talk_to_npc(&raw).as_deref(), Some("Sheyna"));
+    }
+
+    #[test]
+    fn test_talk_to_npc_prefers_favor_npc_over_first_scripted_visit() {
+        let raw = serde_json::json!({
+            "FavorNpc": "AreaKurMountains/NPC_Nightshade",
+            "Objectives": [
+                {"Type": "Scripted", "Description": "Talk to Gribburn"},
+                {"Type": "Scripted", "Description": "Talk to Nightshade"}
+            ],
+        });
+        assert_eq!(talk_to_npc(&raw).as_deref(), Some("Nightshade"));
+        let no_favor = serde_json::json!({
+            "Objectives": [
+                {"Type": "Scripted", "Description": "Talk to Gribburn"},
+                {"Type": "Scripted", "Description": "Talk to Nightshade"}
+            ],
+        });
+        assert_eq!(talk_to_npc(&no_favor).as_deref(), Some("Nightshade"));
     }
 
     #[test]
