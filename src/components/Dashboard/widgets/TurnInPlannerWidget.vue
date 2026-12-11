@@ -68,6 +68,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useGameStateStore } from '../../../stores/gameStateStore'
+import { useGameDataStore } from '../../../stores/gameDataStore'
 import { useCharacterStore } from '../../../stores/characterStore'
 import { useCraftingStore } from '../../../stores/craftingStore'
 import { ZONES, zoneName, resolveZoneKey } from '../../../composables/useZoneKeys'
@@ -78,6 +79,7 @@ import RouteStepsPanel from '../../Shared/RouteStepsPanel.vue'
 import type { PlannedRoute } from '../../../types/tripRouter.specta'
 
 const gameState = useGameStateStore()
+const gameData = useGameDataStore()
 const characterStore = useCharacterStore()
 const craftingStore = useCraftingStore()
 const settingsStore = useSettingsStore()
@@ -104,7 +106,7 @@ const error = ref('')
 const craftableError = ref('')
 const route = ref<PlannedRoute | null>(null)
 let planSeq = 0
-watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => gameState.ownedItemStock], () => {
+watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
   planSeq++
   route.value = null
   error.value = ''
@@ -163,6 +165,7 @@ async function planTurnIns() {
       workOrders: orders,
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
+      displayName: key => gameData.allQuestsCache.find(q => q.internal_name === key)?.raw?.Name ?? key,
     })
     if (seq === planSeq) craftableError.value = selection.craftableError ?? ''
     const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')

@@ -657,7 +657,7 @@ pub struct QuestTurnInStatus {
     pub objectives: Vec<QuestObjectiveStatus>,
     /// Objectives glogger cannot verify (non-item, no item identifier, or no quantity).
     pub unverified: Vec<String>,
-    /// Overworld CDN area key of the turn-in NPC, when resolvable.
+    /// CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable.
     pub turn_in_zone: Option<String>,
 }
 

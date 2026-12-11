@@ -51,7 +51,7 @@ export type QuestTurnInStatus = {
 	objectives: QuestObjectiveStatus[],
 	/**  Objectives glogger cannot verify (non-item, no item identifier, or no quantity). */
 	unverified: string[],
-	/**  Overworld CDN area key of the turn-in NPC, when resolvable. */
+	/**  CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable. */
 	turnInZone: string | null,
 };
 

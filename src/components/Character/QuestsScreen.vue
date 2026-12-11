@@ -441,6 +441,7 @@ watch(
     () => settingsStore.settings.activeServerName,
     () => characterStore.selectedSnapshot?.id,
     () => skillLevelsForRouter.value,
+    () => gameData.allQuestsCache.length,
   ],
   async () => {
     const seq = ++readinessSeq
