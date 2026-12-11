@@ -7,6 +7,10 @@
       You can also set them manually here.
     </div>
 
+    <label class="flex items-center gap-2 text-xs text-text-primary">
+      <input v-model="config.useTpMachine" type="checkbox" class="accent-accent-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @change="save" />
+      Use TP Machine when routing (shared by all planners)
+    </label>
     <!-- Primary Bind -->
     <div>
       <label class="text-[0.6rem] text-text-dim uppercase tracking-wide">Primary Bind</label>
@@ -73,6 +77,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useSettingsStore } from '../../../stores/settingsStore'
+import { ZONES } from '../../../composables/useZoneKeys'
 
 const settingsStore = useSettingsStore()
 
@@ -82,52 +87,27 @@ interface TripPlannerConfig {
   primaryBind: string | null
   secondaryBind: string | null
   mushroomCircle: string | null
+  useTpMachine: boolean
 }
 
 const defaultConfig: TripPlannerConfig = {
   primaryBind: null,
   secondaryBind: null,
   mushroomCircle: null,
+  useTpMachine: false,
 }
 
-// Bind pads can be anywhere — overworld zones and some sub-zones
+// Bind pads can be overworld zones or sub-zones that have no CDN zone key.
+const SUB_ZONE_LOCATIONS = ['Caves Beneath Gazluk', 'Caves Under Serbule', 'Rahu Sewers', 'Statehelm Undercity']
 const ALL_LOCATIONS = [
-  { name: 'Anagoge Island' },
-  { name: 'Serbule' },
-  { name: 'Serbule Hills' },
-  { name: 'Eltibule' },
-  { name: 'Sun Vale' },
-  { name: 'Kur Mountains' },
-  { name: 'Red Wing Casino' },
-  { name: 'Ilmari' },
-  { name: 'Rahu' },
-  { name: 'Gazluk' },
-  { name: 'Fae Realm' },
-  { name: 'Povus' },
-  { name: 'Vidaria' },
-  { name: 'Statehelm' },
-  { name: 'Winter Nexus' },
-  { name: 'Caves Beneath Gazluk' },
-  { name: 'Caves Under Serbule' },
-  { name: 'Rahu Sewers' },
-  { name: 'Statehelm Undercity' },
+  ...ZONES.map(zone => ({ name: zone.name })),
+  ...SUB_ZONE_LOCATIONS.map(name => ({ name })),
 ]
 
-// Mushroom circles only exist in certain overworld zones
-const CIRCLE_LOCATIONS = [
-  { name: 'Serbule' },
-  { name: 'Serbule Hills' },
-  { name: 'Eltibule' },
-  { name: 'Sun Vale' },
-  { name: 'Kur Mountains' },
-  { name: 'Ilmari' },
-  { name: 'Rahu' },
-  { name: 'Gazluk' },
-  { name: 'Fae Realm' },
-  { name: 'Povus' },
-  { name: 'Vidaria' },
-  { name: 'Statehelm' },
-]
+// Mushroom circles exist in every overworld zone except these; Phantom Ilmari
+// stays excluded until a circle there is confirmed.
+const NO_CIRCLE_ZONE_KEYS = new Set(['AreaNewbieIsland', 'AreaCasino', 'AreaPlanes', 'AreaDesert2'])
+const CIRCLE_LOCATIONS = ZONES.filter(zone => !NO_CIRCLE_ZONE_KEYS.has(zone.key)).map(zone => ({ name: zone.name }))
 
 function loadConfig(): TripPlannerConfig {
   try {
@@ -145,24 +125,6 @@ function save() {
 }
 
 // ── Home Zone (per-character) ───────────────────────────────────────────────
-
-const ZONES = [
-  { key: 'AreaNewbieIsland', name: 'Anagoge Island' },
-  { key: 'AreaSerbule', name: 'Serbule' },
-  { key: 'AreaSerbule2', name: 'Serbule Hills' },
-  { key: 'AreaEltibule', name: 'Eltibule' },
-  { key: 'AreaSunVale', name: 'Sun Vale' },
-  { key: 'AreaKurMountains', name: 'Kur Mountains' },
-  { key: 'AreaCasino', name: 'Red Wing Casino' },
-  { key: 'AreaDesert1', name: 'Ilmari' },
-  { key: 'AreaRahu', name: 'Rahu' },
-  { key: 'AreaGazluk', name: 'Gazluk' },
-  { key: 'AreaFaeRealm1', name: 'Fae Realm' },
-  { key: 'AreaPovus', name: 'Povus' },
-  { key: 'AreaVidaria', name: 'Vidaria' },
-  { key: 'AreaStatehelm', name: 'Statehelm' },
-  { key: 'AreaPlanes', name: 'Winter Nexus' },
-]
 
 const homeZoneKey = computed(() => {
   const char = settingsStore.settings.activeCharacterName

@@ -4,13 +4,13 @@
 
 A reusable multi-zone route planner for Project: Gorgon. Given a set of stops (zone + purpose), produces an ordered trip plan that accounts for the player's available travel methods (walking, bind recall, mushroom circle recall, TP machine).
 
-The solver is a backend service — multiple frontend features feed stops into it. Currently no UI exposes routing directly; it's infrastructure for work order fulfillment, crafting project pickups, delivery quests, and inventory consolidation.
+The solver is a backend service — frontend features feed stops into it. Routing is exposed directly by the Trip Planner widget, Turn-in Planner widget, Turn-in planner tab, Inventory Consolidation, the Statehelm pickup planner, and from a selected quest's detail panel; every consumer renders steps through one shared route-step display and uses the same zone-key map and travel-config loader. `plan_work_order_trip` remains registered for compatibility but has no frontend caller; work orders route through `plan_turn_in_batch`.
 
 ## Architecture
 
 ```text
 Frontend feature           Tauri command       Rust solver
-(WO tab, Projects, etc.) → plan_trip() ───→ trip_router::plan_route()
+(Trip Planner, Turn-in Planner, Turn-in planner tab, Consolidation, Statehelm, quest detail) → plan_trip() / plan_quest_trip() / plan_turn_in_batch() ─→ trip_router::plan_route(); plan_work_order_trip() is backend-only legacy
                                                   │
                                             zone_graph::ZoneGraph
                                             (static adjacency + BFS)
@@ -33,14 +33,15 @@ The CDN `areas.json` only provides zone names — no connectivity. The zone adja
 - <https://wiki.projectgorgon.com/wiki/Zones>
 - <https://wiki.projectgorgon.com/wiki/Dungeons>
 
-### Overworld Zones (15 nodes)
+### Overworld Zones (16 nodes)
 
 ```text
 Anagoge Island ─── Serbule ─── Serbule Hills
                       │
                    Eltibule ─── Red Wing Casino ─┬─ Rahu
                       │                          └─ Statehelm (moonphase-dependent)
-                 Kur Mountains ──── Ilmari ──────── Rahu
+                 Kur Mountains ──── Ilmari ─┬─ Rahu
+                                            └─ Phantom Ilmari
                    │       │
                 Gazluk   Sun Vale ─── Winter Nexus ─── Fae Realm
                    │
@@ -55,7 +56,7 @@ The graph is defined in `OVERWORLD_EDGES` — each entry is a bidirectional `(zo
 
 Dungeons and caves are mapped to their parent overworld zone via `SUBZONE_PARENTS`. When a player is in "Caves Beneath Gazluk" (`AreaGazlukCaves`), the router treats them as being in Gazluk (`AreaGazluk`).
 
-This means routing doesn't care about dungeon-to-dungeon paths — it only routes between the ~15 overworld zones.
+This means routing doesn't care about dungeon-to-dungeon paths — it only routes between the ~16 overworld zones.
 
 ### Casino Portal (Moonphase-Dependent)
 
@@ -66,7 +67,7 @@ The Red Wing Casino has two portal exits. Which one is active depends on the moo
 | New Moon, Quarter Moon, Full Moon, Last Quarter | Rahu |
 | Waxing Crescent, Waning Crescent, Waxing Gibbous, Waning Gibbous | Statehelm |
 
-Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. `plan_trip` filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The Trip Planner widget maps `get_current_moon_phase` to the portal destination using the same phase table as `ContextBar.vue`, and the graph is built with `ZoneGraph::new_excluding()` to remove the inactive edge before BFS runs.
+Both edges (Casino↔Rahu and Casino↔Statehelm) are in the static graph. Every route command filters edges by the current moon phase via `TravelConfig.casino_portal` (matched case-insensitively; anything unrecognized keeps both edges, optimistic): `"rahu"` excludes the Casino↔Statehelm edge, `"statehelm"` excludes Casino↔Rahu. The shared travel-config loader maps `get_current_moon_phase` with the same phase table as `ContextBar.vue`, and every command builds its graph through `graph_for_config`, which calls `ZoneGraph::new_excluding` when an edge must be removed before BFS runs.
 
 ### Friendly Name Resolution
 
@@ -153,7 +154,7 @@ The coordinator extracts "Primary Bind Location" and "Secondary Bind Location" o
 4. **Within-zone ordering** — stops in the same zone are sorted by execution rank: Pickup → VendorBuy → Craft → Gather → TurnIn → Deposit (from StopPurpose::rank; discriminants stay stable with Gather = 5 appended).
 5. **Travel step insertion** — between zone transitions, insert the appropriate travel step(s) based on the selected method (one step for walk/recall, two steps for TP machine).
 
-The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 15-node graph it produces good-enough results.
+The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 16-node graph it produces good-enough results.
 
 ## Tauri Commands
 
@@ -195,9 +196,27 @@ invoke('plan_trip', {
 }
 ```
 
-### `plan_work_order_trip`
+### `plan_work_order_trip` (legacy, backend-only)
 
-Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when its Collect objective is fully owned, the leg emits `Pickup` stops for the vaults holding the item before its `TurnIn`; otherwise it keeps the `Craft`/`Gather` production stop. Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop. `get_completable_quests` reports which quest keys are fully covered by owned stock.
+Legacy command kept for compatibility; no frontend caller. Work orders route through `plan_turn_in_batch`.
+
+Plan a work-order route from CDN quest data and owned inventory/storage. Each order becomes one leg: when every Collect objective is fully owned by the consolidated stock ledger, the leg emits `Pickup` stops for the vaults holding each required stack before its `TurnIn`; a partially covered order picks up the covered objectives, plans production for the rest, and claims only the units it picks up. Stock is consumed across orders, so at most one pickup is emitted per vault and required stack; an order depleted by an earlier order plans production instead of reusing that stock (`test_two_orders_sharing_a_stack_claim_it_once`). Each leg runs through `plan_route` in two phases (all pickups, then the board), so crossed pickup/turn-in zones never hand an order in before its items are collected. Wildcard-area vaults (`"Area": "*"` in `storagevaults.json`) count as carried stock and emit no Pickup stop.
+
+### `get_quest_turn_in_statuses`
+
+Reports turn-in readiness for resolvable ordinary quests and accepted work orders from one consolidated inventory/storage stock ledger; unknown quest keys are skipped. Each status carries the quest key, ready flag, per-objective item name/required/owned/missing counts, an unverified list for non-Collect objectives, objectives without an item identifier, and Collect objectives with no quantity, plus an optional turn-in zone. Objective names resolve internal-name first and held item names through the shared item resolver; canonical identity is compared first with a case-insensitive raw-name fallback. Only fully covered quests with a resolvable turn-in zone commit their claims, so stock is consumed across quest keys in input order and a stack shared by two ready quests is claimed once; a ready quest without a zone does not reserve stock. Unrecognised area names fall back to `AreaSerbule` in the consumers. `ready` is a material-only claim; it never asserts that non-item objectives are satisfied. This replaces the earlier stock-only readiness command, which is no longer registered.
+
+### `plan_quest_trip`
+
+Plans a route for a turn-in-ready ordinary quest from its quest key, start zone, owned stock and travel config, returning the same planned-route shape as the other commands. Required items still in vaults become one `Pickup` stop per vault and required stack; inventory-only items add no stop, and one `TurnIn` stop targets the quest's turn-in area after all pickups. Ordinary quests choose the Scripted "Talk to" objective matching `FavorNpc`, falling back to the last "Talk to" objective; work orders use "Deliver to". The chosen NPC resolves to its CDN area name (overworld or sub-zone), and routing maps sub-zones to their overworld parent. When no Scripted turn-in NPC resolves, the command returns a clear error and no route.
+
+### `plan_turn_in_batch`
+
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` emits a `Craft` or `Gather` stop for each missing objective but performs no skill or ingredient check; this is the May craft mode. The UI's best-effort hint comes from `get_quest_craftable_statuses` and adds no ingredient-pickup stops. The Turn-in planner tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
+
+### `get_quest_craftable_statuses`
+
+Best-effort hint for the **May craft** mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the objective's full required amount against the shared owned-stock pool, matching the production stop. Covered units are reserved first. It does not prove a multi-step production chain; the hint is display-only and does not gate the mode or guarantee every selected item can be produced.
 
 ### `get_teleportation_binds`
 
@@ -239,22 +258,21 @@ Bind locations are upserted when the coordinator sees a Teleportation SkillRepor
 
 ## Tests
 
-1001 tests in `cargo test --lib` on this branch (998 passed, 3 ignored); 53 across these two modules:
+Rust tests cover the graph and router behaviour directly; no test count is pinned here because the suites grow with each slice.
 
-**zone_graph (15 tests):** graph construction, zone count, self-distance, adjacent distance, multi-hop distance, sub-zone resolution, sub-zone distance, shortest path, unknown zones, symmetry, full reachability, neighbors, casino↔statehelm edge, casino↔rahu edge, friendly name resolution.
+**zone_graph:** graph construction, zone count, self-distance, adjacent and multi-hop distance, sub-zone resolution, shortest path, unknown zones, symmetry, full reachability, neighbors, casino edges, and friendly name resolution.
 
-**trip_router (38 tests):** empty stops, single stop same/different zone, within-zone ordering, multi-zone route, sub-zone stops, unknown zones, greedy nearest-neighbor, bind recall shortcut, mushroom circle recall, TP machine shortcut, TP machine not used when walking is shorter, recall reduces total hops, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, static board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only ownership, partial ownership, and specta binding freshness.
+**trip_router:** empty and single-stop routes, within-zone ordering, multi-zone routes, greedy ordering, travel-method selection and recall shortcuts, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only and partial ownership, all-objective coverage and canonical/fallback item identity, unverified objectives, stock claimed once across keys and orders, Scripted turn-in NPC resolution and its unresolvable error, and specta binding freshness.
 
 ## Future Work
 
-### Phase 3: Feature Integration
+### Consumer integration
 
-Wire the solver into consumer features that generate stop lists:
+Batch turn-in routes (`plan_turn_in_batch`) and the Trip Planner, Turn-in Planner, Turn-in planner tab, Inventory Consolidation, Statehelm and quest-detail route panels are the consumers of this solver. `plan_work_order_trip` is a backend-only legacy command with no current frontend caller. Every active consumer shares the route-step display, zone-key map and travel-config loader. Remaining consumer work:
 
-- **Work order fulfillment** — stops for vault pickups, vendor buys, craft stations, NPC turn-ins. Requires eligibility filtering (recipe known? skill high enough? materials available?) before generating stops.
+- **Vendor buys and craft stations** — stops beyond the current pickup/turn-in and production stops; station detection still parses description text.
 - **Crafting project pickup lists** — route-order the existing pickup list output by zone.
-- **Delivery quest routing** — pickup + delivery NPC as two stops.
-- **Inventory duplicate consolidation** — vaults with duplicate items + target vault.
+- **Per-objective progress** — gated on exports that record progress; turn-in readiness stays material-only until then.
 
 ### Crafting Station Awareness
 
@@ -308,7 +326,7 @@ Currently all zone transitions cost 1 hop. Some transitions are much longer in-g
 
 ### ~~Moonphase-Filtered Casino Edge~~ (Implemented)
 
-The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The Trip Planner widget fetches the current moon phase via `get_current_moon_phase` and maps it to the portal destination using the same phase table as `ContextBar.vue`. The graph is built with `ZoneGraph::new_excluding()` to remove the inactive edge before BFS runs.
+The `casino_portal` field in `TravelConfig` controls which Casino edge is active. When set to `"rahu"`, the Casino↔Statehelm edge is excluded from the graph (and vice versa). The shared travel-config loader reads the current moon phase through `get_current_moon_phase` and maps it with the same phase table as `ContextBar.vue`; it also keeps the saved TP-machine setting. `plan_trip`, work-order trips, quest trips and batch turn-in trips all build their graph through `graph_for_config` before BFS runs, so the inactive edge is removed in every planner.
 
 ### Within-Zone Routing
 

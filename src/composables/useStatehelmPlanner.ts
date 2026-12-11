@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useGameStateStore } from '../stores/gameStateStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useStatehelmTracker, MAX_GIFTS_PER_WEEK } from './useStatehelmTracker'
-import { CASINO_PORTAL_BY_PHASE, type MoonPhaseName } from './useMoonPhase'
+import { resolveZoneKey } from './useZoneKeys'
+import { loadTravelConfig } from './useTravelConfig'
 import { assignGifts, buildPickupStops } from './statehelmPlannerLogic'
 
 /** One vault→NPC gift candidate from the backend matcher. */
@@ -52,51 +53,6 @@ interface RouteStop {
   zone: string
   purpose: string
   details: string
-}
-
-// Friendly area names (from live game state) to CDN zone keys — mirrors the
-// TripPlannerWidget table so pickup stops resolve the same way.
-const FRIENDLY_TO_KEY: Record<string, string> = {
-  'Anagoge Island': 'AreaNewbieIsland',
-  Serbule: 'AreaSerbule',
-  'Serbule Hills': 'AreaSerbule2',
-  Eltibule: 'AreaEltibule',
-  'Sun Vale': 'AreaSunVale',
-  'Kur Mountains': 'AreaKurMountains',
-  'Red Wing Casino': 'AreaCasino',
-  Ilmari: 'AreaDesert1',
-  'Ilmari Desert': 'AreaDesert1',
-  Rahu: 'AreaRahu',
-  Gazluk: 'AreaGazluk',
-  'Gazluk Plateau': 'AreaGazluk',
-  'Fae Realm': 'AreaFaeRealm1',
-  Povus: 'AreaPovus',
-  Vidaria: 'AreaVidaria',
-  Statehelm: 'AreaStatehelm',
-  'Winter Nexus': 'AreaPlanes',
-  'Existential Planes': 'AreaPlanes',
-}
-
-interface TripPlannerWidgetConfig {
-  primaryBind: string | null
-  secondaryBind: string | null
-  mushroomCircle: string | null
-}
-
-function loadTravelConfig(): Record<string, string | boolean | null> {
-  let saved: Partial<TripPlannerWidgetConfig> = {}
-  try {
-    const raw = localStorage.getItem('tripPlannerWidget.config')
-    if (raw) saved = { ...saved, ...JSON.parse(raw) }
-  } catch { /* ignore */ }
-  return {
-    primaryBind: saved.primaryBind ?? null,
-    secondaryBind: saved.secondaryBind ?? null,
-    mushroomCircle1: saved.mushroomCircle ?? null,
-    mushroomCircle2: null,
-    useTpMachine: false,
-    casinoPortal: null,
-  }
 }
 
 export function useStatehelmPlanner() {
@@ -253,15 +209,8 @@ export function useStatehelmPlanner() {
       })
 
       const areaName = gameState.world.area?.area_name
-      const startZone = (areaName && FRIENDLY_TO_KEY[areaName]) || 'AreaSerbule'
-      const travelConfig = loadTravelConfig()
-      try {
-        const phase = await invoke<{ game_phase: string }>('get_current_moon_phase')
-        const dest = CASINO_PORTAL_BY_PHASE[phase.game_phase as MoonPhaseName]
-        travelConfig.casinoPortal = dest ? dest.toLowerCase() : null
-      } catch {
-        // Moon phase unavailable — solver uses both casino edges.
-      }
+      const startZone = resolveZoneKey(areaName) ?? 'AreaSerbule'
+      const travelConfig = await loadTravelConfig()
       route.value = await invoke<PlannedRoute>('plan_trip', {
         startZone,
         stops,

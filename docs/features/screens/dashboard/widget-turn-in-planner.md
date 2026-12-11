@@ -1,0 +1,16 @@
+# Widget: Turn-in Planner
+
+**ID:** `turn-in-planner` | **Default size:** Medium | **Config:** No | **Component:** `widgets/TurnInPlannerWidget.vue`
+
+Plans a single trip that picks up owned items, adds Craft/Gather stops for missing objectives, and turns in ordinary quests and work orders. It uses the same shared selection and routing code as the Turn-in planner tab on the Character → Quests screen.
+
+## Features
+
+- **Start zone** — defaults to the current zone; `Current` re-reads live game state.
+- **Ready / May craft** — Ready selects material-ready routable items. May craft selects any routable item; the backend emits Craft/Gather stops for missing objectives. A producing-recipe, skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production.
+- **Quests / Orders / Both** — scope selectors. The selected scope is highlighted and the plan button names it.
+- **Plan action** — calls `plan_turn_in_batch`; route steps render in the shared `RouteStepsPanel`.
+
+`useTurnInBatch.ts` owns candidate classification, mode filtering and the batch invoke. The widget does not keep a separate copy of those rules. See [trip-routing.md](../../trip-routing.md) for the backend command and route phases.
+
+The Trip Planner widget handles point-to-point travel only; see [widget-trip-planner.md](widget-trip-planner.md).

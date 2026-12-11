@@ -16,8 +16,11 @@
         <button
           v-for="tab in tabs"
           :key="tab.key"
+          :title="tab.key === 'turn_ins'
+            ? `Count follows ${batchProduction ? 'May craft' : 'Ready'} mode; filter affects rows only`
+            : undefined"
           :class="[
-            'text-xs px-3 py-1 rounded border cursor-pointer transition-colors',
+            'text-xs px-3 py-1 rounded border cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60',
             activeTab === tab.key
               ? 'bg-accent-gold/20 border-accent-gold/40 text-accent-gold'
               : 'bg-transparent border-border-light text-text-muted hover:text-text-primary',
@@ -48,16 +51,121 @@
         No completed-quest data in this export. Completed quests are only recorded by newer game
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
-
-      <!-- Whole-objective completability: objective items already owned (inventory + storage) -->
       <div
-        v-if="activeTab === 'work_orders_todo' && completableWorkOrders.length"
-        class="text-[0.7rem] text-text-dim px-2 py-1 border border-surface-elevated rounded bg-surface-base">
-        Ready to turn in (objective items owned):
+        v-if="snapshotIdentityMismatch"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
+        {{ characterStore.selectedSnapshot?.server_name }} differs from active
+        {{ settingsStore.settings.activeCharacterName ?? 'no active character' }} on
+        {{ settingsStore.settings.activeServerName ?? 'no server' }}.
+        Select the matching snapshot in Character, or switch the active character in Settings.
+      </div>
+      <!-- Turn-in readiness: material objectives owned (inventory + storage) -->
+      <div
+        v-if="!snapshotIdentityMismatch && readinessError"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        Turn-in readiness unavailable: {{ readinessError }}
+      </div>
+      <div
+        v-if="!snapshotIdentityMismatch && craftableError"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
+        Craftability hint unavailable: {{ craftableError }}
+      </div>
+      <div
+        v-if="!snapshotIdentityMismatch && activeTab !== 'turn_ins' && readyQuestNames.length"
+        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+        Turn-in-ready:
         <span
-          v-for="q in completableWorkOrders"
+          v-for="q in readyQuestNames"
           :key="q.key"
-          class="text-text-secondary mr-2">{{ q.name }} ({{ q.required }}x)</span>
+          class="text-text-secondary mr-2">{{ q.name }}</span>
+      </div>
+      <!-- Multi-item turn-in planner -->
+      <div
+        v-if="!snapshotIdentityMismatch && activeTab === 'turn_ins'"
+        class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-medium text-text-primary">Turn-in planner</span>
+          <div class="flex rounded overflow-hidden border border-border-light">
+            <button
+              :aria-pressed="!batchProduction"
+              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :class="batchProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
+              @click="batchProduction = false">
+              Ready
+            </button>
+            <button
+              :aria-pressed="batchProduction"
+              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :class="batchProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
+              @click="batchProduction = true">
+              May craft
+            </button>
+          </div>
+          <span class="text-xs text-text-dim">tab count follows mode; inline counts follow the filter</span>
+          <input
+            v-model="batchFilter"
+            aria-label="Filter turn-in candidates by name"
+            placeholder="Filter by name"
+            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllReady">
+            {{ batchProduction ? 'Select may craft' : 'Select ready' }}
+          </button>
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="clearBatchSelection">
+            Clear
+          </button>
+          <button
+            class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            :disabled="batchSelection.length === 0 || batchPlanning"
+            @click="planBatchTurnIns">
+            {{ batchPlanning ? 'Planning...' : `Plan ${batchSelection.length} turn-ins` }}
+          </button>
+        </div>
+        <div class="text-text-secondary">
+          {{ batchGroups.ready.length }} ready ·
+          {{ batchGroups.canMake.length }} recipe hints ·
+          {{ batchGroups.needs.length }} need items ·
+          {{ batchGroups.blocked.length }} not routable
+          <span v-if="batchProduction">May craft plans any routable item; the backend adds Craft/Gather stops. The one-recipe hint is display-only and does not prove multi-step production.</span>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
+          <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
+            <div v-for="group in [
+              { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
+              { title: 'Recipe hints', rows: batchGroups.canMake, tone: 'text-accent-gold' },
+              { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
+              { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-secondary' },
+            ]" :key="group.title" class="flex flex-col gap-0.5">
+              <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
+              <label
+                v-for="c in group.rows"
+                :key="c.key"
+                class="flex items-start gap-1 cursor-pointer text-text-secondary"
+                :class="{ 'opacity-50 cursor-not-allowed': !c.routable || (!batchProduction && !c.ready) }">
+                <input
+                  v-model="batchSelection"
+                  type="checkbox"
+                  :disabled="!c.routable || (!batchProduction && !c.ready)"
+                  :value="c.key"
+                  class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
+                <span class="flex flex-col">
+                  <span class="truncate">{{ c.name }}</span>
+                  <span v-if="c.note" class="text-xs text-text-secondary">{{ c.note }}</span>
+                  <span v-if="c.missing.length" class="text-xs text-text-secondary">
+                    {{ c.missing.join(', ') }}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
+            <div v-if="!batchRoute" class="text-text-secondary text-xs">
+              {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
+            </div>
+            <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
+          </div>
+        </div>
+        <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -102,11 +210,16 @@
         <QuestDetailPanel
           :quest="selectedQuest"
           :skills-by-name="gameState.skillsByName"
-          :favor-by-npc="gameState.favorByNpc" />
+          :favor-by-npc="gameState.favorByNpc"
+          :turn-in-status="selectedTurnInStatus"
+          :route="turnInRoute"
+          :route-error="routeError"
+          :planning="questRoutePlanning"
+          @plan-turn-in="planTurnInTrip" />
       </div>
 
       <!-- Quest list + detail (all other tabs) -->
-      <div v-else class="flex gap-3 flex-1 min-h-0">
+      <div v-else-if="activeTab !== 'turn_ins'" class="flex gap-3 flex-1 min-h-0">
         <div class="w-80 shrink-0 flex flex-col min-h-0">
           <QuestListPanel
             :quests="currentTabQuests"
@@ -114,20 +227,26 @@
             :favor-by-npc="gameState.favorByNpc"
             :selected-quest-key="selectedQuestKey"
             :quest-categories="currentTabCategories"
+            :ready-keys="readyKeys"
             @select="selectQuest" />
         </div>
 
         <QuestDetailPanel
           :quest="selectedQuest"
           :skills-by-name="gameState.skillsByName"
-          :favor-by-npc="gameState.favorByNpc" />
+          :favor-by-npc="gameState.favorByNpc"
+          :turn-in-status="selectedTurnInStatus"
+          :route="turnInRoute"
+          :route-error="routeError"
+          :planning="questRoutePlanning"
+          @plan-turn-in="planTurnInTrip" />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useCharacterStore } from '../../stores/characterStore'
 import { useGameDataStore } from '../../stores/gameDataStore'
@@ -135,15 +254,20 @@ import { useGameStateStore } from '../../stores/gameStateStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { QuestInfo } from '../../types/gameData'
 import type { WorkOrderTodo } from '../../types/crafting'
-import type { CompletableQuest } from '../../types/tripRouter.specta'
+import type { QuestTurnInStatus, PlannedRoute } from '../../types/tripRouter.specta'
 import EmptyState from '../Shared/EmptyState.vue'
 import QuestListPanel from './QuestListPanel.vue'
 import QuestDetailPanel from './QuestDetailPanel.vue'
 import WorkOrdersTodoPanel from './WorkOrdersTodoPanel.vue'
 import WorkOrdersPanel from './WorkOrdersPanel.vue'
+import { loadTravelConfig } from '../../composables/useTravelConfig'
+import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch } from '../../composables/useTurnInBatch'
+import type { TurnInCandidate } from '../../composables/useTurnInBatch'
+import { resolveZoneKey } from '../../composables/useZoneKeys'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
-type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'uncompleted' | 'repeatables' | 'completed'
+import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
+type TabKey = 'active' | 'work_orders' | 'work_orders_todo' | 'turn_ins' | 'uncompleted' | 'repeatables' | 'completed'
 
 const characterStore = useCharacterStore()
 const gameData = useGameDataStore()
@@ -247,42 +371,208 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
   return out
 })
 
-// Correlate uncompleted work orders against owned inventory/storage stacks.
-// Rust owns the objective-item → display-name mapping and the "whole objective
-// only" rule; this screen only renders the result and ignores partial progress.
-const completableQuests = ref<CompletableQuest[]>([])
-const workOrderKeySignature = computed(() =>
-  workOrderTodos.value.map(o => o.quest_key).join('\u0000'),
-)
-const completableWorkOrders = computed(() => {
-  const names = new Map(workOrderTodos.value.map(o => [o.quest_key, o.name]))
-  return completableQuests.value.map(q => ({
-    key: q.questKey,
-    name: names.get(q.questKey) ?? q.questKey,
-    required: q.required,
-  }))
+// Readiness is material-only. Ordinary active quests and accepted work orders
+// share the status command and batch planner; work orders route through the
+// same Turn-in planner surfaces.
+const turnInStatuses = ref<QuestTurnInStatus[]>([])
+const batchProduction = ref(false)
+const batchSelection = ref<string[]>([])
+const batchPlanning = ref(false)
+const batchError = ref('')
+const batchRoute = ref<PlannedRoute | null>(null)
+const batchFilter = ref('')
+const batchCandidates = ref<TurnInCandidate[]>([])
+const craftableError = ref('')
+watch(batchProduction, () => {
+  planSeq++
+  const wanted = new Set(keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready'))
+  batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
 })
-let completableSeq = 0
+
+const snapshotIdentityMismatch = computed(() => {
+  const snapshot = characterStore.selectedSnapshot
+  if (!snapshot) return false
+  return (
+    snapshot.character_name !== settingsStore.settings.activeCharacterName
+    || snapshot.server_name !== settingsStore.settings.activeServerName
+  )
+})
+const readinessError = ref('')
+const turnInRoute = ref<PlannedRoute | null>(null)
+const questRoutePlanning = ref(false)
+const routeError = ref('')
+const skillLevelsForRouter = computed(() => {
+  const levels: Record<string, number> = {}
+  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
+  return levels
+})
+
+const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
+const orderKeySet = computed(() => new Set(readinessWorkOrders.value.map(o => o.quest_key)))
+const readinessKeys = computed(() =>
+  [...new Set([...activeKeys.value, ...readinessWorkOrders.value.map(o => o.quest_key)])],
+)
+const turnInKeySignature = computed(() => readinessKeys.value.join('\u0000'))
+let readinessSeq = 0
+let planSeq = 0
+let questPlanSeq = 0
+watch(batchSelection, () => {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+}, { deep: true })
+watch(() => gameState.world.area?.area_name, () => {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+  clearQuestRoute()
+})
 watch(
-  [() => gameData.status, workOrderKeySignature, () => gameState.ownedItemStock],
+  [
+    () => gameData.status,
+    turnInKeySignature,
+    () => gameState.ownedItemStock,
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+    () => characterStore.selectedSnapshot?.id,
+    () => skillLevelsForRouter.value,
+    () => gameData.allQuestsCache.length,
+  ],
   async () => {
-    const seq = ++completableSeq
-    if (gameData.status !== 'ready' || workOrderTodos.value.length === 0) {
-      completableQuests.value = []
+    const seq = ++readinessSeq
+    planSeq++
+    questPlanSeq++
+    turnInRoute.value = null
+    routeError.value = ''
+    questRoutePlanning.value = false
+    turnInStatuses.value = []
+    readinessError.value = ''
+    craftableError.value = ''
+    batchRoute.value = null
+    batchError.value = ''
+    batchCandidates.value = []
+    batchPlanning.value = false
+    const keys = readinessKeys.value
+    if (
+      snapshotIdentityMismatch.value
+      || gameData.status !== 'ready'
+      || keys.length === 0
+    ) {
+      turnInStatuses.value = []
+      readinessError.value = ''
+      craftableError.value = ''
+      batchSelection.value = []
       return
     }
     try {
-      const result = await invoke<CompletableQuest[]>('get_completable_quests', {
-        questKeys: workOrderTodos.value.map(o => o.quest_key),
+      const selection = await loadTurnInCandidates({
+        questKeys: keys.filter(k => !orderKeySet.value.has(k)),
+        workOrders: readinessWorkOrders.value
+          .filter(o => keys.includes(o.quest_key))
+          .map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
         ownedStock: gameState.ownedItemStock,
+        skills: skillLevelsForRouter.value,
+        displayName: key =>
+          `${orderKeySet.value.has(key) ? 'Work order: ' : ''}${toQuestInfo(key).raw?.Name ?? key}`,
       })
-      if (seq === completableSeq) completableQuests.value = result
-    } catch {
-      if (seq === completableSeq) completableQuests.value = []
+      if (seq === readinessSeq) {
+        turnInStatuses.value = selection.statuses
+        readinessError.value = ''
+        craftableError.value = selection.craftableError ?? ''
+        batchCandidates.value = selection.candidates
+        const wanted = new Set(keysForMode(selection.candidates, batchProduction.value ? 'craftable' : 'ready'))
+        batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
+      }
+    } catch (e) {
+      if (seq === readinessSeq) {
+        turnInStatuses.value = []
+        readinessError.value = String(e)
+        craftableError.value = ''
+        batchCandidates.value = []
+        batchSelection.value = []
+      }
     }
   },
   { immediate: true },
 )
+
+const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
+
+const batchGroups = computed(() => {
+  const filter = batchFilter.value.trim().toLowerCase()
+  const list = batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
+  return {
+    ready: list.filter(c => c.ready),
+    canMake: list.filter(c => c.routable && c.canMake && !c.ready),
+    needs: list.filter(c => c.routable && !c.canMake),
+    blocked: list.filter(c => !c.routable),
+  }
+})
+
+function selectAllReady() {
+  const list = batchProduction.value
+    ? [...batchGroups.value.ready, ...batchGroups.value.canMake, ...batchGroups.value.needs]
+    : batchGroups.value.ready
+  batchSelection.value = list.map(c => c.key)
+}
+
+function clearBatchSelection() {
+  batchSelection.value = []
+}
+
+async function planBatchTurnIns() {
+  if (batchSelection.value.length === 0) return
+  const seq = ++planSeq
+  const mode = batchProduction.value
+  batchPlanning.value = true
+  batchError.value = ''
+  batchRoute.value = null
+  try {
+    const wanted = new Set(
+      keysForMode(batchCandidates.value, mode ? 'craftable' : 'ready')
+        .filter(k => batchSelection.value.includes(k)),
+    )
+    if (wanted.size === 0) {
+      batchError.value = 'Select quests or work orders that are still routable in this mode.'
+      batchPlanning.value = false
+      return
+    }
+    const areaName = gameState.world.area?.area_name
+    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
+    const route = await invokeTurnInBatch({
+      wantedKeys: [...wanted],
+      workOrders: readinessWorkOrders.value
+        .filter(o => wanted.has(o.quest_key))
+        .map(o => ({ questKey: o.quest_key, quantity: o.quantity })),
+      ownedStock: gameState.ownedItemStock,
+      startZone,
+      travelConfig: await loadTravelConfig(),
+      includeProduction: mode,
+    })
+    if (seq === planSeq) batchRoute.value = route
+  } catch (e) {
+    if (seq === planSeq) batchError.value = String(e)
+  } finally {
+    if (seq === planSeq) batchPlanning.value = false
+  }
+}
+const readyKeys = computed(() => new Set(turnInStatuses.value.filter(s => s.ready).map(s => s.questKey)))
+const selectedTurnInStatus = computed(() =>
+  selectedQuestKey.value ? statusByKey.value.get(selectedQuestKey.value) ?? null : null,
+)
+const readyQuestNames = computed(() => {
+  const names = new Map<string, string>()
+  for (const q of activeQuestList.value) names.set(q.internal_name, getQuestDisplayName(q))
+  for (const o of workOrderTodos.value) names.set(o.quest_key, o.name)
+  return turnInStatuses.value
+    .filter(s => s.ready && names.has(s.questKey))
+    .map(s => ({ key: s.questKey, name: names.get(s.questKey) ?? s.questKey }))
+})
 
 // ── Per-tab quest lists ────────────────────────────────────────────────────────
 const activeQuestList = computed(() => activeKeys.value.map(toQuestInfo))
@@ -317,6 +607,7 @@ const repeatableList = computed<QuestInfo[]>(() => {
 
 const tabs = computed(() => [
   { key: 'active' as const, label: 'Active', count: activeQuestList.value.length },
+  { key: 'turn_ins' as const, label: 'Turn-in planner', count: keysForMode(batchCandidates.value, batchProduction.value ? 'craftable' : 'ready').length },
   { key: 'work_orders' as const, label: 'Work Orders', count: workOrderList.value.length },
   { key: 'work_orders_todo' as const, label: 'Uncompleted WOs', count: workOrderTodos.value.length },
   { key: 'uncompleted' as const, label: 'Uncompleted', count: uncompletedList.value.length },
@@ -364,11 +655,28 @@ const selectedQuest = computed<QuestInfo | null>(() => {
   )
 })
 
+function clearQuestRoute() {
+  questPlanSeq++
+  turnInRoute.value = null
+  routeError.value = ''
+  questRoutePlanning.value = false
+}
+function onTravelConfigChanged() {
+  planSeq++
+  batchRoute.value = null
+  batchError.value = ''
+  batchPlanning.value = false
+  clearQuestRoute()
+}
+onMounted(() => window.addEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
+onUnmounted(() => window.removeEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
 function selectQuest(key: string) {
   selectedQuestKey.value = key
+  clearQuestRoute()
 }
 
 function selectTab(key: TabKey) {
+  clearQuestRoute()
   activeTab.value = key
   // Clear the selection if it isn't present in the newly-active tab.
   if (
@@ -376,6 +684,45 @@ function selectTab(key: TabKey) {
     !currentTabQuests.value.some(q => q.internal_name === selectedQuestKey.value)
   ) {
     selectedQuestKey.value = null
+  }
+}
+
+
+async function planTurnInTrip() {
+  const key = selectedQuestKey.value
+  if (!key || !selectedTurnInStatus.value?.ready) return
+  const seq = ++questPlanSeq
+  questRoutePlanning.value = true
+  turnInRoute.value = null
+  routeError.value = ''
+  try {
+    const areaName = gameState.world.area?.area_name
+    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
+    const workOrder = readinessWorkOrders.value.find(o => o.quest_key === key)
+    const travelConfig = await loadTravelConfig()
+    const route = workOrder
+      ? await invokeTurnInBatch({
+          wantedKeys: [key],
+          workOrders: [{ questKey: key, quantity: workOrder.quantity }],
+          ownedStock: gameState.ownedItemStock,
+          startZone,
+          travelConfig,
+          includeProduction: false,
+        })
+      : await invoke<PlannedRoute>('plan_quest_trip', {
+          questKey: key,
+          startZone,
+          ownedStock: gameState.ownedItemStock,
+          travelConfig,
+        })
+    if (seq === questPlanSeq && selectedQuestKey.value === key) turnInRoute.value = route
+  } catch (e) {
+    if (seq === questPlanSeq && selectedQuestKey.value === key) {
+      turnInRoute.value = null
+      routeError.value = String(e)
+    }
+  } finally {
+    if (seq === questPlanSeq) questRoutePlanning.value = false
   }
 }
 

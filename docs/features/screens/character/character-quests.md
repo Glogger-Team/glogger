@@ -2,7 +2,9 @@
 
 ## Overview
 
-The Quests screen is a snapshot-driven quest reference that cross-references CDN quest data against the player's selected character report snapshot. It answers "What quests do I have active?", "Which work orders are done or still todo?", and "What requirements or rewards does this quest have?"
+The Quests screen is a snapshot-driven quest reference that cross-references CDN quest data against the player's selected character report snapshot. It answers "What quests do I have active?", "Which work orders are done or still todo?", "What requirements or rewards does this quest have?", and "Which of these can I hand in with the items I already hold?"
+
+Turn-in readiness is material-only: active ordinary quests and accepted work orders are marked turn-in-ready when every item objective is covered by the active character's inventory and storage. Quests share one stock ledger, evaluated in key order with active quests first, so a stack claimed by one ready quest is unavailable to a later one; a ready quest without a resolvable turn-in zone does not commit its claim. Objectives glogger cannot check are listed as unverified rather than silently passed, missing quantities are shown, and a ready quest with a resolvable turn-in location can be routed there. Readiness is suppressed with a switch-character prompt when the selected snapshot belongs to another character.
 
 Character state comes from the selected snapshot; quest details come from the CDN quest list. Requirement checks and work-order skill scoping read live game state (`gameStateStore`), so those results can change without a new snapshot. Tab membership stays pinned to the snapshot, except the Uncompleted WOs backlog, whose membership also depends on live skill levels.
 
@@ -11,8 +13,9 @@ Character state comes from the selected snapshot; quest details come from the CD
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
 │  CharacterName · ServerName                                      │
-│  [Active (12)] [Work Orders (8)] [Uncompleted WOs (214)]        │
-│  [Uncompleted (3,102)] [Completed (45)]                          │
+│  [Active (12)] [Turn-in planner (21)] [Work Orders (8)]          │
+│  [Uncompleted WOs (214)] [Uncompleted (3,102)] [Repeatables (376)]│
+│  [Completed (45)]                                                │
 ├──────────────────────────────────┬──────────────────────────────┤
 │  QUEST LIST (w-80)               │  QUEST DETAIL PANEL          │
 │  Filter: [________]              │                              │
@@ -30,10 +33,12 @@ Character state comes from the selected snapshot; quest details come from the CD
 └──────────────────────────────────┴──────────────────────────────┘
 ```
 
-- Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders and Uncompleted WOs each render a dedicated full-width panel.
+- Active, Uncompleted, and Completed use the generic quest-list + detail layout; Repeatables uses its own list + detail layout; Work Orders, Uncompleted WOs and Turn-in planner each render a dedicated full-width panel.
 - Empty state when no snapshot is selected: import a character report to see quests.
 - Loading state while the CDN quest list is still empty for a selected snapshot.
-- Hint banner on the Completed and Uncompleted tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
+- Hint banner on the Completed, Uncompleted and Repeatables tabs when `completedKeys` is empty (older game clients omit the completed-quest arrays — re-export in-game via Export Character as JSON in Settings → VIP; a newer export whose character genuinely completed nothing shows the same banner and needs no re-export).
+- A turn-in readiness banner lists active quests and accepted work orders whose item objectives are covered; a failed readiness lookup appears inline as an error instead of an empty list.
+- The quest list marks turn-in-ready rows and can order them first; the detail panel shows per-objective owned/required counts, missing quantities, unverified objectives, and a plan-trip action with the resulting route.
 
 ## Data Sources
 
@@ -44,6 +49,11 @@ Character state comes from the selected snapshot; quest details come from the CD
 | `gameStateStore.skillsByName` (live/report) | After login/full skill list or Character report import | Player skill levels for requirement checking and work-order skill scoping |
 | `gameStateStore.favorByNpc` (live/report) | After login/favor events or Character report import | NPC favor tiers for requirement checking |
 | `gameDataStore.getQuestSources()` (CDN) | On quest selection | Items that bestow the selected quest |
+| `gameStateStore.ownedItemStock` (inventory plus storage) | After inventory/vault data loads | Aggregated held quantities used for readiness and pickup stops |
+| Backend `get_quest_turn_in_statuses` | When the CDN quest list is ready and quest keys are known | Per-objective covered/missing counts, unverified entries, turn-in zone, and the turn-in-ready flag |
+| Backend `plan_quest_trip` | On the quest detail's plan action | Pickup stops plus the turn-in stop for an ordinary quest |
+| Backend `get_quest_craftable_statuses` | Whenever turn-in candidates load | Best-effort hint from one producing recipe, skill level and owned ingredients; selection does not depend on it |
+| Backend `plan_turn_in_batch` | On the Turn-in planner's batch action | Shared-ledger pickup/production and turn-in stops for quests and work orders |
 
 **Requirement evaluation** (detail panel only):
 
@@ -70,9 +80,11 @@ A repeatable work order can appear in both the active and completed export array
 | Tab | Key | Contents |
 |-----|-----|----------|
 | Active | `active` | Snapshot rows with category `active`, resolved to CDN details |
+| Turn-in planner | `turn_ins` | Dedicated batch panel with Ready, Recipe hints, Need items and Not routable groups; shared `useTurnInBatch` selection and `plan_turn_in_batch` route |
 | Work Orders | `work_orders` | Merged Crafting panel (`WorkOrdersPanel`): snapshot active/completed orders plus optional inventory scrolls, with ACTIVE/SCROLL/done status, item/recipe/rewards, board grouping (By Board default, No Grouping), status filter (Open default, plus Completed and All), and Create Project; full-width panel, not the generic two-panel layout. Crafting → Work Orders was removed. |
 | Uncompleted WOs | `work_orders_todo` | Computed backlog rendered by `WorkOrdersTodoPanel` (no quest list/detail panels) |
 | Uncompleted | `uncompleted` | Every CDN non-work-order quest that is not active, minus permanently completed quests (see `isRepeatable`) |
+| Repeatables | `repeatables` | CDN repeatable quests with their own list + detail layout |
 | Completed | `completed` | Snapshot rows with category `completed`, resolved to CDN details |
 
 Per-tab category map (`currentTabQuests` / `currentTabCategories`):
@@ -80,6 +92,8 @@ Per-tab category map (`currentTabQuests` / `currentTabCategories`):
 - Active maps each key to `active`; Completed maps each key to `completed`.
 - Uncompleted maps each quest to `repeatable` when `isRepeatable` is true, else `available`.
 - Switching tabs clears the selected quest when the selection is absent from the new tab.
+
+Readiness covers the Active tab and accepted work orders in the Work Orders backlog. Inventory-scroll-only orders stay out; the Work Orders tab keeps its own full-width panel and status filter. Unverified objectives are collected objectives with no item identifier, non-item objectives, and collected objectives with no quantity; they never count as covered.
 
 ### `isRepeatable`
 
@@ -93,11 +107,11 @@ Any quest with a `ReuseTime_Minutes` or `ReuseTime_Days` CDN field counts as rep
 
 ### QuestsScreen (`src/components/Character/QuestsScreen.vue`)
 
-Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the tab lists above, and renders `WorkOrdersPanel` (Work Orders), `WorkOrdersTodoPanel` (Uncompleted WOs), or the quest list + detail panels (other tabs).
+Top-level screen. Gates on `hasSnapshot` (selected snapshot) and the CDN quest cache, builds the tab lists above, and renders `WorkOrdersPanel` (Work Orders), `WorkOrdersTodoPanel` (Uncompleted WOs), the dedicated Turn-in planner panel (`turn_ins`), or the quest list + detail panels (other tabs).
 
 ### QuestListPanel (`src/components/Character/QuestListPanel.vue`)
 
-Left sidebar (w-80) showing the current tab's quests with a category badge per row.
+Left sidebar (w-80) showing the current tab's quests with a category badge per row and a turn-in-ready badge when the shared status marks the quest ready.
 
 Grouping options (default By Area):
 
@@ -113,8 +127,13 @@ Sorting options (default Name):
 
 - **Name** (alphabetical).
 - **Level** (ascending, nulls last).
+- **Turn-in-ready first** (ready rows first, then alphabetical).
 
 Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
+
+### Turn-in planner tab
+
+Full-width panel for the Turn-in planner tab. It groups active ordinary quests and accepted work orders into Ready, Recipe hints, Need items and Not routable sections using `useTurnInBatch`; the same candidate classification drives the Turn-in Planner dashboard widget. Ready mode uses owned stock only; May craft widens selection to all routable candidates and the backend adds Craft/Gather stops for missing objectives. A one-recipe skill and ingredient check is a display hint only, not a planning gate, and does not prove multi-step production. List and banner readiness is material-only; planner Ready also requires a resolvable turn-in zone. Quests and work orders can be selected together; the plan action calls `plan_turn_in_batch` and renders the route in the shared route-step panel. A failed readiness lookup leaves an inline error instead of stale candidates.
 
 ### WorkOrdersPanel (`src/components/Character/WorkOrdersPanel.vue`)
 
@@ -154,6 +173,10 @@ Right panel composing the header and three section sub-components. Sections disp
 - **Completion Dialog** — Success text in a styled quote block.
 - **Sources** — `SourcesPanel` showing items that bestow the quest.
 - **Keywords** — Tag pills.
+
+### Turn-in readiness (quest detail)
+
+When a turn-in status is available for the selected quest, the detail panel shows a turn-in-ready or not-ready label, the resolved turn-in location when known, and one row per item objective with owned/required and missing counts. Objectives without an item identifier, non-item objectives, and Collect objectives with no quantity appear under "Not verified" and never count as covered. A **Plan turn-in trip** action is offered for turn-in-ready quests with a resolvable turn-in location; its route renders through the shared route-steps panel, and planning failures appear inline. This is a material check, not a claim that every objective is satisfied.
 
 ### QuestRequirementsSection (`src/components/Character/QuestDetailSections/QuestRequirementsSection.vue`)
 
@@ -221,7 +244,7 @@ A quest's overall eligibility is computed from its individual requirements:
 
 Some player questions can't be answered with currently available data:
 
-- **Quest objective progress** — Requires per-objective progress tracking, which snapshots don't record.
+- **Quest objective progress** — Snapshots record quest keys, not per-objective progress. Turn-in readiness reports which item objectives are covered by held stock and which are missing or unverified; it does not claim completion of non-item objectives.
 - **Quest chains** — While prerequisite quests are listed, we can't show a visual chain without quest completion tracking.
 - **Exact favor requirements** — `MinFavorLevel` uses tier names ("Friends", "CloseFriends") but doesn't specify exact favor points within a tier.
 - **Many requirement types** — Race, TimeOfDay, InteractionFlags, HangOutCompleted, and dozens of other requirement types can't be evaluated against current player data.

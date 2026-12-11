@@ -180,3 +180,9 @@ run = [
 [tasks.worktree]
 description = "Cut a slice worktree + install its node_modules (usage: mise run worktree <branch> [base] [--path <dir>])"
 run = ["python scripts/new_worktree.py"]
+
+[tasks."test:frontend-helpers"]
+description = "Pure frontend helper pins (node --test, no runner dependency)"
+run = [
+  "node --test src/composables/useZoneKeys.test.ts src/composables/useTravelConfig.test.ts src/composables/statehelmPlannerLogic.test.ts",
+]
