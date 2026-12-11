@@ -56,7 +56,7 @@
       {{ planning ? 'Planning...' : `Plan ${scopeLabel} turn-ins` }}
     </button>
     <div v-if="error" class="text-accent-red text-xs">{{ error }}</div>
-    <div v-if="craftableError" class="text-accent-red text-xs">May craft hint unavailable: {{ craftableError }}</div>
+    <div v-if="craftableError" class="text-accent-red text-xs">Craftability hint unavailable: {{ craftableError }}</div>
 
     <RouteStepsPanel
       v-if="route"

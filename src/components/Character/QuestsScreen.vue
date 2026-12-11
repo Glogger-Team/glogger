@@ -69,7 +69,7 @@
       <div
         v-if="!snapshotIdentityMismatch && craftableError"
         class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base">
-        May craft hint unavailable: {{ craftableError }}
+        Craftability hint unavailable: {{ craftableError }}
       </div>
       <div
         v-if="!snapshotIdentityMismatch && activeTab !== 'turn_ins' && readyQuestNames.length"
