@@ -106,6 +106,11 @@ const error = ref('')
 const craftableError = ref('')
 const route = ref<PlannedRoute | null>(null)
 let planSeq = 0
+const skillLevelsForRouter = computed(() => {
+  const levels: Record<string, number> = {}
+  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
+  return levels
+})
 watch([startZone, includeProduction, turnInScope, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
   planSeq++
   route.value = null
@@ -124,11 +129,6 @@ onMounted(() => window.addEventListener('tripPlannerConfigChanged', onTravelConf
 onUnmounted(() => window.removeEventListener('tripPlannerConfigChanged', onTravelConfigChanged))
 
 const scopeLabel = computed(() => scopes.find(s => s.key === turnInScope.value)?.label ?? 'Both')
-const skillLevelsForRouter = computed(() => {
-  const levels: Record<string, number> = {}
-  for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
-  return levels
-})
 
 function useCurrentZone() {
   const areaName = gameState.world.area?.area_name
