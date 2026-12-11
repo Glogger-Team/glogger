@@ -79,6 +79,7 @@ export async function loadTurnInCandidates({
     const hasZone = !!status?.turnInZone
     const routable = hasItems && hasZone
     const ready = !!status?.ready && routable
+    const unverified = status?.unverified.length ?? 0
     return {
       key,
       name: displayName?.(key) ?? key.replace(/_/g, ' '),
@@ -88,14 +89,17 @@ export async function loadTurnInCandidates({
       missing: status?.objectives
         .filter(o => o.missing > 0)
         .map(o => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
-      note: !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
+      note: [
+        !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
+        unverified ? `${unverified} unverified objective${unverified === 1 ? '' : 's'}` : '',
+      ].filter(Boolean).join('; '),
       isWorkOrder: orderKeys.has(key),
     }
   })
   return { statuses, craftableByKey, candidates, craftableError }
 }
 
-/** Ready mode selects material-ready+routable candidates; May craft selects any routable candidate (backend may emit craft/gather/pickup stops). */
+/** Ready mode selects material-ready+routable candidates; May craft selects any routable candidate (backend adds Craft/Gather stops for missing objectives). */
 export function keysForMode(candidates: TurnInCandidate[], mode: TurnInMode): string[] {
   return candidates
     .filter(c => mode === 'craftable' ? c.routable : c.ready)

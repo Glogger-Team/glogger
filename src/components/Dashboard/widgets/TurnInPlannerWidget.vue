@@ -164,7 +164,7 @@ async function planTurnIns() {
       ownedStock: gameState.ownedItemStock,
       skills: skillLevelsForRouter.value,
     })
-    if (seq === planSeq && mode) craftableError.value = selection.craftableError ?? ''
+    if (seq === planSeq) craftableError.value = selection.craftableError ?? ''
     const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
     if (wanted.length === 0) {
       if (seq === planSeq) {

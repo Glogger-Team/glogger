@@ -151,7 +151,7 @@
                 <span class="flex flex-col">
                   <span class="truncate">{{ c.name }}</span>
                   <span v-if="c.note" class="text-xs text-text-secondary">{{ c.note }}</span>
-                  <span v-else-if="c.missing.length" class="text-xs text-text-secondary">
+                  <span v-if="c.missing.length" class="text-xs text-text-secondary">
                     {{ c.missing.join(', ') }}
                   </span>
                 </span>
@@ -160,7 +160,7 @@
           </div>
           <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
             <div v-if="!batchRoute" class="text-text-secondary text-xs">
-              Select quests or work orders and plan a trip to see the route here.
+              {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
             </div>
             <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
           </div>
@@ -410,7 +410,6 @@ const skillLevelsForRouter = computed(() => {
   return levels
 })
 
-const batchCraftable = ref<Record<string, boolean>>({})
 const readinessWorkOrders = computed(() => workOrderTodos.value.filter(o => o.is_active))
 const orderKeySet = computed(() => new Set(readinessWorkOrders.value.map(o => o.quest_key)))
 const readinessKeys = computed(() =>
@@ -456,7 +455,6 @@ watch(
     batchRoute.value = null
     batchError.value = ''
     batchCandidates.value = []
-    batchCraftable.value = {}
     batchPlanning.value = false
     const keys = readinessKeys.value
     if (
@@ -484,7 +482,6 @@ watch(
         turnInStatuses.value = selection.statuses
         readinessError.value = ''
         craftableError.value = selection.craftableError ?? ''
-        batchCraftable.value = selection.craftableByKey
         batchCandidates.value = selection.candidates
         const wanted = new Set(keysForMode(selection.candidates, batchProduction.value ? 'craftable' : 'ready'))
         batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
@@ -495,7 +492,6 @@ watch(
         readinessError.value = String(e)
         craftableError.value = ''
         batchCandidates.value = []
-        batchCraftable.value = {}
         batchSelection.value = []
       }
     }

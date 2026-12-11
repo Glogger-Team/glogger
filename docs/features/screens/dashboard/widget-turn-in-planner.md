@@ -2,7 +2,7 @@
 
 **ID:** `turn-in-planner` | **Default size:** Medium | **Config:** No | **Component:** `widgets/TurnInPlannerWidget.vue`
 
-Plans a single trip that picks up owned items, makes missing ones when possible, and turns in ordinary quests and work orders. It uses the same shared selection and routing code as the Turn-in planner tab on the Character → Quests screen.
+Plans a single trip that picks up owned items, adds Craft/Gather stops for missing objectives, and turns in ordinary quests and work orders. It uses the same shared selection and routing code as the Turn-in planner tab on the Character → Quests screen.
 
 ## Features
 

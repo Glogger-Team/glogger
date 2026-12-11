@@ -216,7 +216,7 @@ Plans one trip for several ordinary quests and work orders against a single shar
 
 ### `get_quest_craftable_statuses`
 
-Best-effort hint for the **May craft** mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the missing amount against the shared owned-stock pool. Covered units are reserved first. It does not prove a multi-step production chain, so "May craft" is a hint, not a guarantee that every selected item can be produced.
+Best-effort hint for the **May craft** mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the missing amount against the shared owned-stock pool. Covered units are reserved first. It does not prove a multi-step production chain; the hint is display-only and does not gate the mode or guarantee every selected item can be produced.
 
 ### `get_teleportation_binds`
 

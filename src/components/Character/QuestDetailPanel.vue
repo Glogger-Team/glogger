@@ -100,6 +100,9 @@
           {{ obj.itemName }}: {{ obj.owned }} / {{ obj.required }}
           <span v-if="obj.missing" class="text-text-error"> (missing {{ obj.missing }})</span>
         </div>
+        <div class="text-[0.6rem] text-text-dim">
+          Owned counts reflect units remaining in the shared stock ledger at this quest's turn.
+        </div>
         <div v-if="turnInStatus.unverified.length" class="text-xs text-text-secondary italic">
           Not verified: {{ turnInStatus.unverified.join('; ') }}
         </div>
