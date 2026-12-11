@@ -465,6 +465,7 @@ watch(
       turnInStatuses.value = []
       readinessError.value = ''
       craftableError.value = ''
+      batchSelection.value = []
       return
     }
     try {

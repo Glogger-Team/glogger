@@ -74,4 +74,4 @@ The shared `ZONES` list in `useZoneKeys.ts` is the single source for overworld z
 
 The config panel's bind pad dropdown also includes sub-zones that appear as bind locations (Caves Beneath Gazluk, Caves Under Serbule, Rahu Sewers, Statehelm Undercity). The mushroom circle dropdown is limited to zones known to have circles.
 
-**When a new zone is added to the game**, update the shared `ZONES` array in `useZoneKeys.ts`, then the config component's `ALL_LOCATIONS`/`CIRCLE_LOCATIONS` arrays if that zone needs manual selections, and the zone graph in `zone_graph.rs`.
+**When a new zone is added to the game**, update the shared `ZONES` array in `useZoneKeys.ts`, then the config component's `SUB_ZONE_LOCATIONS`/`NO_CIRCLE_ZONE_KEYS` arrays if that zone needs a manual bind option or has no mushroom circle, and the zone graph in `zone_graph.rs`.

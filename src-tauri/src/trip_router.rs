@@ -1027,7 +1027,7 @@ fn quest_turn_in_statuses_with_overrides(
             let required_override = quantity_overrides.get(key).copied().unwrap_or(0);
             let plan = quest_plan_committed(data, &quest.raw, &mut trial, required_override, false);
             let npc = if quest.raw.get("WorkOrderSkill").is_some() {
-                deliver_to_npc(&quest.raw).or_else(|| talk_to_npc(&quest.raw))
+                deliver_to_npc(&quest.raw)
             } else {
                 talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw))
             };
@@ -1652,7 +1652,7 @@ pub async fn get_quest_craftable_statuses(
         let Some(quest) = data.resolve_quest(key.as_str()) else { continue };
         let raw = &quest.raw;
         let npc = if raw.get("WorkOrderSkill").is_some() {
-            deliver_to_npc(raw).or_else(|| talk_to_npc(raw))
+            deliver_to_npc(raw)
         } else {
             talk_to_npc(raw).or_else(|| deliver_to_npc(raw))
         };
@@ -1662,7 +1662,7 @@ pub async fn get_quest_craftable_statuses(
         let plan = quest_plan_committed(&data, raw, &mut trial, required_override, true);
         let mut can = routable && !plan.objectives.is_empty();
         for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
-            if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.missing) {
+            if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.required) {
                 can = false;
                 break;
             }

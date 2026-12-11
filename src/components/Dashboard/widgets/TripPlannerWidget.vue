@@ -247,7 +247,7 @@ async function buildTravelConfig() {
     secondaryBind: useTeleports.value ? base.secondaryBind : null,
     mushroomCircle1: useTeleports.value ? base.mushroomCircle1 : null,
     mushroomCircle2: null,
-    useTpMachine: useTeleports.value && useTpMachine.value,
+    useTpMachine: useTpMachine.value,
   }
 }
 
