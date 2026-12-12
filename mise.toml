@@ -3,18 +3,16 @@
 zizmor = "latest"
 ruff = "latest"
 pinact = "latest"
-# Hook runner only — its version never affects lint results.
-"pipx:pre-commit" = "latest"
 # Ad-hoc use, not gated: jactionlint replaces actionlint wherever actionlint
 # would be called (actionlint's cache-poisoning rule can't ignore accepted drift).
 jactionlint = "latest"
-# Opt-in / advisory only (see AGENTS.md Linting table).
-"npm:markdownlint-cli2" = "latest"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
 sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
 python = "latest"
 yamllint = "latest"
+pre-commit = "latest"
+markdownlint-cli2 = "latest"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
