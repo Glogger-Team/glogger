@@ -2,7 +2,6 @@
 # Gated in CI (lint.yml) — float latest, same as CI's floor-not-freeze policy.
 zizmor = "latest"
 ruff = "latest"
-yamllint = "latest"
 pinact = "latest"
 # Hook runner only — its version never affects lint results.
 "pipx:pre-commit" = "latest"
@@ -13,10 +12,9 @@ jactionlint = "latest"
 "npm:markdownlint-cli2" = "latest"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
-# Runtime for scripts/cargo-audit-gate.py (local + lint CI via mise install;
-# release/flatpak/retired-noun workflows use runner python3).
-python = "latest"
 sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
+python = "latest"
+yamllint = "latest"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
