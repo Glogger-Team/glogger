@@ -34,7 +34,7 @@
 
         <div
           class="flex-1 flex flex-col p-4 min-h-0 transition-[padding] duration-250 ease-out"
-          :class="hasSubTabs ? 'pt-28' : 'pt-20'"
+          :style="{ paddingTop: `${menuHeight}px` }"
         >
           <div class="flex-1 min-h-0">
             <div
@@ -184,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, reactive, watch, onMounted, onBeforeUnmount } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useStartupStore } from "./stores/startupStore";
 import { useUpdateStore } from "./stores/updateStore";
@@ -258,10 +258,25 @@ const visited = reactive(new Set<AppView>([currentView.value]));
 const menuBarRef = ref<InstanceType<typeof MenuBar> | null>(null);
 const activeSubTab = ref("");
 
+// The menu bar is fixed and wraps on narrow windows, so its height is
+// measured (rows + animated sub-tab flyout) and the content pane is offset by
+// it instead of a fixed pt-20/pt-28.
+const menuHeight = ref(80);
+let menuObserver: ResizeObserver | null = null;
+watch(menuBarRef, (bar) => {
+  menuObserver?.disconnect();
+  menuObserver = null;
+  if (!bar) return;
+  const el = bar.$el as HTMLElement;
+  menuObserver = new ResizeObserver(() => {
+    menuHeight.value = el.offsetHeight;
+  });
+  menuObserver.observe(el);
+  menuHeight.value = el.offsetHeight;
+});
+
 const showQuickSearch = ref(false);
 const showHelp = ref(false);
-
-const hasSubTabs = computed(() => menuBarRef.value?.hasTabs ?? false);
 
 function onSubTabChange(tab: string) {
   activeSubTab.value = tab;
@@ -282,6 +297,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleGlobalKeydown);
+  menuObserver?.disconnect();
 });
 
 function handleSearchNavigate(result: SearchResult) {
