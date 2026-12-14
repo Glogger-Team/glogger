@@ -187,7 +187,7 @@
             >
               {{
                 batchFilter
-                  ? `No candidates match "${batchFilter}".`
+                  ? `No routable candidates match "${batchFilter}".`
                   : "No routable quests or work orders to plan."
               }}
             </div>
