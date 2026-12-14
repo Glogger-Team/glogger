@@ -422,8 +422,10 @@ defineExpose({
 </script>
 
 <style scoped>
+/* The row wraps on narrow windows, so the open cap must fit several rows -
+   it is an animation ceiling, not a layout height (12rem ~= 5 rows). */
 .subtab-open {
-  max-height: 3rem;
+  max-height: 12rem;
   opacity: 1;
 }
 
