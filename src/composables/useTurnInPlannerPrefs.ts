@@ -1,9 +1,9 @@
 import { useViewPrefs } from './useViewPrefs'
+import type { TurnInMode } from './useTurnInBatch'
 
 export interface TurnInPlannerPrefs {
   startZone: string
-  includeProduction: boolean
-  productionScope: 'recipes' | 'anything'
+  mode: TurnInMode
   scope: 'quests' | 'orders' | 'both'
   [key: string]: unknown
 }
@@ -16,8 +16,7 @@ export interface TurnInPlannerPrefs {
 export function useTurnInPlannerPrefs() {
   return useViewPrefs<TurnInPlannerPrefs>('turn-in-planner', {
     startZone: '',
-    includeProduction: false,
-    productionScope: 'recipes',
+    mode: 'ready',
     scope: 'both',
   })
 }

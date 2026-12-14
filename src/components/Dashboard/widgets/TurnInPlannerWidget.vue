@@ -8,12 +8,10 @@
     </div>
     <TurnInPlannerControls
       :start-zone="plannerPrefs.startZone"
-      :include-production="plannerPrefs.includeProduction"
-      :production-scope="plannerPrefs.productionScope"
+      :mode="turnInMode"
       :scope="plannerPrefs.scope"
       @update:start-zone="updatePlannerPrefs({ startZone: $event })"
-      @update:include-production="updatePlannerPrefs({ includeProduction: $event })"
-      @update:production-scope="updatePlannerPrefs({ productionScope: $event })"
+      @update:mode="updatePlannerPrefs({ mode: $event })"
       @update:scope="updatePlannerPrefs({ scope: $event })" />
 
     <button
@@ -61,11 +59,7 @@ const snapshotIdentityMismatch = computed(() => {
 })
 
 const { prefs: plannerPrefs, update: updatePlannerPrefs } = useTurnInPlannerPrefs()
-const turnInMode = computed<TurnInMode>(() =>
-  !plannerPrefs.value.includeProduction
-    ? 'ready'
-    : plannerPrefs.value.productionScope === 'recipes' ? 'recipe' : 'anything',
-)
+const turnInMode = computed<TurnInMode>(() => plannerPrefs.value.mode)
 const planning = ref(false)
 const error = ref('')
 const craftableError = ref('')
@@ -76,7 +70,7 @@ const skillLevelsForRouter = computed(() => {
   for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
   return levels
 })
-watch([() => plannerPrefs.value.startZone, () => plannerPrefs.value.includeProduction, () => plannerPrefs.value.productionScope, () => plannerPrefs.value.scope, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
+watch([() => plannerPrefs.value.startZone, () => plannerPrefs.value.mode, () => plannerPrefs.value.scope, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
   planSeq++
   route.value = null
   error.value = ''

@@ -95,18 +95,17 @@
           <span class="font-medium text-text-primary">Turn-in planner</span>
           <TurnInPlannerControls
             :start-zone="plannerPrefs.startZone"
-            :include-production="plannerPrefs.includeProduction"
-            :production-scope="plannerPrefs.productionScope"
+            :mode="turnInMode"
+            :mode-counts="modeCounts"
             @update:start-zone="updatePlannerPrefs({ startZone: $event })"
-            @update:include-production="updatePlannerPrefs({ includeProduction: $event })"
-            @update:production-scope="updatePlannerPrefs({ productionScope: $event })" />
+            @update:mode="updatePlannerPrefs({ mode: $event })" />
           <input
             v-model="batchFilter"
             aria-label="Filter turn-in candidates by name"
             placeholder="Filter by name"
             class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
-          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectVisible">
-            Select visible
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllShown">
+            Select all shown
           </button>
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="clearBatchSelection">
             Clear
@@ -134,13 +133,6 @@
               <div class="flex items-center gap-2">
                 <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
                 <span class="text-[0.65rem] text-text-dim">{{ group.hint }}</span>
-                <button
-                  v-if="groupSelectable(group).length"
-                  type="button"
-                  class="ml-auto text-[0.65rem] px-1 rounded border border-border-light text-text-secondary cursor-pointer hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-                  @click="toggleGroupSelection(group)">
-                  {{ groupAllSelected(group) ? 'None' : 'All' }}
-                </button>
               </div>
               <div
                 v-for="c in group.rows"
@@ -417,11 +409,7 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // same Turn-in planner surfaces.
 const turnInStatuses = ref<QuestTurnInStatus[]>([])
 const { prefs: plannerPrefs, update: updatePlannerPrefs } = useTurnInPlannerPrefs()
-const turnInMode = computed<TurnInMode>(() =>
-  !plannerPrefs.value.includeProduction
-    ? 'ready'
-    : plannerPrefs.value.productionScope === 'recipes' ? 'recipe' : 'anything',
-)
+const turnInMode = computed<TurnInMode>(() => plannerPrefs.value.mode)
 const batchSelection = ref<string[]>([])
 const selectionNotice = ref('')
 const batchPlanning = ref(false)
@@ -604,34 +592,21 @@ const batchGroupRows = computed<TurnInGroup[]>(() => [
 
 const planableVisible = computed(() => keysForMode(filteredCandidates.value, turnInMode.value).length)
 
+const modeCounts = computed<Record<TurnInMode, number>>(() => ({
+  ready: keysForMode(batchCandidates.value, 'ready').length,
+  recipe: keysForMode(batchCandidates.value, 'recipe').length,
+  anything: keysForMode(batchCandidates.value, 'anything').length,
+}))
+
 /** One selection predicate for rows, select-visible and group toggles. */
 function candidateSelectable(c: TurnInCandidate): boolean {
   return keysForMode([c], turnInMode.value).length > 0
 }
 
-function selectVisible() {
+function selectAllShown() {
   selectionNotice.value = ''
   const wanted = new Set(keysForMode(filteredCandidates.value, turnInMode.value))
   batchSelection.value = filteredCandidates.value.filter(c => wanted.has(c.key)).map(c => c.key)
-}
-
-function groupSelectable(group: TurnInGroup): TurnInCandidate[] {
-  return group.rows.filter(candidateSelectable)
-}
-
-function groupAllSelected(group: TurnInGroup): boolean {
-  const rows = groupSelectable(group)
-  return rows.length > 0 && rows.every(c => batchSelection.value.includes(c.key))
-}
-
-function toggleGroupSelection(group: TurnInGroup) {
-  const rows = groupSelectable(group)
-  if (rows.length === 0) return
-  selectionNotice.value = ''
-  const keys = new Set(rows.map(c => c.key))
-  batchSelection.value = groupAllSelected(group)
-    ? batchSelection.value.filter(k => !keys.has(k))
-    : [...new Set([...batchSelection.value, ...keys])]
 }
 
 const plannedSelection = computed(() => {
@@ -644,9 +619,9 @@ const plannerCaption = computed(() => {
     case 'ready':
       return 'Ready = items owned + turn-in location known. Other objectives are not verified.'
     case 'recipe':
-      return 'Plans ready quests plus quests whose items have a known recipe; the one-recipe hint checks skill and ingredients, but planning does not gate on it.'
+      return 'Adds quests whose missing items have a known recipe; the hint checks skill and ingredients, but planning does not gate on it.'
     default:
-      return 'Plans any routable quest; glogger adds craft or gather stops when it knows where to get the items.'
+      return 'Adds every quest with a turn-in location, even without a known recipe; a gather stop is planned for missing items.'
   }
 })
 

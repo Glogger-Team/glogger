@@ -23,38 +23,14 @@
       <span class="text-xs text-text-secondary shrink-0">Mode</span>
       <div class="flex rounded overflow-hidden border border-border-light" role="group" aria-label="Turn-in mode">
         <button
+          v-for="m in modes"
+          :key="m.key"
           type="button"
-          :aria-pressed="!includeProduction"
+          :aria-pressed="mode === m.key"
           class="px-2 py-0.5 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          :class="includeProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
-          @click="emit('update:includeProduction', false)">
-          Turn in now
-        </button>
-        <button
-          type="button"
-          :aria-pressed="includeProduction"
-          class="px-2 py-0.5 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-          @click="emit('update:includeProduction', true)">
-          Include production
-        </button>
-      </div>
-      <div v-if="includeProduction" class="flex rounded overflow-hidden border border-border-light" role="group" aria-label="Production scope">
-        <button
-          type="button"
-          :aria-pressed="productionScope === 'recipes'"
-          class="px-2 py-0.5 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          :class="productionScope === 'recipes' ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-          @click="emit('update:productionScope', 'recipes')">
-          Known recipes
-        </button>
-        <button
-          type="button"
-          :aria-pressed="productionScope === 'anything'"
-          class="px-2 py-0.5 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          :class="productionScope === 'anything' ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-          @click="emit('update:productionScope', 'anything')">
-          Anything routable
+          :class="mode === m.key ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
+          @click="emit('update:mode', m.key)">
+          {{ m.label }}<span v-if="modeCounts" class="text-text-dim"> ({{ modeCounts[m.key] }})</span>
         </button>
       </div>
       <div v-if="scope" class="flex items-center gap-1" role="group" aria-label="Turn-in scope">
@@ -80,24 +56,30 @@
 import { onMounted } from 'vue'
 import { ZONES, zoneName, resolveZoneKey } from '../../composables/useZoneKeys'
 import { useGameStateStore } from '../../stores/gameStateStore'
+import type { TurnInMode } from '../../composables/useTurnInBatch'
 
 export type TurnInScope = 'quests' | 'orders' | 'both'
 
 const props = defineProps<{
   startZone: string
-  includeProduction: boolean
-  productionScope: 'recipes' | 'anything'
+  mode: TurnInMode
+  modeCounts?: Record<TurnInMode, number>
   scope?: TurnInScope
 }>()
 
 const emit = defineEmits<{
   'update:startZone': [value: string]
-  'update:includeProduction': [value: boolean]
-  'update:productionScope': [value: 'recipes' | 'anything']
+  'update:mode': [value: TurnInMode]
   'update:scope': [value: TurnInScope]
 }>()
 
 const gameState = useGameStateStore()
+
+const modes: { key: TurnInMode; label: string }[] = [
+  { key: 'ready', label: 'Turn in now' },
+  { key: 'recipe', label: 'Add craftable' },
+  { key: 'anything', label: 'Plan anything' },
+]
 
 const scopes: { key: TurnInScope; label: string; title: string }[] = [
   { key: 'quests', label: 'Quests', title: 'Plan ordinary quest turn-ins only' },
