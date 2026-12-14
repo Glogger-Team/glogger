@@ -86,38 +86,13 @@
         class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="font-medium text-text-primary">Turn-in planner</span>
-          <div class="flex rounded overflow-hidden border border-border-light" role="group" aria-label="Turn-in mode">
-            <button
-              :aria-pressed="!includeProduction"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="includeProduction ? 'bg-surface-base text-text-secondary' : 'bg-accent-gold/20 text-accent-gold'"
-              @click="includeProduction = false">
-              Turn in now
-            </button>
-            <button
-              :aria-pressed="includeProduction"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="includeProduction ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-              @click="includeProduction = true">
-              Include production
-            </button>
-          </div>
-          <div v-if="includeProduction" class="flex rounded overflow-hidden border border-border-light" role="group" aria-label="Production scope">
-            <button
-              :aria-pressed="productionScope === 'recipes'"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="productionScope === 'recipes' ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-              @click="productionScope = 'recipes'">
-              Known recipes
-            </button>
-            <button
-              :aria-pressed="productionScope === 'anything'"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="productionScope === 'anything' ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
-              @click="productionScope = 'anything'">
-              Anything routable
-            </button>
-          </div>
+          <TurnInPlannerControls
+            :start-zone="plannerPrefs.startZone"
+            :include-production="plannerPrefs.includeProduction"
+            :production-scope="plannerPrefs.productionScope"
+            @update:start-zone="updatePlannerPrefs({ startZone: $event })"
+            @update:include-production="updatePlannerPrefs({ includeProduction: $event })"
+            @update:production-scope="updatePlannerPrefs({ productionScope: $event })" />
           <input
             v-model="batchFilter"
             aria-label="Filter turn-in candidates by name"
@@ -159,32 +134,61 @@
                   {{ groupAllSelected(group) ? 'None' : 'All' }}
                 </button>
               </div>
-              <label
+              <div
                 v-for="c in group.rows"
                 :key="c.key"
-                class="flex items-start gap-1 cursor-pointer text-text-secondary"
-                :class="{ 'opacity-50 cursor-not-allowed': !candidateSelectable(c) }">
+                class="flex items-start gap-1 text-text-secondary"
+                :class="{ 'opacity-50': !candidateSelectable(c) }">
                 <input
                   v-model="batchSelection"
                   type="checkbox"
+                  :aria-label="c.name"
                   :disabled="!candidateSelectable(c)"
                   :value="c.key"
                   class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
-                <span class="flex flex-col">
+                <button
+                  type="button"
+                  class="flex flex-col text-left min-w-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                  :class="{ 'text-accent-gold': selectedBatchKey === c.key }"
+                  @click="selectedBatchKey = c.key; rightPane = 'detail'">
                   <span class="truncate">{{ c.name }}</span>
                   <span v-if="c.note" class="text-xs text-text-secondary line-clamp-2" :title="c.note">{{ c.note }}</span>
                   <span v-if="c.missing.length" class="text-xs text-text-secondary">
                     {{ c.missing.join(', ') }}
                   </span>
-                </span>
-              </label>
+                </button>
+              </div>
             </div>
           </div>
-          <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
-            <div v-if="!batchRoute" class="text-text-secondary text-xs">
-              {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
+          <div class="flex flex-col gap-1 min-h-0 pl-1 border-l border-surface-elevated">
+            <div class="flex gap-1 shrink-0">
+              <button
+                v-for="pane in detailPanes"
+                :key="pane.key"
+                type="button"
+                :aria-pressed="rightPane === pane.key"
+                :disabled="pane.key === 'detail' && !selectedBatchKey"
+                class="text-xs px-2 py-0.5 rounded border cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                :class="rightPane === pane.key
+                  ? 'bg-accent-gold/20 border-accent-gold/40 text-accent-gold'
+                  : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
+                @click="rightPane = pane.key">
+                {{ pane.label }}
+              </button>
             </div>
-            <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
+            <div v-if="rightPane === 'route'" class="flex flex-col gap-1 min-h-0 overflow-y-auto">
+              <div v-if="!batchRoute" class="text-text-secondary text-xs">
+                {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
+              </div>
+              <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
+            </div>
+            <QuestDetailPanel
+              v-else
+              :quest="selectedBatchQuest"
+              :skills-by-name="gameState.skillsByName"
+              :favor-by-npc="gameState.favorByNpc"
+              :turn-in-status="selectedBatchStatus"
+              :plan-action="false" />
           </div>
         </div>
         <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
@@ -291,6 +295,8 @@ import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch
 import type { TurnInCandidate, TurnInMode } from '../../composables/useTurnInBatch'
 import { resolveZoneKey } from '../../composables/useZoneKeys'
 import { useRovingList } from '../../composables/useRovingList'
+import { useTurnInPlannerPrefs } from '../../composables/useTurnInPlannerPrefs'
+import TurnInPlannerControls from '../Shared/TurnInPlannerControls.vue'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
@@ -402,10 +408,11 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // share the status command and batch planner; work orders route through the
 // same Turn-in planner surfaces.
 const turnInStatuses = ref<QuestTurnInStatus[]>([])
-const includeProduction = ref(false)
-const productionScope = ref<'recipes' | 'anything'>('recipes')
+const { prefs: plannerPrefs, update: updatePlannerPrefs } = useTurnInPlannerPrefs()
 const turnInMode = computed<TurnInMode>(() =>
-  !includeProduction.value ? 'ready' : productionScope.value === 'recipes' ? 'recipe' : 'anything',
+  !plannerPrefs.value.includeProduction
+    ? 'ready'
+    : plannerPrefs.value.productionScope === 'recipes' ? 'recipe' : 'anything',
 )
 const batchSelection = ref<string[]>([])
 const selectionNotice = ref('')
@@ -414,6 +421,12 @@ const batchError = ref('')
 const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 const batchCandidates = ref<TurnInCandidate[]>([])
+const rightPane = ref<'route' | 'detail'>('route')
+const selectedBatchKey = ref<string | null>(null)
+const detailPanes = [
+  { key: 'route' as const, label: 'Route' },
+  { key: 'detail' as const, label: 'Quest detail' },
+]
 const craftableError = ref('')
 watch(turnInMode, () => {
   planSeq++
@@ -521,6 +534,10 @@ watch(
         readinessError.value = ''
         craftableError.value = selection.craftableError ?? ''
         batchCandidates.value = selection.candidates
+        if (selectedBatchKey.value && !selection.candidates.some(c => c.key === selectedBatchKey.value)) {
+          selectedBatchKey.value = null
+          if (rightPane.value === 'detail') rightPane.value = 'route'
+        }
         const wanted = new Set(keysForMode(selection.candidates, turnInMode.value))
         batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
       }
@@ -538,6 +555,12 @@ watch(
 )
 
 const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
+const selectedBatchQuest = computed(() =>
+  selectedBatchKey.value ? questByName.value.get(selectedBatchKey.value) ?? null : null,
+)
+const selectedBatchStatus = computed(() =>
+  selectedBatchKey.value ? statusByKey.value.get(selectedBatchKey.value) ?? null : null,
+)
 
 const filteredCandidates = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase()
@@ -628,7 +651,7 @@ async function planBatchTurnIns() {
   try {
     const wanted = new Set(plannedSelection.value)
     const areaName = gameState.world.area?.area_name
-    const startZone = (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
+    const startZone = plannerPrefs.value.startZone || (areaName && resolveZoneKey(areaName)) || 'AreaSerbule'
     const route = await invokeTurnInBatch({
       wantedKeys: [...wanted],
       workOrders: readinessWorkOrders.value

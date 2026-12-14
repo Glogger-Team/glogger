@@ -82,14 +82,14 @@
             Turn-in location: {{ zoneName(turnInStatus.turnInZone) }}
           </span>
           <button
-            v-if="turnInStatus.ready && turnInStatus.turnInZone"
+            v-if="planAction && turnInStatus.ready && turnInStatus.turnInZone"
             type="button"
             :disabled="planning"
             class="text-xs px-2 py-1 rounded border border-accent-gold/40 text-accent-gold cursor-pointer hover:bg-accent-gold/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
             @click="emit('plan-turn-in')">
             {{ planning ? 'Planning...' : 'Plan turn-in trip' }}
           </button>
-          <span v-else-if="turnInStatus.ready" class="text-text-secondary">
+          <span v-else-if="turnInStatus.ready && !turnInStatus.turnInZone" class="text-text-secondary">
             No turn-in location known
           </span>
         </div>
@@ -158,7 +158,7 @@ import SkillInline from '../Shared/Skill/SkillInline.vue'
 import AreaInline from '../Shared/Area/AreaInline.vue'
 import { zoneName } from '../../composables/useZoneKeys'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   quest: QuestInfo | null
   skillsByName: Record<string, GameStateSkill>
   favorByNpc: Record<string, GameStateFavor>
@@ -166,7 +166,9 @@ const props = defineProps<{
   route?: PlannedRoute | null
   routeError?: string
   planning?: boolean
-}>()
+  /** Hide the plan action when another surface owns planning (turn-in planner). */
+  planAction?: boolean
+}>(), { planAction: true })
 
 const emit = defineEmits<{ 'plan-turn-in': [] }>()
 
