@@ -102,7 +102,6 @@
               May craft
             </button>
           </div>
-          <span class="text-xs text-text-dim">tab count follows mode; inline counts follow the filter</span>
           <input
             v-model="batchFilter"
             aria-label="Filter turn-in candidates by name"
@@ -122,20 +121,19 @@
           </button>
         </div>
         <div class="text-text-secondary">
-          {{ batchGroups.ready.length }} ready ·
-          {{ batchGroups.canMake.length }} recipe hints ·
-          {{ batchGroups.needs.length }} need items ·
-          {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction">May craft plans any routable item; the backend adds Craft/Gather stops. The one-recipe hint is display-only and does not prove multi-step production.</span>
+          {{ planableVisible }} planable · {{ filteredCandidates.length }} shown
+        </div>
+        <div class="text-xs text-text-dim">
+          {{ batchProduction
+            ? 'May craft also plans quests that need items; glogger adds craft or gather stops when it knows where to get them.'
+            : 'Ready = items owned + turn-in location known. Other objectives are not verified.' }}
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
-            <div v-for="group in [
-              { title: 'Ready', rows: batchGroups.ready, tone: 'text-green-300' },
-              { title: 'Recipe hints', rows: batchGroups.canMake, tone: 'text-accent-gold' },
-              { title: 'Need items', rows: batchGroups.needs, tone: 'text-text-secondary' },
-              { title: 'Not routable', rows: batchGroups.blocked, tone: 'text-text-secondary' },
-            ]" :key="group.title" class="flex flex-col gap-0.5">
+            <div v-if="filteredCandidates.length === 0" class="text-text-dim text-xs italic px-1 py-2">
+              {{ batchCandidates.length ? `No candidates match "${batchFilter}".` : 'No active quests or work orders to plan.' }}
+            </div>
+            <div v-for="group in batchGroupRows" :key="group.title" class="flex flex-col gap-0.5">
               <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
               <label
                 v-for="c in group.rows"
@@ -150,7 +148,7 @@
                   class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
                 <span class="flex flex-col">
                   <span class="truncate">{{ c.name }}</span>
-                  <span v-if="c.note" class="text-xs text-text-secondary">{{ c.note }}</span>
+                  <span v-if="c.note" class="text-xs text-text-secondary line-clamp-2" :title="c.note">{{ c.note }}</span>
                   <span v-if="c.missing.length" class="text-xs text-text-secondary">
                     {{ c.missing.join(', ') }}
                   </span>
@@ -508,9 +506,13 @@ watch(
 
 const statusByKey = computed(() => new Map(turnInStatuses.value.map(s => [s.questKey, s])))
 
-const batchGroups = computed(() => {
+const filteredCandidates = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase()
-  const list = batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
+  return batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
+})
+
+const batchGroups = computed(() => {
+  const list = filteredCandidates.value
   return {
     ready: list.filter(c => c.ready),
     canMake: list.filter(c => c.routable && c.canMake && !c.ready),
@@ -518,6 +520,17 @@ const batchGroups = computed(() => {
     blocked: list.filter(c => !c.routable),
   }
 })
+
+const batchGroupRows = computed(() => [
+  { title: 'Ready', rows: batchGroups.value.ready, tone: 'text-green-300' },
+  { title: 'Recipe hints', rows: batchGroups.value.canMake, tone: 'text-accent-gold' },
+  { title: 'Need items', rows: batchGroups.value.needs, tone: 'text-text-secondary' },
+  { title: 'Not routable', rows: batchGroups.value.blocked, tone: 'text-text-secondary' },
+].filter(group => group.rows.length > 0))
+
+const planableVisible = computed(() =>
+  keysForMode(filteredCandidates.value, batchProduction.value ? 'craftable' : 'ready').length,
+)
 
 function selectAllReady() {
   const list = batchProduction.value
