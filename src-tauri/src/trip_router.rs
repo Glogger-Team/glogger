@@ -657,6 +657,9 @@ pub struct QuestTurnInStatus {
     pub objectives: Vec<QuestObjectiveStatus>,
     /// Objectives glogger cannot verify (non-item, no item identifier, or no quantity).
     pub unverified: Vec<String>,
+    /// Description of the Scripted hand-in step used to resolve the turn-in
+    /// NPC. It also appears in `unverified`; the planner list excludes it.
+    pub turn_in_objective: Option<String>,
     /// CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable.
     pub turn_in_zone: Option<String>,
 }
@@ -700,31 +703,15 @@ fn station_from_description(desc: &str) -> Option<String> {
         .map(|m| m.as_str().split(',').next().unwrap_or("").trim().to_string())
         .filter(|s| !s.is_empty())
 }
-/// A Scripted objective's `Description` naming an NPC to visit.
-fn scripted_npc(raw: &serde_json::Value, prefix: &str) -> Option<String> {
-    let objectives = raw.get("Objectives")?.as_array()?;
-    for objective in objectives {
-        if objective.get("Type").and_then(|t| t.as_str()) != Some("Scripted") {
-            continue;
-        }
-        let Some(desc) = objective.get("Description").and_then(|d| d.as_str()) else {
-            continue;
-        };
-        let Some(head) = desc.get(..prefix.len()) else {
-            continue;
-        };
-        if !head.eq_ignore_ascii_case(prefix) {
-            continue;
-        }
-        let npc = desc[prefix.len()..].trim();
-        if !npc.is_empty() {
-            return Some(npc.to_string());
-        }
-    }
-    None
+/// A Scripted objective naming an NPC to visit: the full `Description`
+/// (reported verbatim to the UI) and the NPC it names.
+#[derive(Debug, Clone)]
+struct ScriptedTarget {
+    description: String,
+    npc: String,
 }
 
-fn scripted_npcs(raw: &serde_json::Value, prefix: &str) -> Vec<String> {
+fn scripted_targets(raw: &serde_json::Value, prefix: &str) -> Vec<ScriptedTarget> {
     let Some(objectives) = raw.get("Objectives").and_then(|o| o.as_array()) else {
         return Vec::new();
     };
@@ -734,7 +721,11 @@ fn scripted_npcs(raw: &serde_json::Value, prefix: &str) -> Vec<String> {
         let head = desc.get(..prefix.len())?;
         if !head.eq_ignore_ascii_case(prefix) { return None; }
         let npc = desc[prefix.len()..].trim();
-        if npc.is_empty() { None } else { Some(npc.to_string()) }
+        if npc.is_empty() {
+            None
+        } else {
+            Some(ScriptedTarget { description: desc.to_string(), npc: npc.to_string() })
+        }
     }).collect()
 }
 
@@ -746,18 +737,37 @@ fn npc_name_key(name: &str) -> String {
 /// Work orders name their board with `Deliver to <NPC>`. Mirrors
 /// `parseWorkOrderBoard` in `src/utils/questDisplay.ts` — the two must agree on
 /// which objective carries the NPC.
-fn deliver_to_npc(raw: &serde_json::Value) -> Option<String> {
-    scripted_npc(raw, "deliver to ")
+fn deliver_to_target(raw: &serde_json::Value) -> Option<ScriptedTarget> {
+    scripted_targets(raw, "deliver to ").into_iter().next()
 }
 
-/// Ordinary quests name their turn-in NPC with `Talk to <NPC>`.
-fn talk_to_npc(raw: &serde_json::Value) -> Option<String> {
-    let candidates = scripted_npcs(raw, "talk to ");
+/// Ordinary quests name their turn-in NPC with `Talk to <NPC>`; the favor NPC
+/// wins over the last scripted visit.
+fn talk_to_target(raw: &serde_json::Value) -> Option<ScriptedTarget> {
+    let candidates = scripted_targets(raw, "talk to ");
     let favor = raw.get("FavorNpc").and_then(|f| f.as_str()).map(npc_name_key);
     candidates.iter()
-        .find(|npc| favor.as_deref() == Some(npc_name_key(npc).as_str()))
+        .find(|target| favor.as_deref() == Some(npc_name_key(&target.npc).as_str()))
         .cloned()
         .or_else(|| candidates.last().cloned())
+}
+
+fn deliver_to_npc(raw: &serde_json::Value) -> Option<String> {
+    deliver_to_target(raw).map(|target| target.npc)
+}
+
+fn talk_to_npc(raw: &serde_json::Value) -> Option<String> {
+    talk_to_target(raw).map(|target| target.npc)
+}
+
+/// The Scripted hand-in step: the same objective that resolves the turn-in NPC.
+/// Work orders deliver; ordinary quests talk, falling back to deliver.
+fn turn_in_target(raw: &serde_json::Value) -> Option<ScriptedTarget> {
+    if raw.get("WorkOrderSkill").is_some() {
+        deliver_to_target(raw)
+    } else {
+        talk_to_target(raw).or_else(|| deliver_to_target(raw))
+    }
 }
 
 /// One item objective from a quest's CDN JSON.
@@ -1050,12 +1060,8 @@ fn quest_turn_in_statuses_with_overrides(
             let mut trial = pool.clone();
             let required_override = quantity_overrides.get(key).copied().unwrap_or(0);
             let plan = quest_plan_committed(data, &quest.raw, &mut trial, required_override, false);
-            let npc = if quest.raw.get("WorkOrderSkill").is_some() {
-                deliver_to_npc(&quest.raw)
-            } else {
-                talk_to_npc(&quest.raw).or_else(|| deliver_to_npc(&quest.raw))
-            };
-            let turn_in_zone = npc.and_then(|npc| turn_in_zone(data, &npc));
+            let target = turn_in_target(&quest.raw);
+            let turn_in_zone = target.as_ref().and_then(|target| turn_in_zone(data, &target.npc));
             if turn_in_zone.is_some() {
                 pool = trial;
             }
@@ -1065,6 +1071,7 @@ fn quest_turn_in_statuses_with_overrides(
                     && plan.objectives.iter().all(|o| o.status.missing == 0),
                 objectives: plan.objectives.iter().map(|o| o.status.clone()).collect(),
                 unverified: plan.unverified,
+                turn_in_objective: target.map(|target| target.description),
                 turn_in_zone,
             })
         })
@@ -2581,6 +2588,7 @@ mod tests {
         assert_eq!(status.objectives[1].item_name, "Plain Widget");
         assert_eq!(status.objectives[1].owned, 2);
         assert_eq!(status.unverified, vec!["Talk to Sheyna".to_string()]);
+        assert_eq!(status.turn_in_objective.as_deref(), Some("Talk to Sheyna"));
 
         // The carried stack emits no Pickup; the vault stack does.
         let stops = build_quest_stops(&data, "quest_ordinary_sheyna", &owned).unwrap();
@@ -2965,6 +2973,7 @@ mod tests {
         );
         assert!(statuses[0].objectives.is_empty());
         assert_eq!(statuses[0].unverified, vec!["Talk to Sheyna".to_string()]);
+        assert_eq!(statuses[0].turn_in_objective.as_deref(), Some("Talk to Sheyna"));
     }
 
     #[test]
@@ -3165,6 +3174,37 @@ mod tests {
             ],
         });
         assert_eq!(talk_to_npc(&no_favor).as_deref(), Some("Nightshade"));
+    }
+
+    #[test]
+    fn test_turn_in_objective_is_the_step_that_resolves_the_npc() {
+        let data = fixture_game_data();
+        let quests = quest_turn_in_statuses(&data, &["quest_ordinary_sheyna".to_string()], &[]);
+        assert_eq!(quests[0].turn_in_objective.as_deref(), Some("Talk to Sheyna"));
+        // The step stays in `unverified` for the detail panel.
+        assert!(quests[0].unverified.contains(&"Talk to Sheyna".to_string()));
+
+        let orders = quest_turn_in_statuses(&data, &["quest_wo_fitz".to_string()], &[]);
+        assert_eq!(
+            orders[0].turn_in_objective.as_deref(),
+            Some("Deliver to Fitz the Boatman")
+        );
+
+        let no_npc = quest_turn_in_statuses(&data, &["quest_no_npc".to_string()], &[]);
+        assert_eq!(no_npc[0].turn_in_objective, None);
+
+        // Favor NPC preference matches `talk_to_npc`.
+        let raw = serde_json::json!({
+            "FavorNpc": "AreaKurMountains/NPC_Nightshade",
+            "Objectives": [
+                {"Type": "Scripted", "Description": "Talk to Gribburn"},
+                {"Type": "Scripted", "Description": "Talk to Nightshade"}
+            ],
+        });
+        assert_eq!(
+            turn_in_target(&raw).map(|target| target.description).as_deref(),
+            Some("Talk to Nightshade")
+        );
     }
 
     #[test]

@@ -79,7 +79,7 @@ export async function loadTurnInCandidates({
     const hasZone = !!status?.turnInZone
     const routable = hasItems && hasZone
     const ready = !!status?.ready && routable
-    const unverified = status?.unverified.length ?? 0
+    const unverified = (status?.unverified ?? []).filter(u => u !== status?.turnInObjective)
     return {
       key,
       name: displayName?.(key) ?? key.replace(/_/g, ' '),
@@ -91,7 +91,7 @@ export async function loadTurnInCandidates({
         .map(o => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
       note: [
         !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
-        unverified ? `${unverified} unverified objective${unverified === 1 ? '' : 's'}` : '',
+        unverified.length ? `Not checked: ${unverified.join('; ')}` : '',
       ].filter(Boolean).join('; '),
       isWorkOrder: orderKeys.has(key),
     }
