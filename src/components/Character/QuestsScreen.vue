@@ -803,10 +803,12 @@ const batchGroups = computed(() => {
     missingIngredients: notCraftable.filter(
       (c) => c.craftReason === "missing_ingredients",
     ),
+    hintUnavailable: notCraftable.filter((c) => c.craftReason === null),
     noRecipe: notCraftable.filter(
       (c) =>
         c.craftReason !== "skill_too_low" &&
-        c.craftReason !== "missing_ingredients",
+        c.craftReason !== "missing_ingredients" &&
+        c.craftReason !== null,
     ),
     blocked: list.filter((c) => !c.routable),
   };
@@ -844,6 +846,12 @@ const batchGroupRows = computed<TurnInGroup[]>(() =>
       rows: batchGroups.value.missingIngredients,
       tone: "text-accent-gold",
       hint: "recipe known, ingredients short",
+    },
+    {
+      title: "Hint unavailable",
+      rows: batchGroups.value.hintUnavailable,
+      tone: "text-text-secondary",
+      hint: "craftability lookup failed; recipe unknown",
     },
     {
       title: "No recipe",
