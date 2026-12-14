@@ -47,7 +47,7 @@
       <!-- Hint when completed-quest data is missing (old export) -->
       <div
         v-if="(activeTab === 'completed' || activeTab === 'uncompleted' || activeTab === 'repeatables') && completedKeys.length === 0"
-        class="text-[0.7rem] text-text-dim italic px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+        class="text-[0.7rem] text-text-secondary italic px-2 py-1 border border-surface-elevated rounded bg-surface-base">
         No completed-quest data in this export. Completed quests are only recorded by newer game
         clients — re-export this character in-game (<span class="text-text-secondary">Export Character as JSON in Settings → VIP</span>) to populate this.
       </div>
@@ -120,32 +120,35 @@
         <div class="text-text-secondary">
           {{ planableVisible }} planable · {{ filteredCandidates.length }} shown
         </div>
-        <div class="text-xs text-text-dim">
+        <div class="text-xs text-text-secondary">
           {{ plannerCaption }}
         </div>
         <div v-if="selectionNotice" class="text-xs text-accent-warning">{{ selectionNotice }}</div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
-            <div v-if="filteredCandidates.length === 0" class="text-text-dim text-xs italic px-1 py-2">
+            <div v-if="filteredCandidates.length === 0" class="text-text-secondary text-xs italic px-1 py-2">
               {{ batchCandidates.length ? `No candidates match "${batchFilter}".` : 'No active quests or work orders to plan.' }}
             </div>
             <div v-for="group in batchGroupRows" :key="group.title" class="flex flex-col gap-0.5">
               <div class="flex items-center gap-2">
                 <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
-                <span class="text-[0.65rem] text-text-dim">{{ group.hint }}</span>
+                <span class="text-[0.65rem] text-text-secondary">{{ group.hint }}</span>
               </div>
               <div
                 v-for="c in group.rows"
                 :key="c.key"
                 class="flex items-start gap-1 text-text-secondary"
                 :class="{ 'opacity-50': !candidateSelectable(c) }">
-                <input
-                  v-model="batchSelection"
-                  type="checkbox"
-                  :aria-label="c.name"
-                  :disabled="!candidateSelectable(c)"
-                  :value="c.key"
-                  class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
+                <label :for="`turn-in-${c.key}`" class="flex items-center justify-center w-6 h-6 shrink-0 cursor-pointer">
+                  <input
+                    :id="`turn-in-${c.key}`"
+                    v-model="batchSelection"
+                    type="checkbox"
+                    :aria-label="c.name"
+                    :disabled="!candidateSelectable(c)"
+                    :value="c.key"
+                    class="accent-accent-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
+                </label>
                 <button
                   type="button"
                   class="flex flex-col text-left min-w-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
@@ -202,7 +205,7 @@
       <!-- Repeatable-cooldown foundation (own layout: reuse durations, no timestamps) -->
       <div v-else-if="activeTab === 'repeatables'" class="flex gap-3 flex-1 min-h-0">
         <div class="w-80 shrink-0 flex flex-col min-h-0 gap-2">
-          <div class="text-[0.7rem] text-text-dim italic px-2 py-1 border border-surface-elevated rounded bg-surface-base">
+          <div class="text-[0.7rem] text-text-secondary italic px-2 py-1 border border-surface-elevated rounded bg-surface-base">
             Cooldown state unavailable — completion timestamps are gated on Character-export
             records. Durations below are static CDN reuse times, not live cooldowns.
           </div>
@@ -231,7 +234,7 @@
                 {{ formatReuseTime(q) }}
               </span>
             </button>
-            <div v-if="repeatableList.length === 0" class="text-text-dim text-xs italic p-4 text-center">
+            <div v-if="repeatableList.length === 0" class="text-text-secondary text-xs italic p-4 text-center">
               No repeatable quests found in game data.
             </div>
           </div>

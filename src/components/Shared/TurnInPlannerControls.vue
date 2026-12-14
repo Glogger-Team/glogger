@@ -30,7 +30,7 @@
           class="px-2 py-0.5 text-xs cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
           :class="mode === m.key ? 'bg-accent-gold/20 text-accent-gold' : 'bg-surface-base text-text-secondary'"
           @click="emit('update:mode', m.key)">
-          {{ m.label }}<span v-if="modeCounts" class="text-text-dim"> ({{ modeCounts[m.key] }})</span>
+          {{ m.label }}<span v-if="modeCounts" class="text-text-secondary"> ({{ modeCounts[m.key] }})</span>
         </button>
       </div>
       <div v-if="scope" class="flex items-center gap-1" role="group" aria-label="Turn-in scope">
