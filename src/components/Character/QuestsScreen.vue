@@ -135,6 +135,7 @@
                 <div :class="group.tone">{{ group.title }} ({{ group.rows.length }})</div>
                 <span class="text-[0.65rem] text-text-dim">{{ group.hint }}</span>
                 <button
+                  v-if="groupSelectable(group).length"
                   type="button"
                   class="ml-auto text-[0.65rem] px-1 rounded border border-border-light text-text-secondary cursor-pointer hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
                   @click="toggleGroupSelection(group)">
@@ -624,9 +625,9 @@ function groupAllSelected(group: TurnInGroup): boolean {
 }
 
 function toggleGroupSelection(group: TurnInGroup) {
-  selectionNotice.value = ''
   const rows = groupSelectable(group)
   if (rows.length === 0) return
+  selectionNotice.value = ''
   const keys = new Set(rows.map(c => c.key))
   batchSelection.value = groupAllSelected(group)
     ? batchSelection.value.filter(k => !keys.has(k))
