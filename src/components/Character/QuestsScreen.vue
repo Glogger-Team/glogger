@@ -433,7 +433,7 @@ watch(detailOpen, open => {
   if (open) void nextTick(() => detailDialogRef.value?.focus())
 })
 const craftableError = ref('')
-watch([turnInMode, () => plannerPrefs.value.scope], () => {
+watch([turnInMode, () => plannerPrefs.value.scope, () => plannerPrefs.value.excludeGather], () => {
   planSeq++
   const wanted = new Set(keysForMode(scopedCandidates.value, turnInMode.value))
   const removed = batchSelection.value.filter(k => !wanted.has(k)).length

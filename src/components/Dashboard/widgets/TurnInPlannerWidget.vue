@@ -72,7 +72,7 @@ const skillLevelsForRouter = computed(() => {
   for (const [name, skill] of Object.entries(gameState.skillsByName)) levels[name] = skill.level
   return levels
 })
-watch([() => plannerPrefs.value.startZone, () => plannerPrefs.value.mode, () => plannerPrefs.value.scope, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
+watch([() => plannerPrefs.value.startZone, () => plannerPrefs.value.mode, () => plannerPrefs.value.scope, () => plannerPrefs.value.excludeGather, snapshotIdentityMismatch, () => characterStore.selectedSnapshot?.id, () => skillLevelsForRouter.value, () => gameState.ownedItemStock, () => gameData.allQuestsCache.length], () => {
   planSeq++
   route.value = null
   error.value = ''
