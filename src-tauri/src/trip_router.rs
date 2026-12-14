@@ -3147,7 +3147,7 @@ mod tests {
     }
 
     #[test]
-    fn test_scripted_npc_skips_objectives_without_a_description() {
+    fn test_talk_to_npc_skips_objectives_without_a_description() {
         let raw = serde_json::json!({
             "Objectives": [
                 {"Type": "Scripted", "Number": 1},
