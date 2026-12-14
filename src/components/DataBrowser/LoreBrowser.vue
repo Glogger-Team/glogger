@@ -301,11 +301,18 @@ function categoryTitle(key: string): string {
 /** Sanitize book HTML and convert newlines to line breaks */
 function sanitizeBookHtml(html: string): string {
   // The book text uses simple HTML tags: h1, b, i, br, p
-  // Strip any tags we don't recognize for safety
-  let result = html.replace(
-    /<\/?(?!h1|h2|h3|b|i|em|strong|br|p|\/)[^>]*>/gi,
-    "",
-  );
+  // Strip any tags we don't recognize for safety, until stable: one
+  // pass can reassemble a tag from around a stripped inner tag
+  // (<scr<script>ipt>), so repeat until nothing changes.
+  let result = html;
+  let previous: string;
+  do {
+    previous = result;
+    result = result.replace(
+      /<\/?(?!h1|h2|h3|b|i|em|strong|br|p|\/)[^>]*>/gi,
+      "",
+    );
+  } while (result !== previous);
   // Convert literal \n to <br> for line breaks
   result = result.replace(/\n/g, "<br>");
   return result;

@@ -92,28 +92,35 @@ function parseNews(raw: string): NewsEntry[] {
 }
 
 function convertUnityRichText(text: string): string {
+  let result = text
+    // Color tags
+    .replace(
+      /<color=#ff0000>(.*?)<\/color>/g,
+      '<span class="text-accent-red font-medium">$1</span>',
+    )
+    .replace(
+      /<color=#ffcc00>(.*?)<\/color>/g,
+      '<span class="text-accent-gold font-bold">$1</span>',
+    )
+    .replace(
+      /<color=#([0-9a-fA-F]{6})>(.*?)<\/color>/g,
+      '<span style="color: #$1">$2</span>',
+    )
+    // Size tags — map to reasonable classes
+    .replace(/<size=\d+>(.*?)<\/size>/g, '<span class="font-bold">$1</span>')
+    // Bold/italic
+    .replace(/<b>(.*?)<\/b>/g, "<strong>$1</strong>")
+    .replace(/<i>(.*?)<\/i>/g, "<em>$1</em>");
+  // Strip any remaining unknown tags until stable: one pass can
+  // reassemble a tag from around a stripped inner tag
+  // (<scr<script>ipt>), so repeat until nothing changes.
+  let previous: string;
+  do {
+    previous = result;
+    result = result.replace(/<\/?[a-z]+=?[^>]*>/gi, "");
+  } while (result !== previous);
   return (
-    text
-      // Color tags
-      .replace(
-        /<color=#ff0000>(.*?)<\/color>/g,
-        '<span class="text-accent-red font-medium">$1</span>',
-      )
-      .replace(
-        /<color=#ffcc00>(.*?)<\/color>/g,
-        '<span class="text-accent-gold font-bold">$1</span>',
-      )
-      .replace(
-        /<color=#([0-9a-fA-F]{6})>(.*?)<\/color>/g,
-        '<span style="color: #$1">$2</span>',
-      )
-      // Size tags — map to reasonable classes
-      .replace(/<size=\d+>(.*?)<\/size>/g, '<span class="font-bold">$1</span>')
-      // Bold/italic
-      .replace(/<b>(.*?)<\/b>/g, "<strong>$1</strong>")
-      .replace(/<i>(.*?)<\/i>/g, "<em>$1</em>")
-      // Strip any remaining unknown tags
-      .replace(/<\/?[a-z]+=?[^>]*>/gi, "")
+    result
       // Bullet points (lines starting with -)
       .replace(/^- (.+)$/gm, '<li class="ml-4 list-disc">$1</li>')
       .replace(/((?:<li[^>]*>.*<\/li>\n?)+)/g, '<ul class="my-1.5">$1</ul>')

@@ -322,7 +322,11 @@ function next() {
 function preview(content: string): string {
   if (!content) return "";
   const line = content.split("\n").find((l) => l.trim().length > 0) ?? "";
-  return decodeEntities(line.replace(/<\/?[a-z][^>]*>/gi, "")).trim();
+  // Decode first, then strip: decoding after stripping would
+  // reintroduce tags from entity-escaped text (&lt;script&gt;).
+  return decodeEntities(line)
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .trim();
 }
 
 function decodeEntities(s: string): string {
