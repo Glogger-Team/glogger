@@ -104,8 +104,8 @@
             aria-label="Filter turn-in candidates by name"
             placeholder="Filter by name"
             class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" />
-          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="selectAllShown">
-            Select all shown
+          <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" :disabled="planableVisible === 0" title="Selects every planable row in the filtered list" @click="selectAllShown">
+            Select all planable
           </button>
           <button class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60" @click="clearBatchSelection">
             Clear
