@@ -522,6 +522,7 @@ watch(
       turnInStatuses.value = []
       readinessError.value = ''
       craftableError.value = ''
+      selectionNotice.value = ''
       batchSelection.value = []
       return
     }
@@ -555,6 +556,7 @@ watch(
         readinessError.value = String(e)
         craftableError.value = ''
         batchCandidates.value = []
+        selectionNotice.value = ''
         batchSelection.value = []
       }
     }

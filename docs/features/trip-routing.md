@@ -216,7 +216,7 @@ Plans one trip for several ordinary quests and work orders against a single shar
 
 ### `get_quest_craftable_statuses`
 
-Best-effort hint for the **Include production** mode (the Known recipes scope). For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the objective's full required amount against the shared owned-stock pool, matching the production stop. Covered units are reserved first. It does not prove a multi-step production chain; the hint is display-only and does not gate the mode or guarantee every selected item can be produced.
+Best-effort hint behind the **Known recipes** scope of the Include production mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the objective's full required amount against the shared owned-stock pool, matching the production stop. Covered units are reserved first. It does not prove a multi-step production chain; it decides which quests that scope offers, and the backend still performs no ingredient or skill check for a selected quest.
 
 ### `get_teleportation_binds`
 
