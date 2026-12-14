@@ -621,7 +621,7 @@ const plannerCaption = computed(() => {
     case 'recipe':
       return 'Adds quests whose missing items have a known recipe; the hint checks skill and ingredients, but planning does not gate on it.'
     default:
-      return 'Adds every quest with a turn-in location, even without a known recipe; a gather stop is planned for missing items.'
+      return 'Adds every quest with a turn-in location, even without a known recipe; craft or gather stops are planned for missing items.'
   }
 })
 
