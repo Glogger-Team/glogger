@@ -7,7 +7,7 @@ Plans a single trip that picks up owned items, adds Craft/Gather stops for missi
 ## Features
 
 - **Start zone** — defaults to the current zone on first use; the choice persists afterwards, and `Current` re-reads live game state.
-- **Turn in now / Include production** — Turn in now selects material-ready routable items. Include production widens selection: Known recipes adds quests whose item has a producing recipe, Anything routable selects every routable item; the backend emits Craft/Gather stops for missing objectives. The producing-recipe check decides which quests the Known recipes scope offers; it does not verify ingredients or skill and does not prove multi-step production.
+- **Turn in now / Include production** — Turn in now selects material-ready routable items. Include production widens selection: Known recipes adds quests whose item has a producing recipe, Anything routable selects every routable item; the backend emits Craft/Gather stops for missing objectives. The producing-recipe check decides which quests the Known recipes scope offers; it checks one recipe's skill requirement and ingredient quantities, but that is a single recipe and does not prove multi-step production.
 - **Quests / Orders / Both** — scope selectors. The selected scope is highlighted and the plan button names it.
 - **Plan action** — calls `plan_turn_in_batch`; route steps render in the shared `RouteStepsPanel`.
 
