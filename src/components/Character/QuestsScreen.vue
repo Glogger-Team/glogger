@@ -596,7 +596,7 @@ interface TurnInGroup {
 
 const batchGroupRows = computed<TurnInGroup[]>(() => [
   { title: 'Ready', rows: batchGroups.value.ready, tone: 'text-green-300', hint: 'items + location known' },
-  { title: 'Recipe hint', rows: batchGroups.value.canMake, tone: 'text-accent-gold', hint: 'one recipe; ingredients/skill unchecked' },
+  { title: 'Recipe hint', rows: batchGroups.value.canMake, tone: 'text-accent-gold', hint: 'one recipe checked; planning does not gate on it' },
   { title: 'No recipe', rows: batchGroups.value.needs, tone: 'text-text-secondary', hint: 'a gather stop will be planned' },
   { title: 'Not routable', rows: batchGroups.value.blocked, tone: 'text-text-secondary', hint: 'no item objective or turn-in zone' },
 ].filter(group => group.rows.length > 0))
@@ -643,7 +643,7 @@ const plannerCaption = computed(() => {
     case 'ready':
       return 'Ready = items owned + turn-in location known. Other objectives are not verified.'
     case 'recipe':
-      return 'Plans ready quests plus quests whose items have a known recipe; ingredients and skill level are not checked.'
+      return 'Plans ready quests plus quests whose items have a known recipe; the one-recipe hint checks skill and ingredients, but planning does not gate on it.'
     default:
       return 'Plans any routable quest; glogger adds craft or gather stops when it knows where to get the items.'
   }

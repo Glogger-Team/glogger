@@ -129,7 +129,7 @@ Sorting options (default Name):
 - **Level** (ascending, nulls last).
 - **Turn-in-ready first** (ready rows first, then alphabetical).
 
-Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. Sort and grouping choices persist per screen via `useViewPrefs` (`quests-list`). Rows and group headers are keyboard-operable with a roving tabindex (`useRovingList`). `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
+Text filter matches quest name, area, favor NPC, first keyword, internal name, or category label. Each row shows the display name, a level badge when the quest has a level, the area (small, truncated), and the category badge. Groups are collapsible with sticky headers showing group name and count. Sort and grouping choices persist per screen via `useViewPrefs` (`quests-list`). Rows are keyboard-operable with a roving tabindex (`useRovingList`); group headers are native buttons. `skillsByName` / `favorByNpc` are accepted for requirement context; row badges are category-driven, and eligibility evaluation lives in the detail panel.
 
 ### Turn-in planner tab
 

@@ -1617,7 +1617,7 @@ fn ingredient_matches_stack(
 
 /// Best-effort craftability hint: one producing recipe, its skill requirement
 /// and scaled ingredient quantities against owned stock. It does not prove a
-/// multi-step production chain and does not gate "May craft" planning.
+/// multi-step production chain and does not gate production planning.
 #[tauri::command]
 pub async fn get_quest_craftable_statuses(
     game_data: State<'_, GameDataState>,
