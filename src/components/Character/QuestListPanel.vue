@@ -5,7 +5,7 @@
       <input
         v-model="filter"
         type="text"
-        placeholder="Filter quests..."
+        placeholder="Filter by name, area, NPC, keyword..."
         class="px-3 py-1.5 bg-surface-base border border-border-default rounded text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-gold/50 w-40" />
 
       <select
@@ -102,6 +102,7 @@ import type { QuestInfo } from '../../types/gameData'
 import type { GameStateSkill, GameStateFavor } from '../../types/gameState'
 import { getQuestDisplayName, getQuestLevel, getQuestArea, extractNpcDisplayFromFavorPath, parseWorkOrderBoard } from '../../utils/questDisplay'
 import { useRovingList } from '../../composables/useRovingList'
+import { useViewPrefs } from '../../composables/useViewPrefs'
 
 interface QuestRow {
   key: string
@@ -134,8 +135,18 @@ const emit = defineEmits<{
 }>()
 
 const filter = ref('')
-const groupBy = ref<'category' | 'area' | 'board' | 'npc' | 'level' | 'keyword' | 'none'>('area')
-const sortBy = ref<'name' | 'level' | 'ready'>('name')
+const { prefs: listPrefs, update: updateListPrefs } = useViewPrefs('quests-list', {
+  groupBy: 'area' as 'category' | 'area' | 'board' | 'npc' | 'level' | 'keyword' | 'none',
+  sortBy: 'name' as 'name' | 'level' | 'ready',
+})
+const groupBy = computed({
+  get: () => listPrefs.value.groupBy,
+  set: value => updateListPrefs({ groupBy: value }),
+})
+const sortBy = computed({
+  get: () => listPrefs.value.sortBy,
+  set: value => updateListPrefs({ sortBy: value }),
+})
 const collapsedGroups = ref(new Set<string>())
 
 function toggleGroup(label: string) {

@@ -73,12 +73,19 @@
       </div>
       <div
         v-if="!snapshotIdentityMismatch && activeTab !== 'turn_ins' && readyQuestNames.length"
-        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base">
-        Turn-in-ready:
+        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span>Turn-in-ready:</span>
         <span
-          v-for="q in readyQuestNames"
+          v-for="q in visibleReadyQuestNames"
           :key="q.key"
-          class="text-text-secondary mr-2">{{ q.name }}</span>
+          class="text-text-secondary">{{ q.name }}</span>
+        <button
+          v-if="readyQuestNames.length > visibleReadyQuestNames.length"
+          type="button"
+          class="text-accent-gold cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+          @click="selectTab('turn_ins')">
+          +{{ readyQuestNames.length - visibleReadyQuestNames.length }} more
+        </button>
       </div>
       <!-- Multi-item turn-in planner -->
       <div
@@ -681,6 +688,8 @@ const readyQuestNames = computed(() => {
     .filter(s => s.ready && names.has(s.questKey))
     .map(s => ({ key: s.questKey, name: names.get(s.questKey) ?? s.questKey }))
 })
+const READY_BANNER_LIMIT = 6
+const visibleReadyQuestNames = computed(() => readyQuestNames.value.slice(0, READY_BANNER_LIMIT))
 
 // ── Per-tab quest lists ────────────────────────────────────────────────────────
 const activeQuestList = computed(() => activeKeys.value.map(toQuestInfo))
