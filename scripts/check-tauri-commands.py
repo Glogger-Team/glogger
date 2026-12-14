@@ -381,13 +381,17 @@ def check_backfill_wiring() -> list[str]:
             )
     if lib.count("let domain =") != 1:
         out.append("lib.rs: domain must be derived once outside the match arms")
-    allowlist_match = re.search(r"if \(!\[([^\]]+)\]\.includes\(domain\)\)", gamestate)
+    allowlist_match = re.search(
+        r"if\s*\(\s*!\s*\[([\s\S]*?)\]\s*\.includes\(domain\)\s*\)", gamestate
+    )
     if not allowlist_match:
         out.append("gameStateStore.ts: default-arm allowlist missing")
         aliases: list[str] = []
     else:
         aliases = [
-            part.strip().strip("'\"") for part in allowlist_match.group(1).split(",")
+            part.strip().strip("'\"")
+            for part in allowlist_match.group(1).split(",")
+            if part.strip()
         ]
     for alias in aliases:
         if alias == "deaths":  # handled by the character-death event
