@@ -119,7 +119,7 @@ const gameState = useGameStateStore();
 const modes: { key: TurnInMode; label: string }[] = [
   { key: "ready", label: "Turn in now" },
   { key: "recipe", label: "Add craftable" },
-  { key: "anything", label: "Plan anything" },
+  { key: "anything", label: "Plan everything" },
 ];
 
 const scopes: { key: TurnInScope; label: string; title: string }[] = [

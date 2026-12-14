@@ -186,9 +186,9 @@
               class="text-text-secondary text-xs italic px-1 py-2"
             >
               {{
-                batchCandidates.length
+                batchFilter
                   ? `No candidates match "${batchFilter}".`
-                  : "No active quests or work orders to plan."
+                  : "No routable quests or work orders to plan."
               }}
             </div>
             <div
@@ -248,6 +248,13 @@
                   </span>
                 </button>
               </div>
+            </div>
+            <div
+              v-if="notRoutableCount"
+              class="text-[0.65rem] text-text-secondary italic px-1"
+            >
+              {{ notRoutableCount }} not routable (no item objective or turn-in
+              zone) hidden
             </div>
           </div>
           <div
@@ -786,10 +793,14 @@ const scopedCandidates = computed(() => {
     scope === "orders" ? c.isWorkOrder : !c.isWorkOrder,
   );
 });
+/** Candidates with nowhere to turn in - hidden from the list, counted under it. */
+const notRoutableCount = computed(
+  () => scopedCandidates.value.filter((c) => !c.routable).length,
+);
 const filteredCandidates = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase();
   return scopedCandidates.value.filter(
-    (c) => !filter || c.name.toLowerCase().includes(filter),
+    (c) => c.routable && (!filter || c.name.toLowerCase().includes(filter)),
   );
 });
 
@@ -810,7 +821,6 @@ const batchGroups = computed(() => {
         c.craftReason !== "missing_ingredients" &&
         c.craftReason !== null,
     ),
-    blocked: list.filter((c) => !c.routable),
   };
 });
 
@@ -858,12 +868,6 @@ const batchGroupRows = computed<TurnInGroup[]>(() =>
       rows: batchGroups.value.noRecipe,
       tone: "text-text-secondary",
       hint: "only a gather stop can be planned",
-    },
-    {
-      title: "Not routable",
-      rows: batchGroups.value.blocked,
-      tone: "text-text-secondary",
-      hint: "no item objective or turn-in zone",
     },
   ].filter((group) => group.rows.length > 0),
 );
