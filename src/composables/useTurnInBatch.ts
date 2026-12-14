@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { OwnedItemStock, PlannedRoute, QuestTurnInStatus, TravelConfig } from '../types/tripRouter.specta'
+import type { CraftableStatus, OwnedItemStock, PlannedRoute, QuestTurnInStatus, TravelConfig } from '../types/tripRouter.specta'
 
 export interface TurnInWorkOrder {
   questKey: string
@@ -11,6 +11,8 @@ export interface TurnInCandidate {
   name: string
   ready: boolean
   canMake: boolean
+  /** Why the one-recipe hint passed or failed (null when the hint lookup failed). */
+  craftReason: CraftableStatus | null
   routable: boolean
   missing: string[]
   note: string
@@ -29,7 +31,7 @@ interface LoadCandidatesParams {
 
 interface LoadCandidatesResult {
   statuses: QuestTurnInStatus[]
-  craftableByKey: Record<string, boolean>
+  craftableByKey: Record<string, CraftableStatus>
   craftableError?: string
   candidates: TurnInCandidate[]
 }
@@ -41,6 +43,7 @@ interface PlanBatchParams {
   startZone: string
   travelConfig: TravelConfig
   includeProduction: boolean
+  includeGather: boolean
 }
 
 /** Build the same candidate classification for the widget and the Quests tab. */
@@ -58,10 +61,10 @@ export async function loadTurnInCandidates({
     ownedStock,
     quantityOverrides,
   })
-  let craftableByKey: Record<string, boolean> = {}
+  let craftableByKey: Record<string, CraftableStatus> = {}
   let craftableError = ''
   try {
-    craftableByKey = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
+    craftableByKey = await invoke<Record<string, CraftableStatus>>('get_quest_craftable_statuses', {
       questKeys: allKeys,
       ownedStock,
       skills,
@@ -80,11 +83,13 @@ export async function loadTurnInCandidates({
     const routable = hasItems && hasZone
     const ready = !!status?.ready && routable
     const unverified = (status?.unverified ?? []).filter(u => u !== status?.turnInObjective)
+    const craftReason = craftableByKey[key] ?? null
     return {
       key,
       name: displayName?.(key) ?? key.replace(/_/g, ' '),
       ready,
-      canMake: ready || !!craftableByKey[key],
+      canMake: ready || craftReason === 'craftable',
+      craftReason,
       routable,
       missing: status?.objectives
         .filter(o => o.missing > 0)
@@ -119,6 +124,7 @@ export async function planTurnInBatch({
   startZone,
   travelConfig,
   includeProduction,
+  includeGather,
 }: PlanBatchParams): Promise<PlannedRoute> {
   const wanted = new Set(wantedKeys)
   const orderKeys = new Set(workOrders.map(o => o.questKey))
@@ -129,5 +135,6 @@ export async function planTurnInBatch({
     startZone,
     travelConfig,
     includeProduction,
+    includeGather,
   })
 }

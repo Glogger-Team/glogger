@@ -48,6 +48,17 @@
           {{ s.label }}
         </button>
       </div>
+      <label
+        v-if="mode !== 'ready'"
+        class="flex items-center gap-1 text-xs text-text-secondary cursor-pointer"
+        title="Keeps Craft stops and turn-ins but drops Gather stops for items with no known recipe">
+        <input
+          type="checkbox"
+          :checked="excludeGather"
+          class="accent-accent-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+          @change="onExcludeGatherChange" />
+        Skip gather stops
+      </label>
     </div>
   </div>
 </template>
@@ -64,12 +75,14 @@ const props = defineProps<{
   startZone: string
   mode: TurnInMode
   modeCounts?: Record<TurnInMode, number>
+  excludeGather?: boolean
   scope?: TurnInScope
 }>()
 
 const emit = defineEmits<{
   'update:startZone': [value: string]
   'update:mode': [value: TurnInMode]
+  'update:excludeGather': [value: boolean]
   'update:scope': [value: TurnInScope]
 }>()
 
@@ -89,6 +102,10 @@ const scopes: { key: TurnInScope; label: string; title: string }[] = [
 
 function onZoneChange(event: Event) {
   emit('update:startZone', (event.target as HTMLSelectElement).value)
+}
+
+function onExcludeGatherChange(event: Event) {
+  emit('update:excludeGather', (event.target as HTMLInputElement).checked)
 }
 
 function useCurrentZone() {

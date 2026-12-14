@@ -84,6 +84,8 @@ pub use npcs::{has_gift_tastes, is_gift_capped_area};
 pub use player_titles::PlayerTitleInfo;
 pub use quests::QuestInfo;
 pub use recipes::RecipeInfo;
+#[cfg(test)]
+pub use recipes::RecipeIngredient;
 pub use skills::SkillInfo;
 pub use sources::SourceEntry;
 pub use tsys::TsysClientInfo;

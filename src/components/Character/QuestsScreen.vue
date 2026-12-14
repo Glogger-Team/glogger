@@ -97,8 +97,12 @@
             :start-zone="plannerPrefs.startZone"
             :mode="turnInMode"
             :mode-counts="modeCounts"
+            :exclude-gather="plannerPrefs.excludeGather"
+            :scope="plannerPrefs.scope"
             @update:start-zone="updatePlannerPrefs({ startZone: $event })"
-            @update:mode="updatePlannerPrefs({ mode: $event })" />
+            @update:mode="updatePlannerPrefs({ mode: $event })"
+            @update:exclude-gather="updatePlannerPrefs({ excludeGather: $event })"
+            @update:scope="updatePlannerPrefs({ scope: $event })" />
           <input
             v-model="batchFilter"
             aria-label="Filter turn-in candidates by name"
@@ -153,7 +157,7 @@
                   type="button"
                   class="flex flex-col text-left min-w-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
                   :class="{ 'text-accent-gold': selectedBatchKey === c.key }"
-                  @click="selectedBatchKey = c.key; rightPane = 'detail'">
+                  @click="selectedBatchKey = c.key; detailOpen = true">
                   <span class="truncate">{{ c.name }}</span>
                   <span v-if="c.note" class="text-xs text-text-secondary line-clamp-2" :title="c.note">{{ c.note }}</span>
                   <span v-if="c.missing.length" class="text-xs text-text-secondary">
@@ -163,30 +167,33 @@
               </div>
             </div>
           </div>
-          <div class="flex flex-col gap-1 min-h-0 pl-1 border-l border-surface-elevated">
-            <div class="flex gap-1 shrink-0">
+          <div class="flex flex-col gap-1 min-h-0 overflow-y-auto pl-1 border-l border-surface-elevated">
+            <div v-if="!batchRoute" class="text-text-secondary text-xs">
+              {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
+            </div>
+            <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
+          </div>
+        </div>
+        <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
+        <div
+          v-if="detailOpen && selectedBatchQuest"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-8"
+          @click.self="detailOpen = false">
+          <div
+            ref="detailDialogRef"
+            tabindex="-1"
+            class="w-full max-w-3xl max-h-[80vh] flex flex-col gap-2 p-3 rounded border border-border-default bg-surface-base shadow-xl outline-none"
+            @keydown.esc="detailOpen = false">
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-text-primary">Quest detail</span>
               <button
-                v-for="pane in detailPanes"
-                :key="pane.key"
                 type="button"
-                :aria-pressed="rightPane === pane.key"
-                :disabled="pane.key === 'detail' && !selectedBatchKey"
-                class="text-xs px-2 py-0.5 rounded border cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-                :class="rightPane === pane.key
-                  ? 'bg-accent-gold/20 border-accent-gold/40 text-accent-gold'
-                  : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
-                @click="rightPane = pane.key">
-                {{ pane.label }}
+                class="px-2 py-0.5 rounded border border-border-light text-xs text-text-secondary cursor-pointer hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                @click="detailOpen = false">
+                Close
               </button>
             </div>
-            <div v-if="rightPane === 'route'" class="flex flex-col gap-1 min-h-0 overflow-y-auto">
-              <div v-if="!batchRoute" class="text-text-secondary text-xs">
-                {{ batchCandidates.length ? 'Select quests or work orders and plan a trip to see the route here.' : 'No routable quests or work orders to plan.' }}
-              </div>
-              <RouteStepsPanel v-if="batchRoute" :route="batchRoute" variant="panel" />
-            </div>
             <QuestDetailPanel
-              v-else
               :quest="selectedBatchQuest"
               :skills-by-name="gameState.skillsByName"
               :favor-by-npc="gameState.favorByNpc"
@@ -194,7 +201,6 @@
               :plan-action="false" />
           </div>
         </div>
-        <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -279,7 +285,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useCharacterStore } from '../../stores/characterStore'
 import { useGameDataStore } from '../../stores/gameDataStore'
@@ -420,16 +426,16 @@ const batchError = ref('')
 const batchRoute = ref<PlannedRoute | null>(null)
 const batchFilter = ref('')
 const batchCandidates = ref<TurnInCandidate[]>([])
-const rightPane = ref<'route' | 'detail'>('route')
 const selectedBatchKey = ref<string | null>(null)
-const detailPanes = [
-  { key: 'route' as const, label: 'Route' },
-  { key: 'detail' as const, label: 'Quest detail' },
-]
+const detailOpen = ref(false)
+const detailDialogRef = ref<HTMLElement | null>(null)
+watch(detailOpen, open => {
+  if (open) void nextTick(() => detailDialogRef.value?.focus())
+})
 const craftableError = ref('')
-watch(turnInMode, () => {
+watch([turnInMode, () => plannerPrefs.value.scope], () => {
   planSeq++
-  const wanted = new Set(keysForMode(batchCandidates.value, turnInMode.value))
+  const wanted = new Set(keysForMode(scopedCandidates.value, turnInMode.value))
   const removed = batchSelection.value.filter(k => !wanted.has(k)).length
   batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
   selectionNotice.value = removed
@@ -536,7 +542,7 @@ watch(
         batchCandidates.value = selection.candidates
         if (selectedBatchKey.value && !selection.candidates.some(c => c.key === selectedBatchKey.value)) {
           selectedBatchKey.value = null
-          if (rightPane.value === 'detail') rightPane.value = 'route'
+          detailOpen.value = false
         }
         const wanted = new Set(keysForMode(selection.candidates, turnInMode.value))
         selectionNotice.value = ''
@@ -564,17 +570,26 @@ const selectedBatchStatus = computed(() =>
   selectedBatchKey.value ? statusByKey.value.get(selectedBatchKey.value) ?? null : null,
 )
 
+/** Candidates after the shared quest/order scope, before the name filter. */
+const scopedCandidates = computed(() => {
+  const scope = plannerPrefs.value.scope
+  if (scope === 'both') return batchCandidates.value
+  return batchCandidates.value.filter(c => scope === 'orders' ? c.isWorkOrder : !c.isWorkOrder)
+})
 const filteredCandidates = computed(() => {
   const filter = batchFilter.value.trim().toLowerCase()
-  return batchCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
+  return scopedCandidates.value.filter(c => !filter || c.name.toLowerCase().includes(filter))
 })
 
 const batchGroups = computed(() => {
   const list = filteredCandidates.value
+  const notCraftable = list.filter(c => c.routable && !c.canMake)
   return {
     ready: list.filter(c => c.ready),
     canMake: list.filter(c => c.routable && c.canMake && !c.ready),
-    needs: list.filter(c => c.routable && !c.canMake),
+    skillTooLow: notCraftable.filter(c => c.craftReason === 'skill_too_low'),
+    missingIngredients: notCraftable.filter(c => c.craftReason === 'missing_ingredients'),
+    noRecipe: notCraftable.filter(c => c.craftReason !== 'skill_too_low' && c.craftReason !== 'missing_ingredients'),
     blocked: list.filter(c => !c.routable),
   }
 })
@@ -589,16 +604,18 @@ interface TurnInGroup {
 const batchGroupRows = computed<TurnInGroup[]>(() => [
   { title: 'Ready', rows: batchGroups.value.ready, tone: 'text-green-300', hint: 'items + location known' },
   { title: 'Recipe hint', rows: batchGroups.value.canMake, tone: 'text-accent-gold', hint: 'one recipe checked; planning does not gate on it' },
-  { title: 'No recipe', rows: batchGroups.value.needs, tone: 'text-text-secondary', hint: 'a gather stop will be planned' },
+  { title: 'Skill too low', rows: batchGroups.value.skillTooLow, tone: 'text-accent-gold', hint: 'a recipe exists, your level is short' },
+  { title: 'Missing ingredients', rows: batchGroups.value.missingIngredients, tone: 'text-accent-gold', hint: 'recipe known, ingredients short' },
+  { title: 'No recipe', rows: batchGroups.value.noRecipe, tone: 'text-text-secondary', hint: 'only a gather stop can be planned' },
   { title: 'Not routable', rows: batchGroups.value.blocked, tone: 'text-text-secondary', hint: 'no item objective or turn-in zone' },
 ].filter(group => group.rows.length > 0))
 
 const planableVisible = computed(() => keysForMode(filteredCandidates.value, turnInMode.value).length)
 
 const modeCounts = computed<Record<TurnInMode, number>>(() => ({
-  ready: keysForMode(batchCandidates.value, 'ready').length,
-  recipe: keysForMode(batchCandidates.value, 'recipe').length,
-  anything: keysForMode(batchCandidates.value, 'anything').length,
+  ready: keysForMode(scopedCandidates.value, 'ready').length,
+  recipe: keysForMode(scopedCandidates.value, 'recipe').length,
+  anything: keysForMode(scopedCandidates.value, 'anything').length,
 }))
 
 /** One selection predicate for rows, select-all-shown and the plan count. */
@@ -613,7 +630,7 @@ function selectAllShown() {
 }
 
 const plannedSelection = computed(() => {
-  const wanted = new Set(keysForMode(batchCandidates.value, turnInMode.value))
+  const wanted = new Set(keysForMode(scopedCandidates.value, turnInMode.value))
   return batchSelection.value.filter(k => wanted.has(k))
 })
 
@@ -653,6 +670,7 @@ async function planBatchTurnIns() {
       startZone,
       travelConfig: await loadTravelConfig(),
       includeProduction: includeProd,
+      includeGather: !plannerPrefs.value.excludeGather,
     })
     if (seq === planSeq) batchRoute.value = route
   } catch (e) {
@@ -717,7 +735,7 @@ const { onKeydown: onRepeatablesKeydown, rowTabindex: repeatableTabindex } = use
 
 const tabs = computed(() => [
   { key: 'active' as const, label: 'Active', count: activeQuestList.value.length },
-  { key: 'turn_ins' as const, label: 'Turn-in planner', count: keysForMode(batchCandidates.value, turnInMode.value).length },
+  { key: 'turn_ins' as const, label: 'Turn-in planner', count: keysForMode(scopedCandidates.value, turnInMode.value).length },
   { key: 'work_orders' as const, label: 'Work Orders', count: workOrderList.value.length },
   { key: 'work_orders_todo' as const, label: 'Uncompleted WOs', count: workOrderTodos.value.length },
   { key: 'uncompleted' as const, label: 'Uncompleted', count: uncompletedList.value.length },
@@ -818,6 +836,7 @@ async function planTurnInTrip() {
           startZone,
           travelConfig,
           includeProduction: false,
+          includeGather: true,
         })
       : await invoke<PlannedRoute>('plan_quest_trip', {
           questKey: key,

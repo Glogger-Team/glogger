@@ -9,9 +9,11 @@
     <TurnInPlannerControls
       :start-zone="plannerPrefs.startZone"
       :mode="turnInMode"
+      :exclude-gather="plannerPrefs.excludeGather"
       :scope="plannerPrefs.scope"
       @update:start-zone="updatePlannerPrefs({ startZone: $event })"
       @update:mode="updatePlannerPrefs({ mode: $event })"
+      @update:exclude-gather="updatePlannerPrefs({ excludeGather: $event })"
       @update:scope="updatePlannerPrefs({ scope: $event })" />
 
     <button
@@ -141,6 +143,7 @@ async function planTurnIns() {
       startZone: zone,
       travelConfig: await loadTravelConfig(),
       includeProduction: mode !== 'ready',
+      includeGather: !plannerPrefs.value.excludeGather,
     })
     if (seq === planSeq) route.value = planned
   } catch (e) {

@@ -5,6 +5,8 @@ export interface TurnInPlannerPrefs {
   startZone: string
   mode: TurnInMode
   scope: 'quests' | 'orders' | 'both'
+  /** Drop no-recipe Gather stops (and their production lines) from batch plans. */
+  excludeGather: boolean
   [key: string]: unknown
 }
 
@@ -18,5 +20,6 @@ export function useTurnInPlannerPrefs() {
     startZone: '',
     mode: 'ready',
     scope: 'both',
+    excludeGather: false,
   })
 }

@@ -6,6 +6,24 @@
       <span>{{ route.steps.length }} steps</span>
       <span>{{ route.total_hops }} hop{{ route.total_hops !== 1 ? 's' : '' }}</span>
     </div>
+    <div
+      v-if="production.length"
+      class="flex flex-col gap-0.5 mb-1 px-2 py-1 rounded border border-accent-gold/20 bg-accent-gold/5">
+      <div class="text-xs text-text-secondary">Production summary</div>
+      <div
+        v-for="(line, i) in production"
+        :key="i"
+        class="flex items-baseline gap-2 text-xs">
+        <span class="shrink-0 px-1 rounded bg-surface-elevated/60 text-text-secondary">
+          {{ line.action === 'craft' ? 'Craft' : 'Gather' }}
+        </span>
+        <span class="text-text-primary">{{ line.quantity }}x {{ line.itemName }}</span>
+        <span v-if="line.station" class="text-text-secondary">[{{ line.station }}]</span>
+      </div>
+      <div class="text-[0.65rem] text-text-secondary italic">
+        Assumes you can craft or gather these; skill and ingredients are not checked.
+      </div>
+    </div>
     <component
       :is="itemTag"
       v-for="(step, i) in route.steps"
@@ -31,9 +49,18 @@ interface RouteStep {
   details: string
 }
 
+interface ProductionLine {
+  action: string
+  itemName: string
+  quantity: number
+  station: string | null
+  quests: string[]
+}
+
 interface RouteShape {
   steps: RouteStep[]
   total_hops: number
+  production?: ProductionLine[]
 }
 
 const props = withDefaults(defineProps<{
@@ -48,6 +75,7 @@ const props = withDefaults(defineProps<{
 
 const listTag = computed(() => props.variant === 'list' ? 'ol' : 'div')
 const itemTag = computed(() => props.variant === 'list' ? 'li' : 'div')
+const production = computed(() => props.route.production ?? [])
 
 function rowClass(step: RouteStep): string {
   const travel = step.action === 'travel'
