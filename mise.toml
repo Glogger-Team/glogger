@@ -13,7 +13,9 @@ python = "latest"
 yamllint = "latest"
 pre-commit = "latest"
 markdownlint-cli2 = "latest"
-rust = "latest"
+# components: rustup's minimal profile in CI has no clippy; the rust-tests
+# job runs `mise run lint:clippy` through this toolchain (RUSTUP_TOOLCHAIN).
+rust = { version = "latest", components = ["clippy"] }
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
