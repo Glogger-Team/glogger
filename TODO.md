@@ -141,6 +141,10 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 ## UI backlog
 
+- [ ] Auto-watch skillbooks must not add rules for books the character cannot use yet (level gate, reported 2026-12-13): `suggest_inner` filters only blocked skills, known abilities, owned books, dismissals and manual-rule dedupe, and `SkillbookInfo` drops the item's `SkillReqs` level, so a book above the character's skill level still gets an ephemeral rule and fires on any chat item link. Carry the required level into the index and compare it with the character's current skill level before building a rule (future-skill picks may keep watching below-level books only if that stays an explicit choice).
+  - **Effort: Small | Impact: Medium (stops unusable-book alert noise)**
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_inner`, `filter_learnable_books`), `src-tauri/src/game_data/mod.rs:1268-1293` (`SkillbookInfo` index), `src/composables/useAutoSkillbookWatch.ts` (passes current levels).
+
 - [ ] Windows-GNU test binaries still unmanifested (no in-tree trigger — residual from #298): the committed embed is MSVC-gated (`/MANIFESTINPUT` is link.exe syntax), so GNU test binaries keep the old v5-fallback shape. Unchanged behavior (already unmanifested pre-fix); needs a GNU trigger (a GNU test run hitting comctl) before touching.
   - **Suspects:** `src-tauri/build.rs` (`is_windows_msvc` gate).
 
