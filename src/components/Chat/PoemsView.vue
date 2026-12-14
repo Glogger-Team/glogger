@@ -322,11 +322,17 @@ function next() {
 function preview(content: string): string {
   if (!content) return "";
   const line = content.split("\n").find((l) => l.trim().length > 0) ?? "";
-  // Decode first, then strip: decoding after stripping would
-  // reintroduce tags from entity-escaped text (&lt;script&gt;).
-  return decodeEntities(line)
-    .replace(/<\/?[a-z][^>]*>/gi, "")
-    .trim();
+  // Decode first, then strip to a fixed point: decoding after
+  // stripping would reintroduce tags from entity-escaped text
+  // (&lt;script&gt;), and one strip pass can reassemble a tag from
+  // around a stripped inner tag.
+  let result = decodeEntities(line);
+  let previous: string;
+  do {
+    previous = result;
+    result = result.replace(/<\/?[a-z][^>]*>/gi, "");
+  } while (result !== previous);
+  return result.trim();
 }
 
 function decodeEntities(s: string): string {
