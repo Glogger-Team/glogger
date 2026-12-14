@@ -122,9 +122,7 @@
                 "
               >
                 ·
-                {{
-                  (row as unknown as InventoryItem).events_since_baseline
-                }}
+                {{ (row as unknown as InventoryItem).events_since_baseline }}
                 since</template
               >
             </span>

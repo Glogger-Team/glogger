@@ -1226,9 +1226,7 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Get the player's current skill level from game state.
    * Resolves display name → CDN internal name → game state lookup.
    */
-  async function getSkillLevel(
-    skillName: string,
-  ): Promise<{
+  async function getSkillLevel(skillName: string): Promise<{
     baseLevel: number;
     bonusLevels: number;
     totalLevel: number;

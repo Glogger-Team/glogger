@@ -98,9 +98,7 @@
             class="text-text-dim text-xs italic py-1"
           >
             Start typing to search
-            {{
-              allQuests.length ? allQuests.length.toLocaleString() : "…"
-            }}
+            {{ allQuests.length ? allQuests.length.toLocaleString() : "…" }}
             quests, or select a filter
           </div>
 

@@ -34,9 +34,7 @@
       <div
         class="mt-auto pt-2 border-t border-border-default text-xs text-text-muted"
       >
-        {{ sessionAlertCount }} alert{{
-          sessionAlertCount === 1 ? "" : "s"
-        }}
+        {{ sessionAlertCount }} alert{{ sessionAlertCount === 1 ? "" : "s" }}
         this session
       </div>
     </template>

@@ -297,9 +297,7 @@
             {{ consolidation.nextZoneStop.value.pickups.length }} pickups
             <template v-if="consolidation.nextZoneStop.value.dropoffs.length"
               >,
-              {{
-                consolidation.nextZoneStop.value.dropoffs.length
-              }}
+              {{ consolidation.nextZoneStop.value.dropoffs.length }}
               dropoffs</template
             >
           </span>
@@ -333,9 +331,7 @@
             {{ consolidation.nextZoneStop.value.pickups.length }} pickups
             <template v-if="consolidation.nextZoneStop.value.dropoffs.length"
               >,
-              {{
-                consolidation.nextZoneStop.value.dropoffs.length
-              }}
+              {{ consolidation.nextZoneStop.value.dropoffs.length }}
               dropoffs</template
             >
           </span>

@@ -3,9 +3,7 @@
     <div v-if="snapshotIdentityMismatch" class="text-accent-red text-xs">
       Snapshot {{ characterStore.selectedSnapshot?.character_name }} on
       {{ characterStore.selectedSnapshot?.server_name }} differs from active
-      {{
-        settingsStore.settings.activeCharacterName ?? "no active character"
-      }}
+      {{ settingsStore.settings.activeCharacterName ?? "no active character" }}
       on {{ settingsStore.settings.activeServerName ?? "no server" }}. Select
       the matching snapshot in Character, or switch the active character in
       Settings.
