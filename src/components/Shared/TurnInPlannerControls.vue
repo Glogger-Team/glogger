@@ -49,7 +49,7 @@
           @click="emit('update:mode', m.key)"
         >
           {{ m.label
-          }}<span v-if="modeCounts" class="text-text-secondary">
+          }}<span v-if="modeCounts">
             ({{ modeCounts[m.key] }})</span
           >
         </button>
