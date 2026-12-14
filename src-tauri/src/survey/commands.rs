@@ -7,10 +7,10 @@
 
 use crate::coordinator::DataIngestCoordinator;
 use crate::db::DbRead;
-use crate::settings::{resolve_item_value, SettingsManager};
+use crate::settings::{SettingsManager, resolve_item_value};
 use crate::survey::persistence;
 use crate::survey::types::{SurveySession, SurveyUse};
-use rusqlite::{params, Result as SqlResult};
+use rusqlite::{Result as SqlResult, params};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::State;
@@ -230,12 +230,11 @@ pub fn survey_tracker_record_use(
     // Kind: explicit override wins; otherwise derive from CDN; otherwise the
     // caller must say which kind it is.
     let use_kind = match kind.as_deref().map(str::trim) {
-        Some(k) if !k.is_empty() => crate::survey::types::SurveyUseKind::from_str(
-            &k.to_ascii_lowercase(),
-        )
-        .ok_or_else(|| {
-            format!("unknown survey kind '{k}' (expected basic, motherlode, or multihit)")
-        })?,
+        Some(k) if !k.is_empty() => {
+            crate::survey::types::SurveyUseKind::from_str(&k.to_ascii_lowercase()).ok_or_else(
+                || format!("unknown survey kind '{k}' (expected basic, motherlode, or multihit)"),
+            )?
+        }
         _ => coord
             .survey_aggregator_mut()
             .lookup_survey_kind(&map_internal_name)
@@ -255,10 +254,7 @@ pub fn survey_tracker_record_use(
             now_iso: &now,
         },
     )?;
-    Ok(RecordUseResult {
-        use_id,
-        session_id,
-    })
+    Ok(RecordUseResult { use_id, session_id })
 }
 
 /// Recent completed (or current) sessions for the active character/server,
@@ -786,11 +782,7 @@ fn compute_duration_seconds(started_at: &str, ended_at: Option<&str>) -> Option<
     let s = NaiveDateTime::parse_from_str(started_at, "%Y-%m-%d %H:%M:%S").ok()?;
     let e = NaiveDateTime::parse_from_str(end, "%Y-%m-%d %H:%M:%S").ok()?;
     let diff = e.signed_duration_since(s).num_seconds();
-    if diff < 0 {
-        None
-    } else {
-        Some(diff)
-    }
+    if diff < 0 { None } else { Some(diff) }
 }
 
 /// Update a session's `notes` field. Used by the History tab's editable
@@ -867,9 +859,7 @@ pub fn survey_tracker_delete_session(
     // rows are gone by the time it runs.
     let deleted_use_ids: Vec<i64> = conn
         .prepare("SELECT id FROM survey_uses WHERE session_id = ?1")
-        .and_then(|mut stmt| {
-            stmt.query_map(params![session_id], |r| r.get(0))?.collect()
-        })
+        .and_then(|mut stmt| stmt.query_map(params![session_id], |r| r.get(0))?.collect())
         .map_err(|e| e.to_string())?;
     delete_session_impl(&mut conn, session_id)?;
     drop(conn);
@@ -1698,7 +1688,7 @@ mod tests {
         assert_eq!(r.multihit_uses, 1);
         assert_eq!(r.motherlode_uses, 0);
         assert_eq!(r.total_loot_qty, 12); // 5 + 7
-                                          // Active session — duration is None until ended_at is set
+        // Active session — duration is None until ended_at is set
         assert_eq!(r.duration_seconds, None);
     }
 

@@ -1,15 +1,15 @@
-import { invoke } from '@tauri-apps/api/core'
-import type { TravelConfig } from '../types/tripRouter.specta.ts'
-import { CASINO_PORTAL_BY_PHASE, type MoonPhaseName } from './useMoonPhase.ts'
+import { invoke } from "@tauri-apps/api/core";
+import type { TravelConfig } from "../types/tripRouter.specta.ts";
+import { CASINO_PORTAL_BY_PHASE, type MoonPhaseName } from "./useMoonPhase.ts";
 
-const CONFIG_KEY = 'tripPlannerWidget.config'
+const CONFIG_KEY = "tripPlannerWidget.config";
 
 /** Routing-relevant subset of the trip planner's persisted widget config. */
 export interface SavedTravelConfig {
-  primaryBind?: string | null
-  secondaryBind?: string | null
-  mushroomCircle?: string | null
-  useTpMachine?: boolean
+  primaryBind?: string | null;
+  secondaryBind?: string | null;
+  mushroomCircle?: string | null;
+  useTpMachine?: boolean;
 }
 
 /**
@@ -22,7 +22,9 @@ export function travelConfigFrom(
   saved: Partial<SavedTravelConfig> | null | undefined,
   gamePhase: string | null | undefined,
 ): TravelConfig {
-  const destination = gamePhase ? CASINO_PORTAL_BY_PHASE[gamePhase as MoonPhaseName] : undefined
+  const destination = gamePhase
+    ? CASINO_PORTAL_BY_PHASE[gamePhase as MoonPhaseName]
+    : undefined;
   return {
     primaryBind: saved?.primaryBind ?? null,
     secondaryBind: saved?.secondaryBind ?? null,
@@ -30,23 +32,27 @@ export function travelConfigFrom(
     mushroomCircle2: null,
     useTpMachine: saved?.useTpMachine ?? false,
     casinoPortal: destination ? destination.toLowerCase() : null,
-  }
+  };
 }
 
 /** Read the widget config and apply the moon-phase casino-portal override. */
 export async function loadTravelConfig(): Promise<TravelConfig> {
-  let saved: Partial<SavedTravelConfig> = {}
+  let saved: Partial<SavedTravelConfig> = {};
   try {
-    const raw = localStorage.getItem(CONFIG_KEY)
-    if (raw) saved = { ...saved, ...JSON.parse(raw) }
-  } catch { /* malformed or unavailable storage: use defaults */ }
+    const raw = localStorage.getItem(CONFIG_KEY);
+    if (raw) saved = { ...saved, ...JSON.parse(raw) };
+  } catch {
+    /* malformed or unavailable storage: use defaults */
+  }
 
-  let gamePhase: string | null = null
+  let gamePhase: string | null = null;
   try {
-    const phase = await invoke<{ game_phase: string }>('get_current_moon_phase')
-    gamePhase = phase.game_phase
+    const phase = await invoke<{ game_phase: string }>(
+      "get_current_moon_phase",
+    );
+    gamePhase = phase.game_phase;
   } catch {
     // Moon phase unavailable: the solver keeps both casino edges.
   }
-  return travelConfigFrom(saved, gamePhase)
+  return travelConfigFrom(saved, gamePhase);
 }

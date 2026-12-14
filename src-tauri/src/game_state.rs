@@ -81,7 +81,13 @@ impl GameStateManager {
     /// snapshot slice (and equipment/combat/mount, which have no repopulating
     /// source) survives the login. During replay/catch-up, skips clearing to
     /// preserve data built for each character.
-    pub fn set_active_character(&mut self, name: &str, server: &str, db: &DbPool, login_at: Option<&str>) {
+    pub fn set_active_character(
+        &mut self,
+        name: &str,
+        server: &str,
+        db: &DbPool,
+        login_at: Option<&str>,
+    ) {
         startup_log!(
             "Active character set: {} on {} (mode: {})",
             name,
@@ -174,7 +180,6 @@ impl GameStateManager {
             if self.live_mode { "" } else { " (replay)" }
         );
     }
-
 }
 
 #[cfg(test)]
@@ -202,7 +207,6 @@ mod tests {
     /// timestamp into `set_active_character`.
     #[test]
     fn set_active_character_login_event_time_includes_later_favor_gain() {
-
         let db_path = unique_temp_db("glogger_session_login_include_test");
         let pool = crate::db::init_pool(db_path.clone(), Some(0)).expect("init pool");
 
@@ -223,9 +227,11 @@ mod tests {
 
         let conn = pool.get().unwrap();
         let session_at: String = conn
-            .query_row("SELECT last_login_at FROM game_state_session WHERE id = 1", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT last_login_at FROM game_state_session WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(session_at, "2026-11-16 12:00:00");
 
@@ -242,7 +248,6 @@ mod tests {
     /// of the new session's sums once the login boundary is the event time.
     #[test]
     fn set_active_character_login_event_time_excludes_prior_session_favor() {
-
         let db_path = unique_temp_db("glogger_session_login_exclude_test");
         let pool = crate::db::init_pool(db_path.clone(), Some(0)).expect("init pool");
 
@@ -278,7 +283,6 @@ mod tests {
     /// per-table scoping of the live-login wipe (same as the adopt path).
     #[test]
     fn set_active_character_live_login_preserves_snapshot_inventory() {
-
         let db_path = unique_temp_db("glogger_session_login_snapshot_test");
         let pool = crate::db::init_pool(db_path.clone(), Some(0)).expect("init pool");
 

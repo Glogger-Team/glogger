@@ -5,7 +5,11 @@
       class="w-full flex items-center gap-1.5 text-left text-text-secondary hover:text-text-primary transition-colors"
       @click="toggle"
     >
-      <span class="text-[10px] text-text-dim transition-transform" :class="expanded ? 'rotate-90' : ''">&#9654;</span>
+      <span
+        class="text-[10px] text-text-dim transition-transform"
+        :class="expanded ? 'rotate-90' : ''"
+        >&#9654;</span
+      >
       <span>GorgonSurveyTracker by Kaeus</span>
       <span v-if="status?.installed_version" class="text-text-dim">
         {{ status.installed_version }}
@@ -23,7 +27,7 @@
             :disabled="busy"
             @click="download"
           >
-            {{ busy ? 'Downloading...' : 'Download GST' }}
+            {{ busy ? "Downloading..." : "Download GST" }}
           </button>
         </template>
 
@@ -44,7 +48,7 @@
               :title="`Update to ${status.latest_version}`"
               @click="download"
             >
-              {{ busy ? '...' : 'Update' }}
+              {{ busy ? "..." : "Update" }}
             </button>
           </div>
           <div v-if="status.update_available" class="text-text-dim text-[10px]">
@@ -57,7 +61,7 @@
       <template v-else-if="status && !isWindows">
         <div class="text-text-dim text-[10px]">
           Requires Python 3.8+ — see the GST page for
-          {{ status.platform === 'macos' ? 'macOS' : 'Linux' }} setup steps.
+          {{ status.platform === "macos" ? "macOS" : "Linux" }} setup steps.
         </div>
       </template>
 
@@ -79,71 +83,71 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
-import { openUrl } from '@tauri-apps/plugin-opener'
-import { useViewPrefs } from '../../composables/useViewPrefs'
+import { computed, onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { useViewPrefs } from "../../composables/useViewPrefs";
 
-const GST_HOMEPAGE = 'https://github.com/kaeus/GorgonSurveyTracker'
+const GST_HOMEPAGE = "https://github.com/kaeus/GorgonSurveyTracker";
 
 interface GstStatus {
-  installed: boolean
-  installed_version: string | null
-  latest_version: string | null
-  update_available: boolean
-  platform: string
+  installed: boolean;
+  installed_version: string | null;
+  latest_version: string | null;
+  update_available: boolean;
+  platform: string;
 }
 
-const { prefs, update } = useViewPrefs('gst-launcher', {
+const { prefs, update } = useViewPrefs("gst-launcher", {
   expanded: true,
-})
-const expanded = computed(() => prefs.value.expanded)
+});
+const expanded = computed(() => prefs.value.expanded);
 
 function toggle() {
-  update({ expanded: !prefs.value.expanded })
+  update({ expanded: !prefs.value.expanded });
 }
 
-const status = ref<GstStatus | null>(null)
-const busy = ref(false)
-const error = ref<string | null>(null)
+const status = ref<GstStatus | null>(null);
+const busy = ref(false);
+const error = ref<string | null>(null);
 
-const isWindows = computed(() => status.value?.platform === 'windows')
+const isWindows = computed(() => status.value?.platform === "windows");
 
 async function checkStatus() {
   try {
-    status.value = await invoke<GstStatus>('gst_check_status')
+    status.value = await invoke<GstStatus>("gst_check_status");
   } catch (e) {
-    console.error('[GstLauncher] status check failed:', e)
-    status.value = null
+    console.error("[GstLauncher] status check failed:", e);
+    status.value = null;
   }
 }
 
 async function download() {
-  busy.value = true
-  error.value = null
+  busy.value = true;
+  error.value = null;
   try {
-    status.value = await invoke<GstStatus>('gst_download')
+    status.value = await invoke<GstStatus>("gst_download");
   } catch (e: any) {
-    error.value = typeof e === 'string' ? e : e.message ?? 'Download failed'
+    error.value = typeof e === "string" ? e : (e.message ?? "Download failed");
   } finally {
-    busy.value = false
+    busy.value = false;
   }
 }
 
 async function launch() {
-  error.value = null
+  error.value = null;
   try {
-    await invoke('gst_launch')
+    await invoke("gst_launch");
   } catch (e: any) {
-    error.value = typeof e === 'string' ? e : e.message ?? 'Launch failed'
+    error.value = typeof e === "string" ? e : (e.message ?? "Launch failed");
   }
 }
 
 function openGstPage() {
-  openUrl(GST_HOMEPAGE)
+  openUrl(GST_HOMEPAGE);
 }
 
 onMounted(() => {
-  void checkStatus()
-})
+  void checkStatus();
+});
 </script>

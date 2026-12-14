@@ -98,37 +98,38 @@ fn extract_effect_label(item_name: &str, base_name: &str) -> Option<String> {
     // match in the ORIGINAL string by consuming chars until their
     // lowercase equals the lowered base name.
     if let Some(pos) = item_lower.find(&base_lower)
-        && let (Some(prefix_raw), Some(rest)) = (item_name.get(..pos), item_name.get(pos..)) {
-            let mut suffix_start = None;
-            if !base_lower.is_empty() {
-                let mut lowered = String::new();
-                for (rel, c) in rest.char_indices() {
-                    for lc in c.to_lowercase() {
-                        lowered.push(lc);
-                    }
-                    if lowered == base_lower {
-                        suffix_start = Some(pos + rel + c.len_utf8());
-                        break;
-                    }
-                    if !base_lower.starts_with(lowered.as_str()) {
-                        break;
-                    }
+        && let (Some(prefix_raw), Some(rest)) = (item_name.get(..pos), item_name.get(pos..))
+    {
+        let mut suffix_start = None;
+        if !base_lower.is_empty() {
+            let mut lowered = String::new();
+            for (rel, c) in rest.char_indices() {
+                for lc in c.to_lowercase() {
+                    lowered.push(lc);
                 }
-            }
-            if let Some(suffix_start) = suffix_start {
-                let prefix = prefix_raw.trim();
-                let suffix = item_name.get(suffix_start..).map(str::trim).unwrap_or("");
-                if !prefix.is_empty() && !suffix.is_empty() {
-                    return Some(format!("{} ... {}", prefix, suffix));
+                if lowered == base_lower {
+                    suffix_start = Some(pos + rel + c.len_utf8());
+                    break;
                 }
-                if !prefix.is_empty() {
-                    return Some(prefix.to_string());
-                }
-                if !suffix.is_empty() {
-                    return Some(suffix.to_string());
+                if !base_lower.starts_with(lowered.as_str()) {
+                    break;
                 }
             }
         }
+        if let Some(suffix_start) = suffix_start {
+            let prefix = prefix_raw.trim();
+            let suffix = item_name.get(suffix_start..).map(str::trim).unwrap_or("");
+            if !prefix.is_empty() && !suffix.is_empty() {
+                return Some(format!("{} ... {}", prefix, suffix));
+            }
+            if !prefix.is_empty() {
+                return Some(prefix.to_string());
+            }
+            if !suffix.is_empty() {
+                return Some(suffix.to_string());
+            }
+        }
+    }
 
     // Fallback: if names are identical, no label
     if item_lower == base_lower {
@@ -914,8 +915,7 @@ pub async fn import_brewing_discoveries_csv(
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<BrewingDiscovery>()
-        .register::<BrewingScanResult>()
-        ;
+        .register::<BrewingScanResult>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -940,8 +940,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

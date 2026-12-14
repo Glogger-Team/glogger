@@ -24,7 +24,11 @@ import type {
   AbilityTsysXref,
   GardeningProductChain,
 } from "../types/gameData";
-import type { AbilityBuildStats, AbilityItemRef, AbilityModRef } from "../types/abilityStats";
+import type {
+  AbilityBuildStats,
+  AbilityItemRef,
+  AbilityModRef,
+} from "../types/abilityStats";
 import { extractNpcKeyFromFavorPath } from "../utils/questDisplay";
 
 export type DataStatus = "loading" | "ready" | "error" | "empty";
@@ -36,57 +40,58 @@ export const useGameDataStore = defineStore("gameData", () => {
   const cacheStatus = ref<CacheStatus | null>(null);
 
   // ── Preloaded NPC map (loaded once on game-data-ready) ────────────────────
-  const npcsByKey = ref<Record<string, NpcInfo>>({})
-  const npcsByDisplayName = ref<Record<string, NpcInfo>>({})
+  const npcsByKey = ref<Record<string, NpcInfo>>({});
+  const npcsByDisplayName = ref<Record<string, NpcInfo>>({});
 
   async function loadAllNpcsMap(): Promise<void> {
-    if (Object.keys(npcsByKey.value).length > 0) return
-    const all = await invoke<NpcInfo[]>('get_all_npcs')
-    const byKey: Record<string, NpcInfo> = {}
-    const byName: Record<string, NpcInfo> = {}
+    if (Object.keys(npcsByKey.value).length > 0) return;
+    const all = await invoke<NpcInfo[]>("get_all_npcs");
+    const byKey: Record<string, NpcInfo> = {};
+    const byName: Record<string, NpcInfo> = {};
     for (const npc of all) {
-      byKey[npc.key] = npc
-      byName[npc.name] = npc
+      byKey[npc.key] = npc;
+      byName[npc.name] = npc;
     }
-    npcsByKey.value = byKey
-    npcsByDisplayName.value = byName
+    npcsByKey.value = byKey;
+    npcsByDisplayName.value = byName;
   }
 
-
   // ── Preloaded quest data + NPC→quest index ───────────────────────────────
-  const allQuestsCache = ref<QuestInfo[]>([])
+  const allQuestsCache = ref<QuestInfo[]>([]);
 
   async function loadAllQuests(): Promise<void> {
-    if (allQuestsCache.value.length > 0) return
-    allQuestsCache.value = await invoke<QuestInfo[]>('get_all_quests')
+    if (allQuestsCache.value.length > 0) return;
+    allQuestsCache.value = await invoke<QuestInfo[]>("get_all_quests");
   }
 
   // ── Preloaded achievement catalog (11 rows, backend-sorted) ──────────────
-  const achievementsCache = ref<AchievementInfo[]>([])
+  const achievementsCache = ref<AchievementInfo[]>([]);
 
   async function loadAllAchievements(): Promise<void> {
-    if (achievementsCache.value.length > 0) return
-    achievementsCache.value = await invoke<AchievementInfo[]>('get_all_achievements')
+    if (achievementsCache.value.length > 0) return;
+    achievementsCache.value = await invoke<AchievementInfo[]>(
+      "get_all_achievements",
+    );
   }
 
   const questsByNpc = computed<Map<string, QuestInfo[]>>(() => {
-    const map = new Map<string, QuestInfo[]>()
+    const map = new Map<string, QuestInfo[]>();
     for (const quest of allQuestsCache.value) {
-      const favorNpc = quest.raw?.FavorNpc
-      if (!favorNpc) continue
-      const npcKey = extractNpcKeyFromFavorPath(favorNpc)
-      const existing = map.get(npcKey)
+      const favorNpc = quest.raw?.FavorNpc;
+      if (!favorNpc) continue;
+      const npcKey = extractNpcKeyFromFavorPath(favorNpc);
+      const existing = map.get(npcKey);
       if (existing) {
-        existing.push(quest)
+        existing.push(quest);
       } else {
-        map.set(npcKey, [quest])
+        map.set(npcKey, [quest]);
       }
     }
-    return map
-  })
+    return map;
+  });
 
   function getQuestsForNpc(npcKey: string): QuestInfo[] {
-    return questsByNpc.value.get(npcKey) ?? []
+    return questsByNpc.value.get(npcKey) ?? [];
   }
 
   // Icon path cache: icon_id → local filesystem path
@@ -98,7 +103,12 @@ export const useGameDataStore = defineStore("gameData", () => {
   listen<number>("game-data-ready", async (_event) => {
     status.value = "ready";
     errorMessage.value = null;
-    await Promise.all([refreshCacheStatus(), loadAllNpcsMap(), loadAllQuests(), loadAllAchievements()]);
+    await Promise.all([
+      refreshCacheStatus(),
+      loadAllNpcsMap(),
+      loadAllQuests(),
+      loadAllAchievements(),
+    ]);
     startCdnPolling();
   });
 
@@ -110,10 +120,10 @@ export const useGameDataStore = defineStore("gameData", () => {
   // Kick off an initial status check immediately (covers the case where
   // game-data-ready fires before we're listening)
   refreshCacheStatus().then(() => {
-    if (status.value === 'ready') {
-      loadAllNpcsMap()
-      loadAllQuests()
-      loadAllAchievements()
+    if (status.value === "ready") {
+      loadAllNpcsMap();
+      loadAllQuests();
+      loadAllAchievements();
     }
   });
 
@@ -204,24 +214,42 @@ export const useGameDataStore = defineStore("gameData", () => {
   // Each accepts any known reference form (numeric ID, display name, internal
   // name, CDN key) and resolves to the canonical entity.
 
-  async function resolveItem(reference: string | number): Promise<ItemInfo | null> {
-    return invoke<ItemInfo | null>("resolve_item", { reference: String(reference) });
+  async function resolveItem(
+    reference: string | number,
+  ): Promise<ItemInfo | null> {
+    return invoke<ItemInfo | null>("resolve_item", {
+      reference: String(reference),
+    });
   }
 
-  async function resolveItemsBatch(references: string[]): Promise<Record<string, ItemInfo>> {
-    return invoke<Record<string, ItemInfo>>("resolve_items_batch", { references });
+  async function resolveItemsBatch(
+    references: string[],
+  ): Promise<Record<string, ItemInfo>> {
+    return invoke<Record<string, ItemInfo>>("resolve_items_batch", {
+      references,
+    });
   }
 
-  async function resolveSkill(reference: string | number): Promise<SkillInfo | null> {
-    return invoke<SkillInfo | null>("resolve_skill", { reference: String(reference) });
+  async function resolveSkill(
+    reference: string | number,
+  ): Promise<SkillInfo | null> {
+    return invoke<SkillInfo | null>("resolve_skill", {
+      reference: String(reference),
+    });
   }
 
-  async function resolveRecipe(reference: string | number): Promise<RecipeInfo | null> {
-    return invoke<RecipeInfo | null>("resolve_recipe", { reference: String(reference) });
+  async function resolveRecipe(
+    reference: string | number,
+  ): Promise<RecipeInfo | null> {
+    return invoke<RecipeInfo | null>("resolve_recipe", {
+      reference: String(reference),
+    });
   }
 
   /** Batch variant: resolve many recipe references in one IPC round trip. Unknown keys are omitted. */
-  async function resolveRecipesBatch(references: (string | number)[]): Promise<Record<string, RecipeInfo>> {
+  async function resolveRecipesBatch(
+    references: (string | number)[],
+  ): Promise<Record<string, RecipeInfo>> {
     if (references.length === 0) return {};
     return invoke<Record<string, RecipeInfo>>("resolve_recipes_batch", {
       references: references.map(String),
@@ -234,7 +262,9 @@ export const useGameDataStore = defineStore("gameData", () => {
 
   /** Synchronous NPC resolver using preloaded maps. Tries CDN key, then display name. */
   function resolveNpcSync(reference: string): NpcInfo | null {
-    return npcsByKey.value[reference] ?? npcsByDisplayName.value[reference] ?? null
+    return (
+      npcsByKey.value[reference] ?? npcsByDisplayName.value[reference] ?? null
+    );
   }
 
   /** Async NPC resolver via backend (for cases where NPC map isn't loaded yet). */
@@ -243,13 +273,17 @@ export const useGameDataStore = defineStore("gameData", () => {
   }
 
   /** Resolve an ability by numeric ID or display name. */
-  async function resolveAbility(reference: string | number): Promise<AbilityInfo | null> {
-    return invoke<AbilityInfo | null>("resolve_ability", { reference: String(reference) });
+  async function resolveAbility(
+    reference: string | number,
+  ): Promise<AbilityInfo | null> {
+    return invoke<AbilityInfo | null>("resolve_ability", {
+      reference: String(reference),
+    });
   }
 
   interface AreaInfo {
-    friendly_name: string | null
-    short_friendly_name: string | null
+    friendly_name: string | null;
+    short_friendly_name: string | null;
   }
 
   async function resolveArea(reference: string): Promise<AreaInfo | null> {
@@ -261,11 +295,11 @@ export const useGameDataStore = defineStore("gameData", () => {
   async function searchItems(
     query: string,
     filters?: {
-      equipSlot?: string
-      levelMin?: number
-      levelMax?: number
-      armorType?: string
-      effectText?: string
+      equipSlot?: string;
+      levelMin?: number;
+      levelMax?: number;
+      armorType?: string;
+      effectText?: string;
     },
   ): Promise<ItemInfo[]> {
     return invoke<ItemInfo[]>("search_items", {
@@ -287,12 +321,14 @@ export const useGameDataStore = defineStore("gameData", () => {
   }
 
   interface IngredientKeywordInfo {
-    keyword: string
-    description: string
-    item_count: number
+    keyword: string;
+    description: string;
+    item_count: number;
   }
 
-  async function getRecipeIngredientKeywords(): Promise<IngredientKeywordInfo[]> {
+  async function getRecipeIngredientKeywords(): Promise<
+    IngredientKeywordInfo[]
+  > {
     return invoke<IngredientKeywordInfo[]>("get_recipe_ingredient_keywords");
   }
 
@@ -312,20 +348,42 @@ export const useGameDataStore = defineStore("gameData", () => {
     return invoke<AbilityInfo[]>("get_abilities_for_skill", { skill });
   }
 
-  async function getAbilityFamiliesForSkill(skill: string, includeMonster = false): Promise<AbilityFamily[]> {
-    return invoke<AbilityFamily[]>("get_ability_families_for_skill", { skill, includeMonster });
+  async function getAbilityFamiliesForSkill(
+    skill: string,
+    includeMonster = false,
+  ): Promise<AbilityFamily[]> {
+    return invoke<AbilityFamily[]>("get_ability_families_for_skill", {
+      skill,
+      includeMonster,
+    });
   }
 
-  async function getAbilityFamily(abilityId: number): Promise<AbilityFamily | null> {
+  async function getAbilityFamily(
+    abilityId: number,
+  ): Promise<AbilityFamily | null> {
     return invoke<AbilityFamily | null>("get_ability_family", { abilityId });
   }
 
-  async function searchAbilityFamilies(query: string, skill?: string, limit?: number, includeMonster = false): Promise<AbilityFamily[]> {
-    return invoke<AbilityFamily[]>("search_ability_families", { query, skill: skill ?? null, limit: limit ?? null, includeMonster });
+  async function searchAbilityFamilies(
+    query: string,
+    skill?: string,
+    limit?: number,
+    includeMonster = false,
+  ): Promise<AbilityFamily[]> {
+    return invoke<AbilityFamily[]>("search_ability_families", {
+      query,
+      skill: skill ?? null,
+      limit: limit ?? null,
+      includeMonster,
+    });
   }
 
-  async function getSkillsWithAbilityCounts(includeMonster = false): Promise<[string, number][]> {
-    return invoke<[string, number][]>("get_skills_with_ability_counts", { includeMonster });
+  async function getSkillsWithAbilityCounts(
+    includeMonster = false,
+  ): Promise<[string, number][]> {
+    return invoke<[string, number][]>("get_skills_with_ability_counts", {
+      includeMonster,
+    });
   }
 
   // ── Recipe queries ─────────────────────────────────────────────────────────
@@ -338,7 +396,10 @@ export const useGameDataStore = defineStore("gameData", () => {
     return invoke<RecipeInfo[]>("get_recipes_using_item", { itemId });
   }
 
-  async function searchRecipes(query: string, limit = 50): Promise<RecipeInfo[]> {
+  async function searchRecipes(
+    query: string,
+    limit = 50,
+  ): Promise<RecipeInfo[]> {
     return invoke<RecipeInfo[]>("search_recipes", { query, limit });
   }
 
@@ -347,15 +408,23 @@ export const useGameDataStore = defineStore("gameData", () => {
   }
 
   /** Batch variant: all recipes per requested skill in one IPC round trip. */
-  async function getRecipesForSkills(skills: string[]): Promise<Record<string, RecipeInfo[]>> {
+  async function getRecipesForSkills(
+    skills: string[],
+  ): Promise<Record<string, RecipeInfo[]>> {
     if (skills.length === 0) return {};
-    return invoke<Record<string, RecipeInfo[]>>("get_recipes_for_skills", { skills });
+    return invoke<Record<string, RecipeInfo[]>>("get_recipes_for_skills", {
+      skills,
+    });
   }
 
   // ── Gardening product chain ────────────────────────────────────────────────
 
-  async function getGardeningProductChain(itemId: number): Promise<GardeningProductChain | null> {
-    return invoke<GardeningProductChain | null>("get_gardening_product_chain", { itemId });
+  async function getGardeningProductChain(
+    itemId: number,
+  ): Promise<GardeningProductChain | null> {
+    return invoke<GardeningProductChain | null>("get_gardening_product_chain", {
+      itemId,
+    });
   }
 
   // ── Quest queries ──────────────────────────────────────────────────────────
@@ -394,7 +463,10 @@ export const useGameDataStore = defineStore("gameData", () => {
 
   // ── Effect queries ─────────────────────────────────────────────────────────
 
-  async function searchEffects(query: string, limit = 50): Promise<EffectInfo[]> {
+  async function searchEffects(
+    query: string,
+    limit = 50,
+  ): Promise<EffectInfo[]> {
     return invoke<EffectInfo[]>("search_effects", { query, limit });
   }
 
@@ -408,7 +480,10 @@ export const useGameDataStore = defineStore("gameData", () => {
     return invoke<TsysBrowserEntry[]>("get_all_tsys");
   }
 
-  async function searchTsys(query: string, limit = 100): Promise<TsysBrowserEntry[]> {
+  async function searchTsys(
+    query: string,
+    limit = 100,
+  ): Promise<TsysBrowserEntry[]> {
     return invoke<TsysBrowserEntry[]>("search_tsys", { query, limit });
   }
 
@@ -425,9 +500,9 @@ export const useGameDataStore = defineStore("gameData", () => {
   // ── Achievement queries ───────────────────────────────────────────────────
 
   async function getAllAchievements(): Promise<AchievementInfo[]> {
-    if (achievementsCache.value.length > 0) return achievementsCache.value
-    await loadAllAchievements()
-    return achievementsCache.value
+    if (achievementsCache.value.length > 0) return achievementsCache.value;
+    await loadAllAchievements();
+    return achievementsCache.value;
   }
 
   async function searchAchievements(query: string): Promise<AchievementInfo[]> {
@@ -444,8 +519,14 @@ export const useGameDataStore = defineStore("gameData", () => {
     return invoke<LorebookCategoryInfo[]>("get_lorebook_categories");
   }
 
-  async function searchLorebooks(query: string, category?: string): Promise<LorebookEntry[]> {
-    return invoke<LorebookEntry[]>("search_lorebooks", { query, category: category ?? null });
+  async function searchLorebooks(
+    query: string,
+    category?: string,
+  ): Promise<LorebookEntry[]> {
+    return invoke<LorebookEntry[]>("search_lorebooks", {
+      query,
+      category: category ?? null,
+    });
   }
 
   // ── Source queries ─────────────────────────────────────────────────────────
@@ -490,17 +571,25 @@ export const useGameDataStore = defineStore("gameData", () => {
 
   // ── Ability ↔ TSys cross-reference queries ────────────────────────────────
 
-  async function getTsysForAbility(abilityId: number): Promise<TsysAbilityXref[]> {
+  async function getTsysForAbility(
+    abilityId: number,
+  ): Promise<TsysAbilityXref[]> {
     return invoke<TsysAbilityXref[]>("get_tsys_for_ability", { abilityId });
   }
 
-  async function getAbilitiesForTsys(tsysKey: string): Promise<AbilityTsysXref[]> {
+  async function getAbilitiesForTsys(
+    tsysKey: string,
+  ): Promise<AbilityTsysXref[]> {
     return invoke<AbilityTsysXref[]>("get_abilities_for_tsys", { tsysKey });
   }
 
   /** Batch lookup: TSys keys → ability IDs each one affects. Uses precomputed index (O(1) per key). */
-  async function getTsysAbilityMap(tsysKeys: string[]): Promise<Record<string, number[]>> {
-    return invoke<Record<string, number[]>>("get_tsys_ability_map", { tsysKeys });
+  async function getTsysAbilityMap(
+    tsysKeys: string[],
+  ): Promise<Record<string, number[]>> {
+    return invoke<Record<string, number[]>>("get_tsys_ability_map", {
+      tsysKeys,
+    });
   }
 
   /**
@@ -526,20 +615,22 @@ export const useGameDataStore = defineStore("gameData", () => {
   // ── Storage vault queries ──────────────────────────────────────────────────
 
   interface StorageVaultZoneInfo {
-    vault_key: string
-    area_key: string | null
-    area_name: string | null
-    npc_friendly_name: string | null
-    num_slots: number | null
+    vault_key: string;
+    area_key: string | null;
+    area_name: string | null;
+    npc_friendly_name: string | null;
+    num_slots: number | null;
   }
 
-  const storageVaultZones = ref<StorageVaultZoneInfo[] | null>(null)
+  const storageVaultZones = ref<StorageVaultZoneInfo[] | null>(null);
 
   async function getStorageVaultZones(): Promise<StorageVaultZoneInfo[]> {
-    if (storageVaultZones.value) return storageVaultZones.value
-    const zones = await invoke<StorageVaultZoneInfo[]>('get_storage_vault_zones')
-    storageVaultZones.value = zones
-    return zones
+    if (storageVaultZones.value) return storageVaultZones.value;
+    const zones = await invoke<StorageVaultZoneInfo[]>(
+      "get_storage_vault_zones",
+    );
+    storageVaultZones.value = zones;
+    return zones;
   }
 
   // ── Icon helpers ───────────────────────────────────────────────────────────
@@ -653,5 +744,5 @@ export const useGameDataStore = defineStore("gameData", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useGameDataStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useGameDataStore, import.meta.hot));
 }

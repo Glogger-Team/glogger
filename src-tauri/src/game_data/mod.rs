@@ -68,7 +68,7 @@ pub use item_uses::ItemUseInfo;
 // `items.json` snapshots without depending on the items module being public.
 // Renamed to make the call site self-documenting at use locations.
 #[allow(unused_imports)]
-pub use items::{parse as parse_items_json, ItemInfo, SurveyKind};
+pub use items::{ItemInfo, SurveyKind, parse as parse_items_json};
 pub use lorebooks::LorebookCategoryInfo;
 pub use lorebooks::LorebookEntry;
 pub use npcs::NpcInfo;
@@ -379,9 +379,10 @@ impl GameData {
     /// Tries: numeric ID → display name → internal name → TSys prefix/suffix stripping.
     pub fn resolve_item(&self, reference: &str) -> Option<&items::ItemInfo> {
         if let Ok(id) = reference.parse::<u32>()
-            && let Some(item) = self.items.get(&id) {
-                return Some(item);
-            }
+            && let Some(item) = self.items.get(&id)
+        {
+            return Some(item);
+        }
         if let Some(item) = self.item_by_name(reference) {
             return Some(item);
         }
@@ -397,21 +398,25 @@ impl GameData {
     fn resolve_item_with_mod_stripping(&self, reference: &str) -> Option<&items::ItemInfo> {
         for info in self.tsys.client_info.values() {
             if let Some(prefix) = &info.prefix
-                && let Some(stripped) = reference.strip_prefix(prefix.as_str()) {
-                    let stripped = stripped.trim_start();
-                    if !stripped.is_empty()
-                        && let Some(item) = self.item_by_name(stripped) {
-                            return Some(item);
-                        }
+                && let Some(stripped) = reference.strip_prefix(prefix.as_str())
+            {
+                let stripped = stripped.trim_start();
+                if !stripped.is_empty()
+                    && let Some(item) = self.item_by_name(stripped)
+                {
+                    return Some(item);
                 }
+            }
             if let Some(suffix) = &info.suffix
-                && let Some(stripped) = reference.strip_suffix(suffix.as_str()) {
-                    let stripped = stripped.trim_end();
-                    if !stripped.is_empty()
-                        && let Some(item) = self.item_by_name(stripped) {
-                            return Some(item);
-                        }
+                && let Some(stripped) = reference.strip_suffix(suffix.as_str())
+            {
+                let stripped = stripped.trim_end();
+                if !stripped.is_empty()
+                    && let Some(item) = self.item_by_name(stripped)
+                {
+                    return Some(item);
                 }
+            }
         }
         None
     }
@@ -447,9 +452,10 @@ impl GameData {
     /// Tries: numeric ID → display name → internal name.
     pub fn resolve_skill(&self, reference: &str) -> Option<&skills::SkillInfo> {
         if let Ok(id) = reference.parse::<u32>()
-            && let Some(skill) = self.skills.get(&id) {
-                return Some(skill);
-            }
+            && let Some(skill) = self.skills.get(&id)
+        {
+            return Some(skill);
+        }
         if let Some(skill) = self.skill_by_name(reference) {
             return Some(skill);
         }
@@ -464,16 +470,18 @@ impl GameData {
     /// nor a display name, so without this arm every history lookup missed).
     pub fn resolve_recipe(&self, reference: &str) -> Option<&recipes::RecipeInfo> {
         if let Ok(id) = reference.parse::<u32>()
-            && let Some(recipe) = self.recipes.get(&id) {
-                return Some(recipe);
-            }
+            && let Some(recipe) = self.recipes.get(&id)
+        {
+            return Some(recipe);
+        }
         if let Some(recipe) = self.recipe_by_name(reference) {
             return Some(recipe);
         }
         if let Some(id) = self.recipe_internal_name_index.get(reference)
-            && let Some(recipe) = self.recipes.get(id) {
-                return Some(recipe);
-            }
+            && let Some(recipe) = self.recipes.get(id)
+        {
+            return Some(recipe);
+        }
         // CDN-key form: "Recipe_123" (frontend) / "recipe_123" (CDN file).
         // A display name never carries this shape, so stripping the prefix
         // cannot mis-resolve a real name.
@@ -517,9 +525,10 @@ impl GameData {
     /// Tries: numeric ID → display name.
     pub fn resolve_ability(&self, reference: &str) -> Option<&abilities::AbilityInfo> {
         if let Ok(id) = reference.parse::<u32>()
-            && let Some(ability) = self.abilities.get(&id) {
-                return Some(ability);
-            }
+            && let Some(ability) = self.abilities.get(&id)
+        {
+            return Some(ability);
+        }
         let id = self.ability_name_index.get(reference)?;
         self.abilities.get(id)
     }
@@ -1227,12 +1236,13 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
     for (&item_id, source_info) in &sources.items {
         for entry in &source_info.entries {
             if (entry.source_type == "Vendor" || entry.source_type == "Barter")
-                && let Some(ref npc_key) = entry.npc {
-                    vendor_items_by_npc
-                        .entry(npc_key.clone())
-                        .or_default()
-                        .push(item_id);
-                }
+                && let Some(ref npc_key) = entry.npc
+            {
+                vendor_items_by_npc
+                    .entry(npc_key.clone())
+                    .or_default()
+                    .push(item_id);
+            }
         }
     }
     // Sort each NPC's item list for consistent ordering
@@ -1329,9 +1339,10 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
     for (base_internal_name, mut tier_ids) in family_tiers {
         // Add the base ability itself
         if let Some(&base_id) = ability_internal_name_map.get(base_internal_name.as_str())
-            && !tier_ids.contains(&base_id) {
-                tier_ids.push(base_id);
-            }
+            && !tier_ids.contains(&base_id)
+        {
+            tier_ids.push(base_id);
+        }
 
         // Sort tiers by level ascending
         tier_ids.sort_by(|a, b| {
@@ -1502,9 +1513,10 @@ fn extract_icon_ids(effect_descs: &[String]) -> std::collections::HashSet<u32> {
         while let Some(start) = remaining.find("<icon=") {
             let after = &remaining[start + 6..];
             if let Some(end) = after.find('>')
-                && let Ok(id) = after[..end].parse::<u32>() {
-                    icons.insert(id);
-                }
+                && let Ok(id) = after[..end].parse::<u32>()
+            {
+                icons.insert(id);
+            }
             remaining = &remaining[start + 6..];
         }
     }
@@ -1723,9 +1735,10 @@ fn build_tsys_ability_index(
             let mut all_ability_ids: Vec<u32> = Vec::new();
             for &rep_id in &matched_family_ids {
                 if let Some(family_key) = ability_to_family.get(&rep_id)
-                    && let Some(family) = ability_families.get(family_key) {
-                        all_ability_ids.extend(&family.tier_ids);
-                    }
+                    && let Some(family) = ability_families.get(family_key)
+                {
+                    all_ability_ids.extend(&family.tier_ids);
+                }
             }
             all_ability_ids.sort();
             all_ability_ids.dedup();
@@ -2003,11 +2016,19 @@ mod tests {
             tsys: &tsys::TsysData::empty(),
         };
         let indices = build_all_indices(&src);
-        let unarmed = indices.skillbooks_by_skill.get("Unarmed").cloned().unwrap_or_default();
+        let unarmed = indices
+            .skillbooks_by_skill
+            .get("Unarmed")
+            .cloned()
+            .unwrap_or_default();
         assert_eq!(unarmed.len(), 1);
         assert_eq!(unarmed[0].item_id, 1);
         assert_eq!(unarmed[0].ability, "Headbutt2");
-        let unknown = indices.skillbooks_by_skill.get("Unknown").cloned().unwrap_or_default();
+        let unknown = indices
+            .skillbooks_by_skill
+            .get("Unknown")
+            .cloned()
+            .unwrap_or_default();
         assert_eq!(unknown.len(), 2);
         assert_eq!(unknown[0].item_id, 2);
         assert_eq!(unknown[1].item_id, 3);

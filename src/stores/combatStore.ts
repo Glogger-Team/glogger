@@ -48,9 +48,27 @@ export interface DeathPayload {
 
 export type CombatChatStatusPayload =
   | { kind: "XpGained"; timestamp: string; skill: string; amount: number }
-  | { kind: "ProdigyXpGained"; timestamp: string; skill: string; amount: number }
-  | { kind: "LevelUp"; timestamp: string; skill: string; level: number; xp: number }
-  | { kind: "CombatWisdomEarned"; timestamp: string; amount: number; source_name: string | null; verb: string; zone: string | null };
+  | {
+      kind: "ProdigyXpGained";
+      timestamp: string;
+      skill: string;
+      amount: number;
+    }
+  | {
+      kind: "LevelUp";
+      timestamp: string;
+      skill: string;
+      level: number;
+      xp: number;
+    }
+  | {
+      kind: "CombatWisdomEarned";
+      timestamp: string;
+      amount: number;
+      source_name: string | null;
+      verb: string;
+      zone: string | null;
+    };
 
 export const useCombatStore = defineStore("combat", () => {
   const kills = ref<Record<string, CombatKillTally>>({});
@@ -69,11 +87,14 @@ export const useCombatStore = defineStore("combat", () => {
       // Per-character baseline; NULL-legacy rows stay visible to every
       // character via the backend OR-NULL predicate. Null identity = no
       // filter (current global behavior).
-      const sessions = await invoke<HistoricalFarmingSession[]>("get_farming_sessions", {
-        limit: 500,
-        characterName,
-        serverName,
-      });
+      const sessions = await invoke<HistoricalFarmingSession[]>(
+        "get_farming_sessions",
+        {
+          limit: 500,
+          characterName,
+          serverName,
+        },
+      );
       // Rapid character switches: resetForCharacter cleared the flag and a
       // newer load is in flight (or done). Drop stale rows instead of mixing
       // another character's lifetime totals into this view. (Clearing the
@@ -87,7 +108,8 @@ export const useCombatStore = defineStore("combat", () => {
       const killTotals: Record<string, number> = {};
       for (const s of sessions) {
         for (const k of s.kills ?? []) {
-          killTotals[k.enemy_name] = (killTotals[k.enemy_name] ?? 0) + k.kill_count;
+          killTotals[k.enemy_name] =
+            (killTotals[k.enemy_name] ?? 0) + k.kill_count;
         }
       }
       historicKills.value = killTotals;
@@ -108,9 +130,14 @@ export const useCombatStore = defineStore("combat", () => {
 
   function handleEnemyKilled(payload: EnemyKilledPayload) {
     ensureStarted(payload.timestamp);
-    const existing = kills.value[payload.enemy_name] ?? { count: 0, abilities: {}, lastSeen: payload.timestamp };
+    const existing = kills.value[payload.enemy_name] ?? {
+      count: 0,
+      abilities: {},
+      lastSeen: payload.timestamp,
+    };
     existing.count += 1;
-    existing.abilities[payload.killing_ability] = (existing.abilities[payload.killing_ability] ?? 0) + 1;
+    existing.abilities[payload.killing_ability] =
+      (existing.abilities[payload.killing_ability] ?? 0) + 1;
     existing.lastSeen = payload.timestamp;
     kills.value[payload.enemy_name] = existing;
     pushLog({
@@ -121,7 +148,9 @@ export const useCombatStore = defineStore("combat", () => {
     });
   }
 
-  function handleChatStatus(payload: CombatChatStatusPayload | ReplayChatStatusEnvelope) {
+  function handleChatStatus(
+    payload: CombatChatStatusPayload | ReplayChatStatusEnvelope,
+  ) {
     // Defense in depth: the startupStore forwarder already drops `is_replay`
     // envelopes before calling here, but never accumulate replay previews into
     // the live session even if a future caller forwards one directly. The
@@ -132,14 +161,24 @@ export const useCombatStore = defineStore("combat", () => {
     switch (payload.kind) {
       case "XpGained": {
         ensureStarted(payload.timestamp);
-        const entry = xp.value[payload.skill] ?? { gained: 0, prodigy: 0, levels: 0, lastLevel: null };
+        const entry = xp.value[payload.skill] ?? {
+          gained: 0,
+          prodigy: 0,
+          levels: 0,
+          lastLevel: null,
+        };
         entry.gained += payload.amount;
         xp.value[payload.skill] = entry;
         break;
       }
       case "ProdigyXpGained": {
         ensureStarted(payload.timestamp);
-        const entry = xp.value[payload.skill] ?? { gained: 0, prodigy: 0, levels: 0, lastLevel: null };
+        const entry = xp.value[payload.skill] ?? {
+          gained: 0,
+          prodigy: 0,
+          levels: 0,
+          lastLevel: null,
+        };
         entry.gained += payload.amount;
         entry.prodigy += payload.amount;
         xp.value[payload.skill] = entry;
@@ -147,7 +186,12 @@ export const useCombatStore = defineStore("combat", () => {
       }
       case "LevelUp": {
         ensureStarted(payload.timestamp);
-        const entry = xp.value[payload.skill] ?? { gained: 0, prodigy: 0, levels: 0, lastLevel: null };
+        const entry = xp.value[payload.skill] ?? {
+          gained: 0,
+          prodigy: 0,
+          levels: 0,
+          lastLevel: null,
+        };
         // Level-up lines carry the tick's XP ("earned N XP and reached level L");
         // the parser emits no separate XpGained for them, so count it here.
         entry.gained += payload.xp;
@@ -203,7 +247,10 @@ export const useCombatStore = defineStore("combat", () => {
   );
 
   const lifetimeKills = computed(() => {
-    const historic = Object.values(historicKills.value).reduce((sum, n) => sum + n, 0);
+    const historic = Object.values(historicKills.value).reduce(
+      (sum, n) => sum + n,
+      0,
+    );
     return historic + liveKills.value;
   });
 
@@ -215,7 +262,7 @@ export const useCombatStore = defineStore("combat", () => {
     if (!startedAt.value) return 0;
     // Backend chat stamps are UTC "YYYY-MM-DD HH:MM:SS" (no zone suffix);
     // bare Date.parse would read them as local time and shift start by the TZ offset.
-    const ms = Date.now() - Date.parse(startedAt.value.replace(' ', 'T') + 'Z');
+    const ms = Date.now() - Date.parse(startedAt.value.replace(" ", "T") + "Z");
     if (!Number.isFinite(ms) || ms <= 0) return 0;
     return ms / 3_600_000;
   }
@@ -235,7 +282,9 @@ export const useCombatStore = defineStore("combat", () => {
   const killRows = computed(() =>
     Object.entries(kills.value)
       .map(([name, tally]) => {
-        const topAbility = Object.entries(tally.abilities).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+        const topAbility =
+          Object.entries(tally.abilities).sort((a, b) => b[1] - a[1])[0]?.[0] ??
+          "";
         return {
           name,
           live: tally.count,
@@ -283,5 +332,5 @@ export const useCombatStore = defineStore("combat", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useCombatStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useCombatStore, import.meta.hot));
 }

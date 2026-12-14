@@ -134,13 +134,15 @@ pub fn backfill_from_player_logs(
 
     // The two live logs are always scanned regardless of mtime.
     if let Some(p) = settings.get_player_prev_log_path()
-        && p.is_file() {
-            paths.push(p);
-        }
+        && p.is_file()
+    {
+        paths.push(p);
+    }
     if let Some(p) = settings.get_player_log_path()
-        && p.is_file() {
-            paths.push(p);
-        }
+        && p.is_file()
+    {
+        paths.push(p);
+    }
 
     let parsed: Vec<(String, String, String, String)> =
         paths.iter().flat_map(parse_poems_from_path).collect();
@@ -153,12 +155,9 @@ pub fn backfill_from_player_logs(
     // logged in — the live path (`game_state.rs` `PoemRecorded`) always
     // stamps both.
     let snapshot = settings.get();
-    let recorded_by_character: Option<String> = snapshot
-        .active_character_name
-        .filter(|s| !s.is_empty());
-    let recorded_by_server: Option<String> = snapshot
-        .active_server_name
-        .filter(|s| !s.is_empty());
+    let recorded_by_character: Option<String> =
+        snapshot.active_character_name.filter(|s| !s.is_empty());
+    let recorded_by_server: Option<String> = snapshot.active_server_name.filter(|s| !s.is_empty());
 
     let mut conn = db
         .get_write()
@@ -509,9 +508,7 @@ mod tests {
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test poem_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<PoemRow>()
-        ;
+    let types = specta::Types::default().register::<PoemRow>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -528,16 +525,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_poem_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/poem.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/poem.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

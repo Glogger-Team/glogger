@@ -7,8 +7,8 @@
     <section class="border border-border-default rounded p-4">
       <h4 class="text-text-secondary text-sm mb-3 mt-0">Toast Notifications</h4>
       <p class="text-text-muted text-xs mb-3">
-        Trigger toast notifications in the <strong>main window</strong> via Tauri events.
-        These fire in the main app, not this dev panel.
+        Trigger toast notifications in the <strong>main window</strong> via
+        Tauri events. These fire in the main app, not this dev panel.
       </p>
       <div class="flex flex-wrap gap-2">
         <button class="btn btn-secondary text-xs" @click="fireToast('success')">
@@ -39,7 +39,10 @@
             :options="toastTypeOptions"
             size="sm"
           />
-          <button class="btn btn-primary text-xs" @click="fireToast(customType, customMessage)">
+          <button
+            class="btn btn-primary text-xs"
+            @click="fireToast(customType, customMessage)"
+          >
             Send
           </button>
         </div>
@@ -53,16 +56,28 @@
         Preview toasts inside this dev panel window.
       </p>
       <div class="flex flex-wrap gap-2">
-        <button class="btn btn-secondary text-xs" @click="toast.success('Success toast preview')">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="toast.success('Success toast preview')"
+        >
           Success
         </button>
-        <button class="btn btn-secondary text-xs" @click="toast.info('Info toast preview')">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="toast.info('Info toast preview')"
+        >
           Info
         </button>
-        <button class="btn btn-secondary text-xs" @click="toast.warn('Warning toast preview')">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="toast.warn('Warning toast preview')"
+        >
           Warning
         </button>
-        <button class="btn btn-secondary text-xs" @click="toast.error('Error toast preview')">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="toast.error('Error toast preview')"
+        >
           Error
         </button>
       </div>

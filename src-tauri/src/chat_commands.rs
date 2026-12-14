@@ -3,10 +3,10 @@ use crate::cdn_commands::GameDataState;
 use crate::chat_combat_parser;
 use crate::chat_parser;
 use crate::chat_status_dispatch::{self, DispatchIdentity, DispatchState};
-use crate::coordinator::{session_server_for, SessionServerLookup};
+use crate::coordinator::{SessionServerLookup, session_server_for};
 use crate::db::game_state_commands::{record_milking_event, record_poop};
 use crate::db::queries::log_positions;
-use crate::db::{chat_commands, DbPool};
+use crate::db::{DbPool, chat_commands};
 use crate::parsers::chat_local_to_utc;
 use crate::settings::SettingsManager;
 use std::path::PathBuf;
@@ -239,7 +239,7 @@ type ChatLogAbilityScan = (Vec<chat_parser::ChatMessage>, Option<i32>);
 /// Backfill the per-ability history tables from every archived `Chat-*.log`:
 /// `player_pooping_log` (Dungcrafting), `player_milking_log` self-milks, and
 /// `player_milking_log` incoming milkings (`milked_by`).
- ///
+///
 /// Poop and self-milk lines only ever appear as Combat-channel lines, and
 /// Combat is excluded from `chat_messages` by default — so nothing was stored
 /// anywhere and position-based chat scans had already reached EOF before
@@ -297,7 +297,11 @@ pub async fn backfill_ability_history(
         // later file.
         let (messages, file_offset) = match ability_lines_in_file(
             &log_file.file_path,
-            &[POOP_LINE_MARKER, SELF_MILK_LINE_MARKER, MILKED_BY_LINE_MARKER],
+            &[
+                POOP_LINE_MARKER,
+                SELF_MILK_LINE_MARKER,
+                MILKED_BY_LINE_MARKER,
+            ],
         ) {
             Ok(scan) => scan,
             Err(e) => {
@@ -404,10 +408,12 @@ fn ability_lines_in_file(
     for line in text.lines() {
         // Same cheap text test as the needles: only a login line is parsed for
         // its offset, and only until one is found.
-        if login_offset.is_none() && line.contains("Logged In As")
-            && let Some(info) = chat_parser::parse_chat_login_line(line) {
-                login_offset = info.timezone_offset_seconds;
-            }
+        if login_offset.is_none()
+            && line.contains("Logged In As")
+            && let Some(info) = chat_parser::parse_chat_login_line(line)
+        {
+            login_offset = info.timezone_offset_seconds;
+        }
         if !needles.iter().any(|needle| line.contains(needle)) {
             continue;
         }
@@ -544,29 +550,30 @@ fn run_scan_dispatch(
     // Batch-local twin-collapse slot for unresolvable-skill sightings.
     let mut last_unknown_skill: Option<String> = None;
     for (idx, (utc_msg, local_msg)) in utc_messages.iter().zip(local_messages.iter()).enumerate() {
-        let identity: Option<DispatchIdentity> = match session_at_line.get(idx).and_then(|s| s.clone()) {
-            Some(id) => Some(id),
-            None => match fallback_character {
-                // Resumed mid-session: the user_characters row for the file's
-                // character, else skip the line.
-                Some(character) => match session_server_for(db_pool, character, current_server) {
-                    SessionServerLookup::Row(server) => Some(DispatchIdentity {
-                        character: character.to_string(),
-                        server,
-                    }),
-                    SessionServerLookup::NoRow | SessionServerLookup::Failed => None,
+        let identity: Option<DispatchIdentity> =
+            match session_at_line.get(idx).and_then(|s| s.clone()) {
+                Some(id) => Some(id),
+                None => match fallback_character {
+                    // Resumed mid-session: the user_characters row for the file's
+                    // character, else skip the line.
+                    Some(character) => match session_server_for(db_pool, character, current_server)
+                    {
+                        SessionServerLookup::Row(server) => Some(DispatchIdentity {
+                            character: character.to_string(),
+                            server,
+                        }),
+                        SessionServerLookup::NoRow | SessionServerLookup::Failed => None,
+                    },
+                    None => None,
                 },
-                None => None,
-            },
-        };
+            };
         let local_ts = local_msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
         // Per-occurrence identity built by the caller from the same byte
         // window (`scan_source_line_ids`): a rescan computes the same id
         // for the same line, so replays collapse; genuine same-second
         // duplicates carry different offsets and insert. Missing entries
         // degrade to `None` (legacy collapse), never a fresh id.
-        let source_line_id: Option<String> =
-            source_line_ids.get(idx).cloned().flatten();
+        let source_line_id: Option<String> = source_line_ids.get(idx).cloned().flatten();
         let mut dstate = DispatchState {
             arena_tracker: &mut arena,
             recent_damage: &mut recent_damage,
@@ -638,8 +645,13 @@ fn run_scan_dispatch(
         }
         for skill in std::mem::take(&mut outcome.unknown_skills) {
             // Same twin-collapse as the live drain (batch-local slot above).
-            if crate::chat_status_dispatch::note_unknown_skill(&mut last_unknown_skill, skill.clone()) {
-                eprintln!("[run_scan_dispatch] Skipping scan chat level-up for unresolvable skill: {skill}");
+            if crate::chat_status_dispatch::note_unknown_skill(
+                &mut last_unknown_skill,
+                skill.clone(),
+            ) {
+                eprintln!(
+                    "[run_scan_dispatch] Skipping scan chat level-up for unresolvable skill: {skill}"
+                );
             }
         }
 
@@ -657,13 +669,16 @@ fn run_scan_dispatch(
         // months-old almanac or bind list as current would clobber live
         // state. Re-open the book live to populate. Logged, not silent.
         if let Some((_, title, _, _)) = outcome.json_book.take() {
-            eprintln!("[run_scan_dispatch] Skipping scan JSON book content import (re-open live): {title}");
+            eprintln!(
+                "[run_scan_dispatch] Skipping scan JSON book content import (re-open live): {title}"
+            );
         }
     }
     if !domains.is_empty()
-        && let Some(app) = app {
-            app.emit("game-state-updated", &domains).ok();
-        }
+        && let Some(app) = app
+    {
+        app.emit("game-state-updated", &domains).ok();
+    }
     // Kill-only ledger: drop unattributed gains whose link-up window has
     // closed (older than UNLINKED_GAIN_RETENTION_HOURS). Log-and-continue —
     // a sweep failure must never fail the dispatch.
@@ -860,28 +875,32 @@ pub async fn scan_chat_log_file(
             .map_err(|e| format!("Database error: {e}"))?;
 
         if !messages.is_empty() {
-            messages_imported =
-                chat_commands::insert_chat_messages(&conn, &messages, &file_name, &excluded_channels)
-                    .map_err(|e| format!("Failed to insert messages: {e}"))?;
+            messages_imported = chat_commands::insert_chat_messages(
+                &conn,
+                &messages,
+                &file_name,
+                &excluded_channels,
+            )
+            .map_err(|e| format!("Failed to insert messages: {e}"))?;
         }
 
-    let metadata = file_date.map(|d| {
-        serde_json::json!({
-            "file_name": file_name,
-            "file_date": d.format("%Y-%m-%d").to_string()
-        })
-        .to_string()
-    });
+        let metadata = file_date.map(|d| {
+            serde_json::json!({
+                "file_name": file_name,
+                "file_date": d.format("%Y-%m-%d").to_string()
+            })
+            .to_string()
+        });
 
-    log_positions::update_position(
-        &conn,
-        &file_path_str,
-        "chat",
-        new_position,
-        player_name.as_deref(),
-        metadata.as_deref(),
-    )
-    .map_err(|e| format!("Failed to update log position: {e}"))?;
+        log_positions::update_position(
+            &conn,
+            &file_path_str,
+            "chat",
+            new_position,
+            player_name.as_deref(),
+            metadata.as_deref(),
+        )
+        .map_err(|e| format!("Failed to update log position: {e}"))?;
     }
 
     // Per-occurrence line identity from the same byte window the raw
@@ -917,9 +936,7 @@ pub async fn scan_chat_log_file(
 
 /// Map the frontend `jsonScope` string to the backend filter. `None` keeps
 /// the legacy behavior (no scoping); anything else is a caller bug.
-fn parse_json_scope(
-    scope: Option<String>,
-) -> Result<Option<chat_commands::JsonScope>, String> {
+fn parse_json_scope(scope: Option<String>) -> Result<Option<chat_commands::JsonScope>, String> {
     match scope.as_deref() {
         None => Ok(None),
         Some("only") => Ok(Some(chat_commands::JsonScope::Only)),
@@ -1122,24 +1139,24 @@ pub async fn tail_chat_log(
         chat_commands::insert_chat_messages(&conn, &messages, file_name, &excluded_channels)
             .map_err(|e| format!("Failed to insert messages: {e}"))?;
 
-    let file_date = chat_parser::parse_chat_log_filename(file_name)
-        .ok_or("Invalid chat log filename format")?;
+        let file_date = chat_parser::parse_chat_log_filename(file_name)
+            .ok_or("Invalid chat log filename format")?;
 
-    let metadata = serde_json::json!({
-        "file_name": file_name,
-        "file_date": file_date.format("%Y-%m-%d").to_string()
-    })
-    .to_string();
+        let metadata = serde_json::json!({
+            "file_name": file_name,
+            "file_date": file_date.format("%Y-%m-%d").to_string()
+        })
+        .to_string();
 
-    log_positions::update_position(
-        &conn,
-        &file_path_str,
-        "chat",
-        new_position,
-        player_name.as_deref(),
-        Some(&metadata),
-    )
-    .map_err(|e| format!("Failed to update log position: {e}"))?;
+        log_positions::update_position(
+            &conn,
+            &file_path_str,
+            "chat",
+            new_position,
+            player_name.as_deref(),
+            Some(&metadata),
+        )
+        .map_err(|e| format!("Failed to update log position: {e}"))?;
     }
 
     // Per-occurrence line identity from the same byte window the raw
@@ -1493,8 +1510,15 @@ mod tests {
         )
         .unwrap();
 
-        let (messages, file_offset) =
-            ability_lines_in_file(&path, &[POOP_LINE_MARKER, SELF_MILK_LINE_MARKER, MILKED_BY_LINE_MARKER]).unwrap();
+        let (messages, file_offset) = ability_lines_in_file(
+            &path,
+            &[
+                POOP_LINE_MARKER,
+                SELF_MILK_LINE_MARKER,
+                MILKED_BY_LINE_MARKER,
+            ],
+        )
+        .unwrap();
         let _ = std::fs::remove_file(&path);
 
         // The file's own offset travels with its lines — that, not today's
@@ -1583,7 +1607,11 @@ mod tests {
                 // pre-filter and the per-file offset too.
                 let (messages, file_offset) = ability_lines_in_file(
                     &f.file_path,
-                    &[POOP_LINE_MARKER, SELF_MILK_LINE_MARKER, MILKED_BY_LINE_MARKER],
+                    &[
+                        POOP_LINE_MARKER,
+                        SELF_MILK_LINE_MARKER,
+                        MILKED_BY_LINE_MARKER,
+                    ],
                 )
                 .unwrap();
                 let file_tz = file_offset.unwrap_or(fallback);
@@ -1605,8 +1633,15 @@ mod tests {
                 }
                 for (milker, ts) in milked_by_events_in_messages(&messages, file_tz) {
                     if record
-                        && record_milking_event(conn, &character, "Dreva", &milker, "milked_by", &ts)
-                            .unwrap()
+                        && record_milking_event(
+                            conn,
+                            &character,
+                            "Dreva",
+                            &milker,
+                            "milked_by",
+                            &ts,
+                        )
+                        .unwrap()
                     {
                         milked_bys += 1;
                     }
@@ -1675,14 +1710,28 @@ mod tests {
         let l4 = "26-03-09 05:02:01\t[Status] Fluorite x5 added to inventory.";
         let l5 = "26-03-09 05:02:02\t[Guild] Bob: hi\r";
         let raw = format!("{orphan}\n{l0}\n{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n");
-        assert!(crate::chat_parser::is_timestamped_line(l3), "l3 must exercise the timestamped branch");
+        assert!(
+            crate::chat_parser::is_timestamped_line(l3),
+            "l3 must exercise the timestamped branch"
+        );
         let parsed = crate::chat_parser::parse_chat_lines(&raw);
         // orphan skipped, l0 (+folded l2), l3 skipped, l4, l5.
         assert_eq!(parsed.len(), 3);
-        assert!(parsed[0].message.contains("still talking here"), "l2 folds into l0");
+        assert!(
+            parsed[0].message.contains("still talking here"),
+            "l2 folds into l0"
+        );
         let ids = scan_source_line_ids(&raw, 1000, "Chat-26-03-09.log", parsed.len());
         let o0 = 1000 + orphan.len() as u64 + 1;
-        let o4 = o0 + l0.len() as u64 + 1 + l1.len() as u64 + 1 + l2.len() as u64 + 1 + l3.len() as u64 + 1;
+        let o4 = o0
+            + l0.len() as u64
+            + 1
+            + l1.len() as u64
+            + 1
+            + l2.len() as u64
+            + 1
+            + l3.len() as u64
+            + 1;
         let o5 = o4 + l4.len() as u64 + 1;
         assert_eq!(
             ids,
@@ -1695,7 +1744,10 @@ mod tests {
         // Byte-exact past the CRLF line: the offset lands on the `\r`-free
         // line start, measured in raw bytes.
         let raw_bytes = raw.as_bytes();
-        assert_eq!(&raw_bytes[o5 as usize - 1000..o5 as usize - 1000 + 10], b"26-03-09 0");
+        assert_eq!(
+            &raw_bytes[o5 as usize - 1000..o5 as usize - 1000 + 10],
+            b"26-03-09 0"
+        );
     }
 
     #[test]
@@ -1728,12 +1780,19 @@ mod tests {
         let line = format!("{ts}\t[Status] Toxic Sludge added to inventory.");
         let raw_text = format!("{line}\n{line}\n");
         let local_messages = crate::chat_parser::parse_chat_lines(&raw_text);
-        assert_eq!(local_messages.len(), 2, "identical lines parse as two messages");
+        assert_eq!(
+            local_messages.len(),
+            2,
+            "identical lines parse as two messages"
+        );
         let utc_messages = local_messages.clone();
         let file_name = "Chat-26-11-17.log";
         let ids = scan_source_line_ids(&raw_text, 0, file_name, local_messages.len());
         assert_ne!(ids[0], ids[1], "identical lines carry different offsets");
-        let id = DispatchIdentity { character: "Alice".to_string(), server: "Dreva".to_string() };
+        let id = DispatchIdentity {
+            character: "Alice".to_string(),
+            server: "Dreva".to_string(),
+        };
         let session_at_line = vec![Some(id.clone()), Some(id)];
         let run = || {
             run_scan_dispatch(
@@ -1756,7 +1815,10 @@ mod tests {
             .unwrap()
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 2, "genuine duplicates keep two ledger rows on the scan path");
+        assert_eq!(
+            count, 2,
+            "genuine duplicates keep two ledger rows on the scan path"
+        );
         run();
         let count: i64 = db_pool
             .get()
@@ -1788,8 +1850,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<crate::chat_status_parser::ChatStatusEvent>()
         .register::<crate::chat_combat_parser::ChatCombatEvent>()
         .register::<crate::chat_resuscitate_parser::ChatResuscitateEvent>()
-        .register::<crate::watch_rules::WatchRuleTriggered>()
-        ;
+        .register::<crate::watch_rules::WatchRuleTriggered>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1806,16 +1867,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_chat_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/chat.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/chat.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

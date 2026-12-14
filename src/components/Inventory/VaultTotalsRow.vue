@@ -6,12 +6,17 @@
       @click="expanded = !expanded"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs text-text-muted shrink-0 transition-transform w-3" :class="{ 'rotate-90': expanded }">&#9654;</span>
+        <span
+          class="text-xs text-text-muted shrink-0 transition-transform w-3"
+          :class="{ 'rotate-90': expanded }"
+          >&#9654;</span
+        >
         <ItemInline :reference="itemName" />
       </div>
       <div class="flex items-center gap-3 shrink-0">
         <span class="text-xs text-text-muted">
-          {{ locations.length }} {{ locations.length === 1 ? 'location' : 'locations' }}
+          {{ locations.length }}
+          {{ locations.length === 1 ? "location" : "locations" }}
         </span>
         <span class="text-sm text-text-primary font-medium tabular-nums">
           x{{ totalQuantity.toLocaleString() }}
@@ -27,7 +32,9 @@
         class="flex items-center justify-between py-0.5 px-3 text-xs hover:bg-bg-secondary rounded ml-3"
       >
         <span class="text-text-secondary">{{ loc.displayName }}</span>
-        <span class="text-text-secondary tabular-nums">x{{ loc.quantity.toLocaleString() }}</span>
+        <span class="text-text-secondary tabular-nums"
+          >x{{ loc.quantity.toLocaleString() }}</span
+        >
       </div>
     </div>
   </div>

@@ -30,7 +30,10 @@ import type {
   WorkOrderTodo,
   LevelingPlanLevel,
 } from "../types/crafting";
-import { parseWorkOrderBoard, workOrderSkillLabel } from "../utils/questDisplay";
+import {
+  parseWorkOrderBoard,
+  workOrderSkillLabel,
+} from "../utils/questDisplay";
 import type { RecipeInfo } from "../types/gameData/recipes";
 import type { ItemInfo } from "../types/gameData/items";
 import type { PlayerEvent } from "../types/playerEvents";
@@ -54,7 +57,10 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Get the best known price for an item: market price if set, otherwise
    * a rough estimate of 2× vendor buy value (what you'd get selling to an NPC).
    */
-  function getItemPrice(itemId: number, vendorValue: number | null | undefined): number | null {
+  function getItemPrice(
+    itemId: number,
+    vendorValue: number | null | undefined,
+  ): number | null {
     const market = marketStore.valuesByItemId[itemId];
     if (market) return market.market_value;
     if (vendorValue) return vendorValue * 2;
@@ -62,7 +68,9 @@ export const useCraftingStore = defineStore("crafting", () => {
   }
 
   /** Rough acquisition cost estimate when no market price is available */
-  function getEstimatedPrice(vendorValue: number | null | undefined): number | null {
+  function getEstimatedPrice(
+    vendorValue: number | null | undefined,
+  ): number | null {
     if (vendorValue) return vendorValue * 2;
     return null;
   }
@@ -73,7 +81,9 @@ export const useCraftingStore = defineStore("crafting", () => {
 
   const recipesForItemCache = new Map<number, RecipeInfo[]>();
 
-  async function getCachedRecipesForItem(itemId: number): Promise<RecipeInfo[]> {
+  async function getCachedRecipesForItem(
+    itemId: number,
+  ): Promise<RecipeInfo[]> {
     const cached = recipesForItemCache.get(itemId);
     if (cached) return cached;
     const recipes = await gameData.getRecipesForItem(itemId);
@@ -110,7 +120,9 @@ export const useCraftingStore = defineStore("crafting", () => {
     quantityIsCrafts?: boolean,
   ): string {
     const expandKey = expandItemIds
-      ? Array.from(expandItemIds).sort((a, b) => a - b).join(",")
+      ? Array.from(expandItemIds)
+          .sort((a, b) => a - b)
+          .join(",")
       : "";
     // Slot-pinned recipes share a recipe.id but differ in their concrete
     // ingredients, so the ingredient shape must be part of the key — otherwise
@@ -118,7 +130,7 @@ export const useCraftingStore = defineStore("crafting", () => {
     // material tree. Normal recipes have a stable signature, so this is a no-op
     // for them.
     const ingSig = recipe.ingredients
-      .map((i) => (i.item_id ?? `k:${i.item_keys[0] ?? ""}`))
+      .map((i) => i.item_id ?? `k:${i.item_keys[0] ?? ""}`)
       .join("|");
     // The buffer changes expected quantities, so it must be part of the key.
     // Craft-count and item-count requests for the same number must not collide.
@@ -152,7 +164,9 @@ export const useCraftingStore = defineStore("crafting", () => {
   const activeGroupName = ref<string | null>(null);
 
   async function loadProjects() {
-    projects.value = await invoke<CraftingProjectSummary[]>("get_crafting_projects");
+    projects.value = await invoke<CraftingProjectSummary[]>(
+      "get_crafting_projects",
+    );
   }
 
   async function loadProject(id: number) {
@@ -160,8 +174,14 @@ export const useCraftingStore = defineStore("crafting", () => {
     const raw = await invoke<any>("get_crafting_project", { projectId: id });
     activeProject.value = {
       ...raw,
-      fee_config: typeof raw.fee_config === 'string' ? JSON.parse(raw.fee_config) : raw.fee_config,
-      customer_provides: typeof raw.customer_provides === 'string' ? JSON.parse(raw.customer_provides) : raw.customer_provides,
+      fee_config:
+        typeof raw.fee_config === "string"
+          ? JSON.parse(raw.fee_config)
+          : raw.fee_config,
+      customer_provides:
+        typeof raw.customer_provides === "string"
+          ? JSON.parse(raw.customer_provides)
+          : raw.customer_provides,
     } as CraftingProject;
   }
 
@@ -179,7 +199,12 @@ export const useCraftingStore = defineStore("crafting", () => {
     return projects.value.filter((p) => p.group_name === groupName);
   }
 
-  async function createProject(name: string, notes?: string, groupName?: string, feeConfig?: FeeConfig) {
+  async function createProject(
+    name: string,
+    notes?: string,
+    groupName?: string,
+    feeConfig?: FeeConfig,
+  ) {
     const id = await invoke<number>("create_crafting_project", {
       input: {
         name,
@@ -207,7 +232,9 @@ export const useCraftingStore = defineStore("crafting", () => {
         notes,
         group_name: groupName ?? null,
         fee_config: feeConfig ? JSON.stringify(feeConfig) : null,
-        customer_provides: customerProvides ? JSON.stringify(customerProvides) : null,
+        customer_provides: customerProvides
+          ? JSON.stringify(customerProvides)
+          : null,
       },
     });
     await loadProjects();
@@ -217,7 +244,8 @@ export const useCraftingStore = defineStore("crafting", () => {
       activeProject.value.notes = notes;
       activeProject.value.group_name = groupName ?? null;
       if (feeConfig) activeProject.value.fee_config = feeConfig;
-      if (customerProvides) activeProject.value.customer_provides = customerProvides;
+      if (customerProvides)
+        activeProject.value.customer_provides = customerProvides;
     }
   }
 
@@ -229,7 +257,9 @@ export const useCraftingStore = defineStore("crafting", () => {
   }
 
   async function duplicateProject(id: number) {
-    const newId = await invoke<number>("duplicate_crafting_project", { projectId: id });
+    const newId = await invoke<number>("duplicate_crafting_project", {
+      projectId: id,
+    });
     await loadProjects();
     invalidateProjectNeedsIndex();
     return newId;
@@ -246,9 +276,23 @@ export const useCraftingStore = defineStore("crafting", () => {
     return newId;
   }
 
-  async function addEntry(projectId: number, recipeId: number, recipeName: string, quantity: number, targetStock?: number | null, slotItemIds?: number[]) {
+  async function addEntry(
+    projectId: number,
+    recipeId: number,
+    recipeName: string,
+    quantity: number,
+    targetStock?: number | null,
+    slotItemIds?: number[],
+  ) {
     await invoke("add_project_entry", {
-      input: { project_id: projectId, recipe_id: recipeId, recipe_name: recipeName, quantity, target_stock: targetStock ?? null, slot_item_ids: slotItemIds ?? null },
+      input: {
+        project_id: projectId,
+        recipe_id: recipeId,
+        recipe_name: recipeName,
+        quantity,
+        target_stock: targetStock ?? null,
+        slot_item_ids: slotItemIds ?? null,
+      },
     });
     if (activeProject.value?.id === projectId) {
       await loadProject(projectId);
@@ -295,11 +339,18 @@ export const useCraftingStore = defineStore("crafting", () => {
    * into a fully-concrete recipe so the material resolver reports exact
    * ingredient quantities instead of generic keyword aggregates.
    */
-  function pinRecipeSlots(recipe: RecipeInfo, slotItemIds: number[]): RecipeInfo {
+  function pinRecipeSlots(
+    recipe: RecipeInfo,
+    slotItemIds: number[],
+  ): RecipeInfo {
     if (!slotItemIds || slotItemIds.length === 0) return recipe;
     let slotIdx = 0;
     const ingredients = recipe.ingredients.map((ing) => {
-      if (ing.item_id === null && ing.item_keys.length > 0 && slotIdx < slotItemIds.length) {
+      if (
+        ing.item_id === null &&
+        ing.item_keys.length > 0 &&
+        slotIdx < slotItemIds.length
+      ) {
         const pinned = slotItemIds[slotIdx++];
         return { ...ing, item_id: pinned, item_keys: [] };
       }
@@ -308,9 +359,19 @@ export const useCraftingStore = defineStore("crafting", () => {
     return { ...recipe, ingredients };
   }
 
-  async function updateEntry(entryId: number, quantity: number, expandedIngredientIds: number[] = [], targetStock?: number | null) {
+  async function updateEntry(
+    entryId: number,
+    quantity: number,
+    expandedIngredientIds: number[] = [],
+    targetStock?: number | null,
+  ) {
     await invoke("update_project_entry", {
-      input: { id: entryId, quantity, expanded_ingredient_ids: expandedIngredientIds, target_stock: targetStock ?? null },
+      input: {
+        id: entryId,
+        quantity,
+        expanded_ingredient_ids: expandedIngredientIds,
+        target_stock: targetStock ?? null,
+      },
     });
     if (activeProject.value) {
       await loadProject(activeProject.value.id);
@@ -354,7 +415,12 @@ export const useCraftingStore = defineStore("crafting", () => {
     const isCacheable = visited.size === 0 && !intermediateStock;
     let cacheKey: string | null = null;
     if (isCacheable) {
-      cacheKey = buildIngredientCacheKey(recipe, desiredQuantity, expandItemIds, quantityIsCrafts);
+      cacheKey = buildIngredientCacheKey(
+        recipe,
+        desiredQuantity,
+        expandItemIds,
+        quantityIsCrafts,
+      );
       const cached = ingredientTreeCache.get(cacheKey);
       if (cached) return cached;
     }
@@ -372,7 +438,10 @@ export const useCraftingStore = defineStore("crafting", () => {
     // intermediates roll their own currency costs up into the parent total.
     const currencyTotals = new Map<string, number>();
     for (const cost of recipe.costs ?? []) {
-      currencyTotals.set(cost.currency, (currencyTotals.get(cost.currency) ?? 0) + cost.price * craftCount);
+      currencyTotals.set(
+        cost.currency,
+        (currencyTotals.get(cost.currency) ?? 0) + cost.price * craftCount,
+      );
     }
 
     const ingredients: ResolvedIngredient[] = [];
@@ -381,7 +450,8 @@ export const useCraftingStore = defineStore("crafting", () => {
       const totalNeeded = ing.stack_size * craftCount;
       // Chance-consumed ingredients get the safety buffer (see consumeBufferPct);
       // always-consumed ingredients (chance == 1) are exact and never buffered.
-      const bufferMult = chanceToConsume < 1 ? 1 + consumeBufferPct.value / 100 : 1;
+      const bufferMult =
+        chanceToConsume < 1 ? 1 + consumeBufferPct.value / 100 : 1;
       const expectedQty = Math.ceil(totalNeeded * chanceToConsume * bufferMult);
       const isDynamic = ing.item_id === null && ing.item_keys.length > 0;
 
@@ -400,7 +470,9 @@ export const useCraftingStore = defineStore("crafting", () => {
         : false;
 
       if (ing.item_id && shouldExpand && !visited.has(ing.item_id)) {
-        const producingRecipes = filterRecipes(await getCachedRecipesForItem(ing.item_id));
+        const producingRecipes = filterRecipes(
+          await getCachedRecipesForItem(ing.item_id),
+        );
         if (producingRecipes.length > 0) {
           isCraftable = true;
           const sourceRecipe = producingRecipes[0];
@@ -430,14 +502,19 @@ export const useCraftingStore = defineStore("crafting", () => {
             children = subResolved.ingredients;
             childCraftsNeeded = subResolved.craft_count;
             for (const cc of subResolved.currency_costs) {
-              currencyTotals.set(cc.currency, (currencyTotals.get(cc.currency) ?? 0) + cc.total);
+              currencyTotals.set(
+                cc.currency,
+                (currencyTotals.get(cc.currency) ?? 0) + cc.total,
+              );
             }
           }
           visited.delete(ing.item_id);
         }
       } else if (ing.item_id) {
         // Just check if craftable (without expanding)
-        const producingRecipes = filterRecipes(await getCachedRecipesForItem(ing.item_id));
+        const producingRecipes = filterRecipes(
+          await getCachedRecipesForItem(ing.item_id),
+        );
         isCraftable = producingRecipes.length > 0;
       }
 
@@ -488,7 +565,9 @@ export const useCraftingStore = defineStore("crafting", () => {
       recipe_name: recipe.name,
       craft_count: craftCount,
       // desired_quantity is always in output items, even for craft-count requests
-      desired_quantity: quantityIsCrafts ? craftCount * outputPerCraft : desiredQuantity,
+      desired_quantity: quantityIsCrafts
+        ? craftCount * outputPerCraft
+        : desiredQuantity,
       output_per_craft: outputPerCraft,
       xp_per_craft: recipe.reward_skill_xp ?? 0,
       // The first craft awards a flat 4× base XP total; xp_first_time is the bonus
@@ -498,11 +577,15 @@ export const useCraftingStore = defineStore("crafting", () => {
       reward_skill: recipe.reward_skill,
       ingredients,
       estimated_cost: Math.round(estimatedCost),
-      currency_costs: [...currencyTotals.entries()].map(([currency, total]) => ({
-        currency,
-        per_craft: (recipe.costs ?? []).find((c) => c.currency === currency)?.price ?? 0,
-        total,
-      })),
+      currency_costs: [...currencyTotals.entries()].map(
+        ([currency, total]) => ({
+          currency,
+          per_craft:
+            (recipe.costs ?? []).find((c) => c.currency === currency)?.price ??
+            0,
+          total,
+        }),
+      ),
     };
 
     // Store in cache for future identical requests
@@ -518,7 +601,9 @@ export const useCraftingStore = defineStore("crafting", () => {
    * of leaf-node materials (raw materials the player actually needs).
    * Now includes dynamic (keyword-based) ingredients and carries chance_to_consume.
    */
-  function flattenIngredients(ingredients: ResolvedIngredient[]): Map<string, FlattenedMaterial> {
+  function flattenIngredients(
+    ingredients: ResolvedIngredient[],
+  ): Map<string, FlattenedMaterial> {
     const flat = new Map<string, FlattenedMaterial>();
 
     function walk(list: ResolvedIngredient[]) {
@@ -571,7 +656,9 @@ export const useCraftingStore = defineStore("crafting", () => {
    * for expansion), regardless of whether it actually has children — stock
    * may fully cover the need, leaving children empty.
    */
-  function collectIntermediates(ingredients: ResolvedIngredient[]): IntermediateCraft[] {
+  function collectIntermediates(
+    ingredients: ResolvedIngredient[],
+  ): IntermediateCraft[] {
     const intermediates: IntermediateCraft[] = [];
 
     function walk(list: ResolvedIngredient[]) {
@@ -646,11 +733,14 @@ export const useCraftingStore = defineStore("crafting", () => {
       try {
         // Deduplicate IDs for the batch query
         const uniqueIds = [...new Set(allItemIds)];
-        storageData = await invoke<MaterialAvailability[]>("check_material_availability", {
-          characterName,
-          serverName,
-          itemTypeIds: uniqueIds,
-        });
+        storageData = await invoke<MaterialAvailability[]>(
+          "check_material_availability",
+          {
+            characterName,
+            serverName,
+            itemTypeIds: uniqueIds,
+          },
+        );
       } catch (e) {
         console.warn("[crafting] Failed to check storage availability:", e);
       }
@@ -664,8 +754,10 @@ export const useCraftingStore = defineStore("crafting", () => {
 
     // 2. Get vendor prices and vendor-purchasable item IDs for cost estimation
     const [itemData, vendorItemIds] = await Promise.all([
-      gameData.resolveItemsBatch(allItemIds.length > 0 ? [...new Set(allItemIds)].map(String) : []),
-      invoke<number[]>('get_vendor_purchasable_item_ids'),
+      gameData.resolveItemsBatch(
+        allItemIds.length > 0 ? [...new Set(allItemIds)].map(String) : [],
+      ),
+      invoke<number[]>("get_vendor_purchasable_item_ids"),
     ]);
     const vendorSet = new Set(vendorItemIds);
 
@@ -746,7 +838,10 @@ export const useCraftingStore = defineStore("crafting", () => {
         is_craftable: false,
         is_dynamic: true,
         item_keys: mat.item_keys,
-        dynamic_breakdown: breakdown.length > 0 ? breakdown.sort((a, b) => a.item_name.localeCompare(b.item_name)) : undefined,
+        dynamic_breakdown:
+          breakdown.length > 0
+            ? breakdown.sort((a, b) => a.item_name.localeCompare(b.item_name))
+            : undefined,
       });
     }
 
@@ -761,9 +856,8 @@ export const useCraftingStore = defineStore("crafting", () => {
    */
   function getDynamicItemDisabledSet(keyword: string): Set<number> {
     const settingsStore = useSettingsStore();
-    const dynamicItems = settingsStore.settings.viewPreferences?.dynamicItems as
-      | Record<string, number[]>
-      | undefined;
+    const dynamicItems = settingsStore.settings.viewPreferences
+      ?.dynamicItems as Record<string, number[]> | undefined;
     const disabled = dynamicItems?.[keyword];
     return new Set(disabled ?? []);
   }
@@ -771,10 +865,16 @@ export const useCraftingStore = defineStore("crafting", () => {
   /**
    * Toggle an item enabled/disabled for a keyword and persist.
    */
-  function setDynamicItemDisabled(keyword: string, itemId: number, disabled: boolean) {
+  function setDynamicItemDisabled(
+    keyword: string,
+    itemId: number,
+    disabled: boolean,
+  ) {
     const settingsStore = useSettingsStore();
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = { ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}) };
+    const dynamicItems = {
+      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
+    };
     const current = new Set(dynamicItems[keyword] ?? []);
 
     if (disabled) {
@@ -791,10 +891,16 @@ export const useCraftingStore = defineStore("crafting", () => {
   /**
    * Bulk-set all items for a keyword as enabled or disabled.
    */
-  function setAllDynamicItems(keyword: string, itemIds: number[], disabled: boolean) {
+  function setAllDynamicItems(
+    keyword: string,
+    itemIds: number[],
+    disabled: boolean,
+  ) {
     const settingsStore = useSettingsStore();
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = { ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}) };
+    const dynamicItems = {
+      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
+    };
 
     if (disabled) {
       dynamicItems[keyword] = [...itemIds];
@@ -810,7 +916,9 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Query total available stock (inventory + storage) for a set of item IDs.
    * Returns a map of itemId → total quantity on hand.
    */
-  async function queryItemStock(itemIds: number[]): Promise<Map<number, number>> {
+  async function queryItemStock(
+    itemIds: number[],
+  ): Promise<Map<number, number>> {
     const settingsStore = useSettingsStore();
     const result = new Map<number, number>();
     if (itemIds.length === 0) return result;
@@ -820,11 +928,14 @@ export const useCraftingStore = defineStore("crafting", () => {
     if (!characterName || !serverName) return result;
 
     try {
-      const data = await invoke<MaterialAvailability[]>("check_material_availability", {
-        characterName,
-        serverName,
-        itemTypeIds: itemIds,
-      });
+      const data = await invoke<MaterialAvailability[]>(
+        "check_material_availability",
+        {
+          characterName,
+          serverName,
+          itemTypeIds: itemIds,
+        },
+      );
       for (const item of data) {
         result.set(item.item_type_id, item.total_available);
       }
@@ -837,8 +948,8 @@ export const useCraftingStore = defineStore("crafting", () => {
   // ── Stock Targets ────────────────────────────────────────────────────────
 
   interface StockTargetResult {
-    effectiveQty: number
-    currentStock: number
+    effectiveQty: number;
+    currentStock: number;
   }
 
   /**
@@ -856,7 +967,10 @@ export const useCraftingStore = defineStore("crafting", () => {
     if (targetEntries.length === 0) return result;
 
     // Resolve recipes to get output item IDs
-    const recipeOutputs = new Map<number, { itemId: number; outputPerCraft: number; primaryChance: number }>();
+    const recipeOutputs = new Map<
+      number,
+      { itemId: number; outputPerCraft: number; primaryChance: number }
+    >();
     for (const entry of targetEntries) {
       const recipe = await gameData.resolveRecipe(entry.recipe_name);
       if (!recipe || recipe.result_items.length === 0) continue;
@@ -869,9 +983,9 @@ export const useCraftingStore = defineStore("crafting", () => {
     }
 
     // Batch query availability for all output items
-    const outputItemIds = Array.from(new Set(
-      Array.from(recipeOutputs.values()).map((o) => o.itemId),
-    ));
+    const outputItemIds = Array.from(
+      new Set(Array.from(recipeOutputs.values()).map((o) => o.itemId)),
+    );
 
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;
@@ -879,11 +993,14 @@ export const useCraftingStore = defineStore("crafting", () => {
     let availData: MaterialAvailability[] = [];
     if (characterName && serverName && outputItemIds.length > 0) {
       try {
-        availData = await invoke<MaterialAvailability[]>("check_material_availability", {
-          characterName,
-          serverName,
-          itemTypeIds: outputItemIds,
-        });
+        availData = await invoke<MaterialAvailability[]>(
+          "check_material_availability",
+          {
+            characterName,
+            serverName,
+            itemTypeIds: outputItemIds,
+          },
+        );
       } catch (e) {
         console.warn("[crafting] Failed to check stock targets:", e);
       }
@@ -916,17 +1033,20 @@ export const useCraftingStore = defineStore("crafting", () => {
   // invalidation (e.g. expansion toggles written directly by ProjectsTab).
 
   interface ProjectNeedsEntry {
-    project_id: number
-    project_name: string
-    group_name: string | null
+    project_id: number;
+    project_name: string;
+    group_name: string | null;
     /** Flattened material key (item id or "kw:Keyword") → expected quantity */
-    materials: Map<string, number>
+    materials: Map<string, number>;
     /** Intermediate item id → quantity needed (crafted within the project) */
-    intermediates: Map<number, number>
+    intermediates: Map<number, number>;
   }
 
   const PROJECT_NEEDS_TTL_MS = 60_000;
-  let projectNeedsIndex: { builtAt: number; entries: ProjectNeedsEntry[] } | null = null;
+  let projectNeedsIndex: {
+    builtAt: number;
+    entries: ProjectNeedsEntry[];
+  } | null = null;
   let projectNeedsBuild: Promise<void> | null = null;
 
   function invalidateProjectNeedsIndex() {
@@ -934,30 +1054,38 @@ export const useCraftingStore = defineStore("crafting", () => {
   }
 
   async function buildProjectNeedsIndex(): Promise<ProjectNeedsEntry[]> {
-    const summaries = await invoke<CraftingProjectSummary[]>("get_crafting_projects");
+    const summaries = await invoke<CraftingProjectSummary[]>(
+      "get_crafting_projects",
+    );
     const entries: ProjectNeedsEntry[] = [];
 
     for (const summary of summaries) {
       if (summary.entry_count === 0) continue;
       try {
-        const project = await invoke<CraftingProject>("get_crafting_project", { projectId: summary.id });
+        const project = await invoke<CraftingProject>("get_crafting_project", {
+          projectId: summary.id,
+        });
         const targets = await resolveStockTargets(project.entries);
 
         const expandItemIds = new Set<number>();
         for (const entry of project.entries) {
-          for (const itemId of entry.expanded_ingredient_ids) expandItemIds.add(itemId);
+          for (const itemId of entry.expanded_ingredient_ids)
+            expandItemIds.add(itemId);
         }
         // Fresh map per project — the resolver consumes stock as it allocates it
-        const intermediateStock = expandItemIds.size > 0
-          ? await queryItemStock(Array.from(expandItemIds))
-          : undefined;
+        const intermediateStock =
+          expandItemIds.size > 0
+            ? await queryItemStock(Array.from(expandItemIds))
+            : undefined;
 
         const materials = new Map<string, number>();
         const intermediates = new Map<number, number>();
 
         for (const entry of project.entries) {
           const targetInfo = targets.get(entry.id);
-          const quantity = targetInfo ? targetInfo.effectiveQty : entry.quantity;
+          const quantity = targetInfo
+            ? targetInfo.effectiveQty
+            : entry.quantity;
           if (quantity <= 0) continue;
 
           let recipe = await gameData.resolveRecipe(entry.recipe_name);
@@ -976,10 +1104,16 @@ export const useCraftingStore = defineStore("crafting", () => {
           );
 
           for (const inter of collectIntermediates(resolved.ingredients)) {
-            intermediates.set(inter.item_id, (intermediates.get(inter.item_id) ?? 0) + inter.quantity_produced);
+            intermediates.set(
+              inter.item_id,
+              (intermediates.get(inter.item_id) ?? 0) + inter.quantity_produced,
+            );
           }
           for (const [key, mat] of flattenIngredients(resolved.ingredients)) {
-            materials.set(key, (materials.get(key) ?? 0) + mat.expected_quantity);
+            materials.set(
+              key,
+              (materials.get(key) ?? 0) + mat.expected_quantity,
+            );
           }
         }
 
@@ -993,7 +1127,10 @@ export const useCraftingStore = defineStore("crafting", () => {
           });
         }
       } catch (e) {
-        console.warn(`[crafting] Needs index: failed to resolve project "${summary.name}":`, e);
+        console.warn(
+          `[crafting] Needs index: failed to resolve project "${summary.name}":`,
+          e,
+        );
       }
     }
 
@@ -1005,12 +1142,22 @@ export const useCraftingStore = defineStore("crafting", () => {
    * raw materials, expanded intermediates, and dynamic keyword slots the item
    * can fill (respecting dynamic-item preferences).
    */
-  async function getProjectNeedsForItem(item: { id: number; keywords: string[] }): Promise<ProjectItemNeed[]> {
-    if (!projectNeedsIndex || Date.now() - projectNeedsIndex.builtAt > PROJECT_NEEDS_TTL_MS) {
+  async function getProjectNeedsForItem(item: {
+    id: number;
+    keywords: string[];
+  }): Promise<ProjectItemNeed[]> {
+    if (
+      !projectNeedsIndex ||
+      Date.now() - projectNeedsIndex.builtAt > PROJECT_NEEDS_TTL_MS
+    ) {
       if (!projectNeedsBuild) {
         projectNeedsBuild = buildProjectNeedsIndex()
-          .then((entries) => { projectNeedsIndex = { builtAt: Date.now(), entries }; })
-          .finally(() => { projectNeedsBuild = null; });
+          .then((entries) => {
+            projectNeedsIndex = { builtAt: Date.now(), entries };
+          })
+          .finally(() => {
+            projectNeedsBuild = null;
+          });
       }
       await projectNeedsBuild;
     }
@@ -1079,39 +1226,51 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Get the player's current skill level from game state.
    * Resolves display name → CDN internal name → game state lookup.
    */
-  async function getSkillLevel(skillName: string): Promise<{ baseLevel: number; bonusLevels: number; totalLevel: number; xpTowardNext: number; xpNeededForNext: number } | null> {
-    const gameStateStore = useGameStateStore()
+  async function getSkillLevel(skillName: string): Promise<{
+    baseLevel: number;
+    bonusLevels: number;
+    totalLevel: number;
+    xpTowardNext: number;
+    xpNeededForNext: number;
+  } | null> {
+    const gameStateStore = useGameStateStore();
 
     function toResult(skill: GameStateSkill) {
-      return { baseLevel: skill.base_level, bonusLevels: skill.bonus_levels, totalLevel: skill.level, xpTowardNext: skill.xp, xpNeededForNext: skill.tnl }
+      return {
+        baseLevel: skill.base_level,
+        bonusLevels: skill.bonus_levels,
+        totalLevel: skill.level,
+        xpTowardNext: skill.xp,
+        xpNeededForNext: skill.tnl,
+      };
     }
 
     // Try direct lookup first (works if skillName is already an internal name)
-    let skill = gameStateStore.skillsByName[skillName]
-    if (skill) return toResult(skill)
+    let skill = gameStateStore.skillsByName[skillName];
+    if (skill) return toResult(skill);
 
     // Resolve display name → internal name via CDN
-    const skillInfo = await gameData.resolveSkill(skillName)
+    const skillInfo = await gameData.resolveSkill(skillName);
     if (skillInfo?.internal_name) {
-      skill = gameStateStore.skillsByName[skillInfo.internal_name]
-      if (skill) return toResult(skill)
+      skill = gameStateStore.skillsByName[skillInfo.internal_name];
+      if (skill) return toResult(skill);
     }
 
-    return null
+    return null;
   }
 
   // ── Leveling Tab State (persists across tab switches) ───────────────────
 
   const levelingState = ref<{
-    selectedSkill: string
-    currentLevel: number
-    bonusLevels: number
-    snapshotLevel: number | null
-    xpBuffPercent: number
-    xpTable: number[]
-    planLevels: LevelingPlanLevel[]
+    selectedSkill: string;
+    currentLevel: number;
+    bonusLevels: number;
+    snapshotLevel: number | null;
+    xpBuffPercent: number;
+    xpTable: number[];
+    planLevels: LevelingPlanLevel[];
     /** XP already earned toward the current level (from game state or manual entry) */
-    startingXp: number
+    startingXp: number;
   }>({
     selectedSkill: "",
     currentLevel: 0,
@@ -1121,7 +1280,7 @@ export const useCraftingStore = defineStore("crafting", () => {
     xpTable: [],
     planLevels: [],
     startingXp: 0,
-  })
+  });
 
   /**
    * Create a crafting project from the current leveling plan.
@@ -1130,35 +1289,40 @@ export const useCraftingStore = defineStore("crafting", () => {
    * material resolver (which divides by output-per-craft) arrives at the
    * correct number of crafts.
    */
-  async function createProjectFromLevelingPlan(planName: string): Promise<number> {
-    const plan = levelingState.value.planLevels
+  async function createProjectFromLevelingPlan(
+    planName: string,
+  ): Promise<number> {
+    const plan = levelingState.value.planLevels;
     // Aggregate entries across all levels by recipe_id (craft counts)
-    const recipeMap = new Map<number, { recipe_name: string; total_crafts: number }>()
+    const recipeMap = new Map<
+      number,
+      { recipe_name: string; total_crafts: number }
+    >();
     for (const lvl of plan) {
       for (const entry of lvl.entries) {
-        const existing = recipeMap.get(entry.recipe_id)
+        const existing = recipeMap.get(entry.recipe_id);
         if (existing) {
-          existing.total_crafts += entry.craft_count
+          existing.total_crafts += entry.craft_count;
         } else {
           recipeMap.set(entry.recipe_id, {
             recipe_name: entry.recipe_name,
             total_crafts: entry.craft_count,
-          })
+          });
         }
       }
     }
 
-    const projectId = await createProject(planName)
+    const projectId = await createProject(planName);
     for (const [recipeId, data] of recipeMap) {
       // Project entries use "desired output quantity" — the material resolver
       // divides by output-per-craft to derive craft count. Multiply craft
       // count by the recipe's output per craft so the math round-trips.
-      const recipe = await gameData.resolveRecipe(recipeId)
-      const outputPerCraft = recipe?.result_items[0]?.stack_size ?? 1
-      const desiredQuantity = data.total_crafts * outputPerCraft
-      await addEntry(projectId, recipeId, data.recipe_name, desiredQuantity)
+      const recipe = await gameData.resolveRecipe(recipeId);
+      const outputPerCraft = recipe?.result_items[0]?.stack_size ?? 1;
+      const desiredQuantity = data.total_crafts * outputPerCraft;
+      await addEntry(projectId, recipeId, data.recipe_name, desiredQuantity);
     }
-    return projectId
+    return projectId;
   }
 
   // ── Crafting History ─────────────────────────────────────────────────────
@@ -1212,13 +1376,17 @@ export const useCraftingStore = defineStore("crafting", () => {
     if (craftSkills.length === 0) return [];
 
     // Single batched fetch for every craft skill.
-    const bySkill = await gameData.getRecipesForSkills(craftSkills.map((s) => s.name));
+    const bySkill = await gameData.getRecipesForSkills(
+      craftSkills.map((s) => s.name),
+    );
 
     const stats: SkillCraftingStats[] = [];
     for (const skill of craftSkills) {
       const recipes = bySkill[skill.name] ?? [];
       // Count recipes that reward XP in this skill
-      const relevantRecipes = recipes.filter((r) => r.reward_skill === skill.name);
+      const relevantRecipes = recipes.filter(
+        (r) => r.reward_skill === skill.name,
+      );
       if (relevantRecipes.length === 0) continue;
 
       let craftedCount = 0;
@@ -1237,9 +1405,10 @@ export const useCraftingStore = defineStore("crafting", () => {
         crafted_recipes: craftedCount,
         total_completions: totalCompletions,
         uncrafted_count: relevantRecipes.length - craftedCount,
-        completion_percent: relevantRecipes.length > 0
-          ? Math.round((craftedCount / relevantRecipes.length) * 100)
-          : 0,
+        completion_percent:
+          relevantRecipes.length > 0
+            ? Math.round((craftedCount / relevantRecipes.length) * 100)
+            : 0,
       });
     }
 
@@ -1272,7 +1441,10 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Start tracking crafting progress for a project.
    * Resolves recipe outputs so we know what items to watch for.
    */
-  async function startTracking(projectId: number | null, recipes: { recipe: RecipeInfo; targetQuantity: number }[]) {
+  async function startTracking(
+    projectId: number | null,
+    recipes: { recipe: RecipeInfo; targetQuantity: number }[],
+  ) {
     const entries: TrackedRecipeEntry[] = [];
     for (const { recipe, targetQuantity } of recipes) {
       const primaryOutput = recipe.result_items[0];
@@ -1324,7 +1496,10 @@ export const useCraftingStore = defineStore("crafting", () => {
   /**
    * Start tracking for a single recipe (quick calc mode).
    */
-  async function startQuickCalcTracking(recipe: RecipeInfo, targetQuantity: number) {
+  async function startQuickCalcTracking(
+    recipe: RecipeInfo,
+    targetQuantity: number,
+  ) {
     await startTracking(null, [{ recipe, targetQuantity }]);
   }
 
@@ -1357,11 +1532,13 @@ export const useCraftingStore = defineStore("crafting", () => {
    */
   function adjustTrackedOutput(recipeId: number, delta: number) {
     if (!tracker.value) return;
-    const entry = tracker.value.entries.find(e => e.recipe_id === recipeId);
+    const entry = tracker.value.entries.find((e) => e.recipe_id === recipeId);
     if (!entry) return;
     entry.manual_adjustment += delta;
     const adjustedOutput = entry.detected_output + entry.manual_adjustment;
-    entry.crafts_completed = Math.floor(Math.max(0, adjustedOutput) / entry.output_per_craft);
+    entry.crafts_completed = Math.floor(
+      Math.max(0, adjustedOutput) / entry.output_per_craft,
+    );
     tracker.value = { ...tracker.value };
   }
 
@@ -1386,14 +1563,16 @@ export const useCraftingStore = defineStore("crafting", () => {
         }
 
         // Calculate crafts since tracking started
-        const craftsSinceStart = event.completion_count - entry.baseline_completion_count;
+        const craftsSinceStart =
+          event.completion_count - entry.baseline_completion_count;
         const newOutput = craftsSinceStart * entry.output_per_craft;
 
         if (newOutput > entry.detected_output) {
           const delta = newOutput - entry.detected_output;
           entry.detected_output = newOutput;
           entry.crafts_completed = Math.floor(
-            Math.max(0, entry.detected_output + entry.manual_adjustment) / entry.output_per_craft,
+            Math.max(0, entry.detected_output + entry.manual_adjustment) /
+              entry.output_per_craft,
           );
 
           craftLog.value.unshift({
@@ -1441,7 +1620,8 @@ export const useCraftingStore = defineStore("crafting", () => {
 
         entry.detected_output += event.delta;
         entry.crafts_completed = Math.floor(
-          Math.max(0, entry.detected_output + entry.manual_adjustment) / entry.output_per_craft,
+          Math.max(0, entry.detected_output + entry.manual_adjustment) /
+            entry.output_per_craft,
         );
 
         const recentLog = craftLog.value.find(
@@ -1479,22 +1659,29 @@ export const useCraftingStore = defineStore("crafting", () => {
    * Load and enrich work orders from the character snapshot.
    * Enriches each quest key with CDN quest data, item info, and matching recipes.
    */
-  async function getWorkOrders(includeInventoryScrolls: boolean = false): Promise<EnrichedWorkOrder[]> {
+  async function getWorkOrders(
+    includeInventoryScrolls: boolean = false,
+  ): Promise<EnrichedWorkOrder[]> {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;
     if (!characterName || !serverName) return [];
 
     // Get work order data from snapshot
-    const snapshot = await invoke<WorkOrderSnapshotData>("get_work_orders_from_snapshot", {
-      characterName,
-      serverName,
-    });
+    const snapshot = await invoke<WorkOrderSnapshotData>(
+      "get_work_orders_from_snapshot",
+      {
+        characterName,
+        serverName,
+      },
+    );
     // Work-order snapshots can contain thousands of keys. Resolve quests from
     // the one preloaded CDN list and batch item/recipe lookups, instead of
     // paying one IPC round-trip per row on first mount.
     await gameData.loadAllQuests();
-    const questByKey = new Map(gameData.allQuestsCache.map(q => [q.internal_name, q]));
+    const questByKey = new Map(
+      gameData.allQuestsCache.map((q) => [q.internal_name, q]),
+    );
 
     const activeSet = new Set(snapshot.active);
     const completedSet = new Set(snapshot.completed);
@@ -1509,32 +1696,46 @@ export const useCraftingStore = defineStore("crafting", () => {
     // If including inventory scrolls, look up work order items from inventory/storage
     const inventoryQuestKeys = new Set<string>();
     if (includeInventoryScrolls && snapshot.inventory_item_ids.length > 0) {
-      const scrollItems = await gameData.resolveItemsBatch(snapshot.inventory_item_ids.map(String));
+      const scrollItems = await gameData.resolveItemsBatch(
+        snapshot.inventory_item_ids.map(String),
+      );
       for (const typeId of snapshot.inventory_item_ids) {
         const item = scrollItems[String(typeId)];
         if (item?.bestow_quest) {
           const questInternalName = item.bestow_quest;
           if (!activeSet.has(questInternalName)) {
             inventoryQuestKeys.add(questInternalName);
-            if (!completedSet.has(questInternalName)) questKeys.push(questInternalName);
+            if (!completedSet.has(questInternalName))
+              questKeys.push(questInternalName);
           }
         }
       }
     }
 
-    const rawByKey = new Map(questKeys.map((key) => [key, questByKey.get(key)?.raw ?? null]));
-    const itemRefs = [...new Set(
-      [...rawByKey.values()].flatMap((raw) => {
-        const collect = raw?.Objectives?.find((o: { Type?: string }) => o.Type === "Collect");
-        return collect?.ItemName ? [collect.ItemName as string] : [];
-      }),
-    )];
+    const rawByKey = new Map(
+      questKeys.map((key) => [key, questByKey.get(key)?.raw ?? null]),
+    );
+    const itemRefs = [
+      ...new Set(
+        [...rawByKey.values()].flatMap((raw) => {
+          const collect = raw?.Objectives?.find(
+            (o: { Type?: string }) => o.Type === "Collect",
+          );
+          return collect?.ItemName ? [collect.ItemName as string] : [];
+        }),
+      ),
+    ];
     const itemMap = await gameData.resolveItemsBatch(itemRefs);
     const itemIds = [...new Set(Object.values(itemMap).map((item) => item.id))];
     const recipesByItem = new Map<number, RecipeInfo[]>();
-    await Promise.all(itemIds.map(async (itemId) => {
-      recipesByItem.set(itemId, filterRecipes(await getCachedRecipesForItem(itemId)));
-    }));
+    await Promise.all(
+      itemIds.map(async (itemId) => {
+        recipesByItem.set(
+          itemId,
+          filterRecipes(await getCachedRecipesForItem(itemId)),
+        );
+      }),
+    );
 
     // Enrich each work order with quest + item + recipe data
     const results: EnrichedWorkOrder[] = [];
@@ -1547,7 +1748,9 @@ export const useCraftingStore = defineStore("crafting", () => {
       if (!raw.Keywords?.includes("WorkOrder")) continue;
 
       // Extract objective info
-      const collectObjective = raw.Objectives?.find((o) => o.Type === "Collect");
+      const collectObjective = raw.Objectives?.find(
+        (o) => o.Type === "Collect",
+      );
       const itemInternalName = collectObjective?.ItemName ?? null;
       const quantity = collectObjective?.Number ?? 0;
 
@@ -1584,7 +1787,7 @@ export const useCraftingStore = defineStore("crafting", () => {
       let industryLevelReq: number | null = null;
       for (const req of raw.Requirements ?? []) {
         if (req.T === "MinSkillLevel" && req.Skill === "Industry") {
-          industryLevelReq = req.Level as number ?? null;
+          industryLevelReq = (req.Level as number) ?? null;
         }
       }
 
@@ -1610,10 +1813,24 @@ export const useCraftingStore = defineStore("crafting", () => {
 
     // Sort: active first, then inventory scrolls, then completed, then craft skill, then name.
     results.sort((a, b) => {
-      const aRank = a.is_active ? 0 : a.is_in_inventory ? 1 : a.is_completed ? 2 : 3;
-      const bRank = b.is_active ? 0 : b.is_in_inventory ? 1 : b.is_completed ? 2 : 3;
+      const aRank = a.is_active
+        ? 0
+        : a.is_in_inventory
+          ? 1
+          : a.is_completed
+            ? 2
+            : 3;
+      const bRank = b.is_active
+        ? 0
+        : b.is_in_inventory
+          ? 1
+          : b.is_completed
+            ? 2
+            : 3;
       if (aRank !== bRank) return aRank - bRank;
-      const skillCmp = workOrderSkillLabel(a.craft_skill).localeCompare(workOrderSkillLabel(b.craft_skill));
+      const skillCmp = workOrderSkillLabel(a.craft_skill).localeCompare(
+        workOrderSkillLabel(b.craft_skill),
+      );
       if (skillCmp !== 0) return skillCmp;
       return a.name.localeCompare(b.name);
     });
@@ -1637,7 +1854,11 @@ export const useCraftingStore = defineStore("crafting", () => {
     // Resolve item→recipe for each order, in bounded-concurrency batches so we
     // don't fire ~1,000 IPC calls at once.
     const CHUNK = 40;
-    const resolved: ({ recipeId: number; recipeName: string; quantity: number } | null)[] = [];
+    const resolved: ({
+      recipeId: number;
+      recipeName: string;
+      quantity: number;
+    } | null)[] = [];
     for (let i = 0; i < orders.length; i += CHUNK) {
       const batch = orders.slice(i, i + CHUNK);
       const batchResults = await Promise.all(
@@ -1647,14 +1868,21 @@ export const useCraftingStore = defineStore("crafting", () => {
           if (!item) return null;
           const recipes = filterRecipes(await getCachedRecipesForItem(item.id));
           if (recipes.length === 0) return null;
-          return { recipeId: recipes[0].id, recipeName: recipes[0].name, quantity: wo.quantity };
+          return {
+            recipeId: recipes[0].id,
+            recipeName: recipes[0].name,
+            quantity: wo.quantity,
+          };
         }),
       );
       resolved.push(...batchResults);
     }
 
     // Merge by recipe, summing desired quantities.
-    const byRecipe = new Map<number, { recipe_name: string; quantity: number }>();
+    const byRecipe = new Map<
+      number,
+      { recipe_name: string; quantity: number }
+    >();
     let skipped = 0;
     for (const r of resolved) {
       if (!r) {
@@ -1663,7 +1891,11 @@ export const useCraftingStore = defineStore("crafting", () => {
       }
       const existing = byRecipe.get(r.recipeId);
       if (existing) existing.quantity += r.quantity;
-      else byRecipe.set(r.recipeId, { recipe_name: r.recipeName, quantity: r.quantity });
+      else
+        byRecipe.set(r.recipeId, {
+          recipe_name: r.recipeName,
+          quantity: r.quantity,
+        });
     }
 
     const projectId = await createProject(projectName, notes);
@@ -1684,34 +1916,39 @@ export const useCraftingStore = defineStore("crafting", () => {
   ): Promise<void> {
     const filePath = await save({
       filters: [{ name: "Text File", extensions: ["txt"] }],
-      defaultPath: `${projectName.replace(/[^a-zA-Z0-9_-]/g, '_')}-materials.txt`,
-    })
+      defaultPath: `${projectName.replace(/[^a-zA-Z0-9_-]/g, "_")}-materials.txt`,
+    });
 
-    if (!filePath) return
+    if (!filePath) return;
 
-    const lines: string[] = [`Materials for: ${projectName}`, ""]
+    const lines: string[] = [`Materials for: ${projectName}`, ""];
 
     // Items you need to acquire
-    const shortfalls = needs.filter(n => n.shortfall > 0)
+    const shortfalls = needs.filter((n) => n.shortfall > 0);
     if (shortfalls.length > 0) {
-      lines.push("=== Still Needed ===")
+      lines.push("=== Still Needed ===");
       for (const n of shortfalls) {
-        const cost = n.unit_price ? ` (~${Math.round(n.unit_price * n.shortfall).toLocaleString()}g est.)` : ""
-        lines.push(`  ${n.item_name} x${n.shortfall}${cost}`)
+        const cost = n.unit_price
+          ? ` (~${Math.round(n.unit_price * n.shortfall).toLocaleString()}g est.)`
+          : "";
+        lines.push(`  ${n.item_name} x${n.shortfall}${cost}`);
       }
-      lines.push("")
+      lines.push("");
     }
 
     // Full material summary
-    lines.push("=== Full Material List ===")
+    lines.push("=== Full Material List ===");
     for (const n of needs) {
-      const have = n.inventory_have + n.storage_have
-      const status = have >= n.quantity_needed ? "[OK]" : `[Need ${n.shortfall} more]`
-      lines.push(`  ${n.item_name}: need ${n.quantity_needed}, have ${have} ${status}`)
+      const have = n.inventory_have + n.storage_have;
+      const status =
+        have >= n.quantity_needed ? "[OK]" : `[Need ${n.shortfall} more]`;
+      lines.push(
+        `  ${n.item_name}: need ${n.quantity_needed}, have ${have} ${status}`,
+      );
     }
 
-    const content = lines.join("\n") + "\n"
-    await invoke("export_text_file", { filePath, content })
+    const content = lines.join("\n") + "\n";
+    await invoke("export_text_file", { filePath, content });
   }
 
   return {
@@ -1781,5 +2018,5 @@ export const useCraftingStore = defineStore("crafting", () => {
 // (and can disconnect reactive state like activeProject, breaking actions such as
 // delete/duplicate until a full reload).
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useCraftingStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useCraftingStore, import.meta.hot));
 }

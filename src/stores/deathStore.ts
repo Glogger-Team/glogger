@@ -73,7 +73,11 @@ export const useDeathStore = defineStore("deaths", () => {
       for (const row of rows) merged.set(row.id, row);
       for (const existing of deaths.value) {
         if (merged.has(existing.id)) continue;
-        if (existing.character_name !== characterName || existing.server_name !== serverName) continue;
+        if (
+          existing.character_name !== characterName ||
+          existing.server_name !== serverName
+        )
+          continue;
         const arrived = rows.some(
           (row) =>
             row.character_name === existing.character_name &&
@@ -120,12 +124,17 @@ export const useDeathStore = defineStore("deaths", () => {
     });
   }
 
-  async function loadDamageSources(deathId: number): Promise<DeathDamageSource[]> {
+  async function loadDamageSources(
+    deathId: number,
+  ): Promise<DeathDamageSource[]> {
     if (damageSourcesCache.value[deathId]) {
       return damageSourcesCache.value[deathId];
     }
     try {
-      const sources = await invoke<DeathDamageSource[]>("get_death_damage_sources", { deathId });
+      const sources = await invoke<DeathDamageSource[]>(
+        "get_death_damage_sources",
+        { deathId },
+      );
       damageSourcesCache.value[deathId] = sources;
       return sources;
     } catch (e) {
@@ -197,5 +206,5 @@ export const useDeathStore = defineStore("deaths", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useDeathStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useDeathStore, import.meta.hot));
 }

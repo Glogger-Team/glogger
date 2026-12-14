@@ -173,11 +173,13 @@ fn best_travel_method(
         .flatten()
     {
         if let Some(bind_zone) = graph.resolve_overworld(bind)
-            && bind_zone == to_resolved && best.cost() > 1 {
-                best = TravelMethod::BindRecall {
-                    bind_name: bind.clone(),
-                };
-            }
+            && bind_zone == to_resolved
+            && best.cost() > 1
+        {
+            best = TravelMethod::BindRecall {
+                bind_name: bind.clone(),
+            };
+        }
     }
 
     // Check mushroom circles.
@@ -187,11 +189,13 @@ fn best_travel_method(
         .flatten()
     {
         if let Some(circle_zone) = graph.resolve_overworld(circle)
-            && circle_zone == to_resolved && best.cost() > 1 {
-                best = TravelMethod::MushroomRecall {
-                    circle_name: circle.clone(),
-                };
-            }
+            && circle_zone == to_resolved
+            && best.cost() > 1
+        {
+            best = TravelMethod::MushroomRecall {
+                circle_name: circle.clone(),
+            };
+        }
     }
 
     // Check TP machine — if the player has a bind at Gazluk Caves, any zone
@@ -700,7 +704,14 @@ fn station_from_description(desc: &str) -> Option<String> {
         .captures(desc)
         .or_else(|| STATION_NEAR_RE.captures(desc))
         .and_then(|caps| caps.get(1))
-        .map(|m| m.as_str().split(',').next().unwrap_or("").trim().to_string())
+        .map(|m| {
+            m.as_str()
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        })
         .filter(|s| !s.is_empty())
 }
 /// A Scripted objective naming an NPC to visit: the full `Description`
@@ -715,23 +726,36 @@ fn scripted_targets(raw: &serde_json::Value, prefix: &str) -> Vec<ScriptedTarget
     let Some(objectives) = raw.get("Objectives").and_then(|o| o.as_array()) else {
         return Vec::new();
     };
-    objectives.iter().filter_map(|objective| {
-        if objective.get("Type").and_then(|t| t.as_str()) != Some("Scripted") { return None; }
-        let desc = objective.get("Description").and_then(|d| d.as_str())?;
-        let head = desc.get(..prefix.len())?;
-        if !head.eq_ignore_ascii_case(prefix) { return None; }
-        let npc = desc[prefix.len()..].trim();
-        if npc.is_empty() {
-            None
-        } else {
-            Some(ScriptedTarget { description: desc.to_string(), npc: npc.to_string() })
-        }
-    }).collect()
+    objectives
+        .iter()
+        .filter_map(|objective| {
+            if objective.get("Type").and_then(|t| t.as_str()) != Some("Scripted") {
+                return None;
+            }
+            let desc = objective.get("Description").and_then(|d| d.as_str())?;
+            let head = desc.get(..prefix.len())?;
+            if !head.eq_ignore_ascii_case(prefix) {
+                return None;
+            }
+            let npc = desc[prefix.len()..].trim();
+            if npc.is_empty() {
+                None
+            } else {
+                Some(ScriptedTarget {
+                    description: desc.to_string(),
+                    npc: npc.to_string(),
+                })
+            }
+        })
+        .collect()
 }
 
 fn npc_name_key(name: &str) -> String {
     let name = name.rsplit('/').next().unwrap_or(name);
-    name.strip_prefix("NPC_").unwrap_or(name).replace('_', " ").to_ascii_lowercase()
+    name.strip_prefix("NPC_")
+        .unwrap_or(name)
+        .replace('_', " ")
+        .to_ascii_lowercase()
 }
 
 /// Work orders name their board with `Deliver to <NPC>`. Mirrors
@@ -745,8 +769,12 @@ fn deliver_to_target(raw: &serde_json::Value) -> Option<ScriptedTarget> {
 /// wins over the last scripted visit.
 fn talk_to_target(raw: &serde_json::Value) -> Option<ScriptedTarget> {
     let candidates = scripted_targets(raw, "talk to ");
-    let favor = raw.get("FavorNpc").and_then(|f| f.as_str()).map(npc_name_key);
-    candidates.iter()
+    let favor = raw
+        .get("FavorNpc")
+        .and_then(|f| f.as_str())
+        .map(npc_name_key);
+    candidates
+        .iter()
         .find(|target| favor.as_deref() == Some(npc_name_key(&target.npc).as_str()))
         .cloned()
         .or_else(|| candidates.last().cloned())
@@ -986,9 +1014,7 @@ fn quest_plan(
             objective_required
         };
         if required == 0 {
-            unverified.push(
-                description.unwrap_or_else(|| format!("{raw_name} (no quantity)")),
-            );
+            unverified.push(description.unwrap_or_else(|| format!("{raw_name} (no quantity)")));
             continue;
         }
         let item = resolve_objective_item(game_data, &raw_name);
@@ -1014,8 +1040,8 @@ fn quest_plan_committed(
 ) -> QuestPlan {
     let mut trial = pool.to_vec();
     let plan = quest_plan(game_data, raw, &mut trial, first_required_override);
-    let fully_covered = !plan.objectives.is_empty()
-        && plan.objectives.iter().all(|o| o.status.missing == 0);
+    let fully_covered =
+        !plan.objectives.is_empty() && plan.objectives.iter().all(|o| o.status.missing == 0);
     if fully_covered {
         pool.clone_from_slice(&trial);
     } else if commit_partial {
@@ -1061,7 +1087,9 @@ fn quest_turn_in_statuses_with_overrides(
             let required_override = quantity_overrides.get(key).copied().unwrap_or(0);
             let plan = quest_plan_committed(data, &quest.raw, &mut trial, required_override, false);
             let target = turn_in_target(&quest.raw);
-            let turn_in_zone = target.as_ref().and_then(|target| turn_in_zone(data, &target.npc));
+            let turn_in_zone = target
+                .as_ref()
+                .and_then(|target| turn_in_zone(data, &target.npc));
             if turn_in_zone.is_some() {
                 pool = trial;
             }
@@ -1128,7 +1156,6 @@ fn covered_quest(
         unverified: plan.unverified,
     })
 }
-
 
 /// Whether any known recipe produces the named item: the same
 /// `recipes_producing_item` index `station_for_item` reads (no second index).
@@ -1220,9 +1247,8 @@ fn append_objective_stops(
         }
         let internal = coverage.item.raw_name.as_str();
         if has_producing_recipe(game_data, internal) {
-            let mut details = format!(
-                "Craft {required}x {label} (total) ({skill}) for '{quest_name}'"
-            );
+            let mut details =
+                format!("Craft {required}x {label} (total) ({skill}) for '{quest_name}'");
             if let Some(station) = station_for_item(game_data, internal) {
                 details.push_str(&format!(" [needs {station}]"));
             }
@@ -1235,9 +1261,7 @@ fn append_objective_stops(
             stops.push(RouteStop {
                 zone: zone.to_string(),
                 purpose: StopPurpose::Gather,
-                details: format!(
-                    "Gather {required}x {label} (total) ({skill}) for '{quest_name}'"
-                ),
+                details: format!("Gather {required}x {label} (total) ({skill}) for '{quest_name}'"),
             });
         }
     }
@@ -1254,9 +1278,9 @@ pub fn build_work_order_stops(
     let mut pool = stock_pool(game_data, owned_stock);
     let mut stops = Vec::with_capacity(orders.len() * 3);
     for order in orders {
-        let quest = game_data.resolve_quest(&order.quest_key).ok_or_else(|| {
-            format!("Unknown work order quest: {}", order.quest_key)
-        })?;
+        let quest = game_data
+            .resolve_quest(&order.quest_key)
+            .ok_or_else(|| format!("Unknown work order quest: {}", order.quest_key))?;
         let raw = &quest.raw;
         let quest_name = raw
             .get("Name")
@@ -1291,13 +1315,14 @@ pub fn build_work_order_stops(
             .iter()
             .map(|c| format!("{}x {}", c.status.required, c.item.display_name))
             .collect();
-        append_objective_stops(
-            game_data, &plan, &zone, skill, quest_name, &mut stops,
-        );
+        append_objective_stops(game_data, &plan, &zone, skill, quest_name, &mut stops);
         stops.push(RouteStop {
             zone,
             purpose: StopPurpose::TurnIn,
-            details: format!("Turn in {} (total) to {npc} - '{quest_name}'", summary.join(", ")),
+            details: format!(
+                "Turn in {} (total) to {npc} - '{quest_name}'",
+                summary.join(", ")
+            ),
         });
     }
     Ok(stops)
@@ -1476,7 +1501,10 @@ fn build_turn_in_batch_stops(
                 .filter(|o| o.status.missing > 0)
                 .map(|o| format!("{}x {}", o.status.missing, o.item.display_name))
                 .collect();
-            return Err(format!("Quest '{key}' is not turn-in-ready: missing {}", missing.join(", ")));
+            return Err(format!(
+                "Quest '{key}' is not turn-in-ready: missing {}",
+                missing.join(", ")
+            ));
         }
         append_objective_stops(game_data, &plan, &zone, "Quest", name, &mut stops);
         stops.push(RouteStop {
@@ -1499,16 +1527,30 @@ fn build_turn_in_batch_stops(
             .get("WorkOrderSkill")
             .and_then(|s| s.as_str())
             .unwrap_or("Unknown");
-        let npc = deliver_to_npc(raw)
-            .ok_or_else(|| format!("Work order '{}' has no Deliver-to objective", order.quest_key))?;
+        let npc = deliver_to_npc(raw).ok_or_else(|| {
+            format!(
+                "Work order '{}' has no Deliver-to objective",
+                order.quest_key
+            )
+        })?;
         let zone = turn_in_zone(game_data, &npc).ok_or_else(|| {
-            format!("Work order '{}': turn-in NPC '{}' has no known zone", order.quest_key, npc)
+            format!(
+                "Work order '{}': turn-in NPC '{}' has no known zone",
+                order.quest_key, npc
+            )
         })?;
         let plan = quest_plan_committed(
-            game_data, raw, &mut pool, order.quantity, include_production,
+            game_data,
+            raw,
+            &mut pool,
+            order.quantity,
+            include_production,
         );
         if plan.objectives.is_empty() {
-            return Err(format!("Work order '{}' has no item objective", order.quest_key));
+            return Err(format!(
+                "Work order '{}' has no item objective",
+                order.quest_key
+            ));
         }
         if !include_production && plan.objectives.iter().any(|o| o.status.missing > 0) {
             let missing: Vec<String> = plan
@@ -1586,7 +1628,9 @@ fn plan_turn_in_batch_route(
     let mut steps = Vec::new();
     let mut total_hops = 0;
     for phase in [work, turn_ins] {
-        if phase.is_empty() { continue }
+        if phase.is_empty() {
+            continue;
+        }
         let route = plan_route(graph, &current, &phase, config)?;
         if let Some(last) = route.steps.last() {
             current = graph
@@ -1634,16 +1678,29 @@ pub async fn get_quest_craftable_statuses(
         missing: u32,
     ) -> bool {
         let Some(item_id) = item_id else { return false };
-        let Some(producers) = data.recipes_producing_item.get(&item_id) else { return false };
+        let Some(producers) = data.recipes_producing_item.get(&item_id) else {
+            return false;
+        };
         for recipe_id in producers {
-            let Some(recipe) = data.recipes.get(recipe_id) else { continue };
-            let level = recipe.skill.as_ref().and_then(|skill| {
-                skills.iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(skill))
-                    .map(|(_, level)| *level)
-            }).unwrap_or(0.0);
-            if recipe.skill_level_req.unwrap_or(0.0) > level { continue }
-            let per_craft = recipe.result_items.iter()
+            let Some(recipe) = data.recipes.get(recipe_id) else {
+                continue;
+            };
+            let level = recipe
+                .skill
+                .as_ref()
+                .and_then(|skill| {
+                    skills
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case(skill))
+                        .map(|(_, level)| *level)
+                })
+                .unwrap_or(0.0);
+            if recipe.skill_level_req.unwrap_or(0.0) > level {
+                continue;
+            }
+            let per_craft = recipe
+                .result_items
+                .iter()
                 .find(|r| r.item_id == item_id)
                 .map(|r| r.stack_size.max(1.0).ceil() as u32)
                 .unwrap_or(1);
@@ -1652,21 +1709,27 @@ pub async fn get_quest_craftable_statuses(
             let mut ok = true;
             for ingredient in &recipe.ingredients {
                 let need = (ingredient.stack_size.ceil() as u32).saturating_mul(crafts);
-                if need == 0 { continue }
+                if need == 0 {
+                    continue;
+                }
                 let mut remaining = need;
                 for stack in trial.iter_mut() {
-                    let matches = ingredient_matches_stack(
-                        ingredient.item_id,
-                        &ingredient.item_keys,
-                        stack,
-                    );
-                    if !matches { continue; }
+                    let matches =
+                        ingredient_matches_stack(ingredient.item_id, &ingredient.item_keys, stack);
+                    if !matches {
+                        continue;
+                    }
                     let take = remaining.min(stack.remaining);
                     stack.remaining -= take;
                     remaining -= take;
-                    if remaining == 0 { break; }
+                    if remaining == 0 {
+                        break;
+                    }
                 }
-                if remaining > 0 { ok = false; break; }
+                if remaining > 0 {
+                    ok = false;
+                    break;
+                }
             }
             if ok {
                 pool.clone_from_slice(&trial);
@@ -1680,7 +1743,9 @@ pub async fn get_quest_craftable_statuses(
     let mut pool = stock_pool(&data, &owned_stock);
     let mut result = std::collections::HashMap::new();
     for key in quest_keys {
-        let Some(quest) = data.resolve_quest(key.as_str()) else { continue };
+        let Some(quest) = data.resolve_quest(key.as_str()) else {
+            continue;
+        };
         let raw = &quest.raw;
         let npc = if raw.get("WorkOrderSkill").is_some() {
             deliver_to_npc(raw)
@@ -1693,12 +1758,20 @@ pub async fn get_quest_craftable_statuses(
         let plan = quest_plan_committed(&data, raw, &mut trial, required_override, true);
         let mut can = routable && !plan.objectives.is_empty();
         for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
-            if !recipe_usable(&data, coverage.item.item_id, &skills, &mut trial, coverage.status.required) {
+            if !recipe_usable(
+                &data,
+                coverage.item.item_id,
+                &skills,
+                &mut trial,
+                coverage.status.required,
+            ) {
                 can = false;
                 break;
             }
         }
-        if can { pool = trial; }
+        if can {
+            pool = trial;
+        }
         result.insert(key.clone(), can);
     }
     Ok(result)
@@ -1975,12 +2048,14 @@ mod tests {
             casino_portal: Some("bogus".to_string()),
             ..Default::default()
         };
-        assert!(plan_trip(
-            "AreaSerbule".to_string(),
-            vec![stop("AreaRahu", StopPurpose::TurnIn, "x")],
-            Some(config)
-        )
-        .is_ok());
+        assert!(
+            plan_trip(
+                "AreaSerbule".to_string(),
+                vec![stop("AreaRahu", StopPurpose::TurnIn, "x")],
+                Some(config)
+            )
+            .is_ok()
+        );
     }
 
     // ── Work order stop construction ──────────────────────────────────────
@@ -2412,8 +2487,7 @@ mod tests {
                 < idx(RouteAction::TurnIn, "Fitz the Boatman")
         );
         assert!(
-            idx(RouteAction::Pickup, "ManticoreTailTip")
-                < idx(RouteAction::TurnIn, "to Sheyna")
+            idx(RouteAction::Pickup, "ManticoreTailTip") < idx(RouteAction::TurnIn, "to Sheyna")
         );
     }
 
@@ -2434,7 +2508,13 @@ mod tests {
         let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
         assert_eq!(stops.len(), 1);
         assert_eq!(stops[0].purpose, StopPurpose::TurnIn);
-        let route = plan_route(&make_graph(), "AreaSerbule", &stops, &TravelConfig::default()).unwrap();
+        let route = plan_route(
+            &make_graph(),
+            "AreaSerbule",
+            &stops,
+            &TravelConfig::default(),
+        )
+        .unwrap();
         assert!(route.steps.iter().all(|s| s.zone != "*"));
     }
 
@@ -2453,9 +2533,11 @@ mod tests {
         assert!(stops[0].details.contains("Fitz's Vault"));
         assert_eq!(stops[1].zone, "AreaSerbule");
         assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
-        assert!(!stops
-            .iter()
-            .any(|s| matches!(s.purpose, StopPurpose::Craft | StopPurpose::Gather)));
+        assert!(
+            !stops
+                .iter()
+                .any(|s| matches!(s.purpose, StopPurpose::Craft | StopPurpose::Gather))
+        );
     }
 
     #[test]
@@ -2529,12 +2611,7 @@ mod tests {
             stock("Shoddy Test Stool", 5, Some("NPC_Fitz")),
             stock("Shoddy Test Stool", 5, Some("NPC_Fitz")),
         ];
-        let stops = build_work_order_stops(
-            &data,
-            &[wo_item("quest_wo_fitz", 10)],
-            &owned,
-        )
-        .unwrap();
+        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
         let pickups: Vec<_> = stops
             .iter()
             .filter(|s| s.purpose == StopPurpose::Pickup)
@@ -2662,9 +2739,11 @@ mod tests {
         assert!(no_scripted.contains("Talk to"));
         let unknown_npc = build_quest_stops(&data, "quest_unresolvable_npc", &owned).unwrap_err();
         assert!(unknown_npc.contains("Nobody Real"));
-        assert!(build_quest_stops(&data, "quest_nope", &owned)
-            .unwrap_err()
-            .contains("quest_nope"));
+        assert!(
+            build_quest_stops(&data, "quest_nope", &owned)
+                .unwrap_err()
+                .contains("quest_nope")
+        );
 
         let stops = build_quest_stops(
             &data,
@@ -2677,8 +2756,13 @@ mod tests {
         .unwrap();
         assert_eq!(stops.len(), 1);
         assert_eq!(stops[0].purpose, StopPurpose::TurnIn);
-        let route =
-            plan_route(&make_graph(), "AreaSerbule", &stops, &TravelConfig::default()).unwrap();
+        let route = plan_route(
+            &make_graph(),
+            "AreaSerbule",
+            &stops,
+            &TravelConfig::default(),
+        )
+        .unwrap();
         let last = route.steps.last().unwrap();
         assert_eq!(last.action, RouteAction::TurnIn);
         assert_eq!(last.zone, "AreaRahu");
@@ -2707,11 +2791,13 @@ mod tests {
         assert!(craft[0].contains("20x Shoddy Test Stool"));
         assert!(craft[1].contains("2x Plain Widget"));
         assert_eq!(stops.last().unwrap().purpose, StopPurpose::TurnIn);
-        assert!(stops
-            .last()
-            .unwrap()
-            .details
-            .contains("20x Shoddy Test Stool, 2x Plain Widget"));
+        assert!(
+            stops
+                .last()
+                .unwrap()
+                .details
+                .contains("20x Shoddy Test Stool, 2x Plain Widget")
+        );
     }
 
     #[test]
@@ -2721,7 +2807,15 @@ mod tests {
         let stops = build_work_order_stops(&data, &[wo_item("quest_wo_fitz", 10)], &owned).unwrap();
         assert_eq!(stops[0].purpose, StopPurpose::Pickup);
         assert_eq!(stops[0].zone, "Vault_NotInCdn");
-        assert!(plan_route(&make_graph(), "AreaSerbule", &stops, &TravelConfig::default()).is_err());
+        assert!(
+            plan_route(
+                &make_graph(),
+                "AreaSerbule",
+                &stops,
+                &TravelConfig::default()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -2736,7 +2830,10 @@ mod tests {
         let data = fixture_game_data();
         // Sheyna order passes quantity 0 → falls back to the Collect number (10);
         // the internal name exercises the quest_internal_name_index tier.
-        let orders = vec![wo_item("quest_wo_fitz", 10), wo_item("Unknown_ManticoreTailTips", 0)];
+        let orders = vec![
+            wo_item("quest_wo_fitz", 10),
+            wo_item("Unknown_ManticoreTailTips", 0),
+        ];
         let stops = build_work_order_stops(&data, &orders, &[]).unwrap();
         assert_eq!(stops.len(), 4);
         assert_eq!(stops[0].zone, "AreaSerbule");
@@ -2883,7 +2980,8 @@ mod tests {
         // Live bug: Enchanted Mistletoe is a gatherable (no producing recipe in
         // docs/CDN-full-examples/recipes.json) but planned a Craft stop.
         let data = fixture_game_data();
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_mistletoe", 10)], &[]).unwrap();
+        let stops =
+            build_work_order_stops(&data, &[wo_item("quest_wo_mistletoe", 10)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].zone, "AreaSerbule");
         assert_eq!(stops[0].purpose, StopPurpose::Gather);
@@ -2914,7 +3012,8 @@ mod tests {
                 }),
             },
         );
-        let stops = build_work_order_stops(&data, &[wo_item("quest_wo_unknown_item", 7)], &[]).unwrap();
+        let stops =
+            build_work_order_stops(&data, &[wo_item("quest_wo_unknown_item", 7)], &[]).unwrap();
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].purpose, StopPurpose::Gather);
         assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
@@ -2973,7 +3072,10 @@ mod tests {
         );
         assert!(statuses[0].objectives.is_empty());
         assert_eq!(statuses[0].unverified, vec!["Talk to Sheyna".to_string()]);
-        assert_eq!(statuses[0].turn_in_objective.as_deref(), Some("Talk to Sheyna"));
+        assert_eq!(
+            statuses[0].turn_in_objective.as_deref(),
+            Some("Talk to Sheyna")
+        );
     }
 
     #[test]
@@ -3013,7 +3115,12 @@ mod tests {
         );
         assert!(!statuses[0].ready);
         assert!(statuses[0].objectives.is_empty());
-        assert!(statuses[0].unverified.iter().any(|s| s.contains("Obtain a Test Stool")));
+        assert!(
+            statuses[0]
+                .unverified
+                .iter()
+                .any(|s| s.contains("Obtain a Test Stool"))
+        );
     }
 
     #[test]
@@ -3093,8 +3200,7 @@ mod tests {
     #[test]
     fn test_objective_internal_name_wins_over_a_display_name_collision() {
         let mut data = fixture_game_data();
-        data.item_name_index
-            .insert("Hellfreeze".to_string(), 9003); // another item's display name
+        data.item_name_index.insert("Hellfreeze".to_string(), 9003); // another item's display name
         data.item_internal_name_index
             .insert("Hellfreeze".to_string(), 9001); // this objective's internal name
         data.quests.insert(
@@ -3135,11 +3241,8 @@ mod tests {
             },
         );
         let keys = vec!["quest_greedy".to_string(), "quest_wo_fitz".to_string()];
-        let statuses = quest_turn_in_statuses(
-            &data,
-            &keys,
-            &[stock("Shoddy Test Stool", 10, None)],
-        );
+        let statuses =
+            quest_turn_in_statuses(&data, &keys, &[stock("Shoddy Test Stool", 10, None)]);
         assert!(!statuses[0].ready);
         assert_eq!(statuses[0].objectives[0].missing, 90);
         assert!(statuses[1].ready);
@@ -3180,7 +3283,10 @@ mod tests {
     fn test_turn_in_objective_is_the_step_that_resolves_the_npc() {
         let data = fixture_game_data();
         let quests = quest_turn_in_statuses(&data, &["quest_ordinary_sheyna".to_string()], &[]);
-        assert_eq!(quests[0].turn_in_objective.as_deref(), Some("Talk to Sheyna"));
+        assert_eq!(
+            quests[0].turn_in_objective.as_deref(),
+            Some("Talk to Sheyna")
+        );
         // The step stays in `unverified` for the detail panel.
         assert!(quests[0].unverified.contains(&"Talk to Sheyna".to_string()));
 
@@ -3202,7 +3308,9 @@ mod tests {
             ],
         });
         assert_eq!(
-            turn_in_target(&raw).map(|target| target.description).as_deref(),
+            turn_in_target(&raw)
+                .map(|target| target.description)
+                .as_deref(),
             Some("Talk to Nightshade")
         );
     }
@@ -3362,11 +3470,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            stops.iter().filter(|s| s.purpose == StopPurpose::TurnIn).count(),
+            stops
+                .iter()
+                .filter(|s| s.purpose == StopPurpose::TurnIn)
+                .count(),
             2
         );
         assert_eq!(
-            stops.iter().filter(|s| s.purpose == StopPurpose::Pickup).count(),
+            stops
+                .iter()
+                .filter(|s| s.purpose == StopPurpose::Pickup)
+                .count(),
             2
         );
     }
@@ -3374,14 +3488,9 @@ mod tests {
     #[test]
     fn test_batch_ready_only_rejects_unready_orders() {
         let data = fixture_game_data();
-        let err = build_turn_in_batch_stops(
-            &data,
-            &[],
-            &[wo_item("quest_wo_fitz", 10)],
-            &[],
-            false,
-        )
-        .unwrap_err();
+        let err =
+            build_turn_in_batch_stops(&data, &[], &[wo_item("quest_wo_fitz", 10)], &[], false)
+                .unwrap_err();
         assert!(err.contains("not turn-in-ready"));
     }
 
@@ -3404,7 +3513,11 @@ mod tests {
         };
         assert!(ingredient_matches_stack(Some(999), &keys, &resolved_other));
         assert!(!ingredient_matches_stack(None, &keys, &resolved_other));
-        assert!(!ingredient_matches_stack(Some(1000), &keys, &resolved_other));
+        assert!(!ingredient_matches_stack(
+            Some(1000),
+            &keys,
+            &resolved_other
+        ));
     }
 }
 
@@ -3427,8 +3540,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<QuestPickup>()
         .register::<PlannedRoute>()
         .register::<RouteStep>()
-        .register::<RouteAction>()
-        ;
+        .register::<RouteAction>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -3453,8 +3565,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

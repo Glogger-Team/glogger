@@ -734,8 +734,7 @@ pub fn get_council_history_for<C: crate::db::DbRead + ?Sized>(
     let opening_balance = balance;
     let mut points = Vec::new();
     for row in rows {
-        let (event_ts, delta, kind) =
-            row.map_err(|e| format!("Row error: {e}"))?;
+        let (event_ts, delta, kind) = row.map_err(|e| format!("Row error: {e}"))?;
         balance += delta;
         points.push(CouncilHistoryPoint {
             event_ts,
@@ -1008,9 +1007,7 @@ pub(crate) fn apply_chat_xp_award(a: &ChatXpAward<'_>) -> Result<bool, String> {
         // Anchor gate: a same-level award at or before the snapshot anchor
         // is already inside the seeded absolute and drops. Level-ups skip
         // this gate (chat stays authoritative that the level was reached).
-        if a.level == *stored_level
-            && anchor.as_deref().is_some_and(|anc| a.confirmed_at <= anc)
-        {
+        if a.level == *stored_level && anchor.as_deref().is_some_and(|anc| a.confirmed_at <= anc) {
             return Ok(false);
         }
     }
@@ -1019,11 +1016,8 @@ pub(crate) fn apply_chat_xp_award(a: &ChatXpAward<'_>) -> Result<bool, String> {
     // instead of skipping an unapplied one (same unchecked-transaction
     // shape as the favor arm: the pool checkout is exclusive and no outer
     // transaction is open here).
-    let tx = rusqlite::Transaction::new_unchecked(
-        a.conn,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .map_err(|e| format!("Failed to begin chat XP award txn: {e}"))?;
+    let tx = rusqlite::Transaction::new_unchecked(a.conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin chat XP award txn: {e}"))?;
     // Ledger: a replay or twin-second finds its identity row and skips
     // before touching the total — this is the no-double-count gate the
     // old recency WHERE clause used to be. Only applied awards land here:
@@ -1310,7 +1304,9 @@ pub fn record_cow_milk(
         Err(rusqlite::Error::QueryReturnedNoRows) => true,
         Err(e) => return Err(format!("Failed to read cow milk row: {e}")),
         Ok((stamp, unknown, stored_zone)) => {
-            milked_at > stamp.as_str() || (unknown == 1 && milked_at >= stamp.as_str()) || (!zone.is_empty() && zone != stored_zone)
+            milked_at > stamp.as_str()
+                || (unknown == 1 && milked_at >= stamp.as_str())
+                || (!zone.is_empty() && zone != stored_zone)
         }
     };
     conn.execute(
@@ -1682,19 +1678,16 @@ pub fn get_harvest_almanac_for(
         .map_err(|e| format!("Query error: {e}"))?;
 
     let rows = stmt
-        .query_map(
-            rusqlite::params![character_name, server_name, now],
-            |row| {
-                Ok(HarvestAlmanacEntry {
-                    monster_name: row.get(0)?,
-                    description: row.get(1)?,
-                    event_start: row.get(2)?,
-                    event_end: row.get(3)?,
-                    is_current: row.get::<_, i32>(4)? != 0,
-                    captured_at: row.get(5)?,
-                })
-            },
-        )
+        .query_map(rusqlite::params![character_name, server_name, now], |row| {
+            Ok(HarvestAlmanacEntry {
+                monster_name: row.get(0)?,
+                description: row.get(1)?,
+                event_start: row.get(2)?,
+                event_end: row.get(3)?,
+                is_current: row.get::<_, i32>(4)? != 0,
+                captured_at: row.get(5)?,
+            })
+        })
         .map_err(|e| format!("Query error: {e}"))?;
 
     rows.collect::<Result<Vec<_>, _>>()
@@ -1735,7 +1728,9 @@ fn strip_almanac_tags(s: &str) -> String {
 /// `captured_at` accepts both contract families (space-format and RFC3339) —
 /// a T-family capture must still yield event math, never silent NULLs.
 pub fn parse_harvest_almanac_body(body: &str, captured_at: &str) -> Vec<HarvestFocus> {
-    let upcoming_at = body.find("Upcoming Harvesting Focuses:").unwrap_or(usize::MAX);
+    let upcoming_at = body
+        .find("Upcoming Harvesting Focuses:")
+        .unwrap_or(usize::MAX);
     let base = parse_contract_ts(captured_at);
     let mut out = Vec::new();
     let mut search_from = 0usize;
@@ -1761,9 +1756,11 @@ pub fn parse_harvest_almanac_body(body: &str, captured_at: &str) -> Vec<HarvestF
         let timing = block
             .find("<i>")
             .and_then(|s| {
-                block[s + "<i>".len()..]
-                    .find("</i>")
-                    .map(|e| block[s + "<i>".len()..s + "<i>".len() + e].trim().to_string())
+                block[s + "<i>".len()..].find("</i>").map(|e| {
+                    block[s + "<i>".len()..s + "<i>".len() + e]
+                        .trim()
+                        .to_string()
+                })
             })
             .filter(|s| !s.is_empty());
         // Description is the prose before the timing note, tags stripped.
@@ -1772,14 +1769,12 @@ pub fn parse_harvest_almanac_body(body: &str, captured_at: &str) -> Vec<HarvestF
         let description = if prose.is_empty() { None } else { Some(prose) };
         let is_current = h2 < upcoming_at;
         let (event_start, event_end) = match timing.as_deref() {
-            Some(t) if t.starts_with("Starts in ") => (
-                relative_to(base, t.trim_start_matches("Starts in ")),
-                None,
-            ),
-            Some(t) if t.starts_with("Ends in ") => (
-                None,
-                relative_to(base, t.trim_start_matches("Ends in ")),
-            ),
+            Some(t) if t.starts_with("Starts in ") => {
+                (relative_to(base, t.trim_start_matches("Starts in ")), None)
+            }
+            Some(t) if t.starts_with("Ends in ") => {
+                (None, relative_to(base, t.trim_start_matches("Ends in ")))
+            }
             _ => (None, None),
         };
         out.push(HarvestFocus {
@@ -1811,7 +1806,11 @@ pub fn import_harvest_almanac(
     let captured_at: &str = &normalized;
     // A truncated (unclosed) <h2> means a partial parse — refuse to replace
     // the existing snapshot (no-op, Ok(0)) rather than deleting omitted focuses.
-    if body.rfind("<h2>").map(|h| !body[h..].contains("</h2>")).unwrap_or(false) {
+    if body
+        .rfind("<h2>")
+        .map(|h| !body[h..].contains("</h2>"))
+        .unwrap_or(false)
+    {
         return Ok(0);
     }
     let focuses = parse_harvest_almanac_body(body, captured_at);
@@ -1936,7 +1935,9 @@ type GardenSeasonKey = (String, String, i64, Option<String>, Option<String>);
 /// `captured_at` accepts both contract families (space-format and RFC3339) —
 /// a T-family capture must still yield event math, never silent NULLs.
 pub fn parse_garden_almanac_body(body: &str, captured_at: &str) -> Vec<GardenSeason> {
-    let upcoming_at = body.find("Upcoming Gardening Events:").unwrap_or(usize::MAX);
+    let upcoming_at = body
+        .find("Upcoming Gardening Events:")
+        .unwrap_or(usize::MAX);
     let base = parse_contract_ts(captured_at);
     let mut out = Vec::new();
     let mut search_from = 0usize;
@@ -1961,21 +1962,21 @@ pub fn parse_garden_almanac_body(body: &str, captured_at: &str) -> Vec<GardenSea
         let timing = block
             .find("<i>")
             .and_then(|s| {
-                block[s + "<i>".len()..]
-                    .find("</i>")
-                    .map(|e| block[s + "<i>".len()..s + "<i>".len() + e].trim().to_string())
+                block[s + "<i>".len()..].find("</i>").map(|e| {
+                    block[s + "<i>".len()..s + "<i>".len() + e]
+                        .trim()
+                        .to_string()
+                })
             })
             .filter(|s| !s.is_empty());
         let is_current = h2 < upcoming_at;
         let (event_start, event_end) = match timing.as_deref() {
-            Some(t) if t.starts_with("Starts in ") => (
-                relative_to(base, t.trim_start_matches("Starts in ")),
-                None,
-            ),
-            Some(t) if t.starts_with("Ends in ") => (
-                None,
-                relative_to(base, t.trim_start_matches("Ends in ")),
-            ),
+            Some(t) if t.starts_with("Starts in ") => {
+                (relative_to(base, t.trim_start_matches("Starts in ")), None)
+            }
+            Some(t) if t.starts_with("Ends in ") => {
+                (None, relative_to(base, t.trim_start_matches("Ends in ")))
+            }
             _ => (None, None),
         };
         out.push(GardenSeason {
@@ -2046,7 +2047,11 @@ pub fn import_garden_almanac(
     let captured_at: &str = &normalized;
     // A truncated (unclosed) <h2> means a partial parse — refuse to replace
     // the existing snapshot (no-op, Ok(0)) rather than deleting omitted seasons.
-    if body.rfind("<h2>").map(|h| !body[h..].contains("</h2>")).unwrap_or(false) {
+    if body
+        .rfind("<h2>")
+        .map(|h| !body[h..].contains("</h2>"))
+        .unwrap_or(false)
+    {
         return Ok(0);
     }
     let seasons = parse_garden_almanac_body(body, captured_at);
@@ -2196,19 +2201,16 @@ pub fn get_garden_almanac_for(
         .map_err(|e| format!("Query error: {e}"))?;
 
     let rows = stmt
-        .query_map(
-            rusqlite::params![character_name, server_name, now],
-            |row| {
-                Ok(GardenAlmanacEntry {
-                    crop_name: row.get(0)?,
-                    zone_name: row.get(1)?,
-                    event_start: row.get(2)?,
-                    event_end: row.get(3)?,
-                    is_current: row.get::<_, i32>(4)? != 0,
-                    captured_at: row.get(5)?,
-                })
-            },
-        )
+        .query_map(rusqlite::params![character_name, server_name, now], |row| {
+            Ok(GardenAlmanacEntry {
+                crop_name: row.get(0)?,
+                zone_name: row.get(1)?,
+                event_start: row.get(2)?,
+                event_end: row.get(3)?,
+                is_current: row.get::<_, i32>(4)? != 0,
+                captured_at: row.get(5)?,
+            })
+        })
         .map_err(|e| format!("Query error: {e}"))?;
 
     rows.collect::<Result<Vec<_>, _>>()
@@ -2765,63 +2767,75 @@ mod tests {
         // Same event twice (live tail + Chat.log backfill / a replayed catch-up):
         // exactly one row, and the second call reports "nothing inserted" so the
         // caller can skip its `milking` refresh event.
-        assert!(record_milking_event(
-            &conn,
-            "Zen",
-            "Dreva",
-            "Zen",
-            "self_milked",
-            "2026-10-13T01:14:16+00:00"
-        )
-        .unwrap());
-        assert!(!record_milking_event(
-            &conn,
-            "Zen",
-            "Dreva",
-            "Zen",
-            "self_milked",
-            "2026-10-13T01:14:16+00:00"
-        )
-        .unwrap());
+        assert!(
+            record_milking_event(
+                &conn,
+                "Zen",
+                "Dreva",
+                "Zen",
+                "self_milked",
+                "2026-10-13T01:14:16+00:00"
+            )
+            .unwrap()
+        );
+        assert!(
+            !record_milking_event(
+                &conn,
+                "Zen",
+                "Dreva",
+                "Zen",
+                "self_milked",
+                "2026-10-13T01:14:16+00:00"
+            )
+            .unwrap()
+        );
 
         // Every other part of the key still separates rows: another second,
         // direction, player, or character.
-        assert!(record_milking_event(
-            &conn,
-            "Zen",
-            "Dreva",
-            "Zen",
-            "self_milked",
-            "2026-10-13T01:14:17+00:00"
-        )
-        .unwrap());
-        assert!(record_milking_event(
-            &conn,
-            "Zen",
-            "Dreva",
-            "Zen",
-            "milked_by",
-            "2026-10-13T01:14:16+00:00"
-        )
-        .unwrap());
-        assert!(record_milking_event(
-            &conn,
-            "Zen",
-            "Dreva",
-            "Reyetta",
-            "milked",
-            "2026-10-13T01:14:16+00:00"
-        )
-        .unwrap());
-        assert!(record_milking_event(
-            &conn,
-            "Alt",
-            "Dreva",
-            "Zen",
-            "self_milked",
-            "2026-10-13T01:14:16+00:00"
-        )
-        .unwrap());
+        assert!(
+            record_milking_event(
+                &conn,
+                "Zen",
+                "Dreva",
+                "Zen",
+                "self_milked",
+                "2026-10-13T01:14:17+00:00"
+            )
+            .unwrap()
+        );
+        assert!(
+            record_milking_event(
+                &conn,
+                "Zen",
+                "Dreva",
+                "Zen",
+                "milked_by",
+                "2026-10-13T01:14:16+00:00"
+            )
+            .unwrap()
+        );
+        assert!(
+            record_milking_event(
+                &conn,
+                "Zen",
+                "Dreva",
+                "Reyetta",
+                "milked",
+                "2026-10-13T01:14:16+00:00"
+            )
+            .unwrap()
+        );
+        assert!(
+            record_milking_event(
+                &conn,
+                "Alt",
+                "Dreva",
+                "Zen",
+                "self_milked",
+                "2026-10-13T01:14:16+00:00"
+            )
+            .unwrap()
+        );
 
         let rows: i64 = conn
             .query_row(
@@ -2925,11 +2939,7 @@ mod tests {
         assert!(out.domains.contains(&"milking".to_string()));
         assert_eq!(
             row("Daisy"),
-            (
-                "2026-04-01T05:30:53+00:00".to_string(),
-                0,
-                String::new()
-            )
+            ("2026-04-01T05:30:53+00:00".to_string(), 0, String::new())
         );
         // Bessie's approximated bound is untouched.
         assert_eq!(
@@ -2994,34 +3004,32 @@ mod tests {
 
         // Older known milk: stamp stays (MAX newer-wins), flag stays set,
         // and nothing advanced so the caller stays silent.
-        assert!(!record_cow_milk(
-            &conn,
-            "Alice",
-            "Dreva",
-            "Bessie",
-            "Serbule",
-            "2026-04-01T04:00:00+00:00"
-        )
-        .unwrap());
-        assert_eq!(
-            row(),
-            ("2026-04-01T05:00:00+00:00".to_string(), 1)
+        assert!(
+            !record_cow_milk(
+                &conn,
+                "Alice",
+                "Dreva",
+                "Bessie",
+                "Serbule",
+                "2026-04-01T04:00:00+00:00"
+            )
+            .unwrap()
         );
+        assert_eq!(row(), ("2026-04-01T05:00:00+00:00".to_string(), 1));
 
         // Newer known milk: stamp advances and the bound resolves to exact.
-        assert!(record_cow_milk(
-            &conn,
-            "Alice",
-            "Dreva",
-            "Bessie",
-            "Serbule",
-            "2026-04-01T06:00:00+00:00"
-        )
-        .unwrap());
-        assert_eq!(
-            row(),
-            ("2026-04-01T06:00:00+00:00".to_string(), 0)
+        assert!(
+            record_cow_milk(
+                &conn,
+                "Alice",
+                "Dreva",
+                "Bessie",
+                "Serbule",
+                "2026-04-01T06:00:00+00:00"
+            )
+            .unwrap()
         );
+        assert_eq!(row(), ("2026-04-01T06:00:00+00:00".to_string(), 0));
     }
     #[test]
     fn chat_level_up_inserts_new_row() {
@@ -3029,9 +3037,17 @@ mod tests {
 
         // Verbatim values from the fixture line
         // "You earned 192 XP and reached level 87 in Cartography!"
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("apply level-up");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("apply level-up");
         assert!(changed);
 
         let (level, xp, source, ts, base_level, tnl): (i64, i64, String, String, i64, i64) = conn
@@ -3062,9 +3078,17 @@ mod tests {
             [],
         )
         .unwrap();
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("apply level-up");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("apply level-up");
         assert!(changed);
         let (level, xp): (i64, i64) = conn
             .query_row(
@@ -3089,9 +3113,17 @@ mod tests {
         )
         .unwrap();
 
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("apply level-up");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("apply level-up");
         assert!(changed);
 
         let (level, xp, source, ts, base_level, bonus, tnl, max, name): (i64, i64, String, String, i64, i64, i64, i64, String) = conn
@@ -3113,22 +3145,46 @@ mod tests {
     fn chat_level_up_replay_is_idempotent() {
         let conn = setup();
 
-        let first =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("first apply");
+        let first = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("first apply");
         assert!(first);
         // Byte-identical resend (same timestamp): the ledger identity drops
         // it, so the increment is not double-counted.
-        let replay =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("replay apply");
+        let replay = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("replay apply");
         assert!(!replay);
         // Same values at a LATER timestamp are indistinguishable from a
         // second identical award, so they accumulate (documented limit of
         // second-granularity logs).
-        let second =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 15:00:00" })
-                .expect("second apply");
+        let second = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 15:00:00",
+        })
+        .expect("second apply");
         assert!(second);
 
         let (level, xp, ts, count): (i64, i64, String, i64) = conn
@@ -3154,11 +3210,28 @@ mod tests {
         // stays monotonic (`last_confirmed_at` is the max).
         let conn = setup();
 
-        apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 15:00:00" })
-            .expect("first apply");
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("older apply");
+        apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 15:00:00",
+        })
+        .expect("first apply");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("older apply");
         assert!(changed);
 
         let (level, xp, ts, source): (i64, i64, String, String) = conn
@@ -3178,9 +3251,17 @@ mod tests {
             .expect("ledger count");
         assert_eq!(n, 2);
         // ... so replaying the older award now skips instead of re-adding.
-        let replay =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 14:23:16" })
-                .expect("replay apply");
+        let replay = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 14:23:16",
+        })
+        .expect("replay apply");
         assert!(!replay);
         let xp: i64 = conn
             .query_row(
@@ -3197,14 +3278,31 @@ mod tests {
     fn chat_level_up_wins_on_level_despite_older_clock() {
         let conn = setup();
 
-        apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 192, confirmed_at: "2026-04-16 15:00:00" })
-            .expect("first apply");
+        apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 192,
+            confirmed_at: "2026-04-16 15:00:00",
+        })
+        .expect("first apply");
         // Genuine level-up with a skewed-older clock: chat is authoritative
         // that the level was reached, so the level wins anyway — but the
         // timestamp stays monotonic so a later stale replay can't downgrade.
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 88, xp: 10, confirmed_at: "2026-04-16 14:59:00" })
-                .expect("level-up apply");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 88,
+            xp: 10,
+            confirmed_at: "2026-04-16 14:59:00",
+        })
+        .expect("level-up apply");
         assert!(changed);
 
         let (level, xp, ts): (i64, i64, String) = conn
@@ -3220,9 +3318,17 @@ mod tests {
 
         // A stale replay that would have won against the rewound clock is now
         // dropped: 14:59:30 is not newer than the monotonic 15:00:00.
-        let stale =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 14:59:30" })
-                .expect("stale apply");
+        let stale = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 14:59:30",
+        })
+        .expect("stale apply");
         assert!(!stale);
     }
 
@@ -3240,20 +3346,44 @@ mod tests {
         )
         .unwrap();
         // At the anchor second: subsumed, drops.
-        let subsumed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 12:00:00" })
-                .expect("subsumed apply");
+        let subsumed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 12:00:00",
+        })
+        .expect("subsumed apply");
         assert!(!subsumed);
         // Before the anchor, never seen: still subsumed (the export
         // absolute already includes it), drops.
-        let older =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 11:00:00" })
-                .expect("older apply");
+        let older = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 11:00:00",
+        })
+        .expect("older apply");
         assert!(!older);
         // After the anchor: genuinely new, accumulates.
-        let newer =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 13:00:00" })
-                .expect("newer apply");
+        let newer = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 13:00:00",
+        })
+        .expect("newer apply");
         assert!(newer);
         let (level, xp, ts, anchor): (i64, i64, String, String) = conn
             .query_row(
@@ -3272,9 +3402,17 @@ mod tests {
             .expect("ledger count");
         assert_eq!(n, 1);
         // ... so the newer award replays skip.
-        let replay =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 87, xp: 100, confirmed_at: "2026-04-16 13:00:00" })
-                .expect("replay apply");
+        let replay = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 87,
+            xp: 100,
+            confirmed_at: "2026-04-16 13:00:00",
+        })
+        .expect("replay apply");
         assert!(!replay);
     }
 
@@ -3291,9 +3429,17 @@ mod tests {
             [],
         )
         .unwrap();
-        let changed =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 88, xp: 10, confirmed_at: "2026-04-16 11:00:00" })
-                .expect("level-up apply");
+        let changed = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 88,
+            xp: 10,
+            confirmed_at: "2026-04-16 11:00:00",
+        })
+        .expect("level-up apply");
         assert!(changed);
         let (level, xp, ts): (i64, i64, String) = conn
             .query_row(
@@ -3320,9 +3466,17 @@ mod tests {
             [],
         )
         .unwrap();
-        let leveled =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 88, xp: 10, confirmed_at: "2026-04-16 11:00:00" })
-                .expect("level-up apply");
+        let leveled = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 88,
+            xp: 10,
+            confirmed_at: "2026-04-16 11:00:00",
+        })
+        .expect("level-up apply");
         assert!(leveled);
         let anchor: Option<String> = conn
             .query_row(
@@ -3332,12 +3486,23 @@ mod tests {
                 |r| r.get(0),
             )
             .expect("row exists");
-        assert_eq!(anchor, None, "level-up must clear the previous level's anchor");
+        assert_eq!(
+            anchor, None,
+            "level-up must clear the previous level's anchor"
+        );
         // Older same-level award at the NEW level (stamped before the old
         // anchor): genuinely new progress, accumulates.
-        let older =
-            apply_chat_level_up(&ChatLevelUp { conn: &conn, character: "TestPlayer", server: "Dreva", skill_id: 106, skill_name: "Cartography", level: 88, xp: 5, confirmed_at: "2026-04-16 10:00:00" })
-                .expect("older apply");
+        let older = apply_chat_level_up(&ChatLevelUp {
+            conn: &conn,
+            character: "TestPlayer",
+            server: "Dreva",
+            skill_id: 106,
+            skill_name: "Cartography",
+            level: 88,
+            xp: 5,
+            confirmed_at: "2026-04-16 10:00:00",
+        })
+        .expect("older apply");
         assert!(older);
         let (level, xp, ts): (i64, i64, String) = conn
             .query_row(
@@ -3356,7 +3521,11 @@ mod tests {
         let conn = setup();
 
         // No row yet (no export imported): None, so the UI prompts for one.
-        assert!(get_currency_estimate_for(&conn, "Zen", "Dreva").unwrap().is_none());
+        assert!(
+            get_currency_estimate_for(&conn, "Zen", "Dreva")
+                .unwrap()
+                .is_none()
+        );
 
         // Seeded row without an anchor (migration backfill shape): estimate
         // is not meaningful, flagged via has_anchor = false.
@@ -3366,7 +3535,9 @@ mod tests {
             [],
         )
         .unwrap();
-        let e = get_currency_estimate_for(&conn, "Zen", "Dreva").unwrap().unwrap();
+        let e = get_currency_estimate_for(&conn, "Zen", "Dreva")
+            .unwrap()
+            .unwrap();
         assert!(!e.has_anchor);
         assert_eq!(e.estimated, 150);
 
@@ -3378,11 +3549,17 @@ mod tests {
             [],
         )
         .unwrap();
-        let e = get_currency_estimate_for(&conn, "Zen", "Dreva").unwrap().unwrap();
+        let e = get_currency_estimate_for(&conn, "Zen", "Dreva")
+            .unwrap()
+            .unwrap();
         assert!(e.has_anchor);
         assert_eq!(e.anchor_at.as_deref(), Some("2026-10-26 12:00:00"));
         assert_eq!(e.estimated, 4680);
-        assert!(get_currency_estimate_for(&conn, "Alt", "Dreva").unwrap().is_none());
+        assert!(
+            get_currency_estimate_for(&conn, "Alt", "Dreva")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -3407,32 +3584,64 @@ mod tests {
                 ('Alt','Dreva','2026-10-26 13:30:00',1000,'councils_changed');",
         )
         .unwrap();
-        let h = get_council_history_for(&conn, "Zen", "Dreva", "2026-10-26 13:00:00", "2026-10-26 14:30:00").unwrap();
+        let h = get_council_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 13:00:00",
+            "2026-10-26 14:30:00",
+        )
+        .unwrap();
         assert!(h.has_anchor);
         assert_eq!(h.anchor_amount, 5000);
         assert_eq!(h.anchor_at.as_deref(), Some("2026-10-26 12:00:00"));
         // Pre-anchor +999 and at-anchor +100 excluded; pre-window post-anchor
         // none here (window starts at the first post-anchor event), so the
         // opening level is the anchor itself.
-        assert_eq!(h.opening_balance, 5000, "pre-anchor rows never move the level");
+        assert_eq!(
+            h.opening_balance, 5000,
+            "pre-anchor rows never move the level"
+        );
         assert_eq!(h.window_net, 20, "50 + (-30) in the window");
         let balances: Vec<i64> = h.points.iter().map(|p| p.balance).collect();
-        assert_eq!(balances, vec![5050, 5020], "running level through the window");
+        assert_eq!(
+            balances,
+            vec![5050, 5020],
+            "running level through the window"
+        );
         assert_eq!(h.points[0].kind, "councils_changed");
         assert_eq!(h.points[1].delta, -30);
         // The 15:00 event is outside the window; the Alt row never leaks in.
         assert_eq!(h.points.len(), 2);
         // Full-window reconciliation: opening + net == anchor + delta_since.
         assert_eq!(h.opening_balance + h.window_net, 5020);
-        let full = get_council_history_for(&conn, "Zen", "Dreva", "2026-10-26 12:00:01", "2026-10-26 16:00:00").unwrap();
-        assert_eq!(full.opening_balance + full.window_net, 5000 + 70, "covers every post-anchor event");
+        let full = get_council_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:01",
+            "2026-10-26 16:00:00",
+        )
+        .unwrap();
+        assert_eq!(
+            full.opening_balance + full.window_net,
+            5000 + 70,
+            "covers every post-anchor event"
+        );
     }
 
     #[test]
     fn council_history_unanchored_inverted_and_empty_bounds() {
         let conn = setup();
         // No wallet row at all: no anchor, no points.
-        let h = get_council_history_for(&conn, "Nobody", "Dreva", "2026-10-26 13:00:00", "2026-10-26 14:00:00").unwrap();
+        let h = get_council_history_for(
+            &conn,
+            "Nobody",
+            "Dreva",
+            "2026-10-26 13:00:00",
+            "2026-10-26 14:00:00",
+        )
+        .unwrap();
         assert!(!h.has_anchor);
         assert!(h.points.is_empty());
         // Anchor-less row (backfill shape): still no level to pin, even with
@@ -3444,7 +3653,14 @@ mod tests {
              VALUES ('Zen','Dreva','2026-10-26 13:00:00',50,'councils_changed');",
         )
         .unwrap();
-        let h = get_council_history_for(&conn, "Zen", "Dreva", "2026-10-26 13:00:00", "2026-10-26 14:00:00").unwrap();
+        let h = get_council_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 13:00:00",
+            "2026-10-26 14:00:00",
+        )
+        .unwrap();
         assert!(!h.has_anchor);
         assert!(h.points.is_empty());
         // Anchored, inverted window: anchor rides along, points empty.
@@ -3454,7 +3670,14 @@ mod tests {
             [],
         )
         .unwrap();
-        let h = get_council_history_for(&conn, "Zen", "Dreva", "2026-10-26 14:00:00", "2026-10-26 13:00:00").unwrap();
+        let h = get_council_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 14:00:00",
+            "2026-10-26 13:00:00",
+        )
+        .unwrap();
         assert!(h.has_anchor);
         assert!(h.points.is_empty());
         // Empty bounds are a caller error (timeboxed precedent).
@@ -3467,12 +3690,15 @@ mod tests {
             .lines()
             .find(|l| l.contains("Gardening Almanac"))
             .expect("almanac fixture line");
-        let json: serde_json::Value =
-            serde_json::from_str(body.split_once('\t').unwrap().1.trim_start_matches("[JSON:Book] ")).unwrap();
-        let seasons = parse_garden_almanac_body(
-            json["Body"].as_str().unwrap(),
-            "2026-11-17 16:47:31",
-        );
+        let json: serde_json::Value = serde_json::from_str(
+            body.split_once('\t')
+                .unwrap()
+                .1
+                .trim_start_matches("[JSON:Book] "),
+        )
+        .unwrap();
+        let seasons =
+            parse_garden_almanac_body(json["Body"].as_str().unwrap(), "2026-11-17 16:47:31");
         assert_eq!(seasons.len(), 5);
         assert!(seasons.iter().filter(|s| s.is_current).count() == 2);
         assert!(seasons.iter().filter(|s| !s.is_current).count() == 3);
@@ -3497,8 +3723,13 @@ mod tests {
             .lines()
             .find(|l| l.contains("Gardening Almanac"))
             .expect("almanac fixture line");
-        let json: serde_json::Value =
-            serde_json::from_str(body.split_once('\t').unwrap().1.trim_start_matches("[JSON:Book] ")).unwrap();
+        let json: serde_json::Value = serde_json::from_str(
+            body.split_once('\t')
+                .unwrap()
+                .1
+                .trim_start_matches("[JSON:Book] "),
+        )
+        .unwrap();
         let n = import_garden_almanac(
             &conn,
             "T",
@@ -3509,9 +3740,11 @@ mod tests {
         .unwrap();
         assert_eq!(n, 5);
         let snap: i64 = conn
-            .query_row("SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(snap, 5);
         // Re-import (rescan): pure no-op — returns 0, snapshot still 5.
@@ -3527,9 +3760,11 @@ mod tests {
         .unwrap();
         assert_eq!(n, 0);
         let snap: i64 = conn
-            .query_row("SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(snap, 5);
     }
@@ -3550,9 +3785,11 @@ mod tests {
             .unwrap();
         assert_eq!(n, 0);
         let snap: i64 = conn
-            .query_row("SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM garden_almanac WHERE character_name = 'T'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(snap, 1);
     }
@@ -3573,9 +3810,11 @@ mod tests {
         let n = import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-17 16:47:31").unwrap();
         assert_eq!(n, 0);
         let kept: String = conn
-            .query_row("SELECT crop_name FROM garden_almanac WHERE character_name = 'T'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT crop_name FROM garden_almanac WHERE character_name = 'T'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(kept, "OldCrop");
     }
@@ -3597,9 +3836,11 @@ mod tests {
         let n = import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-16 16:47:31").unwrap();
         assert_eq!(n, 0);
         let kept: String = conn
-            .query_row("SELECT crop_name FROM garden_almanac WHERE character_name = 'T'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT crop_name FROM garden_almanac WHERE character_name = 'T'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(kept, "NewCrop");
         // Equal capture stays eligible: a retry of the current observation
@@ -3619,13 +3860,25 @@ mod tests {
         assert_eq!(upcoming.len(), 1);
         let ghouls = &current[0];
         assert_eq!(ghouls.monster, "Ghouls");
-        assert!(ghouls.description.as_deref().unwrap().contains("steal their fear and greed"));
+        assert!(
+            ghouls
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("steal their fear and greed")
+        );
         // 21:17:37 + 1h42m.
         assert_eq!(ghouls.event_end.as_deref(), Some("2026-11-24 22:59:37"));
         assert_eq!(ghouls.event_start, None);
         let undead = &upcoming[0];
         assert_eq!(undead.monster, "Corporeal Non-Skeleton Undead");
-        assert!(undead.description.as_deref().unwrap().contains("non-skeleton, non-ghost undead"));
+        assert!(
+            undead
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("non-skeleton, non-ghost undead")
+        );
         assert_eq!(undead.event_start.as_deref(), Some("2026-11-24 22:59:37"));
         assert_eq!(undead.event_end, None);
     }
@@ -3673,8 +3926,8 @@ mod tests {
         assert_eq!(snap, 2);
         // Truncated body preserves the snapshot.
         let truncated = "<h2>Ghouls</h2><i>Ends in 1 hour</i><h2>Undead";
-        let n = import_harvest_almanac(&conn, "T", "Dreva", truncated, "2026-11-24 21:17:37")
-            .unwrap();
+        let n =
+            import_harvest_almanac(&conn, "T", "Dreva", truncated, "2026-11-24 21:17:37").unwrap();
         assert_eq!(n, 0);
     }
 
@@ -3719,7 +3972,11 @@ mod tests {
         // Capped (Statehelm) deltas count — only gift *detection* excludes them.
         assert!((sums["NPC_Goss"] - 5.0).abs() < 1e-9);
         // A session row for another character is no session at all.
-        assert!(session_favor_sums(&conn, "Bob", "Dreva").unwrap().is_empty());
+        assert!(
+            session_favor_sums(&conn, "Bob", "Dreva")
+                .unwrap()
+                .is_empty()
+        );
     }
     #[test]
     fn contract_ts_normalizes_t_family_and_passes_the_rest_through() {
@@ -3746,7 +4003,10 @@ mod tests {
         assert_eq!(normalize_contract_ts("19:29:10"), "19:29:10");
         // Unparseable input passes through rather than becoming NULL/empty —
         // writers must never silently destroy a stamp they don't understand.
-        assert_eq!(normalize_contract_ts("Fri Apr 24 04:46"), "Fri Apr 24 04:46");
+        assert_eq!(
+            normalize_contract_ts("Fri Apr 24 04:46"),
+            "Fri Apr 24 04:46"
+        );
         assert_eq!(normalize_contract_ts(""), "");
     }
     #[test]
@@ -3781,7 +4041,10 @@ mod tests {
         // Fallback, never fail: unparseable input returns the legacy string-op
         // result — a malformed stamp stores exactly what the twins stored. The
         // `T` inside proves the legacy op ran (passthrough would keep it).
-        assert_eq!(normalize_contract_ts("not-a-Timestamp"), legacy("not-a-Timestamp"));
+        assert_eq!(
+            normalize_contract_ts("not-a-Timestamp"),
+            legacy("not-a-Timestamp")
+        );
         assert_eq!(normalize_contract_ts("not-a-Timestamp"), "not-a- imestamp");
         assert_eq!(normalize_contract_ts(""), "");
     }
@@ -3808,8 +4071,8 @@ mod tests {
         let body = "Upcoming Gardening Events:\
             <h2>Barley Season in Gazluk</h2><i>Ends in 6 hours 12 minutes</i>";
         // T-family capture persists as space-format contract time.
-        let n = import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-17T16:47:31+00:00")
-            .unwrap();
+        let n =
+            import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-17T16:47:31+00:00").unwrap();
         assert_eq!(n, 1);
         let stored: String = conn
             .query_row(
@@ -3822,8 +4085,7 @@ mod tests {
         // The space-format twin of the same observation is an identical
         // re-import (rescan): no-op — the families converge on one stored
         // shape instead of churning the snapshot.
-        let n = import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-17 16:47:31")
-            .unwrap();
+        let n = import_garden_almanac(&conn, "T", "Dreva", body, "2026-11-17 16:47:31").unwrap();
         assert_eq!(n, 0);
     }
 
@@ -3848,7 +4110,10 @@ mod tests {
         assert!(rows[0].is_current);
         // Stored semantics preserved: the stale row still reports is_current
         // (the widget filters it via the countdown, not the flag).
-        let ghoul_pos = rows.iter().position(|r| r.monster_name == "Ghouls").unwrap();
+        let ghoul_pos = rows
+            .iter()
+            .position(|r| r.monster_name == "Ghouls")
+            .unwrap();
         assert!(rows[ghoul_pos].is_current);
         assert!(ghoul_pos > 0, "stale-current must not sort as current");
         // Upcoming rows with passed starts are NOT promoted without a
@@ -3880,10 +4145,16 @@ mod tests {
         assert_eq!(rows[0].crop_name, "Barley");
         assert!(rows[0].is_current);
         let pumpkin_pos = rows.iter().position(|r| r.crop_name == "Pumpkin").unwrap();
-        assert!(rows[pumpkin_pos].is_current, "stored flag preserved; the widget filters by countdown");
+        assert!(
+            rows[pumpkin_pos].is_current,
+            "stored flag preserved; the widget filters by countdown"
+        );
         assert!(pumpkin_pos > 0, "stale-current must not sort as current");
         let carrot = rows.iter().find(|r| r.crop_name == "Carrot").unwrap();
-        assert!(!carrot.is_current, "upcoming never promotes without a re-read");
+        assert!(
+            !carrot.is_current,
+            "upcoming never promotes without a re-read"
+        );
     }
 }
 
@@ -3928,8 +4199,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ItemOwnershipLocation>()
         .register::<ItemOwnershipInfo>()
         .register::<CouncilHistoryPoint>()
-        .register::<CouncilHistory>()
-        ;
+        .register::<CouncilHistory>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -3954,8 +4224,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

@@ -310,9 +310,7 @@ pub fn import_latest_gourmand_report(
     .map_err(|e| format!("Failed to stage import diff: {e}"))?;
     {
         let mut stmt = conn
-            .prepare(
-                "INSERT INTO gourmand_import_diff (food_name, times_eaten) VALUES (?1, ?2)",
-            )
+            .prepare("INSERT INTO gourmand_import_diff (food_name, times_eaten) VALUES (?1, ?2)")
             .map_err(|e| format!("Failed to stage import diff: {e}"))?;
         for entry in &entries {
             stmt.execute(params![&entry.name, entry.count])
@@ -526,8 +524,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<FoodItemInfo>()
         .register::<GourmandFoodEntry>()
-        .register::<GourmandImportResult>()
-        ;
+        .register::<GourmandImportResult>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -552,8 +549,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

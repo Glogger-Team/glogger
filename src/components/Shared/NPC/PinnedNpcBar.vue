@@ -19,25 +19,45 @@
         :class="favorBadgeClasses(entry.favorTier)"
       >
         {{ tierDisplayName(entry.favorTier) }}
-        <span v-if="entry.snapshotFavorPoints != null" class="opacity-70">({{ entry.snapshotFavorPoints.toLocaleString() }})</span>
+        <span v-if="entry.snapshotFavorPoints != null" class="opacity-70"
+          >({{ entry.snapshotFavorPoints.toLocaleString() }})</span
+        >
       </span>
 
       <!-- Vendor gold -->
-      <span v-if="entry.vendorGold != null" class="text-[10px] text-text-secondary shrink-0 whitespace-nowrap">
+      <span
+        v-if="entry.vendorGold != null"
+        class="text-[10px] text-text-secondary shrink-0 whitespace-nowrap"
+      >
         <span class="text-accent-gold">$</span>
-        {{ entry.vendorGold.toLocaleString() }}<span v-if="entry.vendorGoldMax != null" class="text-text-dim">/{{ entry.vendorGoldMax.toLocaleString() }}</span>
+        {{ entry.vendorGold.toLocaleString()
+        }}<span v-if="entry.vendorGoldMax != null" class="text-text-dim"
+          >/{{ entry.vendorGoldMax.toLocaleString() }}</span
+        >
       </span>
-      <span v-else-if="entry.snapshotCouncilsSpent != null" class="text-[10px] text-text-dim shrink-0 whitespace-nowrap">
+      <span
+        v-else-if="entry.snapshotCouncilsSpent != null"
+        class="text-[10px] text-text-dim shrink-0 whitespace-nowrap"
+      >
         spent {{ entry.snapshotCouncilsSpent.toLocaleString() }}
       </span>
       <!-- Storage -->
-      <span v-if="entry.storageUsed != null" class="text-[10px] text-text-secondary shrink-0 whitespace-nowrap">
+      <span
+        v-if="entry.storageUsed != null"
+        class="text-[10px] text-text-secondary shrink-0 whitespace-nowrap"
+      >
         <span class="text-cyan-400">&#x25A3;</span>
-        {{ entry.storageUsed }}<span v-if="entry.storageTotal != null" class="text-text-dim">/{{ entry.storageTotal }}</span>
+        {{ entry.storageUsed
+        }}<span v-if="entry.storageTotal != null" class="text-text-dim"
+          >/{{ entry.storageTotal }}</span
+        >
       </span>
 
       <!-- Vendor timer -->
-      <span v-if="entry.timerRemaining" class="text-[10px] text-text-dim shrink-0 whitespace-nowrap">
+      <span
+        v-if="entry.timerRemaining"
+        class="text-[10px] text-text-dim shrink-0 whitespace-nowrap"
+      >
         &#x23F1; {{ entry.timerRemaining }}
       </span>
 
@@ -54,68 +74,77 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { usePinnedNpc } from '../../../composables/usePinnedNpc'
-import { useGameDataStore } from '../../../stores/gameDataStore'
-import { useGameStateStore } from '../../../stores/gameStateStore'
-import { useCharacterStore } from '../../../stores/characterStore'
-import { favorBadgeClasses, tierDisplayName } from '../../../composables/useFavorTiers'
-import { hasVendor, hasStorage } from '../../../composables/useNpcServices'
-import NpcInline from './NpcInline.vue'
+import { computed } from "vue";
+import { usePinnedNpc } from "../../../composables/usePinnedNpc";
+import { useGameDataStore } from "../../../stores/gameDataStore";
+import { useGameStateStore } from "../../../stores/gameStateStore";
+import { useCharacterStore } from "../../../stores/characterStore";
+import {
+  favorBadgeClasses,
+  tierDisplayName,
+} from "../../../composables/useFavorTiers";
+import { hasVendor, hasStorage } from "../../../composables/useNpcServices";
+import NpcInline from "./NpcInline.vue";
 
-const { pinnedNpcKeys, unpinNpc } = usePinnedNpc()
-const gameData = useGameDataStore()
-const gameState = useGameStateStore()
-const characterStore = useCharacterStore()
+const { pinnedNpcKeys, unpinNpc } = usePinnedNpc();
+const gameData = useGameDataStore();
+const gameState = useGameStateStore();
+const characterStore = useCharacterStore();
 
 interface PinnedNpcEntry {
-  key: string
-  favorTier: string | null
-  snapshotFavorPoints: number | null
-  snapshotCouncilsSpent: number | null
-  vendorGold: number | null
-  vendorGoldMax: number | null
-  storageUsed: number | null
-  storageTotal: number | null
-  timerRemaining: string | null
+  key: string;
+  favorTier: string | null;
+  snapshotFavorPoints: number | null;
+  snapshotCouncilsSpent: number | null;
+  vendorGold: number | null;
+  vendorGoldMax: number | null;
+  storageUsed: number | null;
+  storageTotal: number | null;
+  timerRemaining: string | null;
 }
 
 const pinnedNpcs = computed<PinnedNpcEntry[]>(() => {
   return pinnedNpcKeys.value.map((npcKey) => {
-    const npc = gameData.npcsByKey[npcKey] ?? null
+    const npc = gameData.npcsByKey[npcKey] ?? null;
 
     // Favor
-    const gsf = gameState.favorByNpc[npcKey]
-    const snapFavor = characterStore.npcFavor.find(f => f.npc_key === npcKey)
-    const favorTier = gsf?.favor_tier ?? snapFavor?.favor_level ?? null
+    const gsf = gameState.favorByNpc[npcKey];
+    const snapFavor = characterStore.npcFavor.find((f) => f.npc_key === npcKey);
+    const favorTier = gsf?.favor_tier ?? snapFavor?.favor_level ?? null;
 
     // Vendor
-    const vendorData = gameState.vendorByNpc[npcKey] ?? null
-    const showVendor = npc ? hasVendor(npc) : false
-    const vendorGold = showVendor ? (vendorData?.vendor_gold_available ?? null) : null
-    const vendorGoldMax = showVendor ? (vendorData?.vendor_gold_max ?? null) : null
+    const vendorData = gameState.vendorByNpc[npcKey] ?? null;
+    const showVendor = npc ? hasVendor(npc) : false;
+    const vendorGold = showVendor
+      ? (vendorData?.vendor_gold_available ?? null)
+      : null;
+    const vendorGoldMax = showVendor
+      ? (vendorData?.vendor_gold_max ?? null)
+      : null;
 
     // Vendor timer
-    let timerRemaining: string | null = null
+    let timerRemaining: string | null = null;
     if (vendorData?.vendor_gold_timer_start) {
-      const start = new Date(vendorData.vendor_gold_timer_start + 'Z')
-      const resetAt = new Date(start.getTime() + 168 * 60 * 60 * 1000)
-      const now = new Date()
-      const remaining = resetAt.getTime() - now.getTime()
+      const start = new Date(vendorData.vendor_gold_timer_start + "Z");
+      const resetAt = new Date(start.getTime() + 168 * 60 * 60 * 1000);
+      const now = new Date();
+      const remaining = resetAt.getTime() - now.getTime();
       if (remaining > 0) {
-        const hours = Math.floor(remaining / (1000 * 60 * 60))
-        const days = Math.floor(hours / 24)
-        const remainingHours = hours % 24
-        timerRemaining = days > 0 ? `${days}d ${remainingHours}h` : `${hours}h`
+        const hours = Math.floor(remaining / (1000 * 60 * 60));
+        const days = Math.floor(hours / 24);
+        const remainingHours = hours % 24;
+        timerRemaining = days > 0 ? `${days}d ${remainingHours}h` : `${hours}h`;
       }
     }
 
     // Storage
-    const showStorage = npc ? hasStorage(npc) : false
-    const storageItems = gameState.storageByVault[npcKey]
-    const storageUsed = showStorage && storageItems ? storageItems.length : null
-    const vault = gameState.storageVaultsByKey[npcKey]
-    const storageTotal = showStorage && vault ? gameState.getVaultUnlockedSlots(vault) : null
+    const showStorage = npc ? hasStorage(npc) : false;
+    const storageItems = gameState.storageByVault[npcKey];
+    const storageUsed =
+      showStorage && storageItems ? storageItems.length : null;
+    const vault = gameState.storageVaultsByKey[npcKey];
+    const storageTotal =
+      showStorage && vault ? gameState.getVaultUnlockedSlots(vault) : null;
 
     return {
       key: npcKey,
@@ -127,7 +156,7 @@ const pinnedNpcs = computed<PinnedNpcEntry[]>(() => {
       storageUsed,
       storageTotal,
       timerRemaining,
-    }
-  })
-})
+    };
+  });
+});
 </script>

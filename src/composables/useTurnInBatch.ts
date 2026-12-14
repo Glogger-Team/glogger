@@ -1,46 +1,51 @@
-import { invoke } from '@tauri-apps/api/core'
-import type { OwnedItemStock, PlannedRoute, QuestTurnInStatus, TravelConfig } from '../types/tripRouter.specta'
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  OwnedItemStock,
+  PlannedRoute,
+  QuestTurnInStatus,
+  TravelConfig,
+} from "../types/tripRouter.specta";
 
 export interface TurnInWorkOrder {
-  questKey: string
-  quantity: number
+  questKey: string;
+  quantity: number;
 }
 
 export interface TurnInCandidate {
-  key: string
-  name: string
-  ready: boolean
-  canMake: boolean
-  routable: boolean
-  missing: string[]
-  note: string
-  isWorkOrder: boolean
+  key: string;
+  name: string;
+  ready: boolean;
+  canMake: boolean;
+  routable: boolean;
+  missing: string[];
+  note: string;
+  isWorkOrder: boolean;
 }
 
-export type TurnInMode = 'ready' | 'craftable'
+export type TurnInMode = "ready" | "craftable";
 
 interface LoadCandidatesParams {
-  questKeys: string[]
-  workOrders: TurnInWorkOrder[]
-  ownedStock: OwnedItemStock[]
-  skills: Record<string, number>
-  displayName?: (key: string) => string
+  questKeys: string[];
+  workOrders: TurnInWorkOrder[];
+  ownedStock: OwnedItemStock[];
+  skills: Record<string, number>;
+  displayName?: (key: string) => string;
 }
 
 interface LoadCandidatesResult {
-  statuses: QuestTurnInStatus[]
-  craftableByKey: Record<string, boolean>
-  craftableError?: string
-  candidates: TurnInCandidate[]
+  statuses: QuestTurnInStatus[];
+  craftableByKey: Record<string, boolean>;
+  craftableError?: string;
+  candidates: TurnInCandidate[];
 }
 
 interface PlanBatchParams {
-  wantedKeys: string[]
-  workOrders: TurnInWorkOrder[]
-  ownedStock: OwnedItemStock[]
-  startZone: string
-  travelConfig: TravelConfig
-  includeProduction: boolean
+  wantedKeys: string[];
+  workOrders: TurnInWorkOrder[];
+  ownedStock: OwnedItemStock[];
+  startZone: string;
+  travelConfig: TravelConfig;
+  includeProduction: boolean;
 }
 
 /** Build the same candidate classification for the widget and the Quests tab. */
@@ -51,59 +56,77 @@ export async function loadTurnInCandidates({
   skills,
   displayName,
 }: LoadCandidatesParams): Promise<LoadCandidatesResult> {
-  const allKeys = [...new Set([...questKeys, ...workOrders.map(o => o.questKey)])]
-  const quantityOverrides = Object.fromEntries(workOrders.map(o => [o.questKey, o.quantity]))
-  const statuses = await invoke<QuestTurnInStatus[]>('get_quest_turn_in_statuses', {
-    questKeys: allKeys,
-    ownedStock,
-    quantityOverrides,
-  })
-  let craftableByKey: Record<string, boolean> = {}
-  let craftableError = ''
-  try {
-    craftableByKey = await invoke<Record<string, boolean>>('get_quest_craftable_statuses', {
+  const allKeys = [
+    ...new Set([...questKeys, ...workOrders.map((o) => o.questKey)]),
+  ];
+  const quantityOverrides = Object.fromEntries(
+    workOrders.map((o) => [o.questKey, o.quantity]),
+  );
+  const statuses = await invoke<QuestTurnInStatus[]>(
+    "get_quest_turn_in_statuses",
+    {
       questKeys: allKeys,
       ownedStock,
-      skills,
       quantityOverrides,
-    })
+    },
+  );
+  let craftableByKey: Record<string, boolean> = {};
+  let craftableError = "";
+  try {
+    craftableByKey = await invoke<Record<string, boolean>>(
+      "get_quest_craftable_statuses",
+      {
+        questKeys: allKeys,
+        ownedStock,
+        skills,
+        quantityOverrides,
+      },
+    );
   } catch (e) {
-    craftableByKey = {}
-    craftableError = `Craftability lookup failed: ${String(e)}`
+    craftableByKey = {};
+    craftableError = `Craftability lookup failed: ${String(e)}`;
   }
-  const statusByKey = new Map(statuses.map(s => [s.questKey, s]))
-  const orderKeys = new Set(workOrders.map(o => o.questKey))
+  const statusByKey = new Map(statuses.map((s) => [s.questKey, s]));
+  const orderKeys = new Set(workOrders.map((o) => o.questKey));
   const candidates = allKeys.map((key) => {
-    const status = statusByKey.get(key)
-    const hasItems = !!status?.objectives.length
-    const hasZone = !!status?.turnInZone
-    const routable = hasItems && hasZone
-    const ready = !!status?.ready && routable
-    const unverified = (status?.unverified ?? []).filter(u => u !== status?.turnInObjective)
+    const status = statusByKey.get(key);
+    const hasItems = !!status?.objectives.length;
+    const hasZone = !!status?.turnInZone;
+    const routable = hasItems && hasZone;
+    const ready = !!status?.ready && routable;
+    const unverified = (status?.unverified ?? []).filter(
+      (u) => u !== status?.turnInObjective,
+    );
     return {
       key,
-      name: displayName?.(key) ?? key.replace(/_/g, ' '),
+      name: displayName?.(key) ?? key.replace(/_/g, " "),
       ready,
       canMake: ready || !!craftableByKey[key],
       routable,
-      missing: status?.objectives
-        .filter(o => o.missing > 0)
-        .map(o => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
+      missing:
+        status?.objectives
+          .filter((o) => o.missing > 0)
+          .map((o) => `${o.itemName} (${o.owned}/${o.required})`) ?? [],
       note: [
-        !hasItems ? 'no item objective' : !hasZone ? 'no turn-in zone' : '',
-        unverified.length ? `Not checked: ${unverified.join('; ')}` : '',
-      ].filter(Boolean).join('; '),
+        !hasItems ? "no item objective" : !hasZone ? "no turn-in zone" : "",
+        unverified.length ? `Not checked: ${unverified.join("; ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("; "),
       isWorkOrder: orderKeys.has(key),
-    }
-  })
-  return { statuses, craftableByKey, candidates, craftableError }
+    };
+  });
+  return { statuses, craftableByKey, candidates, craftableError };
 }
 
 /** Ready mode selects material-ready+routable candidates; May craft selects any routable candidate (backend adds Craft/Gather stops for missing objectives). */
-export function keysForMode(candidates: TurnInCandidate[], mode: TurnInMode): string[] {
+export function keysForMode(
+  candidates: TurnInCandidate[],
+  mode: TurnInMode,
+): string[] {
   return candidates
-    .filter(c => mode === 'craftable' ? c.routable : c.ready)
-    .map(c => c.key)
+    .filter((c) => (mode === "craftable" ? c.routable : c.ready))
+    .map((c) => c.key);
 }
 
 /** Split selected keys into quest keys and quantity-bearing work orders. */
@@ -115,14 +138,14 @@ export async function planTurnInBatch({
   travelConfig,
   includeProduction,
 }: PlanBatchParams): Promise<PlannedRoute> {
-  const wanted = new Set(wantedKeys)
-  const orderKeys = new Set(workOrders.map(o => o.questKey))
-  return invoke<PlannedRoute>('plan_turn_in_batch', {
-    questKeys: wantedKeys.filter(k => !orderKeys.has(k)),
-    workOrders: workOrders.filter(o => wanted.has(o.questKey)),
+  const wanted = new Set(wantedKeys);
+  const orderKeys = new Set(workOrders.map((o) => o.questKey));
+  return invoke<PlannedRoute>("plan_turn_in_batch", {
+    questKeys: wantedKeys.filter((k) => !orderKeys.has(k)),
+    workOrders: workOrders.filter((o) => wanted.has(o.questKey)),
     ownedStock,
     startZone,
     travelConfig,
     includeProduction,
-  })
+  });
 }

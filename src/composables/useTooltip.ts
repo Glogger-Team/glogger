@@ -13,8 +13,14 @@ export function useTooltip(options?: {
   let hovered = false;
 
   function clearTimers() {
-    if (showTimer) { clearTimeout(showTimer); showTimer = null; }
-    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (showTimer) {
+      clearTimeout(showTimer);
+      showTimer = null;
+    }
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
   }
 
   function onMouseEnter() {
@@ -22,14 +28,20 @@ export function useTooltip(options?: {
       hovered = true;
       options.onHover();
     }
-    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
     showTimer = setTimeout(() => {
       showTooltip.value = true;
     }, delay);
   }
 
   function onMouseLeave() {
-    if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+    if (showTimer) {
+      clearTimeout(showTimer);
+      showTimer = null;
+    }
     if (interactive) {
       // Delay hide so user can move mouse into the tooltip
       hideTimer = setTimeout(() => {
@@ -42,7 +54,10 @@ export function useTooltip(options?: {
 
   /** Call from tooltip element's mouseenter to keep it open */
   function onTooltipMouseEnter() {
-    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
   }
 
   /** Call from tooltip element's mouseleave to dismiss */
@@ -56,5 +71,12 @@ export function useTooltip(options?: {
 
   onBeforeUnmount(cleanup);
 
-  return { showTooltip, onMouseEnter, onMouseLeave, onTooltipMouseEnter, onTooltipMouseLeave, cleanup };
+  return {
+    showTooltip,
+    onMouseEnter,
+    onMouseLeave,
+    onTooltipMouseEnter,
+    onTooltipMouseLeave,
+    cleanup,
+  };
 }

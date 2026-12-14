@@ -37,10 +37,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type SessionStartTrigger = "manual" | "crafting" | "first_use";
 export type SurveyUseKind = "basic" | "motherlode" | "multihit";
 export type SurveyUseStatus =
-  | "pending_loot"
-  | "completed"
-  | "aborted"
-  | "unknown";
+  "pending_loot" | "completed" | "aborted" | "unknown";
 
 export interface SurveySession {
   id: number;
@@ -274,16 +271,14 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
   const activeSession = computed(() => status.value?.active_session ?? null);
   const hasActiveSession = computed(() => activeSession.value !== null);
   const openMultihitNodes = computed(
-    () => status.value?.open_multihit_nodes ?? []
+    () => status.value?.open_multihit_nodes ?? [],
   );
 
   // ── Backend command wrappers ──────────────────────────────────────────
 
   async function refreshStatus(): Promise<void> {
     try {
-      status.value = await invoke<SurveyTrackerStatus>(
-        "survey_tracker_status"
-      );
+      status.value = await invoke<SurveyTrackerStatus>("survey_tracker_status");
     } catch (err) {
       console.error("[surveyTracker] status refresh failed:", err);
     }
@@ -293,7 +288,7 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
     try {
       recentSessions.value = await invoke<SurveySession[]>(
         "survey_tracker_recent_sessions",
-        { limit }
+        { limit },
       );
     } catch (err) {
       console.error("[surveyTracker] recent sessions refresh failed:", err);
@@ -301,12 +296,12 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
   }
 
   async function loadSessionDetail(
-    sessionId: number
+    sessionId: number,
   ): Promise<SurveySessionDetail | null> {
     try {
       const detail = await invoke<SurveySessionDetail | null>(
         "survey_tracker_session_detail",
-        { sessionId }
+        { sessionId },
       );
       openDetailSessionId.value = sessionId;
       openDetail.value = detail;
@@ -328,7 +323,7 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
     try {
       historical.value = await invoke<HistoricalSessionRow[]>(
         "survey_tracker_historical_sessions",
-        { limit }
+        { limit },
       );
     } catch (err) {
       console.error("[surveyTracker] historical refresh failed:", err);
@@ -337,7 +332,9 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
 
   async function refreshAnalytics(): Promise<void> {
     try {
-      analytics.value = await invoke<SurveyAnalytics>("survey_tracker_analytics");
+      analytics.value = await invoke<SurveyAnalytics>(
+        "survey_tracker_analytics",
+      );
     } catch (err) {
       console.error("[surveyTracker] analytics refresh failed:", err);
     }
@@ -345,7 +342,7 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
 
   async function updateSessionNotes(
     sessionId: number,
-    notes: string
+    notes: string,
   ): Promise<boolean> {
     try {
       await invoke("survey_tracker_update_session_notes", { sessionId, notes });
@@ -431,7 +428,11 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
     sessionError.value = null;
     try {
       const id = await invoke<number>("survey_tracker_start_session");
-      await Promise.all([refreshStatus(), refreshRecentSessions(), refreshHistorical()]);
+      await Promise.all([
+        refreshStatus(),
+        refreshRecentSessions(),
+        refreshHistorical(),
+      ]);
       return id;
     } catch (err) {
       console.error("[surveyTracker] start_session failed:", err);
@@ -448,7 +449,11 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
     sessionError.value = null;
     try {
       const id = await invoke<number | null>("survey_tracker_end_session");
-      await Promise.all([refreshStatus(), refreshRecentSessions(), refreshHistorical()]);
+      await Promise.all([
+        refreshStatus(),
+        refreshRecentSessions(),
+        refreshHistorical(),
+      ]);
       // If the ended session is the one currently open in the detail panel,
       // refresh its detail too so the user sees the final state.
       if (openDetailSessionId.value !== null) {
@@ -468,7 +473,7 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
 
   async function recordUse(
     mapInternalName: string,
-    kind?: SurveyUseKind | null
+    kind?: SurveyUseKind | null,
   ): Promise<RecordUseResult | null> {
     isBusy.value = true;
     recordError.value = null;
@@ -477,7 +482,12 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
         mapInternalName,
         kind: kind ?? null,
       });
-      await Promise.all([refreshStatus(), refreshRecentSessions(), refreshHistorical(), analytics.value !== null ? refreshAnalytics() : Promise.resolve()]);
+      await Promise.all([
+        refreshStatus(),
+        refreshRecentSessions(),
+        refreshHistorical(),
+        analytics.value !== null ? refreshAnalytics() : Promise.resolve(),
+      ]);
       // If the recorded use landed in the open detail's session, refresh it
       // so the new use shows up (mirrors endSession).
       if (
@@ -492,7 +502,11 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
       recordError.value = String(err);
       // record_manual_use may have persisted a session before insert_use
       // failed — refresh so status/recent don't hide the orphaned session.
-      await Promise.all([refreshStatus(), refreshRecentSessions(), refreshHistorical()]);
+      await Promise.all([
+        refreshStatus(),
+        refreshRecentSessions(),
+        refreshHistorical(),
+      ]);
       return null;
     } finally {
       isBusy.value = false;
@@ -505,7 +519,11 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
   // to reason about.
 
   async function handleSessionStarted(_p: SessionStartedPayload) {
-    await Promise.all([refreshStatus(), refreshRecentSessions(), refreshHistorical()]);
+    await Promise.all([
+      refreshStatus(),
+      refreshRecentSessions(),
+      refreshHistorical(),
+    ]);
   }
 
   async function handleSessionEnded(_p: SessionEndedPayload) {
@@ -613,5 +631,7 @@ export const useSurveyTrackerStore = defineStore("surveyTracker", () => {
 // Enable proper Pinia hot-module replacement: without this, editing a store action
 // during `tauri dev` leaves the already-instantiated singleton running the old code.
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useSurveyTrackerStore, import.meta.hot))
+  import.meta.hot.accept(
+    acceptHMRUpdate(useSurveyTrackerStore, import.meta.hot),
+  );
 }

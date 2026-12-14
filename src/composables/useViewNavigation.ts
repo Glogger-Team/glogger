@@ -9,7 +9,8 @@ export interface ViewNavigationTarget {
 
 export type NavigateToViewFn = (target: ViewNavigationTarget) => void;
 
-export const VIEW_NAV_KEY: InjectionKey<NavigateToViewFn> = Symbol("view-navigation");
+export const VIEW_NAV_KEY: InjectionKey<NavigateToViewFn> =
+  Symbol("view-navigation");
 
 export function provideViewNavigation(fn: NavigateToViewFn) {
   provide(VIEW_NAV_KEY, fn);
@@ -26,7 +27,7 @@ export function useViewNavigation() {
 export const pendingWatchwordAlertId = ref<number | null>(null);
 
 /** Inner tab to open in Watchwords — set by the Configure toast action, consumed by WatchwordsView. */
-export const pendingWatchwordTab = ref<'recent' | 'config' | null>(null);
+export const pendingWatchwordTab = ref<"recent" | "config" | null>(null);
 
 /** Pending skill name to select — set by search navigation, consumed by SkillsScreen */
-export const pendingSkillSelection = ref<string | null>(null)
+export const pendingSkillSelection = ref<string | null>(null);

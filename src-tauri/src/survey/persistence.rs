@@ -11,7 +11,7 @@ use crate::db::DbRead;
 use crate::survey::types::{
     SessionStartTrigger, SurveySession, SurveyUse, SurveyUseKind, SurveyUseStatus,
 };
-use rusqlite::{params, Connection, OptionalExtension, Result};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 
 // ============================================================
 // Sessions
@@ -485,7 +485,14 @@ pub fn untagged_player_gain_exists(
             AND timestamp BETWEEN datetime(?4, '-' || ?5 || ' seconds')
                             AND datetime(?4, '+' || ?5 || ' seconds')
             AND (?6 IS NULL OR internal_name = ?6 OR item_name = ?6))",
-        params![character, server, qty, timestamp_iso, window_secs, item_name],
+        params![
+            character,
+            server,
+            qty,
+            timestamp_iso,
+            window_secs,
+            item_name
+        ],
         |r| r.get(0),
     )?;
     Ok(exists)
@@ -946,13 +953,21 @@ mod tests {
         let c = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:10");
         // B chains off A (4s inside the 5s window); A has no prior; C lands
         // 6s past B (outside the window).
-        assert!(basic_use_is_chained(&conn, "Zenith", "Dreva", b, "2026-04-15 12:00:04", 5).unwrap());
-        assert!(!basic_use_is_chained(&conn, "Zenith", "Dreva", a, "2026-04-15 12:00:00", 5).unwrap());
-        assert!(!basic_use_is_chained(&conn, "Zenith", "Dreva", c, "2026-04-15 12:00:10", 5).unwrap());
+        assert!(
+            basic_use_is_chained(&conn, "Zenith", "Dreva", b, "2026-04-15 12:00:04", 5).unwrap()
+        );
+        assert!(
+            !basic_use_is_chained(&conn, "Zenith", "Dreva", a, "2026-04-15 12:00:00", 5).unwrap()
+        );
+        assert!(
+            !basic_use_is_chained(&conn, "Zenith", "Dreva", c, "2026-04-15 12:00:10", 5).unwrap()
+        );
         // Same-second duplicates chain (manual recordings share second
         // resolution, and the use itself is excluded by id, not by time).
         let d = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:10");
-        assert!(basic_use_is_chained(&conn, "Zenith", "Dreva", d, "2026-04-15 12:00:10", 5).unwrap());
+        assert!(
+            basic_use_is_chained(&conn, "Zenith", "Dreva", d, "2026-04-15 12:00:10", 5).unwrap()
+        );
         // Other identities never chain each other.
         let alt_session = insert_session(
             &conn,
@@ -964,7 +979,9 @@ mod tests {
         )
         .unwrap();
         let alt = insert_basic_use(&conn, alt_session, "AltB", "Legacy", "2026-04-15 12:00:04");
-        assert!(!basic_use_is_chained(&conn, "AltB", "Legacy", alt, "2026-04-15 12:00:04", 5).unwrap());
+        assert!(
+            !basic_use_is_chained(&conn, "AltB", "Legacy", alt, "2026-04-15 12:00:04", 5).unwrap()
+        );
     }
 
     #[test]
@@ -999,7 +1016,10 @@ mod tests {
             .unwrap();
         }
         let basic = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:04");
-        assert!(!basic_use_is_chained(&conn, "Zenith", "Dreva", basic, "2026-04-15 12:00:04", 5).unwrap());
+        assert!(
+            !basic_use_is_chained(&conn, "Zenith", "Dreva", basic, "2026-04-15 12:00:04", 5)
+                .unwrap()
+        );
     }
 
     #[test]
@@ -1120,7 +1140,14 @@ mod tests {
         );
 
         let claimed_down = claim_unlinked_chat_loot_near(
-            &conn, a, "Zenith", "Dreva", "2026-04-15 12:00:00", 5, false, false,
+            &conn,
+            a,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            5,
+            false,
+            false,
         )
         .unwrap();
         assert_eq!(claimed_down, 3, "crafted map excluded when CDN is down");
@@ -1134,7 +1161,14 @@ mod tests {
         assert_eq!(map_tag, None);
 
         let claimed_up = claim_unlinked_chat_loot_near(
-            &conn, a, "Zenith", "Dreva", "2026-04-15 12:00:00", 5, false, true,
+            &conn,
+            a,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            5,
+            false,
+            true,
         )
         .unwrap();
         assert_eq!(claimed_up, 1, "NULL-internal row admitted when CDN is up");

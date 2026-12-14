@@ -121,8 +121,12 @@ export function useStorageConsolidation() {
     set: (v) => update({ category: v }),
   });
 
-  const activeCharacter = computed(() => settingsStore.settings.activeCharacterName ?? "");
-  const activeServer = computed(() => settingsStore.settings.activeServerName ?? "");
+  const activeCharacter = computed(
+    () => settingsStore.settings.activeCharacterName ?? "",
+  );
+  const activeServer = computed(
+    () => settingsStore.settings.activeServerName ?? "",
+  );
 
   /** Separator for composite (character, server, vault) identities. */
   const SEP = "";
@@ -142,23 +146,41 @@ export function useStorageConsolidation() {
   }
   /** Composite vault id. Single-character mode uses the raw vault_key; in alt mode
    *  account/transfer chests get the shared owner so they collapse to one vault. */
-  function makeVaultId(character: string, server: string, vaultKey: string): string {
+  function makeVaultId(
+    character: string,
+    server: string,
+    vaultKey: string,
+  ): string {
     if (!includeAlts.value) return vaultKey;
     const owner = isAccountVault(vaultKey) ? SHARED : character;
     return `${owner}${SEP}${server}${SEP}${vaultKey}`;
   }
-  function parseVaultId(id: string): { character: string; server: string; vaultKey: string } {
+  function parseVaultId(id: string): {
+    character: string;
+    server: string;
+    vaultKey: string;
+  } {
     const first = id.indexOf(SEP);
     if (first === -1) {
-      return { character: activeCharacter.value, server: activeServer.value, vaultKey: id };
+      return {
+        character: activeCharacter.value,
+        server: activeServer.value,
+        vaultKey: id,
+      };
     }
     const last = id.lastIndexOf(SEP);
-    return { character: id.slice(0, first), server: id.slice(first + 1, last), vaultKey: id.slice(last + 1) };
+    return {
+      character: id.slice(0, first),
+      server: id.slice(first + 1, last),
+      vaultKey: id.slice(last + 1),
+    };
   }
 
   /** The character duplicates are gathered onto (defaults to the active character). */
-  const bankOwnerKey = computed(() =>
-    prefs.value.bankKey || ownerKey(activeCharacter.value, activeServer.value),
+  const bankOwnerKey = computed(
+    () =>
+      prefs.value.bankKey ||
+      ownerKey(activeCharacter.value, activeServer.value),
   );
   function isBankVault(id: string): boolean {
     const { character, server } = parseVaultId(id);
@@ -171,7 +193,8 @@ export function useStorageConsolidation() {
     const set = new Set<string>();
     if (!includeAlts.value) return set;
     for (const it of characterStore.allCharacterItems) {
-      if (ownerKey(it.character_name, it.server_name) === bankOwnerKey.value) set.add(it.item_name);
+      if (ownerKey(it.character_name, it.server_name) === bankOwnerKey.value)
+        set.add(it.item_name);
     }
     return set;
   });
@@ -179,12 +202,20 @@ export function useStorageConsolidation() {
   // Load every character's storage on demand when alt-inclusion turns on.
   watch(
     includeAlts,
-    (on) => { if (on) characterStore.loadAllCharacterItems(); },
+    (on) => {
+      if (on) characterStore.loadAllCharacterItems();
+    },
     { immediate: true },
   );
 
   // ── Unified storage dataset ──────────────────────────────────────────────
-  interface OwnedItem { character: string; server: string; vaultKey: string; itemName: string; stackSize: number }
+  interface OwnedItem {
+    character: string;
+    server: string;
+    vaultKey: string;
+    itemName: string;
+    stackSize: number;
+  }
 
   /** One character whose account-storage rows represent the shared transfer chests
    *  (prefer the active character; else the first character that has any). Used to
@@ -206,23 +237,32 @@ export function useStorageConsolidation() {
   const ownedStorage = computed<OwnedItem[]>(() => {
     if (includeAlts.value) {
       const canonical = canonicalAccountOwner.value;
-      return characterStore.allCharacterItems
-        .filter((it) => !it.is_in_inventory && it.storage_vault)
-        // account/transfer chests are shared — keep only one character's copy
-        .filter((it) => !isAccountVault(it.storage_vault)
-          || ownerKey(it.character_name, it.server_name) === canonical)
-        .map((it) => ({
-          character: it.character_name,
-          server: it.server_name,
-          vaultKey: it.storage_vault,
-          itemName: it.item_name,
-          stackSize: it.stack_size,
-        }));
+      return (
+        characterStore.allCharacterItems
+          .filter((it) => !it.is_in_inventory && it.storage_vault)
+          // account/transfer chests are shared — keep only one character's copy
+          .filter(
+            (it) =>
+              !isAccountVault(it.storage_vault) ||
+              ownerKey(it.character_name, it.server_name) === canonical,
+          )
+          .map((it) => ({
+            character: it.character_name,
+            server: it.server_name,
+            vaultKey: it.storage_vault,
+            itemName: it.item_name,
+            stackSize: it.stack_size,
+          }))
+      );
     }
     const ch = activeCharacter.value;
     const sv = activeServer.value;
     return gameState.storage.map((it) => ({
-      character: ch, server: sv, vaultKey: it.vault_key, itemName: it.item_name, stackSize: it.stack_size,
+      character: ch,
+      server: sv,
+      vaultKey: it.vault_key,
+      itemName: it.item_name,
+      stackSize: it.stack_size,
     }));
   });
 
@@ -245,13 +285,17 @@ export function useStorageConsolidation() {
   }
 
   function vaultArea(id: string): string | null {
-    return gameState.storageVaultsByKey[parseVaultId(id).vaultKey]?.area ?? null;
+    return (
+      gameState.storageVaultsByKey[parseVaultId(id).vaultKey]?.area ?? null
+    );
   }
 
   /** Vault name, prefixed with its owning character when alts are pooled. */
   function vaultLabel(id: string): string {
     const name = vaultName(id);
-    return includeAlts.value ? `[${ownerDisplay(parseVaultId(id).character)}] ${name}` : name;
+    return includeAlts.value
+      ? `[${ownerDisplay(parseVaultId(id).character)}] ${name}`
+      : name;
   }
 
   // ── Capacity helpers ────────────────────────────────────────────────────
@@ -267,7 +311,10 @@ export function useStorageConsolidation() {
     const vault = gameState.storageVaultsByKey[vaultKey];
     if (!vault) return null;
     if (character === activeCharacter.value && server === activeServer.value) {
-      return gameState.getVaultUnlockedSlots(vault) ?? gameState.getVaultMaxPossibleSlots(vault);
+      return (
+        gameState.getVaultUnlockedSlots(vault) ??
+        gameState.getVaultMaxPossibleSlots(vault)
+      );
     }
     return gameState.getVaultMaxPossibleSlots(vault);
   }
@@ -283,7 +330,11 @@ export function useStorageConsolidation() {
   // Fetched lazily from the CDN; unresolved names are treated as non-stackable
   // and non-equipment.
 
-  interface ItemMeta { maxStack: number | null; equipSlot: string | null; keywords: string[] }
+  interface ItemMeta {
+    maxStack: number | null;
+    equipSlot: string | null;
+    keywords: string[];
+  }
   const itemMetaByName = ref<Map<string, ItemMeta | null>>(new Map());
 
   watch(
@@ -291,7 +342,8 @@ export function useStorageConsolidation() {
     async () => {
       const missing = new Set<string>();
       for (const item of ownedStorage.value) {
-        if (!itemMetaByName.value.has(item.itemName)) missing.add(item.itemName);
+        if (!itemMetaByName.value.has(item.itemName))
+          missing.add(item.itemName);
       }
       if (missing.size === 0) return;
       const names = [...missing];
@@ -300,9 +352,16 @@ export function useStorageConsolidation() {
         const infos = await gameData.resolveItemsBatch(names);
         for (const name of names) {
           const info = infos[name];
-          next.set(name, info
-            ? { maxStack: info.max_stack_size, equipSlot: info.equip_slot, keywords: info.keywords ?? [] }
-            : null);
+          next.set(
+            name,
+            info
+              ? {
+                  maxStack: info.max_stack_size,
+                  equipSlot: info.equip_slot,
+                  keywords: info.keywords ?? [],
+                }
+              : null,
+          );
         }
       } catch {
         // On failure treat as unknown → non-stackable, non-equipment (conservative)
@@ -337,7 +396,8 @@ export function useStorageConsolidation() {
   function isCandidate(itemName: string): boolean {
     if (isEquipment(itemName)) return false;
     if (!includeAlts.value) return true;
-    if (category.value && !itemKeywords(itemName).includes(category.value)) return false;
+    if (category.value && !itemKeywords(itemName).includes(category.value))
+      return false;
     return bankHeldItems.value.has(itemName);
   }
 
@@ -372,12 +432,17 @@ export function useStorageConsolidation() {
     // Group: item_name → vaultId → { qty, stacks } (one storage entry == one slot).
     // vaultId is the composite (character, server, vault_key) so each alt's storage
     // at the same NPC stays distinct.
-    interface Holding { vk: string; qty: number; stacks: number }
+    interface Holding {
+      vk: string;
+      qty: number;
+      stacks: number;
+    }
     const itemVaults = new Map<string, Map<string, Holding>>();
     for (const item of ownedStorage.value) {
       if (!isCandidate(item.itemName)) continue; // exclude gear / off-category / non-bank items
       const id = makeVaultId(item.character, item.server, item.vaultKey);
-      if (!itemVaults.has(item.itemName)) itemVaults.set(item.itemName, new Map());
+      if (!itemVaults.has(item.itemName))
+        itemVaults.set(item.itemName, new Map());
       const vm = itemVaults.get(item.itemName)!;
       const cur = vm.get(id) ?? { vk: id, qty: 0, stacks: 0 };
       cur.qty += item.stackSize;
@@ -396,7 +461,8 @@ export function useStorageConsolidation() {
       return freeBudget.get(key)!;
     }
 
-    const bankRank = (vk: string) => (includeAlts.value && isBankVault(vk) ? 1 : 0);
+    const bankRank = (vk: string) =>
+      includeAlts.value && isBankVault(vk) ? 1 : 0;
 
     function pushMove(itemName: string, src: Holding, targetKey: string) {
       const moveKey = `${itemName}|${src.vk}|${targetKey}`;
@@ -419,8 +485,11 @@ export function useStorageConsolidation() {
         toCharacter: ownerDisplay(to.character),
         // Account/transfer chests are reachable from any character, so a move that
         // touches one is NOT a character switch — only real-char↔real-char moves are.
-        crossCharacter: from.character !== SHARED && to.character !== SHARED
-          && ownerKey(from.character, from.server) !== ownerKey(to.character, to.server),
+        crossCharacter:
+          from.character !== SHARED &&
+          to.character !== SHARED &&
+          ownerKey(from.character, from.server) !==
+            ownerKey(to.character, to.server),
       });
     }
 
@@ -434,7 +503,10 @@ export function useStorageConsolidation() {
       // duplicates gather onto the bank where capacity allows; otherwise
       // most-of-this-item first (fewest moves, most already there).
       const holders = [...vaultMap.values()].sort(
-        (a, b) => bankRank(b.vk) - bankRank(a.vk) || b.qty - a.qty || b.stacks - a.stacks,
+        (a, b) =>
+          bankRank(b.vk) - bankRank(a.vk) ||
+          b.qty - a.qty ||
+          b.stacks - a.stacks,
       );
       const totalQty = holders.reduce((s, h) => s + h.qty, 0);
       const totalStacks = holders.reduce((s, h) => s + h.stacks, 0);
@@ -444,15 +516,30 @@ export function useStorageConsolidation() {
       for (const cand of holders) {
         const incomingStacks = totalStacks - cand.stacks;
         const incomingQty = totalQty - cand.qty;
-        const need = newSlotsNeeded(itemName, cand.stacks, cand.qty, incomingStacks, incomingQty);
-        if (need <= budget(cand.vk)) { target = cand; break; }
+        const need = newSlotsNeeded(
+          itemName,
+          cand.stacks,
+          cand.qty,
+          incomingStacks,
+          incomingQty,
+        );
+        if (need <= budget(cand.vk)) {
+          target = cand;
+          break;
+        }
       }
 
       if (target) {
         // Full consolidation into `target`.
         const incomingStacks = totalStacks - target.stacks;
         const incomingQty = totalQty - target.qty;
-        const need = newSlotsNeeded(itemName, target.stacks, target.qty, incomingStacks, incomingQty);
+        const need = newSlotsNeeded(
+          itemName,
+          target.stacks,
+          target.qty,
+          incomingStacks,
+          incomingQty,
+        );
         freeBudget.set(target.vk, budget(target.vk) - need);
         for (const h of holders) {
           if (h.vk === target.vk) continue;
@@ -466,7 +553,10 @@ export function useStorageConsolidation() {
       // No holder can take everything — reroute to the roomiest holder (bank
       // first when designated) and move as many stacks as fit, flagging the rest.
       const roomiest = [...holders].sort(
-        (a, b) => bankRank(b.vk) - bankRank(a.vk) || budget(b.vk) - budget(a.vk) || b.qty - a.qty,
+        (a, b) =>
+          bankRank(b.vk) - bankRank(a.vk) ||
+          budget(b.vk) - budget(a.vk) ||
+          b.qty - a.qty,
       )[0];
       const ms = maxStack(itemName);
       let runQty = roomiest.qty;
@@ -480,9 +570,10 @@ export function useStorageConsolidation() {
       let movedStacks = 0;
       let addedSlots = 0;
       for (const src of sources) {
-        const cost = ms <= 1
-          ? src.stacks
-          : Math.max(0, Math.ceil((runQty + src.qty) / ms) - runSlots);
+        const cost =
+          ms <= 1
+            ? src.stacks
+            : Math.max(0, Math.ceil((runQty + src.qty) / ms) - runSlots);
         if (cost <= runBudget) {
           runBudget -= cost;
           runQty += src.qty;
@@ -573,7 +664,8 @@ export function useStorageConsolidation() {
         pickups,
         dropoffs,
         localMoves,
-        completed: allMovesHere.length > 0 && allMovesHere.every((m) => m.completed),
+        completed:
+          allMovesHere.length > 0 && allMovesHere.every((m) => m.completed),
       });
     }
 
@@ -587,10 +679,10 @@ export function useStorageConsolidation() {
       const hasPickup = zs.pickups.length > 0;
       const hasDropoff = zs.dropoffs.length > 0;
       const hasLocal = zs.localMoves.length > 0;
-      if (hasPickup && !hasDropoff) return 0;  // pure source
-      if (hasPickup && hasDropoff) return 1;    // swap
-      if (!hasPickup && hasDropoff) return 2;   // pure destination
-      if (hasLocal) return 3;                   // local only
+      if (hasPickup && !hasDropoff) return 0; // pure source
+      if (hasPickup && hasDropoff) return 1; // swap
+      if (!hasPickup && hasDropoff) return 2; // pure destination
+      if (hasLocal) return 3; // local only
       return 4;
     }
 
@@ -613,7 +705,8 @@ export function useStorageConsolidation() {
       slotsSaved: Math.max(0, slotsSaved),
       itemsToMove: moves.filter((m) => !m.completed).length,
       zonesInvolved: zoneStops.length,
-      typeSpecificSuggestions: moves.filter((m) => m.reason === "type_specific").length,
+      typeSpecificSuggestions: moves.filter((m) => m.reason === "type_specific")
+        .length,
       blockedItems,
     };
   });
@@ -724,7 +817,9 @@ export function useStorageConsolidation() {
   /** The zone stop for the player's current location, filtered for actionability */
   const currentZoneStop = computed<ZoneStop | null>(() => {
     if (!currentZone.value) return null;
-    const raw = plan.value.zoneStops.find((zs) => zs.areaKey === currentZone.value);
+    const raw = plan.value.zoneStops.find(
+      (zs) => zs.areaKey === currentZone.value,
+    );
     if (!raw) return null;
 
     // Filter dropoffs to only items actually in the carry bag
@@ -736,10 +831,14 @@ export function useStorageConsolidation() {
 
   /** Zone stops not yet completed, excluding current zone */
   const remainingZoneStops = computed(() =>
-    plan.value.zoneStops.filter((zs) => !zs.completed && zs.areaKey !== currentZone.value)
+    plan.value.zoneStops.filter(
+      (zs) => !zs.completed && zs.areaKey !== currentZone.value,
+    ),
   );
 
-  const completedCount = computed(() => plan.value.moves.filter((m) => m.completed).length);
+  const completedCount = computed(
+    () => plan.value.moves.filter((m) => m.completed).length,
+  );
   const totalCount = computed(() => plan.value.moves.length);
 
   /** Next zone the player should travel to (first incomplete zone that isn't the current zone) */
@@ -752,7 +851,9 @@ export function useStorageConsolidation() {
       // - dropoffs only if the item is in carry bag
       // - local moves are always actionable
       const hasPickups = zs.pickups.some((p) => !isPickupDone(p));
-      const hasDropoffs = zs.dropoffs.some((d) => !isDropoffDone(d) && isInCarryBag(d));
+      const hasDropoffs = zs.dropoffs.some(
+        (d) => !isDropoffDone(d) && isInCarryBag(d),
+      );
       const hasLocal = zs.localMoves.some((l) => !isLocalDone(l));
       if (hasPickups || hasDropoffs || hasLocal) return zs;
     }
@@ -770,64 +871,107 @@ export function useStorageConsolidation() {
     for (const item of gameState.storage) {
       if (!snap.has(item.vault_key)) snap.set(item.vault_key, new Map());
       const vaultMap = snap.get(item.vault_key)!;
-      vaultMap.set(item.item_name, (vaultMap.get(item.item_name) ?? 0) + item.stack_size);
+      vaultMap.set(
+        item.item_name,
+        (vaultMap.get(item.item_name) ?? 0) + item.stack_size,
+      );
     }
     return snap;
   }
 
-  function snapshotVaultQty(snap: Map<string, Map<string, number>>, vaultKey: string, itemName: string): number {
+  function snapshotVaultQty(
+    snap: Map<string, Map<string, number>>,
+    vaultKey: string,
+    itemName: string,
+  ): number {
     return snap.get(vaultKey)?.get(itemName) ?? 0;
   }
 
   // Watch for storage changes and auto-check matching moves
-  watch(() => gameState.storage, () => {
-    if (!wizardActive.value) return;
+  watch(
+    () => gameState.storage,
+    () => {
+      if (!wizardActive.value) return;
 
-    const newSnap = buildStorageSnapshot();
-    const oldSnap = prevStorageSnapshot.value;
+      const newSnap = buildStorageSnapshot();
+      const oldSnap = prevStorageSnapshot.value;
 
-    // Only auto-detect if we have a previous snapshot to compare against
-    if (oldSnap.size > 0) {
-      for (const move of plan.value.moves) {
-        if (move.fromAreaKey === move.toAreaKey) continue; // skip local
+      // Only auto-detect if we have a previous snapshot to compare against
+      if (oldSnap.size > 0) {
+        for (const move of plan.value.moves) {
+          if (move.fromAreaKey === move.toAreaKey) continue; // skip local
 
-        // Auto-check pickup: item quantity decreased at source vault
-        if (!isPickupDone(move)) {
-          const oldQty = snapshotVaultQty(oldSnap, move.fromVaultKey, move.itemName);
-          const newQty = snapshotVaultQty(newSnap, move.fromVaultKey, move.itemName);
-          if (oldQty > 0 && newQty < oldQty) {
-            togglePickup(move);
+          // Auto-check pickup: item quantity decreased at source vault
+          if (!isPickupDone(move)) {
+            const oldQty = snapshotVaultQty(
+              oldSnap,
+              move.fromVaultKey,
+              move.itemName,
+            );
+            const newQty = snapshotVaultQty(
+              newSnap,
+              move.fromVaultKey,
+              move.itemName,
+            );
+            if (oldQty > 0 && newQty < oldQty) {
+              togglePickup(move);
+            }
+          }
+
+          // Auto-check dropoff: item quantity increased at target vault
+          if (isPickupDone(move) && !isDropoffDone(move)) {
+            const oldQty = snapshotVaultQty(
+              oldSnap,
+              move.toVaultKey,
+              move.itemName,
+            );
+            const newQty = snapshotVaultQty(
+              newSnap,
+              move.toVaultKey,
+              move.itemName,
+            );
+            if (newQty > oldQty) {
+              toggleDropoff(move);
+            }
           }
         }
 
-        // Auto-check dropoff: item quantity increased at target vault
-        if (isPickupDone(move) && !isDropoffDone(move)) {
-          const oldQty = snapshotVaultQty(oldSnap, move.toVaultKey, move.itemName);
-          const newQty = snapshotVaultQty(newSnap, move.toVaultKey, move.itemName);
-          if (newQty > oldQty) {
-            toggleDropoff(move);
+        // Auto-check local moves too
+        for (const move of plan.value.moves) {
+          if (move.fromAreaKey !== move.toAreaKey) continue;
+          if (isLocalDone(move)) continue;
+
+          const oldFrom = snapshotVaultQty(
+            oldSnap,
+            move.fromVaultKey,
+            move.itemName,
+          );
+          const newFrom = snapshotVaultQty(
+            newSnap,
+            move.fromVaultKey,
+            move.itemName,
+          );
+          const oldTo = snapshotVaultQty(
+            oldSnap,
+            move.toVaultKey,
+            move.itemName,
+          );
+          const newTo = snapshotVaultQty(
+            newSnap,
+            move.toVaultKey,
+            move.itemName,
+          );
+
+          if (oldFrom > 0 && newFrom < oldFrom && newTo > oldTo) {
+            toggleLocal(move);
           }
         }
       }
 
-      // Auto-check local moves too
-      for (const move of plan.value.moves) {
-        if (move.fromAreaKey !== move.toAreaKey) continue;
-        if (isLocalDone(move)) continue;
-
-        const oldFrom = snapshotVaultQty(oldSnap, move.fromVaultKey, move.itemName);
-        const newFrom = snapshotVaultQty(newSnap, move.fromVaultKey, move.itemName);
-        const oldTo = snapshotVaultQty(oldSnap, move.toVaultKey, move.itemName);
-        const newTo = snapshotVaultQty(newSnap, move.toVaultKey, move.itemName);
-
-        if (oldFrom > 0 && newFrom < oldFrom && newTo > oldTo) {
-          toggleLocal(move);
-        }
-      }
-    }
-
-    prevStorageSnapshot.value = newSnap;
-  }, { deep: true });
+      prevStorageSnapshot.value = newSnap;
+    },
+    { deep: true },
+  );
 
   // Initialize snapshot on wizard start
   watch(wizardActive, (active) => {
@@ -867,23 +1011,38 @@ export function useStorageConsolidation() {
   /** Characters available to pool/target: the active character plus every alt
    *  seen in the cross-character data, de-duplicated by (character, server). */
   const availableCharacters = computed(() => {
-    const map = new Map<string, { key: string; character: string; server: string }>();
+    const map = new Map<
+      string,
+      { key: string; character: string; server: string }
+    >();
     if (activeCharacter.value) {
       const k = ownerKey(activeCharacter.value, activeServer.value);
-      map.set(k, { key: k, character: activeCharacter.value, server: activeServer.value });
+      map.set(k, {
+        key: k,
+        character: activeCharacter.value,
+        server: activeServer.value,
+      });
     }
     for (const it of characterStore.allCharacterItems) {
       const k = ownerKey(it.character_name, it.server_name);
-      if (!map.has(k)) map.set(k, { key: k, character: it.character_name, server: it.server_name });
+      if (!map.has(k))
+        map.set(k, {
+          key: k,
+          character: it.character_name,
+          server: it.server_name,
+        });
     }
-    return [...map.values()].sort((a, b) => a.character.localeCompare(b.character));
+    return [...map.values()].sort((a, b) =>
+      a.character.localeCompare(b.character),
+    );
   });
 
   const altsLoading = computed(() => characterStore.allCharacterItemsLoading);
   /** Distinct characters contributing storage to the current plan. */
   const charactersInPlan = computed(() => {
     const set = new Set<string>();
-    for (const it of ownedStorage.value) set.add(ownerKey(it.character, it.server));
+    for (const it of ownedStorage.value)
+      set.add(ownerKey(it.character, it.server));
     return set.size;
   });
 

@@ -21,27 +21,30 @@
  * hour before/after local midnight can land in the neighbouring bucket.
  */
 
-const DAY_MS = 86_400_000
+const DAY_MS = 86_400_000;
 
 /** Milliseconds since the epoch for a stored `YYYY-MM-DD HH:MM:SS` UTC stamp. */
 function utcMs(timestamp: string): number {
-  if (/[Zz]$/.test(timestamp) || /[+-]\d{2}:\d{2}$/.test(timestamp)) return Date.parse(timestamp)
-  return Date.parse(`${timestamp.replace(' ', 'T')}Z`)
+  if (/[Zz]$/.test(timestamp) || /[+-]\d{2}:\d{2}$/.test(timestamp))
+    return Date.parse(timestamp);
+  return Date.parse(`${timestamp.replace(" ", "T")}Z`);
 }
 
 /** `YYYY-MM-DD HH:MM:SS` (UTC) for an epoch-millisecond value. */
 function utcStamp(ms: number): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const d = new Date(ms)
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const d = new Date(ms);
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
     `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+  );
 }
 
 /** `YYYY-MM-DD` of a stored UTC timestamp, in the display timezone. */
 export function displayDayOf(timestamp: string, offsetSeconds: number): string {
-  const ms = utcMs(timestamp)
-  if (isNaN(ms)) return timestamp.slice(0, 10)
-  return utcStamp(ms + offsetSeconds * 1000).slice(0, 10)
+  const ms = utcMs(timestamp);
+  if (isNaN(ms)) return timestamp.slice(0, 10);
+  return utcStamp(ms + offsetSeconds * 1000).slice(0, 10);
 }
 
 /**
@@ -51,9 +54,12 @@ export function displayDayOf(timestamp: string, offsetSeconds: number): string {
 export function displayDayBounds(
   day: string,
   offsetSeconds: number,
-): { startTime: string, endTime: string } {
-  const start = Date.parse(`${day}T00:00:00Z`) - offsetSeconds * 1000
-  return { startTime: utcStamp(start), endTime: utcStamp(start + DAY_MS - 1000) }
+): { startTime: string; endTime: string } {
+  const start = Date.parse(`${day}T00:00:00Z`) - offsetSeconds * 1000;
+  return {
+    startTime: utcStamp(start),
+    endTime: utcStamp(start + DAY_MS - 1000),
+  };
 }
 
 /**
@@ -61,10 +67,10 @@ export function displayDayBounds(
  * configured override / auto-detected offset (east-positive, null when unset).
  */
 export function displayOffsetSeconds(
-  mode: 'local' | 'server' | 'utc',
+  mode: "local" | "server" | "utc",
   serverOffsetSeconds: number | null,
 ): number {
-  if (mode === 'utc') return 0
-  if (mode === 'server') return serverOffsetSeconds ?? 0
-  return -new Date().getTimezoneOffset() * 60
+  if (mode === "utc") return 0;
+  if (mode === "server") return serverOffsetSeconds ?? 0;
+  return -new Date().getTimezoneOffset() * 60;
 }

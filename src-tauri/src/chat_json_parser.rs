@@ -84,10 +84,7 @@ pub enum ChatJsonEvent {
     /// update the giver screen no longer names the quest in Player.log).
     /// `quest_id` resolves via CDN `quest_<id>` → `Name`, else the daily
     /// fallback maps, else id-only at read time.
-    QuestAccepted {
-        timestamp: String,
-        quest_id: u32,
-    },
+    QuestAccepted { timestamp: String, quest_id: u32 },
     /// Any `Type` with no frozen schema yet — structured ingest skips it,
     /// the raw chat row stays searchable.
     Unknown { json_type: String },
@@ -411,10 +408,14 @@ mod tests {
 
     #[test]
     fn recipe_usage_lines_parse_absolute() {
-        let events = parse_all(include_str!("../../test_data/vip_json/chat-recipeusage.log"));
+        let events = parse_all(include_str!(
+            "../../test_data/vip_json/chat-recipeusage.log"
+        ));
         assert_eq!(events.len(), 1);
         let ChatJsonEvent::RecipeUsed {
-            recipe_id, completions, ..
+            recipe_id,
+            completions,
+            ..
         } = &events[0]
         else {
             panic!("expected RecipeUsed, got {:?}", events[0]);
@@ -425,14 +426,18 @@ mod tests {
 
     #[test]
     fn recipe_usage_missing_completions_yields_none() {
-        let msgs = parse_chat_lines("26-11-17 08:50:27\t[JSON:RecipeUsage] {\"RecipeName\":\"R\",\"RecipeId\":1}\n");
+        let msgs = parse_chat_lines(
+            "26-11-17 08:50:27\t[JSON:RecipeUsage] {\"RecipeName\":\"R\",\"RecipeId\":1}\n",
+        );
         assert_eq!(msgs.len(), 1);
         assert!(parse_json_message(&msgs[0]).is_none());
     }
 
     #[test]
     fn recipe_usage_explicit_zero_completions_valid() {
-        let msgs = parse_chat_lines("26-11-17 08:50:27\t[JSON:RecipeUsage] {\"RecipeName\":\"R\",\"RecipeId\":1,\"Completions\":0}\n");
+        let msgs = parse_chat_lines(
+            "26-11-17 08:50:27\t[JSON:RecipeUsage] {\"RecipeName\":\"R\",\"RecipeId\":1,\"Completions\":0}\n",
+        );
         assert_eq!(msgs.len(), 1);
         match parse_json_message(&msgs[0]) {
             Some(ChatJsonEvent::RecipeUsed { completions, .. }) => assert_eq!(completions, 0),
@@ -447,7 +452,10 @@ mod tests {
         let msgs = parse_chat_lines("26-11-18 10:22:45\t[JSON:StartQuest] {\"QuestId\":25542}\n");
         assert_eq!(msgs.len(), 1);
         match parse_json_message(&msgs[0]) {
-            Some(ChatJsonEvent::QuestAccepted { timestamp, quest_id }) => {
+            Some(ChatJsonEvent::QuestAccepted {
+                timestamp,
+                quest_id,
+            }) => {
                 assert_eq!(timestamp, "2026-11-18 10:22:45");
                 assert_eq!(quest_id, 25542);
             }
@@ -481,7 +489,8 @@ mod tests {
 
     #[test]
     fn non_json_lines_yield_none() {
-        let msgs = parse_chat_lines("26-11-17 08:50:27\t[Status] Toxic Sludge added to inventory.\n");
+        let msgs =
+            parse_chat_lines("26-11-17 08:50:27\t[Status] Toxic Sludge added to inventory.\n");
         assert_eq!(msgs.len(), 1);
         assert!(parse_json_message(&msgs[0]).is_none());
     }
@@ -546,7 +555,11 @@ mod tests {
         let msgs = parse_chat_lines(line);
         assert_eq!(msgs.len(), 1);
         match parse_json_message(&msgs[0]) {
-            Some(ChatJsonEvent::Xp { old_level, new_level, .. }) => {
+            Some(ChatJsonEvent::Xp {
+                old_level,
+                new_level,
+                ..
+            }) => {
                 assert_eq!((old_level, new_level), (0, 0))
             }
             other => panic!("expected Xp, got {other:?}"),
@@ -615,7 +628,9 @@ mod tests {
 
     #[test]
     fn entity_report_parses_typed() {
-        let events = parse_all(include_str!("../../test_data/vip_json/chat-entityreport.log"));
+        let events = parse_all(include_str!(
+            "../../test_data/vip_json/chat-entityreport.log"
+        ));
         assert_eq!(events.len(), 1);
         let ChatJsonEvent::EntityReport { title, body, .. } = &events[0] else {
             panic!("expected EntityReport, got {:?}", events[0]);
@@ -648,13 +663,18 @@ mod tests {
         // Ten scroll discoveries plus the (observed, unwritten) dementia tip.
         assert_eq!(unknown, 1);
         assert_eq!(words.len(), 10);
-        let breath = words.iter().find(|(w, _, _)| w == "BWEPFYW").expect("BWEPFYW");
+        let breath = words
+            .iter()
+            .find(|(w, _, _)| w == "BWEPFYW")
+            .expect("BWEPFYW");
         assert_eq!(breath.1, "Hold Your Breath");
         assert!(breath.2.contains("lung capacity"));
-        let death = words.iter().find(|(w, _, _)| w == "LIBGLEN").expect("LIBGLEN");
+        let death = words
+            .iter()
+            .find(|(w, _, _)| w == "LIBGLEN")
+            .expect("LIBGLEN");
         assert_eq!(death.1, "Instant Death");
     }
-
 
     fn json_message(json_type: &str, body: &str) -> ChatMessage {
         let line = format!("26-11-17 08:52:00\t[JSON:{json_type}] {body}\n");
@@ -666,8 +686,15 @@ mod tests {
     #[test]
     fn known_types_reject_invalid_json_shapes() {
         for kind in [
-            "AddItem", "EarnedXP", "Book", "DeltaFavor", "RecipeUsage",
-            "Pigeon", "ParagonXP", "EntityReport", "Tip",
+            "AddItem",
+            "EarnedXP",
+            "Book",
+            "DeltaFavor",
+            "RecipeUsage",
+            "Pigeon",
+            "ParagonXP",
+            "EntityReport",
+            "Tip",
         ] {
             for body in ["not-json", "null", "[]", "true", "42", "{}", "{\"Title\":"] {
                 assert!(
@@ -686,9 +713,21 @@ mod tests {
         for kind in ["Book", "Pigeon", "EntityReport"] {
             let event = parse_json_message(&json_message(kind, &payload)).unwrap();
             let (timestamp, actual_title, actual_body) = match event {
-                ChatJsonEvent::Book { timestamp, title, body }
-                | ChatJsonEvent::PigeonReceived { timestamp, title, body }
-                | ChatJsonEvent::EntityReport { timestamp, title, body } => (timestamp, title, body),
+                ChatJsonEvent::Book {
+                    timestamp,
+                    title,
+                    body,
+                }
+                | ChatJsonEvent::PigeonReceived {
+                    timestamp,
+                    title,
+                    body,
+                }
+                | ChatJsonEvent::EntityReport {
+                    timestamp,
+                    title,
+                    body,
+                } => (timestamp, title, body),
                 other => panic!("expected text event for {kind}, got {other:?}"),
             };
             assert_eq!(timestamp, "2026-11-17 08:52:00");
@@ -701,7 +740,11 @@ mod tests {
     fn text_events_reject_empty_null_and_wrong_type_fields() {
         for kind in ["Book", "Pigeon", "EntityReport"] {
             for field in ["Title", "Body"] {
-                for invalid in [serde_json::json!(""), serde_json::Value::Null, serde_json::json!(7)] {
+                for invalid in [
+                    serde_json::json!(""),
+                    serde_json::Value::Null,
+                    serde_json::json!(7),
+                ] {
                     let mut payload = serde_json::json!({"Title": "Report", "Body": "content"});
                     payload[field] = invalid;
                     assert!(
@@ -723,9 +766,20 @@ mod tests {
                 });
                 let event = parse_json_message(&json_message(kind, &payload.to_string())).unwrap();
                 let (timestamp, skill, actual_xp, old_level, new_level) = match event {
-                    ChatJsonEvent::Xp { timestamp, skill, xp, old_level, new_level }
-                    | ChatJsonEvent::ParagonXp { timestamp, skill, xp, old_level, new_level } =>
-                        (timestamp, skill, xp, old_level, new_level),
+                    ChatJsonEvent::Xp {
+                        timestamp,
+                        skill,
+                        xp,
+                        old_level,
+                        new_level,
+                    }
+                    | ChatJsonEvent::ParagonXp {
+                        timestamp,
+                        skill,
+                        xp,
+                        old_level,
+                        new_level,
+                    } => (timestamp, skill, xp, old_level, new_level),
                     other => panic!("expected XP for {kind}, got {other:?}"),
                 };
                 assert_eq!(timestamp, "2026-11-17 08:52:00");
@@ -740,8 +794,10 @@ mod tests {
         for kind in ["EarnedXP", "ParagonXP"] {
             for field in ["XP", "OldLevel", "NewLevel"] {
                 for invalid in [
-                    serde_json::Value::Null, serde_json::json!(-1),
-                    serde_json::json!(4294967296u64), serde_json::json!(1.5),
+                    serde_json::Value::Null,
+                    serde_json::json!(-1),
+                    serde_json::json!(4294967296u64),
+                    serde_json::json!(1.5),
                     serde_json::json!("1"),
                 ] {
                     let mut payload = serde_json::json!({
@@ -764,11 +820,23 @@ mod tests {
 
     #[test]
     fn add_item_optional_source_does_not_change_receipt_quantity() {
-        for source in [serde_json::json!({}), serde_json::json!({"FromName": null, "FromEntityId": null})] {
+        for source in [
+            serde_json::json!({}),
+            serde_json::json!({"FromName": null, "FromEntityId": null}),
+        ] {
             let mut payload = serde_json::json!({"Name": "Salad", "Stack": u32::MAX, "Flags": []});
-            payload.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
+            payload
+                .as_object_mut()
+                .unwrap()
+                .extend(source.as_object().unwrap().clone());
             match parse_json_message(&json_message("AddItem", &payload.to_string())) {
-                Some(ChatJsonEvent::ItemReceipt { timestamp, item_name, quantity, from_name, from_entity_id }) => {
+                Some(ChatJsonEvent::ItemReceipt {
+                    timestamp,
+                    item_name,
+                    quantity,
+                    from_name,
+                    from_entity_id,
+                }) => {
                     assert_eq!(timestamp, "2026-11-17 08:52:00");
                     assert_eq!(item_name, "Salad");
                     assert_eq!(quantity, u32::MAX);
@@ -782,11 +850,24 @@ mod tests {
     #[test]
     fn add_item_and_recipe_reject_invalid_unsigned_values() {
         for (kind, template, fields) in [
-            ("AddItem", serde_json::json!({"Name": "Salad", "Stack": 1}), vec!["Stack"]),
-            ("RecipeUsage", serde_json::json!({"RecipeName": "Recall", "RecipeId": 9, "Completions": 1}), vec!["RecipeId", "Completions"]),
+            (
+                "AddItem",
+                serde_json::json!({"Name": "Salad", "Stack": 1}),
+                vec!["Stack"],
+            ),
+            (
+                "RecipeUsage",
+                serde_json::json!({"RecipeName": "Recall", "RecipeId": 9, "Completions": 1}),
+                vec!["RecipeId", "Completions"],
+            ),
         ] {
             for field in fields {
-                for invalid in [serde_json::Value::Null, serde_json::json!(-1), serde_json::json!(4294967296u64), serde_json::json!(1.5)] {
+                for invalid in [
+                    serde_json::Value::Null,
+                    serde_json::json!(-1),
+                    serde_json::json!(4294967296u64),
+                    serde_json::json!(1.5),
+                ] {
                     let mut payload = template.clone();
                     payload[field] = invalid;
                     assert!(
@@ -800,11 +881,21 @@ mod tests {
 
     #[test]
     fn favor_rejects_negative_zero_and_preserves_small_signed_deltas() {
-        assert!(parse_json_message(&json_message("DeltaFavor", r#"{"Npc":"NPC_Elune","Delta":-0.0}"#)).is_none());
+        assert!(
+            parse_json_message(&json_message(
+                "DeltaFavor",
+                r#"{"Npc":"NPC_Elune","Delta":-0.0}"#
+            ))
+            .is_none()
+        );
         for delta in [0.000001, -0.000001] {
             let payload = serde_json::json!({"Npc": "NPC_Elune", "Delta": delta, "Extra": true});
             match parse_json_message(&json_message("DeltaFavor", &payload.to_string())) {
-                Some(ChatJsonEvent::FavorDelta { timestamp, npc, delta: actual }) => {
+                Some(ChatJsonEvent::FavorDelta {
+                    timestamp,
+                    npc,
+                    delta: actual,
+                }) => {
                     assert_eq!(timestamp, "2026-11-17 08:52:00");
                     assert_eq!(npc, "NPC_Elune");
                     assert!((actual - delta).abs() < 1e-15);
@@ -833,8 +924,11 @@ mod tests {
             "26-11-17 08:52:02\t[JSON:AddItem] {\"Name\":\"Salad\",\"Stack\":2}\n",
         ));
         assert_eq!(events.len(), 2);
-        assert!(matches!(&events[0], ChatJsonEvent::Unknown { json_type } if json_type == "FutureType"));
-        assert!(matches!(&events[1], ChatJsonEvent::ItemReceipt { item_name, quantity: 2, .. } if item_name == "Salad"));
+        assert!(
+            matches!(&events[0], ChatJsonEvent::Unknown { json_type } if json_type == "FutureType")
+        );
+        assert!(
+            matches!(&events[1], ChatJsonEvent::ItemReceipt { item_name, quantity: 2, .. } if item_name == "Salad")
+        );
     }
-
 }

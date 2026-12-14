@@ -88,10 +88,23 @@
   <template v-else-if="entry.source_type === 'CorpseSkullExtraction'">
     <span class="text-text-secondary">Skull extraction</span>
   </template>
-  <template v-else-if="(entry.source_type === 'ResourceInteractor' || entry.source_type === 'CraftedInteractor') && entry.friendly_name">
-    <span class="text-text-secondary">Interactor: {{ entry.friendly_name }}</span>
+  <template
+    v-else-if="
+      (entry.source_type === 'ResourceInteractor' ||
+        entry.source_type === 'CraftedInteractor') &&
+      entry.friendly_name
+    "
+  >
+    <span class="text-text-secondary"
+      >Interactor: {{ entry.friendly_name }}</span
+    >
   </template>
-  <template v-else-if="entry.source_type === 'ResourceInteractor' || entry.source_type === 'CraftedInteractor'">
+  <template
+    v-else-if="
+      entry.source_type === 'ResourceInteractor' ||
+      entry.source_type === 'CraftedInteractor'
+    "
+  >
     <span class="text-text-secondary">Resource interaction</span>
   </template>
 
@@ -107,6 +120,6 @@ import NpcInline from "./NPC/NpcInline.vue";
 import SkillInline from "./Skill/SkillInline.vue";
 
 defineProps<{
-  entry: SourceEntry
+  entry: SourceEntry;
 }>();
 </script>

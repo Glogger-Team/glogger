@@ -19,7 +19,7 @@ export type {
   DatabaseStats,
   PurgeResult,
   CompactResult,
-} from './admin.specta'
+} from "./admin.specta";
 export type {
   CharacterSnapshotSummary,
   SnapshotSkillLevel,
@@ -30,29 +30,29 @@ export type {
   ImportResult,
   SkillDiff,
   CharacterInfo,
-} from './character.specta'
+} from "./character.specta";
 export type {
   InventorySnapshotSummary,
   InventoryImportResult,
   CrossCharacterItem,
-} from './inventory.specta'
+} from "./inventory.specta";
 export type {
   ScanResult,
   ChannelStat,
   WatchRuleTriggered,
-} from './chat.specta'
-export type { ConditionMatch, WatchCondition } from './settings.specta'
-export type { WatchNotifyConfig } from './settings.specta'
+} from "./chat.specta";
+export type { ConditionMatch, WatchCondition } from "./settings.specta";
+export type { WatchNotifyConfig } from "./settings.specta";
 export type {
   ChatItemLinkRow as ChatItemLink,
   ChatDayRow as ChatDay,
-} from './chatDb.specta'
-import type { ChatItemLinkRow as ChatItemLink } from './chatDb.specta'
+} from "./chatDb.specta";
+import type { ChatItemLinkRow as ChatItemLink } from "./chatDb.specta";
 import type {
   ConditionMatch,
   WatchCondition,
   WatchNotifyConfig,
-} from './settings.specta'
+} from "./settings.specta";
 
 export interface PurgeOptions {
   older_than_days?: number;
@@ -64,7 +64,7 @@ export interface MarketPriceInput {
   item_id: number;
   price: number;
   quantity: number;
-  vendor_type: 'bazaar' | 'player_vendor' | 'work_order';
+  vendor_type: "bazaar" | "player_vendor" | "work_order";
   vendor_name?: string;
   notes?: string;
 }
@@ -85,7 +85,7 @@ export interface SaleInput {
   item_id: number;
   quantity: number;
   sale_price: number;
-  sale_method: 'vendor' | 'bazaar' | 'trade' | 'consignment';
+  sale_method: "vendor" | "bazaar" | "trade" | "consignment";
   buyer_name?: string;
   notes?: string;
 }
@@ -154,7 +154,7 @@ export interface HistoricalSession {
 export interface LogSurveyEventInput {
   timestamp: string;
   session_id: number | null;
-  event_type: 'session_start' | 'completed';
+  event_type: "session_start" | "completed";
   map_type: string | null;
   survey_type: string | null;
   speed_bonus_earned: boolean;
@@ -295,8 +295,8 @@ export interface ChatFilter extends Record<string, unknown> {
   tellPartner?: string;
   limit?: number;
   offset?: number;
-  sortOrder?: 'asc' | 'desc';
-  jsonScope?: 'only' | 'exclude';
+  sortOrder?: "asc" | "desc";
+  jsonScope?: "only" | "exclude";
 }
 
 // Watch rule types
@@ -315,46 +315,46 @@ export interface WatchRule {
 // Character import types
 
 export interface SnapshotStat {
-  stat_key: string
-  value: number
+  stat_key: string;
+  value: number;
 }
 
 export interface SnapshotActiveQuest {
-  quest_key: string
-  category: 'active' | 'work_order' | 'completed_work_order' | 'completed'
+  quest_key: string;
+  category: "active" | "work_order" | "completed_work_order" | "completed";
 }
 
 // Inventory import types
 
 export interface SnapshotItem {
-  id: number
-  type_id: number
-  storage_vault: string
-  is_in_inventory: boolean
-  stack_size: number
-  value: number | null
-  item_name: string
-  rarity: string | null
-  slot: string | null
-  level: number | null
-  is_crafted: boolean
-  crafter: string | null
-  durability: number | null
-  craft_points: number | null
-  uses_remaining: number | null
-  transmute_count: number | null
-  attuned_to: string | null
-  tsys_powers: string | null
-  tsys_imbue_power: string | null
-  tsys_imbue_power_tier: number | null
-  pet_husbandry_state: string | null
+  id: number;
+  type_id: number;
+  storage_vault: string;
+  is_in_inventory: boolean;
+  stack_size: number;
+  value: number | null;
+  item_name: string;
+  rarity: string | null;
+  slot: string | null;
+  level: number | null;
+  is_crafted: boolean;
+  crafter: string | null;
+  durability: number | null;
+  craft_points: number | null;
+  uses_remaining: number | null;
+  transmute_count: number | null;
+  attuned_to: string | null;
+  tsys_powers: string | null;
+  tsys_imbue_power: string | null;
+  tsys_imbue_power_tier: number | null;
+  pet_husbandry_state: string | null;
 }
 
 export interface InventorySummary {
-  total_items: number
-  total_stacks: number
-  total_value: number
-  unique_items: number
-  items_by_vault: Record<string, number>
-  items_by_rarity: Record<string, number>
+  total_items: number;
+  total_stacks: number;
+  total_value: number;
+  unique_items: number;
+  items_by_vault: Record<string, number>;
+  items_by_rarity: Record<string, number>;
 }

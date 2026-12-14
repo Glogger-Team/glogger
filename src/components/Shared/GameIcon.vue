@@ -3,13 +3,22 @@
     v-if="iconSrc"
     :src="iconSrc"
     :alt="alt"
-    :class="[sizeClass, isInline ? 'shrink-0 rounded-sm object-contain' : 'shrink-0 rounded-sm object-contain bg-black/30 border border-border-light']"
-    loading="lazy" />
+    :class="[
+      sizeClass,
+      isInline
+        ? 'shrink-0 rounded-sm object-contain'
+        : 'shrink-0 rounded-sm object-contain bg-black/30 border border-border-light',
+    ]"
+    loading="lazy"
+  />
   <div
     v-else
-    :class="[sizeClass, isInline
-      ? 'shrink-0 rounded-sm inline-flex items-center justify-center text-text-muted'
-      : 'shrink-0 rounded-sm flex items-center justify-center bg-black/50 border border-border-light text-text-muted']"
+    :class="[
+      sizeClass,
+      isInline
+        ? 'shrink-0 rounded-sm inline-flex items-center justify-center text-text-muted'
+        : 'shrink-0 rounded-sm flex items-center justify-center bg-black/50 border border-border-light text-text-muted',
+    ]"
   >
     <span v-if="iconLoading" class="animate-spin text-[0.6em]">&#x27F3;</span>
     <span v-else class="text-[0.6em]">?</span>
@@ -40,5 +49,9 @@ const sizeClasses: Record<string, string> = {
 
 const sizeClass = computed(() => sizeClasses[props.size ?? "sm"]);
 
-watch(() => props.iconId, (id) => loadIcon(id), { immediate: true });
+watch(
+  () => props.iconId,
+  (id) => loadIcon(id),
+  { immediate: true },
+);
 </script>

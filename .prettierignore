@@ -1,0 +1,5 @@
+# Markdown is owned by markdownlint (mise lint:markdown), not prettier.
+**/*.md
+
+# Specta-generated TS types: formatting would fight the generator output.
+src/types/*.specta.ts

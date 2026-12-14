@@ -3,7 +3,10 @@
     <!-- Startup phases -->
     <StartupSplash v-if="startup.phase === 'splash'" />
 
-    <StartupLayout v-else-if="startup.isSetupWizard" :current-step="startup.setupStepIndex">
+    <StartupLayout
+      v-else-if="startup.isSetupWizard"
+      :current-step="startup.setupStepIndex"
+    >
       <SetupPathStep v-if="startup.phase === 'setup-path'" />
       <SetupWatchersStep v-else-if="startup.phase === 'setup-watchers'" />
       <SetupCharacterStep v-else-if="startup.phase === 'setup-character'" />
@@ -11,7 +14,11 @@
 
     <CharacterSelect v-else-if="startup.phase === 'select-character'" />
 
-    <StartupProgress v-else-if="startup.phase === 'loading'" :tasks="startup.startupTasks" :error-message="startup.error" />
+    <StartupProgress
+      v-else-if="startup.phase === 'loading'"
+      :tasks="startup.startupTasks"
+      :error-message="startup.error"
+    />
 
     <!-- Main app -->
     <template v-else-if="startup.phase === 'ready'">
@@ -25,34 +32,79 @@
           @toggleHelp="showHelp = !showHelp"
         />
 
-        <div class="flex-1 flex flex-col p-4 min-h-0 transition-[padding] duration-250 ease-out" :class="hasSubTabs ? 'pt-28' : 'pt-20'">
+        <div
+          class="flex-1 flex flex-col p-4 min-h-0 transition-[padding] duration-250 ease-out"
+          :class="hasSubTabs ? 'pt-28' : 'pt-20'"
+        >
           <div class="flex-1 min-h-0">
-            <div v-if="visited.has('dashboard')" v-show="currentView === 'dashboard'" class="h-full">
+            <div
+              v-if="visited.has('dashboard')"
+              v-show="currentView === 'dashboard'"
+              class="h-full"
+            >
               <DashboardView />
             </div>
-            <div v-if="visited.has('character')" v-show="currentView === 'character'" class="h-full">
+            <div
+              v-if="visited.has('character')"
+              v-show="currentView === 'character'"
+              class="h-full"
+            >
               <CharacterView :active-tab="activeSubTab" />
             </div>
-            <div v-if="visited.has('combat')" v-show="currentView === 'combat'" class="h-full">
+            <div
+              v-if="visited.has('combat')"
+              v-show="currentView === 'combat'"
+              class="h-full"
+            >
               <CombatView :active="currentView === 'combat'" />
             </div>
-            <div v-if="visited.has('inventory')" v-show="currentView === 'inventory'" class="h-full">
+            <div
+              v-if="visited.has('inventory')"
+              v-show="currentView === 'inventory'"
+              class="h-full"
+            >
               <InventoryWrapper :active-tab="activeSubTab" />
             </div>
-            <div v-if="visited.has('crafting')" v-show="currentView === 'crafting'" class="h-full">
-              <CraftingView :active-tab="activeSubTab" :active="currentView === 'crafting'" />
+            <div
+              v-if="visited.has('crafting')"
+              v-show="currentView === 'crafting'"
+              class="h-full"
+            >
+              <CraftingView
+                :active-tab="activeSubTab"
+                :active="currentView === 'crafting'"
+              />
             </div>
-            <div v-if="visited.has('economics')" v-show="currentView === 'economics'" class="h-full">
-              <EconomicsView :active-tab="activeSubTab" :active="currentView === 'economics'" />
+            <div
+              v-if="visited.has('economics')"
+              v-show="currentView === 'economics'"
+              class="h-full"
+            >
+              <EconomicsView
+                :active-tab="activeSubTab"
+                :active="currentView === 'economics'"
+              />
             </div>
-            <div v-if="visited.has('chat')" v-show="currentView === 'chat'" class="h-full">
+            <div
+              v-if="visited.has('chat')"
+              v-show="currentView === 'chat'"
+              class="h-full"
+            >
               <ChatView :active-tab="activeSubTab" />
             </div>
             <!-- Data browser is now an overlay, not a view -->
-            <div v-if="visited.has('search')" v-show="currentView === 'search'" class="h-full">
+            <div
+              v-if="visited.has('search')"
+              v-show="currentView === 'search'"
+              class="h-full"
+            >
               <SearchView @navigate="handleSearchNavigate" />
             </div>
-            <div v-if="visited.has('settings')" v-show="currentView === 'settings'" class="h-full">
+            <div
+              v-if="visited.has('settings')"
+              v-show="currentView === 'settings'"
+              class="h-full"
+            >
               <Settings />
             </div>
           </div>
@@ -63,9 +115,18 @@
       <ReferenceShelf />
 
       <!-- Bottom bar -->
-      <div class="shrink-0 h-6 bg-surface-base border-t border-border-default flex items-center justify-between px-3">
-        <span class="text-text-dim text-[10px]">Glogger by Zenith of Dreva -- fork maintained by TwinkleofToes, built on the oddio fork -- Some portions copyright 2026 Elder Game, LLC.</span>
-        <div v-if="updateStore.updateAvailable && !updateStore.dismissed" class="flex items-center gap-1.5 text-[10px]">
+      <div
+        class="shrink-0 h-6 bg-surface-base border-t border-border-default flex items-center justify-between px-3"
+      >
+        <span class="text-text-dim text-[10px]"
+          >Glogger by Zenith of Dreva -- fork maintained by TwinkleofToes, built
+          on the oddio fork -- Some portions copyright 2026 Elder Game,
+          LLC.</span
+        >
+        <div
+          v-if="updateStore.updateAvailable && !updateStore.dismissed"
+          class="flex items-center gap-1.5 text-[10px]"
+        >
           <template v-if="updateStore.installing">
             <span class="text-accent-blue">
               Updating... {{ updateStore.downloadProgress }}%
@@ -76,16 +137,22 @@
               class="flex items-center gap-1.5 text-accent-blue hover:text-accent-blue-bright transition-colors cursor-pointer"
               @click="updateStore.downloadAndInstall()"
             >
-              <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent-blue animate-pulse" />
+              <span
+                class="inline-block w-1.5 h-1.5 rounded-full bg-accent-blue animate-pulse"
+              />
               Update to v{{ updateStore.latestVersion }}
             </button>
             <button
               class="text-text-dim hover:text-text-default transition-colors cursor-pointer"
               title="Dismiss"
               @click="updateStore.dismiss()"
-            >&#10005;</button>
+            >
+              &#10005;
+            </button>
           </template>
-          <span v-if="updateStore.installError" class="text-accent-red">{{ updateStore.installError }}</span>
+          <span v-if="updateStore.installError" class="text-accent-red">{{
+            updateStore.installError
+          }}</span>
         </div>
       </div>
 
@@ -93,7 +160,10 @@
       <HelpOverlay
         :show="showHelp"
         @update:show="showHelp = $event"
-        @navigate="showHelp = false; navigateToView($event as AppView)"
+        @navigate="
+          showHelp = false;
+          navigateToView($event as AppView);
+        "
       />
       <ToastContainer />
       <CdnUpdateModal
@@ -121,8 +191,14 @@ import { useUpdateStore } from "./stores/updateStore";
 import { useGameDataStore } from "./stores/gameDataStore";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { provideEntityNavigation } from "./composables/useEntityNavigation";
-import { useDataBrowserStore, entityTypeToTab } from "./stores/dataBrowserStore";
-import { provideViewNavigation, pendingSkillSelection } from "./composables/useViewNavigation";
+import {
+  useDataBrowserStore,
+  entityTypeToTab,
+} from "./stores/dataBrowserStore";
+import {
+  provideViewNavigation,
+  pendingSkillSelection,
+} from "./composables/useViewNavigation";
 import MenuBar, { type AppView } from "./components/MenuBar.vue";
 import DashboardView from "./components/Dashboard/DashboardView.vue";
 import CharacterView from "./components/Character/CharacterView.vue";
@@ -155,7 +231,9 @@ const startup = useStartupStore();
 const updateStore = useUpdateStore();
 const gameDataStore = useGameDataStore();
 const dataBrowserStore = useDataBrowserStore();
-const dataBrowserOverlayRef = ref<InstanceType<typeof DataBrowserOverlay> | null>(null);
+const dataBrowserOverlayRef = ref<InstanceType<
+  typeof DataBrowserOverlay
+> | null>(null);
 
 const cdnRestarting = ref(false);
 
@@ -170,8 +248,12 @@ async function handleCdnRestart() {
   }
 }
 
-const { prefs: appPrefs, update: updateAppPrefs } = useViewPrefs('app', { currentView: 'dashboard' as string });
-const currentView = ref<AppView>(appPrefs.value.currentView as AppView || "dashboard");
+const { prefs: appPrefs, update: updateAppPrefs } = useViewPrefs("app", {
+  currentView: "dashboard" as string,
+});
+const currentView = ref<AppView>(
+  (appPrefs.value.currentView as AppView) || "dashboard",
+);
 const visited = reactive(new Set<AppView>([currentView.value]));
 const menuBarRef = ref<InstanceType<typeof MenuBar> | null>(null);
 const activeSubTab = ref("");
@@ -187,7 +269,10 @@ function onSubTabChange(tab: string) {
 
 // Global Ctrl+F / Ctrl+K to open quick search
 function handleGlobalKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && (event.key === "f" || event.key === "k")) {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    (event.key === "f" || event.key === "k")
+  ) {
     event.preventDefault();
     showQuickSearch.value = true;
   }
@@ -215,7 +300,10 @@ function handleSearchNavigate(result: SearchResult) {
   // to the view's first tab instead of rendering a blank pane.
   navigateToView(result.navigation.view);
   if (result.navigation.subTab && menuBarRef.value) {
-    const resolved = menuBarRef.value.resolveSubTab(result.navigation.view, result.navigation.subTab);
+    const resolved = menuBarRef.value.resolveSubTab(
+      result.navigation.view,
+      result.navigation.subTab,
+    );
     menuBarRef.value.activeSubTabs[result.navigation.view] = resolved;
     activeSubTab.value = resolved;
   }
@@ -248,13 +336,16 @@ onMounted(async () => {
   updateStore.startPolling();
 
   // Listen for toast events from the dev panel window
-  unlistenDevToast = await listen<{ type: string; message: string }>("dev-toast", (event) => {
-    const { type, message } = event.payload;
-    if (type === "success") toast.success(message);
-    else if (type === "warning") toast.warn(message);
-    else if (type === "error") toast.error(message);
-    else toast.info(message);
-  });
+  unlistenDevToast = await listen<{ type: string; message: string }>(
+    "dev-toast",
+    (event) => {
+      const { type, message } = event.payload;
+      if (type === "success") toast.success(message);
+      else if (type === "warning") toast.warn(message);
+      else if (type === "error") toast.error(message);
+      else toast.info(message);
+    },
+  );
 });
 
 onBeforeUnmount(() => {

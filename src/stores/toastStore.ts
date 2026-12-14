@@ -29,7 +29,11 @@ export const useToastStore = defineStore("toast", () => {
 
   const visibleToasts = computed(() => toasts.value.slice(0, MAX_VISIBLE));
 
-  function add(type: ToastType, message: string, opts?: { action?: ToastAction }): number {
+  function add(
+    type: ToastType,
+    message: string,
+    opts?: { action?: ToastAction },
+  ): number {
     const id = nextId++;
     const toast: Toast = {
       id,

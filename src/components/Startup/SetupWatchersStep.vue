@@ -2,8 +2,8 @@
   <div class="card p-6">
     <h2 class="screen-title mb-2">Startup Behavior</h2>
     <p class="text-text-muted text-sm mb-6">
-      Choose what glogger should do automatically when it starts.
-      You can change these later in Settings.
+      Choose what glogger should do automatically when it starts. You can change
+      these later in Settings.
     </p>
 
     <div class="space-y-4 mb-6">
@@ -11,7 +11,8 @@
         <input
           type="checkbox"
           v-model="autoTailPlayerLog"
-          class="size-5 cursor-pointer" />
+          class="size-5 cursor-pointer"
+        />
         <div>
           <span class="text-sm">Watch Player.log on startup</span>
           <p class="text-text-muted text-xs mt-0.5">
@@ -24,7 +25,8 @@
         <input
           type="checkbox"
           v-model="autoTailChat"
-          class="size-5 cursor-pointer" />
+          class="size-5 cursor-pointer"
+        />
         <div>
           <span class="text-sm">Watch Chat logs on startup</span>
           <p class="text-text-muted text-xs mt-0.5">

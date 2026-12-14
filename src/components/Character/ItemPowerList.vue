@@ -10,25 +10,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import ModPowerInline from './ModPowerInline.vue'
+import { computed } from "vue";
+import ModPowerInline from "./ModPowerInline.vue";
 
 const props = defineProps<{
-  json: string | null
-}>()
+  json: string | null;
+}>();
 
 interface TsysPower {
-  Tier: number
-  Power: string
+  Tier: number;
+  Power: string;
 }
 
 const powers = computed<TsysPower[]>(() => {
-  if (!props.json) return []
+  if (!props.json) return [];
   try {
-    const parsed = JSON.parse(props.json)
-    return Array.isArray(parsed) ? parsed : []
+    const parsed = JSON.parse(props.json);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return []
+    return [];
   }
-})
+});
 </script>

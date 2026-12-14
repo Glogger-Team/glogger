@@ -10,15 +10,27 @@
       class="inline-flex items-center gap-0.5 cursor-pointer hover:underline font-medium"
       :class="[
         inheritColor ? 'text-inherit' : 'text-entity-recipe',
-        bordered ? 'bg-entity-recipe/5 border border-entity-recipe/20 rounded px-1 py-0.5' : '',
+        bordered
+          ? 'bg-entity-recipe/5 border border-entity-recipe/20 rounded px-1 py-0.5'
+          : '',
       ]"
       @click="handleClick"
     >
-      <GameIcon v-if="showIcon && recipeData?.icon_id" :icon-id="recipeData.icon_id" :alt="reference" size="inline" />
+      <GameIcon
+        v-if="showIcon && recipeData?.icon_id"
+        :icon-id="recipeData.icon_id"
+        :alt="reference"
+        size="inline"
+      />
       <span>{{ recipeData?.name ?? reference }}</span>
     </span>
     <template #tooltip>
-      <RecipeTooltip v-if="recipeData" :recipe="recipeData" :icon-src="iconSrc" :is-learned="isLearned" />
+      <RecipeTooltip
+        v-if="recipeData"
+        :recipe="recipeData"
+        :icon-src="iconSrc"
+        :is-learned="isLearned"
+      />
     </template>
   </EntityTooltipWrapper>
 </template>
@@ -34,16 +46,19 @@ import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import GameIcon from "../GameIcon.vue";
 import RecipeTooltip from "./RecipeTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  reference: string;
-  showIcon?: boolean;
-  bordered?: boolean;
-  inheritColor?: boolean;
-}>(), {
-  showIcon: true,
-  bordered: false,
-  inheritColor: false,
-});
+const props = withDefaults(
+  defineProps<{
+    reference: string;
+    showIcon?: boolean;
+    bordered?: boolean;
+    inheritColor?: boolean;
+  }>(),
+  {
+    showIcon: true,
+    bordered: false,
+    inheritColor: false,
+  },
+);
 
 const store = useGameDataStore();
 const gameState = useGameStateStore();
@@ -76,13 +91,19 @@ async function loadData() {
 
 onMounted(loadData);
 
-watch(() => props.reference, () => {
-  recipeData.value = null;
-  iconSrc.value = null;
-  loadData();
-});
+watch(
+  () => props.reference,
+  () => {
+    recipeData.value = null;
+    iconSrc.value = null;
+    loadData();
+  },
+);
 
 function handleClick() {
-  navigateToEntity({ type: "recipe", id: recipeData.value?.name ?? props.reference });
+  navigateToEntity({
+    type: "recipe",
+    id: recipeData.value?.name ?? props.reference,
+  });
 }
 </script>

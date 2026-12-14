@@ -5,23 +5,44 @@
       No drop sources for this scope.
     </div>
     <template v-else>
-      <div v-for="row in sources" :key="`${row.enemy_name}|${row.zone ?? ''}`" class="flex flex-col gap-0.5">
+      <div
+        v-for="row in sources"
+        :key="`${row.enemy_name}|${row.zone ?? ''}`"
+        class="flex flex-col gap-0.5"
+      >
         <div class="flex items-center justify-between text-xs">
           <div class="flex items-center gap-2 min-w-0">
             <EnemyInline :reference="row.enemy_name" />
-            <AreaInline v-if="row.zone" :reference="row.zone" class="text-[0.6rem] text-text-dim truncate" />
-            <span v-else class="text-[0.6rem] text-text-dim italic truncate">Unknown zone</span>
+            <AreaInline
+              v-if="row.zone"
+              :reference="row.zone"
+              class="text-[0.6rem] text-text-dim truncate"
+            />
+            <span v-else class="text-[0.6rem] text-text-dim italic truncate"
+              >Unknown zone</span
+            >
           </div>
           <span class="text-text-dim shrink-0">
-            <span class="text-value-positive font-mono font-bold">x{{ row.total_quantity }}</span>
-            <span class="text-[0.6rem]"> · {{ row.times_dropped }}/{{ row.total_kills }} kills</span>
+            <span class="text-value-positive font-mono font-bold"
+              >x{{ row.total_quantity }}</span
+            >
+            <span class="text-[0.6rem]">
+              · {{ row.times_dropped }}/{{ row.total_kills }} kills</span
+            >
           </span>
         </div>
-        <div class="relative h-3 rounded bg-black/40 border border-border-default overflow-hidden">
+        <div
+          class="relative h-3 rounded bg-black/40 border border-border-default overflow-hidden"
+        >
           <div
             class="absolute inset-y-0 left-0 bg-[#3a5a3a] transition-[width] duration-300"
-            :style="{ width: `${Math.min(100, Math.max(2, row.drop_rate * 100))}%` }" />
-          <div class="relative z-10 flex items-center px-1.5 h-full text-[0.6rem] font-mono text-text-secondary">
+            :style="{
+              width: `${Math.min(100, Math.max(2, row.drop_rate * 100))}%`,
+            }"
+          />
+          <div
+            class="relative z-10 flex items-center px-1.5 h-full text-[0.6rem] font-mono text-text-secondary"
+          >
             {{ fmtPct(row.drop_rate) }} drop rate
           </div>
         </div>
@@ -69,5 +90,9 @@ function fmtPct(rate: number): string {
   return pct >= 10 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`;
 }
 
-watch([() => props.itemName, () => props.scope, () => props.combatSkills], load, { immediate: true });
+watch(
+  [() => props.itemName, () => props.scope, () => props.combatSkills],
+  load,
+  { immediate: true },
+);
 </script>

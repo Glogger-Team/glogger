@@ -5,8 +5,14 @@
       <!-- Crafting skill selector -->
       <div class="flex flex-col gap-1">
         <label class="text-text-dim text-xs">Crafting Skill</label>
-        <select v-model="selectedSkill" class="input text-xs w-52" :disabled="skillsLoading">
-          <option value="">{{ skillsLoading ? 'Loading skills…' : 'Select a skill…' }}</option>
+        <select
+          v-model="selectedSkill"
+          class="input text-xs w-52"
+          :disabled="skillsLoading"
+        >
+          <option value="">
+            {{ skillsLoading ? "Loading skills…" : "Select a skill…" }}
+          </option>
           <option v-for="skill in craftingSkills" :key="skill" :value="skill">
             {{ skill }}
           </option>
@@ -41,31 +47,46 @@
             v-model="search"
             type="text"
             placeholder="Filter by name…"
-            class="input text-xs w-48 pr-6" />
+            class="input text-xs w-48 pr-6"
+          />
           <button
             v-if="search"
             class="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary bg-transparent border-none cursor-pointer text-xs px-1"
             title="Clear search"
-            @click="search = ''">
+            @click="search = ''"
+          >
             &times;
           </button>
         </div>
       </div>
 
       <!-- Summary -->
-      <div v-if="selectedSkill && hasCompletionData" class="ml-auto flex flex-col items-end gap-1">
+      <div
+        v-if="selectedSkill && hasCompletionData"
+        class="ml-auto flex flex-col items-end gap-1"
+      >
         <div class="text-xs text-text-muted">
-          <span class="text-green-400 font-semibold font-mono">{{ unlockedCount.toLocaleString() }}</span> unlocked
+          <span class="text-green-400 font-semibold font-mono">{{
+            unlockedCount.toLocaleString()
+          }}</span>
+          unlocked
           <span class="text-text-dim mx-1">·</span>
-          <span class="text-red-400 font-semibold font-mono">{{ missingCount.toLocaleString() }}</span> missing
+          <span class="text-red-400 font-semibold font-mono">{{
+            missingCount.toLocaleString()
+          }}</span>
+          missing
           <span class="text-text-dim mx-1">·</span>
-          <span class="text-text-primary font-semibold font-mono">{{ totalCount.toLocaleString() }}</span> total
+          <span class="text-text-primary font-semibold font-mono">{{
+            totalCount.toLocaleString()
+          }}</span>
+          total
           <span class="text-text-dim ml-1">({{ unlockedPercent }}%)</span>
         </div>
         <div class="w-48 h-1.5 bg-surface-dark rounded-full overflow-hidden">
           <div
             class="h-full bg-green-500 rounded-full transition-all duration-300"
-            :style="{ width: unlockedPercent + '%' }" />
+            :style="{ width: unlockedPercent + '%' }"
+          />
         </div>
       </div>
     </div>
@@ -73,9 +94,11 @@
     <!-- No character data banner -->
     <div
       v-if="selectedSkill && !hasCompletionData"
-      class="shrink-0 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2">
-      No character data loaded — import a character report (or tail its Player.log) to see which
-      recipes you've unlocked. Showing every recipe in this skill for now.
+      class="shrink-0 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2"
+    >
+      No character data loaded — import a character report (or tail its
+      Player.log) to see which recipes you've unlocked. Showing every recipe in
+      this skill for now.
     </div>
 
     <!-- Body -->
@@ -84,9 +107,13 @@
         v-if="!selectedSkill"
         variant="panel"
         primary="Select a crafting skill"
-        secondary="Choose a crafting skill above to see its unlocked and missing recipes." />
+        secondary="Choose a crafting skill above to see its unlocked and missing recipes."
+      />
 
-      <div v-else class="h-full min-h-0 flex flex-col border border-surface-elevated rounded overflow-hidden">
+      <div
+        v-else
+        class="h-full min-h-0 flex flex-col border border-surface-elevated rounded overflow-hidden"
+      >
         <div class="flex-1 min-h-0 overflow-y-auto">
           <div v-if="loadingRecipes" class="p-4">
             <SkeletonLoader variant="text" :lines="10" />
@@ -100,38 +127,55 @@
             compact
             empty-variant="compact"
             :empty-text="emptyMessage"
-            :row-class="rowClassFn">
+            :row-class="rowClassFn"
+          >
             <template #cell-isKnown="{ value }">
               <span
                 class="inline-block px-1.5 py-0.5 rounded text-[0.6rem] font-semibold uppercase tracking-wide"
-                :class="value
-                  ? 'bg-green-500/15 text-green-400'
-                  : 'bg-red-500/15 text-red-400'">
-                {{ value ? 'Unlocked' : 'Missing' }}
+                :class="
+                  value
+                    ? 'bg-green-500/15 text-green-400'
+                    : 'bg-red-500/15 text-red-400'
+                "
+              >
+                {{ value ? "Unlocked" : "Missing" }}
               </span>
             </template>
             <template #cell-name="{ value }">
-              <RecipeInline :reference="(value as string)" />
+              <RecipeInline :reference="value as string" />
             </template>
             <template #cell-skill_level_req="{ value }">
-              <span class="text-text-muted font-mono">{{ value ?? '—' }}</span>
+              <span class="text-text-muted font-mono">{{ value ?? "—" }}</span>
             </template>
             <template #cell-completions="{ row }">
               <span
                 class="font-mono"
-                :class="(row.completions as number) > 0 ? 'text-text-primary font-semibold' : 'text-text-muted'">
-                {{ row.isKnown ? (row.completions as number).toLocaleString() : '—' }}
+                :class="
+                  (row.completions as number) > 0
+                    ? 'text-text-primary font-semibold'
+                    : 'text-text-muted'
+                "
+              >
+                {{
+                  row.isKnown
+                    ? (row.completions as number).toLocaleString()
+                    : "—"
+                }}
               </span>
             </template>
             <template #cell-reward_skill_xp="{ value }">
-              <span class="text-text-muted font-mono">{{ value ?? '—' }}</span>
+              <span class="text-text-muted font-mono">{{ value ?? "—" }}</span>
             </template>
           </DataTable>
         </div>
 
         <!-- Footer count -->
-        <div class="shrink-0 border-t border-surface-elevated px-3 py-1.5 text-[0.65rem] text-text-dim bg-surface-dark/50">
-          Showing {{ displayRecipes.length.toLocaleString() }} recipe{{ displayRecipes.length === 1 ? '' : 's' }}
+        <div
+          class="shrink-0 border-t border-surface-elevated px-3 py-1.5 text-[0.65rem] text-text-dim bg-surface-dark/50"
+        >
+          Showing {{ displayRecipes.length.toLocaleString() }} recipe{{
+            displayRecipes.length === 1 ? "" : "s"
+          }}
           <span v-if="search" class="ml-1">matching "{{ search }}"</span>
         </div>
       </div>
@@ -202,11 +246,15 @@ const enriched = computed<RecipeRow[]>(() => {
   });
 });
 
-const unlockedCount = computed(() => enriched.value.filter((r) => r.isKnown).length);
+const unlockedCount = computed(
+  () => enriched.value.filter((r) => r.isKnown).length,
+);
 const totalCount = computed(() => enriched.value.length);
 const missingCount = computed(() => totalCount.value - unlockedCount.value);
 const unlockedPercent = computed(() =>
-  totalCount.value > 0 ? Math.round((unlockedCount.value / totalCount.value) * 100) : 0,
+  totalCount.value > 0
+    ? Math.round((unlockedCount.value / totalCount.value) * 100)
+    : 0,
 );
 
 const displayRecipes = computed<RecipeRow[]>(() => {
@@ -215,7 +263,8 @@ const displayRecipes = computed<RecipeRow[]>(() => {
   // Unlocked / Missing filter — only meaningful once we know the player's recipes.
   if (hasCompletionData.value) {
     if (filterMode.value === "unlocked") list = list.filter((r) => r.isKnown);
-    else if (filterMode.value === "missing") list = list.filter((r) => !r.isKnown);
+    else if (filterMode.value === "missing")
+      list = list.filter((r) => !r.isKnown);
   }
 
   // Name search
@@ -230,7 +279,9 @@ const displayRecipes = computed<RecipeRow[]>(() => {
       break;
     case "crafts":
       sorted.sort(
-        (a, b) => b.completions - a.completions || a.recipe.name.localeCompare(b.recipe.name),
+        (a, b) =>
+          b.completions - a.completions ||
+          a.recipe.name.localeCompare(b.recipe.name),
       );
       break;
     case "level":
@@ -248,8 +299,10 @@ const displayRecipes = computed<RecipeRow[]>(() => {
 const emptyMessage = computed(() => {
   if (totalCount.value === 0) return "No recipes found for this skill.";
   if (search.value.trim()) return "No recipes match your search.";
-  if (filterMode.value === "unlocked") return "No unlocked recipes in this skill yet.";
-  if (filterMode.value === "missing") return "You've unlocked every recipe in this skill. 🎉";
+  if (filterMode.value === "unlocked")
+    return "No unlocked recipes in this skill yet.";
+  if (filterMode.value === "missing")
+    return "You've unlocked every recipe in this skill. 🎉";
   return "No recipes to show.";
 });
 
@@ -257,12 +310,33 @@ const emptyMessage = computed(() => {
 const columns = computed<ColumnDef[]>(() => {
   const cols: ColumnDef[] = [];
   if (filterMode.value === "combined") {
-    cols.push({ key: "isKnown", label: "Status", align: "left", width: "6rem" });
+    cols.push({
+      key: "isKnown",
+      label: "Status",
+      align: "left",
+      width: "6rem",
+    });
   }
   cols.push({ key: "name", label: "Recipe", align: "left" });
-  cols.push({ key: "skill_level_req", label: "Level", align: "right", width: "4rem" });
-  cols.push({ key: "completions", label: "Crafts", align: "right", width: "5rem", numeric: true });
-  cols.push({ key: "reward_skill_xp", label: "XP", align: "right", width: "4rem" });
+  cols.push({
+    key: "skill_level_req",
+    label: "Level",
+    align: "right",
+    width: "4rem",
+  });
+  cols.push({
+    key: "completions",
+    label: "Crafts",
+    align: "right",
+    width: "5rem",
+    numeric: true,
+  });
+  cols.push({
+    key: "reward_skill_xp",
+    label: "XP",
+    align: "right",
+    width: "4rem",
+  });
   return cols;
 });
 
@@ -280,14 +354,19 @@ const recipeRows = computed(
 );
 
 function rowClassFn(row: Record<string, unknown>): string {
-  return row.isKnown ? "border-l-2 border-l-green-500/50" : "border-l-2 border-l-red-500/40";
+  return row.isKnown
+    ? "border-l-2 border-l-green-500/50"
+    : "border-l-2 border-l-red-500/40";
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────
 
 onMounted(async () => {
   await loadCraftingSkills();
-  if (selectedSkill.value && craftingSkills.value.includes(selectedSkill.value)) {
+  if (
+    selectedSkill.value &&
+    craftingSkills.value.includes(selectedSkill.value)
+  ) {
     await loadRecipes();
   } else if (selectedSkill.value) {
     // Persisted skill no longer valid (e.g. CDN changed) — clear it.

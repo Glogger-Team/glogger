@@ -373,7 +373,9 @@ fn try_treasure_distance(text: &str, ts: &str) -> Option<ChatStatusEvent> {
     // Directional: "<subject> is <dx>m <east|west> and <dy>m <north|south>."
     let is_pos = text.find(" is ")?;
     let after_is = &text[is_pos + " is ".len()..];
-    let and_pos = after_is.find("m east and ").or_else(|| after_is.find("m west and "))?;
+    let and_pos = after_is
+        .find("m east and ")
+        .or_else(|| after_is.find("m west and "))?;
     let dx: f64 = after_is[..and_pos].parse().ok()?;
     let rest = &after_is[and_pos..];
     // rest = "m <dir> and <dy>m <dir>."
@@ -473,27 +475,31 @@ fn try_councils_misc(text: &str, ts: &str) -> Option<ChatStatusEvent> {
     // "You receive N coins." — distinct from "You received N Councils." and from
     // the corpse-search "found N coins." line (both handled earlier).
     if let Some(rest) = text.strip_prefix("You receive ")
-        && let Some(n) = rest.strip_suffix(" coins.") {
-            return num(n).map(signed);
-        }
+        && let Some(n) = rest.strip_suffix(" coins.")
+    {
+        return num(n).map(signed);
+    }
 
     // "You recovered N Councils stolen by <mob>."
     if let Some(rest) = text.strip_prefix("You recovered ")
-        && let Some(idx) = rest.find(" Councils stolen by ") {
-            return num(&rest[..idx]).map(signed);
-        }
+        && let Some(idx) = rest.find(" Councils stolen by ")
+    {
+        return num(&rest[..idx]).map(signed);
+    }
 
     // "You retrieve N stolen coins."
     if let Some(rest) = text.strip_prefix("You retrieve ")
-        && let Some(n) = rest.strip_suffix(" stolen coins.") {
-            return num(n).map(signed);
-        }
+        && let Some(n) = rest.strip_suffix(" stolen coins.")
+    {
+        return num(n).map(signed);
+    }
 
     // "You were given N coins by <player>!"
     if let Some(rest) = text.strip_prefix("You were given ")
-        && let Some(idx) = rest.find(" coins by ") {
-            return num(&rest[..idx]).map(signed);
-        }
+        && let Some(idx) = rest.find(" coins by ")
+    {
+        return num(&rest[..idx]).map(signed);
+    }
 
     // "<mob> stole N Councils!" — a wallet loss (often partly recovered later).
     // Anchored form: `<thief> stole <amount> Councils!` with a non-empty
@@ -502,26 +508,28 @@ fn try_councils_misc(text: &str, ts: &str) -> Option<ChatStatusEvent> {
     // parser tests: "Ratkin Mugger stole 320 Councils!" parses; "You ..."
     // lines never reach here (matched by earlier arms).
     if let Some(body) = text.strip_suffix(" Councils!")
-        && let Some((thief, amount)) = body.split_once(" stole ") {
-            let t = thief.trim();
-            // Prefix anchor: reject quoted/channel chatter
-            // (e.g. `Bob says "Rat stole 5 Councils!"` must not parse as theft).
-            if !t.is_empty() && !t.contains('"') && !t.contains(" says ") && !amount.trim().is_empty() {
-                return num(amount).map(|a| signed(-a));
-            }
+        && let Some((thief, amount)) = body.split_once(" stole ")
+    {
+        let t = thief.trim();
+        // Prefix anchor: reject quoted/channel chatter
+        // (e.g. `Bob says "Rat stole 5 Councils!"` must not parse as theft).
+        if !t.is_empty() && !t.contains('"') && !t.contains(" says ") && !amount.trim().is_empty() {
+            return num(amount).map(|a| signed(-a));
         }
+    }
 
     // "Sent N coins to <player>" — outgoing gift, a wallet loss. Prefix-
     // anchored like the theft arm so quoted chatter never parses.
     if let Some(rest) = text.strip_prefix("Sent ")
-        && let Some(idx) = rest.find(" coins to ") {
-            let (amount, who) = (&rest[..idx], &rest[idx + " coins to ".len()..]);
-            if !who.trim().is_empty() && !who.contains('"') {
-                // Reject negative amounts before negating: "Sent -1 coins"
-                // would otherwise accrue a +1 gain.
-                return num(amount).filter(|a| *a >= 0).map(|a| signed(-a));
-            }
+        && let Some(idx) = rest.find(" coins to ")
+    {
+        let (amount, who) = (&rest[..idx], &rest[idx + " coins to ".len()..]);
+        if !who.trim().is_empty() && !who.contains('"') {
+            // Reject negative amounts before negating: "Sent -1 coins"
+            // would otherwise accrue a +1 gain.
+            return num(amount).filter(|a| *a >= 0).map(|a| signed(-a));
         }
+    }
     None
 }
 
@@ -1059,10 +1067,15 @@ mod tests {
 
     #[test]
     fn test_report_saved_character() {
-        let msg = status_msg("Saved report to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TestPlayer_Dreva.json");
+        let msg = status_msg(
+            "Saved report to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TestPlayer_Dreva.json",
+        );
         let event = parse_status_message(&msg).unwrap();
         if let ChatStatusEvent::ReportSaved { file_path, .. } = event {
-            assert_eq!(file_path, "C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TestPlayer_Dreva.json");
+            assert_eq!(
+                file_path,
+                "C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TestPlayer_Dreva.json"
+            );
         } else {
             panic!("Expected ReportSaved, got {:?}", event);
         }
@@ -1070,7 +1083,9 @@ mod tests {
 
     #[test]
     fn test_report_saved_inventory() {
-        let msg = status_msg("Saved report to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/TestPlayer_Dreva_items_2026-04-20-01-53-45Z.json");
+        let msg = status_msg(
+            "Saved report to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Reports/TestPlayer_Dreva_items_2026-04-20-01-53-45Z.json",
+        );
         let event = parse_status_message(&msg).unwrap();
         if let ChatStatusEvent::ReportSaved { file_path, .. } = event {
             assert!(file_path.contains("items_"));
@@ -1082,7 +1097,9 @@ mod tests {
     #[test]
     fn test_book_saved_not_report() {
         // "Saved book to ..." should NOT match ReportSaved
-        let msg = status_msg("Saved book to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Books/HelpScreen_260419_185352.txt");
+        let msg = status_msg(
+            "Saved book to C:/Users/TestUser/AppData/LocalLow/Elder Game/Project Gorgon/Books/HelpScreen_260419_185352.txt",
+        );
         assert!(parse_status_message(&msg).is_none());
     }
 
@@ -1129,7 +1146,11 @@ mod tests {
         // a grouped award must parse to the same value.
         let msg = status_msg("You earned 1,250 Combat Wisdom: Killed the Aktaari Queen");
         match parse_status_message(&msg).unwrap() {
-            ChatStatusEvent::CombatWisdomEarned { amount, source_name, .. } => {
+            ChatStatusEvent::CombatWisdomEarned {
+                amount,
+                source_name,
+                ..
+            } => {
                 assert_eq!(amount, 1250);
                 assert_eq!(source_name.as_deref(), Some("the Aktaari Queen"));
             }
@@ -1145,6 +1166,8 @@ mod tests {
         assert!(parse_status_message(&status_msg("You earned 62 XP in .")).is_none());
         assert!(parse_status_message(&status_msg("You earned 45 Prodigy XP in .")).is_none());
         assert!(parse_status_message(&status_msg("Summoned ")).is_none());
-        assert!(parse_status_message(&status_msg("You earned 5 XP and reached level 3 in !")).is_none());
+        assert!(
+            parse_status_message(&status_msg("You earned 5 XP and reached level 3 in !")).is_none()
+        );
     }
 }

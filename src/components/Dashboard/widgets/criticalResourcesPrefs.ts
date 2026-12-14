@@ -1,18 +1,18 @@
 /** Critical Resources widget preferences — persisted via useViewPrefs. */
 
 export interface CriticalResourcesPrefs {
-  [key: string]: unknown
+  [key: string]: unknown;
   /** Item names to track in the widget. */
-  trackedItems: string[]
+  trackedItems: string[];
 }
 
 export const CRITICAL_RESOURCES_DEFAULTS: CriticalResourcesPrefs = {
   trackedItems: [
-    'Diamond',
-    'Amethyst',
-    'Aquamarine',
-    'Eternal Greens',
-    'Salt',
-    'Fire Dust',
+    "Diamond",
+    "Amethyst",
+    "Aquamarine",
+    "Eternal Greens",
+    "Salt",
+    "Fire Dust",
   ],
-}
+};

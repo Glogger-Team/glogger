@@ -1,27 +1,48 @@
 <template>
   <div class="mb-2">
-    <div class="font-bold text-entity-quest text-sm mb-0.5">{{ quest.raw.Name ?? quest.internal_name }}</div>
+    <div class="font-bold text-entity-quest text-sm mb-0.5">
+      {{ quest.raw.Name ?? quest.internal_name }}
+    </div>
     <div class="flex gap-2 text-xs">
-      <span v-if="quest.raw.Level" class="text-text-secondary">Lv {{ quest.raw.Level }}</span>
-      <span v-if="quest.raw.DisplayedLocation" class="text-entity-area">{{ quest.raw.DisplayedLocation }}</span>
+      <span v-if="quest.raw.Level" class="text-text-secondary"
+        >Lv {{ quest.raw.Level }}</span
+      >
+      <span v-if="quest.raw.DisplayedLocation" class="text-entity-area">{{
+        quest.raw.DisplayedLocation
+      }}</span>
     </div>
   </div>
 
-  <div v-if="quest.raw.Description" class="text-text-secondary text-xs leading-relaxed mb-2 italic">
+  <div
+    v-if="quest.raw.Description"
+    class="text-text-secondary text-xs leading-relaxed mb-2 italic"
+  >
     {{ quest.raw.Description }}
   </div>
 
   <div class="flex flex-col gap-1 mb-2 text-xs">
     <div v-if="quest.raw.Objectives?.length" class="text-text-muted">
-      {{ quest.raw.Objectives.length }} objective{{ quest.raw.Objectives.length > 1 ? 's' : '' }}
+      {{ quest.raw.Objectives.length }} objective{{
+        quest.raw.Objectives.length > 1 ? "s" : ""
+      }}
     </div>
     <div v-if="woState" class="text-text-secondary">
-      <template v-if="woState.completedBy.length">Done: {{ woState.completedBy.join(', ') }}</template><template v-if="woState.completedBy.length && woState.activeBy.length"> • </template><template v-if="woState.activeBy.length">Active: {{ woState.activeBy.join(', ') }}</template>
+      <template v-if="woState.completedBy.length"
+        >Done: {{ woState.completedBy.join(", ") }}</template
+      ><template v-if="woState.completedBy.length && woState.activeBy.length">
+        • </template
+      ><template v-if="woState.activeBy.length"
+        >Active: {{ woState.activeBy.join(", ") }}</template
+      >
     </div>
-    <div v-if="rewardSummary" class="text-accent-green">{{ rewardSummary }}</div>
+    <div v-if="rewardSummary" class="text-accent-green">
+      {{ rewardSummary }}
+    </div>
     <div v-if="quest.raw.FavorNpc" class="text-entity-npc text-xs">
       Favor: {{ quest.raw.FavorNpc }}
-      <span v-if="quest.raw.Reward_Favor" class="text-text-muted">(+{{ quest.raw.Reward_Favor }})</span>
+      <span v-if="quest.raw.Reward_Favor" class="text-text-muted"
+        >(+{{ quest.raw.Reward_Favor }})</span
+      >
     </div>
   </div>
 
@@ -35,7 +56,10 @@
     </span>
   </div>
 
-  <div v-if="quest.raw.IsCancellable === false" class="text-accent-red text-[10px] mt-2 pt-1 border-t border-border-subtle">
+  <div
+    v-if="quest.raw.IsCancellable === false"
+    class="text-accent-red text-[10px] mt-2 pt-1 border-t border-border-subtle"
+  >
     Not cancellable
   </div>
 </template>
@@ -50,12 +74,13 @@ const props = defineProps<{
 }>();
 
 const characterStore = useCharacterStore();
-const woState = computed(() => characterStore.workOrderStateFor(props.quest.internal_name));
+const woState = computed(() =>
+  characterStore.workOrderStateFor(props.quest.internal_name),
+);
 
 onMounted(() => {
   void characterStore.loadAllCharacterWorkOrders();
 });
-
 
 const rewardSummary = computed(() => {
   const parts: string[] = [];
@@ -66,7 +91,7 @@ const rewardSummary = computed(() => {
   }
   const items = props.quest.raw.Rewards_Items;
   if (items?.length) {
-    parts.push(`${items.length} item${items.length > 1 ? 's' : ''}`);
+    parts.push(`${items.length} item${items.length > 1 ? "s" : ""}`);
   }
   return parts.join(", ");
 });

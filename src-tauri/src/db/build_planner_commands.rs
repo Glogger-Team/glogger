@@ -1,7 +1,7 @@
 use super::{DbPool, DbRead};
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use serde::{Deserialize, Serialize};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 /// Build planner persistence commands
 use tauri::State;
 
@@ -834,8 +834,12 @@ pub fn get_equipped_gear_candidates(
             row.imbue_tier,
             &slot_rarity,
         );
-        let (mods, augment_uncertain) =
-            mods_for_planner_slot(planner_slot, &slot_rarity, classified_mods, augment_uncertain);
+        let (mods, augment_uncertain) = mods_for_planner_slot(
+            planner_slot,
+            &slot_rarity,
+            classified_mods,
+            augment_uncertain,
+        );
 
         by_slot
             .entry(planner_slot)
@@ -1539,7 +1543,9 @@ pub fn remember_build_gear(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
     if !character_exists(&*tx, &character_id)? {
-        return Err(format!("cannot remember gear for unknown character {character_id}"));
+        return Err(format!(
+            "cannot remember gear for unknown character {character_id}"
+        ));
     }
     remember_gear_in_conn(&tx, &character_id, &selections)?;
     tx.commit()
@@ -1575,26 +1581,41 @@ mod remembered_gear_tests {
             &conn,
             "TwinkleofToes@Dreva",
             &[
-                RememberedGearInput { equip_slot: "Head".to_string(), item_id: 42096 },
-                RememberedGearInput { equip_slot: "Chest".to_string(), item_id: 41344 },
+                RememberedGearInput {
+                    equip_slot: "Head".to_string(),
+                    item_id: 42096,
+                },
+                RememberedGearInput {
+                    equip_slot: "Chest".to_string(),
+                    item_id: 41344,
+                },
             ],
         )
         .unwrap();
         remember_gear_in_conn(
             &conn,
             "TwinkleofToes@Dreva",
-            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 99999 }],
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item_id: 99999,
+            }],
         )
         .unwrap();
 
         let rows = remembered_gear_from_conn(&conn, "TwinkleofToes@Dreva").unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(
-            rows.iter().find(|r| r.equip_slot == "Head").unwrap().item_id,
+            rows.iter()
+                .find(|r| r.equip_slot == "Head")
+                .unwrap()
+                .item_id,
             99999
         );
         assert_eq!(
-            rows.iter().find(|r| r.equip_slot == "Chest").unwrap().item_id,
+            rows.iter()
+                .find(|r| r.equip_slot == "Chest")
+                .unwrap()
+                .item_id,
             41344
         );
     }
@@ -1605,12 +1626,17 @@ mod remembered_gear_tests {
         remember_gear_in_conn(
             &conn,
             "Alice@Dreva",
-            &[RememberedGearInput { equip_slot: "Head".to_string(), item_id: 1 }],
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item_id: 1,
+            }],
         )
         .unwrap();
-        assert!(remembered_gear_from_conn(&conn, "Bob@Dreva")
-            .unwrap()
-            .is_empty());
+        assert!(
+            remembered_gear_from_conn(&conn, "Bob@Dreva")
+                .unwrap()
+                .is_empty()
+        );
     }
 }
 
@@ -1660,22 +1686,35 @@ mod equipped_gear_tests {
     fn augmented_legendary_marks_last_extra_power_as_augment() {
         use crate::db::inventory_commands::TsysPower;
         let powers = serde_json::to_string(&vec![
-            TsysPower { tier: 18, power: "CowTauntBoost".to_string() },
-            TsysPower { tier: 18, power: "UnarmedMeleeEvasion".to_string() },
-            TsysPower { tier: 12, power: "InfuriatingFistEliteMitigation".to_string() },
-            TsysPower { tier: 6, power: "CowStampedeMitigation".to_string() },
-            TsysPower { tier: 18, power: "UnarmedTaunt".to_string() },
-            TsysPower { tier: 9, power: "CowBoost".to_string() },
+            TsysPower {
+                tier: 18,
+                power: "CowTauntBoost".to_string(),
+            },
+            TsysPower {
+                tier: 18,
+                power: "UnarmedMeleeEvasion".to_string(),
+            },
+            TsysPower {
+                tier: 12,
+                power: "InfuriatingFistEliteMitigation".to_string(),
+            },
+            TsysPower {
+                tier: 6,
+                power: "CowStampedeMitigation".to_string(),
+            },
+            TsysPower {
+                tier: 18,
+                power: "UnarmedTaunt".to_string(),
+            },
+            TsysPower {
+                tier: 9,
+                power: "CowBoost".to_string(),
+            },
         ])
         .unwrap();
 
-        let (mods, uncertain) = classify_equipped_mods(
-            true,
-            Some(&powers),
-            None,
-            None,
-            "Legendary",
-        );
+        let (mods, uncertain) =
+            classify_equipped_mods(true, Some(&powers), None, None, "Legendary");
 
         assert!(!uncertain);
         assert_eq!(mods.len(), 6);
@@ -1697,8 +1736,7 @@ mod equipped_gear_tests {
             ("ShamanicChestCrushingTraumaMitigation", 4),
         ]);
 
-        let (mods, uncertain) =
-            classify_equipped_mods(true, Some(&powers), None, None, "Epic");
+        let (mods, uncertain) = classify_equipped_mods(true, Some(&powers), None, None, "Epic");
 
         assert!(!uncertain);
         assert_eq!(mods.len(), 5);
@@ -1776,33 +1814,31 @@ mod equipped_gear_tests {
         // Legacy rows can lack IsAugmented. An explicit imbue plus extra
         // powers is still over-full and must not be imported unflagged.
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
-        let (mods, uncertain) = classify_equipped_mods(
-            false,
-            Some(&powers),
-            Some("Imbue"),
-            Some(4),
-            "Epic",
-        );
+        let (mods, uncertain) =
+            classify_equipped_mods(false, Some(&powers), Some("Imbue"), Some(4), "Epic");
         assert!(uncertain);
         assert_eq!(mods.len(), 6);
         assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
 
         let more = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
-        let (_, uncertain) = classify_equipped_mods(
-            true,
-            Some(&more),
-            Some("Imbue"),
-            Some(4),
-            "Epic",
-        );
+        let (_, uncertain) =
+            classify_equipped_mods(true, Some(&more), Some("Imbue"), Some(4), "Epic");
         assert!(uncertain);
     }
 
     #[test]
     fn hidden_slot_mods_are_stripped_and_flagged() {
         let belt = vec![
-            EquippedGearMod { power_name: "Generic".into(), tier: Some(1), is_augment: false },
-            EquippedGearMod { power_name: "BeltAug".into(), tier: Some(2), is_augment: true },
+            EquippedGearMod {
+                power_name: "Generic".into(),
+                tier: Some(1),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "BeltAug".into(),
+                tier: Some(2),
+                is_augment: true,
+            },
         ];
         let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", belt, false);
         assert_eq!(mods.len(), 1);
@@ -1904,8 +1940,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<EquippedCandidate>()
         .register::<EquippedSlotCandidates>()
         .register::<RememberedGearInput>()
-        .register::<RememberedGearSlot>()
-        ;
+        .register::<RememberedGearSlot>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1930,8 +1965,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

@@ -7,11 +7,16 @@
       <!-- Left column: same width as the recipe panel below -->
       <div
         class="flex items-end gap-4 flex-wrap shrink-0 pr-1"
-        :style="{ width: `${recipePanelWidth}px` }">
+        :style="{ width: `${recipePanelWidth}px` }"
+      >
         <!-- Skill selector -->
         <div class="flex flex-col gap-1">
           <label class="text-text-dim text-xs">Skill</label>
-          <select v-model="state.selectedSkill" class="input text-xs w-48" @change="onSkillChange">
+          <select
+            v-model="state.selectedSkill"
+            class="input text-xs w-48"
+            @change="onSkillChange"
+          >
             <option value="">Select a skill...</option>
             <option v-for="skill in craftingSkills" :key="skill" :value="skill">
               {{ skill }}
@@ -28,11 +33,16 @@
                 v-model.number="state.currentLevel"
                 type="number"
                 min="0"
-                class="input w-16 text-center text-xs" />
+                class="input w-16 text-center text-xs"
+              />
               <button
-                v-if="state.snapshotLevel !== null && state.snapshotLevel !== state.currentLevel"
+                v-if="
+                  state.snapshotLevel !== null &&
+                  state.snapshotLevel !== state.currentLevel
+                "
                 class="text-text-muted text-[0.6rem] cursor-pointer bg-transparent border-none hover:text-accent-gold underline"
-                @click="state.currentLevel = state.snapshotLevel!">
+                @click="state.currentLevel = state.snapshotLevel!"
+              >
                 reset ({{ state.snapshotLevel }})
               </button>
             </div>
@@ -49,11 +59,21 @@
                 :max="state.xpTable[baseLevel] ?? 99999"
                 class="input w-20 text-center text-xs"
                 :disabled="state.planLevels.length > 0"
-                :title="state.planLevels.length > 0 ? 'Clear your plan to change starting XP' : 'XP already earned toward current level'" />
+                :title="
+                  state.planLevels.length > 0
+                    ? 'Clear your plan to change starting XP'
+                    : 'XP already earned toward current level'
+                "
+              />
               <button
-                v-if="gameStateXp !== null && state.startingXp !== gameStateXp && state.planLevels.length === 0"
+                v-if="
+                  gameStateXp !== null &&
+                  state.startingXp !== gameStateXp &&
+                  state.planLevels.length === 0
+                "
                 class="text-text-muted text-[0.6rem] cursor-pointer bg-transparent border-none hover:text-accent-gold underline whitespace-nowrap"
-                @click="state.startingXp = gameStateXp!">
+                @click="state.startingXp = gameStateXp!"
+              >
                 use current ({{ gameStateXp!.toLocaleString() }})
               </button>
             </div>
@@ -70,9 +90,12 @@
                 max="500"
                 step="1"
                 class="input w-16 text-center text-xs"
-                placeholder="0" />
+                placeholder="0"
+              />
               <span class="text-text-muted text-[0.65rem]">%</span>
-              <span class="text-accent-gold text-[0.65rem] font-semibold ml-1">({{ effectiveMultiplier }}×)</span>
+              <span class="text-accent-gold text-[0.65rem] font-semibold ml-1"
+                >({{ effectiveMultiplier }}×)</span
+              >
             </div>
           </div>
         </template>
@@ -85,46 +108,73 @@
       <!-- Plan header: lines up with the center plan box -->
       <div
         v-if="state.selectedSkill && state.xpTable.length > 0"
-        class="flex-1 flex flex-col gap-0.5">
+        class="flex-1 flex flex-col gap-0.5"
+      >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-text-dim text-xs">Planning: Lv {{ planningLevel }} → {{ planningLevel + 1 }}</span>
+          <span class="text-text-dim text-xs"
+            >Planning: Lv {{ planningLevel }} → {{ planningLevel + 1 }}</span
+          >
           <button
             class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default disabled:opacity-50 disabled:cursor-default"
             :disabled="loading"
-            @click="reloadFresh">
-            {{ loading ? 'Loading...' : 'Refresh' }}
+            @click="reloadFresh"
+          >
+            {{ loading ? "Loading..." : "Refresh" }}
           </button>
         </div>
         <span class="text-text-primary text-xs font-semibold">
-          {{ currentLevelXpAccumulated.toLocaleString() }} / {{ currentLevelXpNeeded.toLocaleString() }} XP
+          {{ currentLevelXpAccumulated.toLocaleString() }} /
+          {{ currentLevelXpNeeded.toLocaleString() }} XP
         </span>
       </div>
     </div>
 
     <!-- Main content -->
-    <div v-if="!state.selectedSkill" class="flex-1 flex items-center justify-center">
+    <div
+      v-if="!state.selectedSkill"
+      class="flex-1 flex items-center justify-center"
+    >
       <EmptyState primary="Select a crafting skill to get started" />
     </div>
 
     <div v-else class="flex flex-1 min-h-0">
       <!-- Left panel: Recipe list -->
-      <div class="shrink-0 flex flex-col gap-2 min-h-0 pr-1" :style="{ width: `${recipePanelWidth}px` }">
+      <div
+        class="shrink-0 flex flex-col gap-2 min-h-0 pr-1"
+        :style="{ width: `${recipePanelWidth}px` }"
+      >
         <!-- Filters -->
         <div class="flex items-center gap-3 text-xs">
           <label class="flex items-center gap-1.5 text-text-dim cursor-pointer">
-            <input v-model="hideUnknown" type="checkbox" class="accent-accent-gold" />
+            <input
+              v-model="hideUnknown"
+              type="checkbox"
+              class="accent-accent-gold"
+            />
             Hide unknown
           </label>
           <label class="flex items-center gap-1.5 text-text-dim cursor-pointer">
-            <input v-model="hideReducedXp" type="checkbox" class="accent-accent-gold" />
+            <input
+              v-model="hideReducedXp"
+              type="checkbox"
+              class="accent-accent-gold"
+            />
             Hide reduced XP
           </label>
           <label class="flex items-center gap-1.5 text-text-dim cursor-pointer">
-            <input v-model="showCosts" type="checkbox" class="accent-accent-gold" />
+            <input
+              v-model="showCosts"
+              type="checkbox"
+              class="accent-accent-gold"
+            />
             Costs
           </label>
           <label class="flex items-center gap-1.5 text-text-dim cursor-pointer">
-            <input v-model="showXp" type="checkbox" class="accent-accent-gold" />
+            <input
+              v-model="showXp"
+              type="checkbox"
+              class="accent-accent-gold"
+            />
             XP
           </label>
           <div class="flex items-center gap-3 ml-auto">
@@ -134,7 +184,8 @@
                 v-model.number="addQuantity"
                 type="number"
                 min="1"
-                class="input w-14 text-center text-[0.65rem]" />
+                class="input w-14 text-center text-[0.65rem]"
+              />
             </div>
             <div class="flex items-center gap-1">
               <label class="text-text-dim text-[0.65rem]">Min lvl:</label>
@@ -142,52 +193,69 @@
                 v-model.number="minLevel"
                 type="number"
                 min="0"
-                class="input w-14 text-center text-[0.65rem]" />
+                class="input w-14 text-center text-[0.65rem]"
+              />
             </div>
           </div>
         </div>
 
         <!-- Recipe list -->
-        <div class="flex-1 overflow-y-auto border border-surface-elevated rounded">
+        <div
+          class="flex-1 overflow-y-auto border border-surface-elevated rounded"
+        >
           <div v-if="loading" class="p-4">
             <SkeletonLoader variant="text" :lines="8" />
           </div>
-          <div v-else-if="filteredRecipes.length === 0" class="p-4 text-text-muted text-xs text-center">
+          <div
+            v-else-if="filteredRecipes.length === 0"
+            class="p-4 text-text-muted text-xs text-center"
+          >
             No matching recipes found.
           </div>
           <div
             v-for="r in filteredRecipes"
             :key="r.recipe.id"
             class="flex items-center gap-1.5 px-2 py-1 text-xs border-b border-surface-elevated hover:bg-surface-elevated/50 group"
-            :class="recipeRowClass(r)">
+            :class="recipeRowClass(r)"
+          >
             <!-- Level req -->
-            <span class="text-text-muted font-mono w-7 text-right shrink-0 text-[0.65rem]">
+            <span
+              class="text-text-muted font-mono w-7 text-right shrink-0 text-[0.65rem]"
+            >
               {{ r.recipe.skill_level_req ?? 0 }}
             </span>
             <!-- Cost -->
-            <span v-if="showCosts" class="text-text-muted font-mono w-14 text-right shrink-0 text-[0.65rem]">
-              {{ r.cost !== null ? `${r.cost.toLocaleString()}g` : '—' }}
+            <span
+              v-if="showCosts"
+              class="text-text-muted font-mono w-14 text-right shrink-0 text-[0.65rem]"
+            >
+              {{ r.cost !== null ? `${r.cost.toLocaleString()}g` : "—" }}
             </span>
             <!-- Separator -->
             <span class="text-text-muted/40 shrink-0">-</span>
             <!-- Action buttons (left of name) -->
-            <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div
+              class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+            >
               <button
                 class="text-[0.6rem] px-1.5 py-0.5 rounded bg-accent-gold/10 text-accent-gold hover:bg-accent-gold/20 border-none cursor-pointer"
                 title="Add one craft to the plan"
-                @click="addOnce(r)">
+                @click="addOnce(r)"
+              >
                 +1
               </button>
               <button
                 class="text-[0.6rem] px-1.5 py-0.5 rounded bg-blue-900/30 text-blue-400 hover:bg-blue-900/50 border-none cursor-pointer"
                 :title="`Add ${addQuantity || 1} to the plan`"
-                @click="addMultiple(r, addQuantity || 1)">
+                @click="addMultiple(r, addQuantity || 1)"
+              >
                 +N
               </button>
               <button
                 class="text-[0.6rem] px-1.5 py-0.5 rounded bg-green-900/30 text-green-400 hover:bg-green-900/50 border-none cursor-pointer"
                 title="Add enough crafts to reach next level"
-                @click="addToLevel(r)">
+                @click="addToLevel(r)"
+              >
                 +Lvl
               </button>
             </div>
@@ -200,11 +268,21 @@
             <span
               v-if="showXp"
               class="text-[0.6rem] shrink-0 ml-auto"
-              :class="r.firstTimeXp > 0 ? 'text-accent-gold' : 'text-text-muted'"
-              :title="r.firstTimeXp > 0
-                ? `${(r.effectiveXp + r.effectiveFirstTimeXp).toLocaleString()} XP first craft (incl. +${r.effectiveFirstTimeXp.toLocaleString()} first-time bonus), ${r.effectiveXp.toLocaleString()} XP thereafter`
-                : `${r.effectiveXp.toLocaleString()} XP per craft`">
-              {{ (r.firstTimeXp > 0 ? r.effectiveXp + r.effectiveFirstTimeXp : r.effectiveXp).toLocaleString() }}xp
+              :class="
+                r.firstTimeXp > 0 ? 'text-accent-gold' : 'text-text-muted'
+              "
+              :title="
+                r.firstTimeXp > 0
+                  ? `${(r.effectiveXp + r.effectiveFirstTimeXp).toLocaleString()} XP first craft (incl. +${r.effectiveFirstTimeXp.toLocaleString()} first-time bonus), ${r.effectiveXp.toLocaleString()} XP thereafter`
+                  : `${r.effectiveXp.toLocaleString()} XP per craft`
+              "
+            >
+              {{
+                (r.firstTimeXp > 0
+                  ? r.effectiveXp + r.effectiveFirstTimeXp
+                  : r.effectiveXp
+                ).toLocaleString()
+              }}xp
             </span>
           </div>
         </div>
@@ -213,30 +291,42 @@
       <!-- Resize handle -->
       <div
         class="w-1.5 shrink-0 cursor-col-resize flex items-center justify-center hover:bg-accent-gold/20 rounded transition-colors mx-1"
-        @mousedown="onResizeStart">
+        @mousedown="onResizeStart"
+      >
         <div class="w-px h-8 bg-border-light" />
       </div>
 
       <!-- Center panel: Leveling plan -->
-      <div class="flex-1 overflow-y-auto border border-surface-elevated rounded p-3 min-h-0">
-        <div v-if="state.planLevels.length === 0" class="text-text-muted text-xs text-center py-8">
+      <div
+        class="flex-1 overflow-y-auto border border-surface-elevated rounded p-3 min-h-0"
+      >
+        <div
+          v-if="state.planLevels.length === 0"
+          class="text-text-muted text-xs text-center py-8"
+        >
           Add recipes from the list to build your leveling plan.
         </div>
 
         <div v-else class="flex flex-col gap-3">
-          <div v-for="(lvl, idx) in state.planLevels" :key="`${lvl.from_level}-${lvl.to_level}`">
+          <div
+            v-for="(lvl, idx) in state.planLevels"
+            :key="`${lvl.from_level}-${lvl.to_level}`"
+          >
             <!-- Level header -->
             <div class="flex items-center gap-2 mb-1.5">
               <span class="text-text-secondary text-xs font-semibold">
-                Lv {{ lvl.from_level + state.bonusLevels }} → {{ lvl.to_level + state.bonusLevels }}
+                Lv {{ lvl.from_level + state.bonusLevels }} →
+                {{ lvl.to_level + state.bonusLevels }}
               </span>
               <span class="text-text-muted text-[0.65rem]">
-                {{ lvl.xp_accumulated.toLocaleString() }} / {{ lvl.xp_needed.toLocaleString() }} XP
+                {{ lvl.xp_accumulated.toLocaleString() }} /
+                {{ lvl.xp_needed.toLocaleString() }} XP
               </span>
               <!-- Progress indicator -->
               <span
                 v-if="lvl.xp_accumulated >= lvl.xp_needed"
-                class="text-green-400 text-[0.6rem] font-semibold">
+                class="text-green-400 text-[0.6rem] font-semibold"
+              >
                 DONE
               </span>
               <div class="flex-1 border-b border-border-default ml-2" />
@@ -245,59 +335,95 @@
                 v-if="idx === 0 && lvl.xp_accumulated < lvl.xp_needed"
                 class="text-text-muted text-[0.6rem] cursor-pointer bg-transparent border-none hover:text-accent-red"
                 title="Clear this level's entries"
-                @click="clearCurrentLevel">
+                @click="clearCurrentLevel"
+              >
                 clear
               </button>
             </div>
 
             <!-- XP progress bar -->
-            <div class="w-full h-1 bg-surface-base rounded-full mb-2 overflow-hidden">
+            <div
+              class="w-full h-1 bg-surface-base rounded-full mb-2 overflow-hidden"
+            >
               <div
                 class="h-full rounded-full transition-all duration-300"
-                :class="lvl.xp_accumulated >= lvl.xp_needed ? 'bg-green-500' : 'bg-accent-gold'"
-                :style="{ width: `${Math.min(100, (lvl.xp_accumulated / lvl.xp_needed) * 100)}%` }" />
+                :class="
+                  lvl.xp_accumulated >= lvl.xp_needed
+                    ? 'bg-green-500'
+                    : 'bg-accent-gold'
+                "
+                :style="{
+                  width: `${Math.min(100, (lvl.xp_accumulated / lvl.xp_needed) * 100)}%`,
+                }"
+              />
             </div>
 
             <!-- Entries -->
-            <div v-if="lvl.entries.length === 0" class="text-text-muted text-[0.65rem] pl-2">
+            <div
+              v-if="lvl.entries.length === 0"
+              class="text-text-muted text-[0.65rem] pl-2"
+            >
               No recipes added yet.
             </div>
             <div
               v-for="(entry, eIdx) in lvl.entries"
               :key="`${lvl.from_level}-${eIdx}`"
-              class="flex items-center gap-2 px-2 py-1 text-xs bg-surface-base border border-surface-elevated rounded mb-1">
-              <span class="text-text-primary truncate flex-1">{{ entry.recipe_name }}</span>
-              <span class="text-text-primary font-mono shrink-0 flex items-center gap-0.5">
+              class="flex items-center gap-2 px-2 py-1 text-xs bg-surface-base border border-surface-elevated rounded mb-1"
+            >
+              <span class="text-text-primary truncate flex-1">{{
+                entry.recipe_name
+              }}</span>
+              <span
+                class="text-text-primary font-mono shrink-0 flex items-center gap-0.5"
+              >
                 ×<input
                   :value="entry.craft_count"
                   type="number"
                   min="1"
                   class="input w-12 text-center text-xs py-0 px-0.5 font-mono"
-                  @change="updateEntryCount(idx, eIdx, Math.max(1, parseInt(($event.target as HTMLInputElement).value) || 1))" />
+                  @change="
+                    updateEntryCount(
+                      idx,
+                      eIdx,
+                      Math.max(
+                        1,
+                        parseInt(($event.target as HTMLInputElement).value) ||
+                          1,
+                      ),
+                    )
+                  "
+                />
               </span>
               <span class="text-accent-gold text-[0.65rem] shrink-0">
                 {{ entry.total_xp.toLocaleString() }} XP
               </span>
-              <span v-if="entry.estimated_cost > 0" class="text-text-muted text-[0.65rem] shrink-0">
+              <span
+                v-if="entry.estimated_cost > 0"
+                class="text-text-muted text-[0.65rem] shrink-0"
+              >
                 {{ entry.estimated_cost.toLocaleString() }}g
               </span>
               <!-- Remove entry -->
               <button
                 class="text-text-muted text-[0.6rem] cursor-pointer bg-transparent border-none hover:text-accent-red"
                 title="Remove this entry"
-                @click="removeEntry(idx, eIdx)">
+                @click="removeEntry(idx, eIdx)"
+              >
                 ×
               </button>
             </div>
           </div>
 
           <!-- Plan totals + actions -->
-          <div class="bg-surface-elevated rounded p-2 border border-border-light mt-2">
+          <div
+            class="bg-surface-elevated rounded p-2 border border-border-light mt-2"
+          >
             <div class="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[0.65rem]">
               <div>
                 <span class="text-text-dim">Levels planned:</span>
                 <span class="text-text-primary font-semibold ml-1">
-                  {{ state.currentLevel }} → {{ planningLevel + (currentLevelComplete ? 1 : 0) }}
+                  {{ state.currentLevel }} →
+                  {{ planningLevel + (currentLevelComplete ? 1 : 0) }}
                 </span>
               </div>
               <div>
@@ -308,19 +434,23 @@
               </div>
               <div v-if="totalCost > 0">
                 <span class="text-text-dim">Est. total cost:</span>
-                <span class="text-accent-red font-semibold ml-1">{{ totalCost.toLocaleString() }}g</span>
+                <span class="text-accent-red font-semibold ml-1"
+                  >{{ totalCost.toLocaleString() }}g</span
+                >
               </div>
             </div>
             <div class="flex gap-2 mt-2">
               <button
                 class="btn-primary text-[0.65rem] py-1 px-3"
                 :disabled="creatingProject"
-                @click="onCreateProject">
-                {{ creatingProject ? 'Creating...' : 'Create Project' }}
+                @click="onCreateProject"
+              >
+                {{ creatingProject ? "Creating..." : "Create Project" }}
               </button>
               <button
                 class="text-[0.65rem] px-3 py-1 rounded bg-surface-base text-text-muted hover:text-accent-red border border-border-light cursor-pointer"
-                @click="clearPlan">
+                @click="clearPlan"
+              >
                 Clear Plan
               </button>
             </div>
@@ -329,14 +459,22 @@
       </div>
 
       <!-- Right panel: Materials summary -->
-      <div class="w-72 shrink-0 overflow-y-auto border border-surface-elevated rounded p-3 min-h-0 flex flex-col gap-2">
+      <div
+        class="w-72 shrink-0 overflow-y-auto border border-surface-elevated rounded p-3 min-h-0 flex flex-col gap-2"
+      >
         <h4 class="panel-label m-0">Materials</h4>
 
-        <div v-if="state.planLevels.length === 0" class="text-text-muted text-[0.65rem] text-center py-4">
+        <div
+          v-if="state.planLevels.length === 0"
+          class="text-text-muted text-[0.65rem] text-center py-4"
+        >
           Materials will appear here as you add recipes to your plan.
         </div>
 
-        <div v-else-if="materialsLoading" class="text-text-muted text-[0.65rem] text-center py-4">
+        <div
+          v-else-if="materialsLoading"
+          class="text-text-muted text-[0.65rem] text-center py-4"
+        >
           Calculating materials...
         </div>
 
@@ -349,17 +487,29 @@
             :row-key="levelingMaterialRowKey"
             compact
             :hoverable="false"
-            :rows="(aggregatedMaterials as unknown as Record<string, unknown>[])">
+            :rows="aggregatedMaterials as unknown as Record<string, unknown>[]"
+          >
             <template #cell-item_name="{ row }">
               <template v-if="row.is_dynamic">
-                <span class="text-accent-gold/60 text-[0.65rem] mr-1">&#9670;</span>
-                <span class="text-text-secondary text-[0.65rem]">{{ row.item_name }}</span>
+                <span class="text-accent-gold/60 text-[0.65rem] mr-1"
+                  >&#9670;</span
+                >
+                <span class="text-text-secondary text-[0.65rem]">{{
+                  row.item_name
+                }}</span>
               </template>
-              <ItemInline v-else-if="row.item_id !== null" :reference="(row.item_name as string)" />
-              <span v-else class="text-text-muted text-[0.65rem]">{{ row.item_name }}</span>
+              <ItemInline
+                v-else-if="row.item_id !== null"
+                :reference="row.item_name as string"
+              />
+              <span v-else class="text-text-muted text-[0.65rem]">{{
+                row.item_name
+              }}</span>
             </template>
             <template #cell-expected_quantity="{ value }">
-              <span class="font-mono text-text-primary text-[0.65rem]">{{ Math.ceil(value as number).toLocaleString() }}</span>
+              <span class="font-mono text-text-primary text-[0.65rem]">{{
+                Math.ceil(value as number).toLocaleString()
+              }}</span>
             </template>
           </DataTable>
         </template>
@@ -440,24 +590,24 @@ const minLevel = ref(0);
 
 // Recipe list data (rebuilt from store state on mount/skill change)
 interface EnrichedRecipe {
-  recipe: RecipeInfo
-  isKnown: boolean
-  isCrafted: boolean
+  recipe: RecipeInfo;
+  isKnown: boolean;
+  isCrafted: boolean;
   /** True when the base skill level is at/past the recipe's drop-off level */
-  isDropOff: boolean
-  isTooHigh: boolean
+  isDropOff: boolean;
+  isTooHigh: boolean;
   /** Base XP per craft (before buff) */
-  xpPerCraft: number
+  xpPerCraft: number;
   /** Extra XP added on top of one regular (buffed + drop-off) craft so the
    *  first-craft total is base × FIRST_CRAFT_XP_MULTIPLIER. 0 once crafted. */
-  firstTimeXp: number
+  firstTimeXp: number;
   /** XP drop-off multiplier (0..1) at the current planning base level — repeat crafts only */
-  dropOffMult: number
+  dropOffMult: number;
   /** Per-craft XP for the 2nd+ crafts: base × buff × drop-off */
-  effectiveXp: number
+  effectiveXp: number;
   /** Same as firstTimeXp; the first-craft bonus is never buffed or dropped off */
-  effectiveFirstTimeXp: number
-  cost: number | null
+  effectiveFirstTimeXp: number;
+  cost: number | null;
 }
 
 const allRecipes = ref<EnrichedRecipe[]>([]);
@@ -467,7 +617,13 @@ const aggregatedMaterials = ref<FlattenedMaterial[]>([]);
 
 const materialColumns: ColumnDef[] = [
   { key: "item_name", label: "Item", align: "left" },
-  { key: "expected_quantity", label: "Qty", align: "right", width: "3.5rem", numeric: true },
+  {
+    key: "expected_quantity",
+    label: "Qty",
+    align: "right",
+    width: "3.5rem",
+    numeric: true,
+  },
 ];
 
 /** Stable row-key fn — see HistoryTab.historyRowKey for why this is not inline. */
@@ -492,7 +648,9 @@ const multiplier = computed(() => 1 + (state.value.xpBuffPercent || 0) / 100);
 const FIRST_CRAFT_XP_MULTIPLIER = 4;
 
 /** Base level (total minus bonus) — used for XP table indexing */
-const baseLevel = computed(() => state.value.currentLevel - state.value.bonusLevels);
+const baseLevel = computed(
+  () => state.value.currentLevel - state.value.bonusLevels,
+);
 
 /** The base level we're currently planning for (topmost incomplete level) — used for XP table indexing */
 const planningBaseLevel = computed(() => {
@@ -506,7 +664,9 @@ const planningBaseLevel = computed(() => {
  * Do NOT use this for XP drop-off: the over-level penalty is based on base level, since
  * synergy/bonus levels don't count toward it. Use planningBaseLevel for drop-off.
  */
-const planningLevel = computed(() => planningBaseLevel.value + state.value.bonusLevels);
+const planningLevel = computed(
+  () => planningBaseLevel.value + state.value.bonusLevels,
+);
 
 const currentLevelComplete = computed(() => {
   if (state.value.planLevels.length === 0) return false;
@@ -527,13 +687,17 @@ const currentLevelXpAccumulated = computed(() => {
 });
 
 const totalCrafts = computed(() =>
-  state.value.planLevels.reduce((sum, lvl) =>
-    sum + lvl.entries.reduce((s, e) => s + e.craft_count, 0), 0),
+  state.value.planLevels.reduce(
+    (sum, lvl) => sum + lvl.entries.reduce((s, e) => s + e.craft_count, 0),
+    0,
+  ),
 );
 
 const totalCost = computed(() =>
-  state.value.planLevels.reduce((sum, lvl) =>
-    sum + lvl.entries.reduce((s, e) => s + e.estimated_cost, 0), 0),
+  state.value.planLevels.reduce(
+    (sum, lvl) => sum + lvl.entries.reduce((s, e) => s + e.estimated_cost, 0),
+    0,
+  ),
 );
 
 const filteredRecipes = computed(() => {
@@ -612,7 +776,9 @@ async function reloadLevelForIdentity() {
   loading.value = true;
   try {
     const skillData = await craftingStore.getSkillLevel(skill);
-    const table = await invoke<number[]>("get_xp_table_for_skill", { skillName: skill });
+    const table = await invoke<number[]>("get_xp_table_for_skill", {
+      skillName: skill,
+    });
     // A newer switch (or a skill change, which runs its own full load) owns
     // the view now — drop this result instead of writing stale rows.
     if (
@@ -668,7 +834,9 @@ async function onSkillChange() {
   loading.value = true;
 
   // Get current level from game state
-  const skillData = await craftingStore.getSkillLevel(state.value.selectedSkill);
+  const skillData = await craftingStore.getSkillLevel(
+    state.value.selectedSkill,
+  );
   if (skillData) {
     state.value.snapshotLevel = skillData.totalLevel;
     state.value.currentLevel = skillData.totalLevel;
@@ -679,7 +847,9 @@ async function onSkillChange() {
 
   // Load XP table
   try {
-    state.value.xpTable = await invoke<number[]>("get_xp_table_for_skill", { skillName: state.value.selectedSkill });
+    state.value.xpTable = await invoke<number[]>("get_xp_table_for_skill", {
+      skillName: state.value.selectedSkill,
+    });
   } catch {
     state.value.xpTable = [];
   }
@@ -689,15 +859,21 @@ async function onSkillChange() {
   loading.value = false;
 }
 
-async function loadRecipes(expected?: { characterName: string | null; serverName: string | null; skill: string }) {
+async function loadRecipes(expected?: {
+  characterName: string | null;
+  serverName: string | null;
+  skill: string;
+}) {
   const skillInfo = await gameData.resolveSkill(state.value.selectedSkill);
-  const skillInternalName = skillInfo?.internal_name ?? state.value.selectedSkill;
+  const skillInternalName =
+    skillInfo?.internal_name ?? state.value.selectedSkill;
 
   const raw = await gameData.getRecipesForSkill(state.value.selectedSkill);
   // Filter to recipes that actually reward XP in this skill
   const relevant = raw.filter(
-    (r) => r.reward_skill === skillInternalName
-      && ((r.reward_skill_xp ?? 0) > 0 || (r.reward_skill_xp_first_time ?? 0) > 0),
+    (r) =>
+      r.reward_skill === skillInternalName &&
+      ((r.reward_skill_xp ?? 0) > 0 || (r.reward_skill_xp_first_time ?? 0) > 0),
   );
 
   const completionMap = gameStateStore.recipeCompletions;
@@ -734,17 +910,21 @@ async function loadRecipes(expected?: { characterName: string | null; serverName
       const isCrafted = knownKeys.has(key);
       const levelReq = recipe.skill_level_req ?? 0;
       const dropOff = recipe.reward_skill_xp_drop_off_level;
-      const isDropOff = dropOff !== null && dropOff !== undefined && pBaseLevel >= dropOff;
+      const isDropOff =
+        dropOff !== null && dropOff !== undefined && pBaseLevel >= dropOff;
       const isTooHigh = levelReq > pLevel;
 
       const xpPerCraft = recipe.reward_skill_xp ?? 0;
       const dropOffMult = xpDropOffMultiplier(pBaseLevel, dropOff);
       // Repeat (2nd+) crafts: base × buff × drop-off.
-      const effectiveXp = Math.round(xpPerCraft * multiplier.value * dropOffMult);
+      const effectiveXp = Math.round(
+        xpPerCraft * multiplier.value * dropOffMult,
+      );
       // The first craft awards a flat 4× base XP total (unbuffed, no drop-off).
       // Store the first-time bonus as the amount added on top of one repeat craft so
       // that effectiveXp + firstTimeXp == base × FIRST_CRAFT_XP_MULTIPLIER.
-      const hasFirstTime = !isCrafted && (recipe.reward_skill_xp_first_time ?? 0) > 0;
+      const hasFirstTime =
+        !isCrafted && (recipe.reward_skill_xp_first_time ?? 0) > 0;
       const firstTimeXp = hasFirstTime
         ? Math.max(0, xpPerCraft * FIRST_CRAFT_XP_MULTIPLIER - effectiveXp)
         : 0;
@@ -763,7 +943,10 @@ async function loadRecipes(expected?: { characterName: string | null; serverName
         cost: costMap.get(recipe.id) ?? null,
       };
     })
-    .sort((a, b) => (a.recipe.skill_level_req ?? 0) - (b.recipe.skill_level_req ?? 0));
+    .sort(
+      (a, b) =>
+        (a.recipe.skill_level_req ?? 0) - (b.recipe.skill_level_req ?? 0),
+    );
 }
 
 async function loadCosts(recipes: RecipeInfo[], costMap: Map<number, number>) {
@@ -799,21 +982,23 @@ watch(showCosts, async (show) => {
 });
 
 function refreshRecipeState() {
-  const pLevel = planningLevel.value;       // effective (base + synergy) — recipe unlock
+  const pLevel = planningLevel.value; // effective (base + synergy) — recipe unlock
   const pBaseLevel = planningBaseLevel.value; // base only — XP drop-off
   const mult = multiplier.value;
 
   allRecipes.value = allRecipes.value.map((r) => {
     const dropOff = r.recipe.reward_skill_xp_drop_off_level;
-    const isDropOff = dropOff !== null && dropOff !== undefined && pBaseLevel >= dropOff;
+    const isDropOff =
+      dropOff !== null && dropOff !== undefined && pBaseLevel >= dropOff;
     const isTooHigh = (r.recipe.skill_level_req ?? 0) > pLevel;
     const dropOffMult = xpDropOffMultiplier(pBaseLevel, dropOff);
     const effectiveXp = Math.round(r.xpPerCraft * mult * dropOffMult);
     // First craft total stays at base × 4 (unbuffed, no drop-off); recompute the bonus
     // so effectiveXp + firstTimeXp keeps equalling that total as buff/level change.
-    const firstTimeXp = r.firstTimeXp > 0
-      ? Math.max(0, r.xpPerCraft * FIRST_CRAFT_XP_MULTIPLIER - effectiveXp)
-      : 0;
+    const firstTimeXp =
+      r.firstTimeXp > 0
+        ? Math.max(0, r.xpPerCraft * FIRST_CRAFT_XP_MULTIPLIER - effectiveXp)
+        : 0;
 
     return {
       ...r,
@@ -913,7 +1098,7 @@ async function recomputeMaterials() {
 let materialTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(
-  () => state.value.planLevels.map(l => l.entries.length + l.xp_accumulated),
+  () => state.value.planLevels.map((l) => l.entries.length + l.xp_accumulated),
   () => {
     if (materialTimer) clearTimeout(materialTimer);
     materialTimer = setTimeout(() => recomputeMaterials(), 300);
@@ -924,9 +1109,19 @@ watch(
 // ── Plan actions ─────────────────────────────────────────────────────────────
 
 function ensureCurrentLevel() {
-  if (state.value.planLevels.length === 0 || state.value.planLevels[0].xp_accumulated >= state.value.planLevels[0].xp_needed) {
+  if (
+    state.value.planLevels.length === 0 ||
+    state.value.planLevels[0].xp_accumulated >=
+      state.value.planLevels[0].xp_needed
+  ) {
     // Need a new level at the top — use base level for XP table indexing
-    const lvl = planningBaseLevel.value + (state.value.planLevels.length > 0 && state.value.planLevels[0].xp_accumulated >= state.value.planLevels[0].xp_needed ? 1 : 0);
+    const lvl =
+      planningBaseLevel.value +
+      (state.value.planLevels.length > 0 &&
+      state.value.planLevels[0].xp_accumulated >=
+        state.value.planLevels[0].xp_needed
+        ? 1
+        : 0);
     const xpNeeded = state.value.xpTable[lvl] ?? 0;
     if (xpNeeded <= 0) return; // Can't level further
 
@@ -1009,7 +1204,10 @@ function addMultiple(r: EnrichedRecipe, count: number) {
       } else {
         // First craft fits, see how many more fit
         const roomAfterFirst = xpRoom - firstCraftXp;
-        const additionalCrafts = Math.min(remaining - 1, Math.ceil(roomAfterFirst / r.effectiveXp));
+        const additionalCrafts = Math.min(
+          remaining - 1,
+          Math.ceil(roomAfterFirst / r.effectiveXp),
+        );
         craftsThisLevel = 1 + additionalCrafts;
         xpThisLevel = firstCraftXp + additionalCrafts * r.effectiveXp;
         firstTimeUsed = true;
@@ -1081,7 +1279,8 @@ function addToLevel(r: EnrichedRecipe) {
 
   // Remaining after potential first-time craft
   const afterBonus = remaining - xpFromFirst;
-  const additionalCrafts = r.effectiveXp > 0 ? Math.ceil(afterBonus / r.effectiveXp) : 0;
+  const additionalCrafts =
+    r.effectiveXp > 0 ? Math.ceil(afterBonus / r.effectiveXp) : 0;
   const planTotalCrafts = craftsUsed + additionalCrafts;
 
   if (planTotalCrafts <= 0) return;
@@ -1124,7 +1323,11 @@ function markFirstTimeUsed(r: EnrichedRecipe) {
 function checkAutoAdvance() {
   // If the current level is complete, recipe state needs refreshing
   // (drop-off and too-high will change for the next level)
-  if (state.value.planLevels.length > 0 && state.value.planLevels[0].xp_accumulated >= state.value.planLevels[0].xp_needed) {
+  if (
+    state.value.planLevels.length > 0 &&
+    state.value.planLevels[0].xp_accumulated >=
+      state.value.planLevels[0].xp_needed
+  ) {
     refreshRecipeState();
   }
 }
@@ -1143,8 +1346,10 @@ function removeEntry(levelIdx: number, entryIdx: number) {
   // If the removed entry used a first-time bonus, check if any other entry
   // in the plan still claims it. If not, restore the recipe's first-time XP.
   if (entry.xp_first_time > 0) {
-    const stillUsed = state.value.planLevels.some(l =>
-      l.entries.some(e => e.recipe_id === entry.recipe_id && e.xp_first_time > 0),
+    const stillUsed = state.value.planLevels.some((l) =>
+      l.entries.some(
+        (e) => e.recipe_id === entry.recipe_id && e.xp_first_time > 0,
+      ),
     );
     if (!stillUsed) {
       // Restore the exact static bonus that was consumed by this entry. The
@@ -1152,7 +1357,7 @@ function removeEntry(levelIdx: number, entryIdx: number) {
       // when it was added, with no buff multiplier and no drop-off applied. Reusing
       // it avoids recomputing from the mutated recipe copy.
       const restored = entry.xp_first_time;
-      allRecipes.value = allRecipes.value.map(ar => {
+      allRecipes.value = allRecipes.value.map((ar) => {
         if (ar.recipe.id !== entry.recipe_id) return ar;
         return {
           ...ar,
@@ -1167,7 +1372,11 @@ function removeEntry(levelIdx: number, entryIdx: number) {
   refreshRecipeState();
 }
 
-function updateEntryCount(levelIdx: number, entryIdx: number, newCount: number) {
+function updateEntryCount(
+  levelIdx: number,
+  entryIdx: number,
+  newCount: number,
+) {
   if (newCount < 1) return;
   const lvl = state.value.planLevels[levelIdx];
   const entry = lvl.entries[entryIdx];
@@ -1181,10 +1390,14 @@ function updateEntryCount(levelIdx: number, entryIdx: number, newCount: number) 
   const mult = 1 + (state.value.xpBuffPercent || 0) / 100;
   const dropOffMult = entry.xp_drop_off_mult ?? 1;
   const effectiveFirstTime = entry.xp_first_time;
-  const effectiveXpPerCraft = Math.round(entry.xp_per_craft * mult * dropOffMult);
+  const effectiveXpPerCraft = Math.round(
+    entry.xp_per_craft * mult * dropOffMult,
+  );
 
   entry.craft_count = newCount;
-  entry.total_xp = (entry.xp_first_time > 0 ? effectiveFirstTime : 0) + newCount * effectiveXpPerCraft;
+  entry.total_xp =
+    (entry.xp_first_time > 0 ? effectiveFirstTime : 0) +
+    newCount * effectiveXpPerCraft;
   entry.estimated_cost = costPerCraft * newCount;
 
   lvl.xp_accumulated += entry.total_xp - oldXp;
@@ -1205,13 +1418,20 @@ function recomputeEntryXpForBuff() {
   for (const lvl of state.value.planLevels) {
     for (const entry of lvl.entries) {
       const dropOffMult = entry.xp_drop_off_mult ?? 1;
-      const effectiveXpPerCraft = Math.round(entry.xp_per_craft * mult * dropOffMult);
+      const effectiveXpPerCraft = Math.round(
+        entry.xp_per_craft * mult * dropOffMult,
+      );
       const hasFirst = entry.xp_first_time > 0;
       if (hasFirst) {
-        entry.xp_first_time = Math.max(0, entry.xp_per_craft * FIRST_CRAFT_XP_MULTIPLIER - effectiveXpPerCraft);
+        entry.xp_first_time = Math.max(
+          0,
+          entry.xp_per_craft * FIRST_CRAFT_XP_MULTIPLIER - effectiveXpPerCraft,
+        );
       }
       const oldXp = entry.total_xp;
-      entry.total_xp = (hasFirst ? entry.xp_first_time : 0) + entry.craft_count * effectiveXpPerCraft;
+      entry.total_xp =
+        (hasFirst ? entry.xp_first_time : 0) +
+        entry.craft_count * effectiveXpPerCraft;
       lvl.xp_accumulated += entry.total_xp - oldXp;
     }
   }
@@ -1312,7 +1532,8 @@ let unlisten: UnlistenFn | null = null;
 
 onMounted(async () => {
   unlisten = await listen<string[]>("game-state-updated", (e) => {
-    if (e.payload.includes("skills") || e.payload.includes("recipes")) requestReload();
+    if (e.payload.includes("skills") || e.payload.includes("recipes"))
+      requestReload();
   });
 });
 

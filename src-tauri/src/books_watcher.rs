@@ -19,8 +19,8 @@ use crate::coordinator::{
     ingest_hoplology_content, ingest_report_stats_content, ingest_teleport_binds_content,
     persist_book_content,
 };
-use crate::db::stall_tracker_commands::{insert_stall_events, StallEventInput};
 use crate::db::DbPool;
+use crate::db::stall_tracker_commands::{StallEventInput, insert_stall_events};
 use crate::settings::SettingsManager;
 use crate::shop_log_parser::parse_shop_log;
 use chrono::NaiveDateTime;
@@ -73,9 +73,8 @@ pub fn rescan_books_once(
     app: &AppHandle,
 ) -> Result<(usize, usize), String> {
     let snapshot = settings.get();
-    let game_data_path = nonempty_owned(&snapshot.game_data_path).ok_or_else(|| {
-        "rescan needs a game data path — set it in Settings first".to_string()
-    })?;
+    let game_data_path = nonempty_owned(&snapshot.game_data_path)
+        .ok_or_else(|| "rescan needs a game data path — set it in Settings first".to_string())?;
     let character = snapshot
         .active_character_name
         .as_deref()
@@ -145,15 +144,12 @@ pub fn rescan_books_once(
             }
         }
     }
-    for path in paths
-        .into_iter()
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
-        })
-    {
+    for path in paths.into_iter().filter(|p| {
+        p.is_file()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+    }) {
         // Only stall logs matter for the inventory command; other books go
         // through the watcher's normal mtime-tracked path. `process_book_file`
         // classifies by stem so a ShopLog-only guard keeps this cheap.
@@ -197,12 +193,13 @@ pub fn rescan_books_once(
         // file never hides a good file's inserts. Every non-benign failure
         // is logged; the first is also returned so the UI can surface it.
         if let Err(e) = process_book_file(&path, &content, &character, &server, db, app)
-            && e != "no parseable shop-log entries" {
-                eprintln!("[books-watcher] rescan {file_name}: {e}");
-                if first_err.is_none() {
-                    first_err = Some(format!("{file_name}: {e}"));
-                }
+            && e != "no parseable shop-log entries"
+        {
+            eprintln!("[books-watcher] rescan {file_name}: {e}");
+            if first_err.is_none() {
+                first_err = Some(format!("{file_name}: {e}"));
             }
+        }
     }
     if let Some(e) = first_err {
         return Err(e);
@@ -236,10 +233,10 @@ const GIVE_UP_AFTER_ATTEMPTS: u32 = 3;
 /// a file stuck behind transient contention waits indefinitely instead of
 /// being dropped after 3 × `SCAN_INTERVAL_SECS`.
 const TRANSIENT_ERROR_MARKERS: &[&str] = &[
-    "Database error:", // DbPool::get_write r2d2 error prefix
+    "Database error:",                 // DbPool::get_write r2d2 error prefix
     "Database connection error:", // coordinator::persist_book_content / books_watcher gourmand + stall paths
     "Failed to persist report stats:", // coordinator::ingest_report_stats_content gate
-    "Game data not loaded yet", // coordinator::ingest_hoplology_content gate
+    "Game data not loaded yet",   // coordinator::ingest_hoplology_content gate
     "GameDataState not managed yet", // books_watcher hoplology path before GameDataState is provided
 ];
 
@@ -357,7 +354,6 @@ fn scan_books_dir(
         // untimestamped group.
         ts_a.cmp(&ts_b).then_with(|| key_a.cmp(&key_b))
     });
-
 
     for (path, mtime) in to_process {
         let file_name = path
@@ -628,7 +624,16 @@ pub(crate) fn process_book_file(
 
             // Live path persists ALL SkillReports to game_state_books first,
             // then runs content-specific branches. Mirror that.
-            persist_book_content(db, app, character, server, &book_type, &title, &content, captured_at)?;
+            persist_book_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &title,
+                &content,
+                captured_at,
+            )?;
             notes.push("book upserted".to_string());
 
             let trimmed = content.trim_start();
@@ -676,9 +681,26 @@ pub(crate) fn process_book_file(
             // book's own observation time, so an older backfilled report
             // never clobbers newer live stats.
             let captured_at = book_stem_capture_at(&title);
-            persist_book_content(db, app, character, server, &book_type, &title, &content, captured_at)?;
-            let n = ingest_report_stats_content(db, app, character, server, &book_type, &content, captured_at)
-                .map_err(|e| format!("stats import failed: {e}"))?;
+            persist_book_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &title,
+                &content,
+                captured_at,
+            )?;
+            let n = ingest_report_stats_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &content,
+                captured_at,
+            )
+            .map_err(|e| format!("stats import failed: {e}"))?;
             if n > 0 {
                 Ok(format!("book + stats ingested (+{n})"))
             } else {
@@ -690,7 +712,16 @@ pub(crate) fn process_book_file(
             // stays stem-derived, so no duplicate rows), plus the harvest
             // snapshot import the live title arm runs.
             let captured_at = book_stem_capture_at(&title);
-            persist_book_content(db, app, character, server, &book_type, &title, &content, captured_at)?;
+            persist_book_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &title,
+                &content,
+                captured_at,
+            )?;
             // Space-format stamp for the parser's relative-time math;
             // untimestamped stems degrade to the oldest instant so a real
             // capture always supersedes them (same None-oldest rule as the
@@ -702,7 +733,11 @@ pub(crate) fn process_book_file(
                 .get_write()
                 .map_err(|e| format!("Database connection error: {e}"))?;
             let n = crate::db::game_state_commands::import_harvest_almanac(
-                &conn, character, server, &content, &captured_str,
+                &conn,
+                character,
+                server,
+                &content,
+                &captured_str,
             )
             .map_err(|e| format!("harvest almanac import failed: {e}"))?;
             if n > 0 {
@@ -717,7 +752,16 @@ pub(crate) fn process_book_file(
             // stays stem-derived, so no duplicate rows), plus the garden
             // snapshot import the live title arm runs.
             let captured_at = book_stem_capture_at(&title);
-            persist_book_content(db, app, character, server, &book_type, &title, &content, captured_at)?;
+            persist_book_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &title,
+                &content,
+                captured_at,
+            )?;
             // Space-format stamp for the parser's relative-time math;
             // untimestamped stems degrade to the oldest instant so a real
             // capture always supersedes them (same None-oldest rule as the
@@ -729,7 +773,11 @@ pub(crate) fn process_book_file(
                 .get_write()
                 .map_err(|e| format!("Database connection error: {e}"))?;
             let n = crate::db::game_state_commands::import_garden_almanac(
-                &conn, character, server, &content, &captured_str,
+                &conn,
+                character,
+                server,
+                &content,
+                &captured_str,
             )
             .map_err(|e| format!("garden almanac import failed: {e}"))?;
             if n > 0 {
@@ -743,7 +791,16 @@ pub(crate) fn process_book_file(
             // Timestamped stems (e.g. GuildMotd_260712_173954) carry the
             // book's observation time; untimestamped ones fill empty only.
             let captured_at = book_stem_capture_at(&title);
-            persist_book_content(db, app, character, server, &book_type, &title, &content, captured_at)?;
+            persist_book_content(
+                db,
+                app,
+                character,
+                server,
+                &book_type,
+                &title,
+                &content,
+                captured_at,
+            )?;
             // Warden live-refresh: the Status section listens on this
             // domain (same gate as the reader + JSON dispatch arm). Scan
             // files are mtime-gated upstream, so this fires at most once
@@ -1109,7 +1166,10 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!(content, "newer body", "stale write must not clobber content");
+        assert_eq!(
+            content, "newer body",
+            "stale write must not clobber content"
+        );
         assert_eq!(
             captured, "2999-01-01T00:00:00+00:00",
             "stale write must not move captured_at backwards"
@@ -1120,8 +1180,7 @@ mod tests {
 
     #[test]
     fn binds_real_newline_content_parses_fields() {
-        let content =
-            "Teleportation Status:\n\nPrimary Bind Location: Serbule\nSecondary Bind Location: (none)\n";
+        let content = "Teleportation Status:\n\nPrimary Bind Location: Serbule\nSecondary Bind Location: (none)\n";
         let primary = crate::coordinator::extract_bind_field(content, "Primary Bind Location:");
         let secondary = crate::coordinator::extract_bind_field(content, "Secondary Bind Location:");
         assert_eq!(primary.as_deref(), Some("Serbule"));
@@ -1146,8 +1205,7 @@ mod tests {
     #[test]
     fn binds_created_on_shape_yields_null_primary() {
         // Real on-disk HelpScreen first lines — no bind fields at all.
-        let content =
-            "TwinkleofToes was created on Sat Jan 31 09:47:43 EST 2026\n\nPrimary Bind Location: (none)";
+        let content = "TwinkleofToes was created on Sat Jan 31 09:47:43 EST 2026\n\nPrimary Bind Location: (none)";
         assert_eq!(
             crate::coordinator::extract_bind_field(content, "Primary Bind Location:"),
             None

@@ -5,7 +5,12 @@
       <div
         class="flex items-center gap-1 bg-surface-dark border border-border-default rounded-lg p-1"
         :class="scopeDisabled ? 'opacity-40' : ''"
-        :title="scopeDisabled ? 'Harvested items are recorded locally only — no scope.' : ''">
+        :title="
+          scopeDisabled
+            ? 'Harvested items are recorded locally only — no scope.'
+            : ''
+        "
+      >
         <button
           v-for="opt in scopeOptions"
           :key="opt.value"
@@ -16,8 +21,9 @@
             scopeDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
             scope === opt.value
               ? 'bg-entity-item/20 text-entity-item'
-              : 'text-text-secondary hover:text-text-primary'
-          ]">
+              : 'text-text-secondary hover:text-text-primary',
+          ]"
+        >
           {{ opt.label }}
         </button>
       </div>
@@ -27,34 +33,62 @@
       <div
         class="flex flex-col items-center gap-1"
         :class="loadoutDisabled ? 'opacity-40 pointer-events-none' : ''"
-        :title="loadoutDisabled ? 'Harvested items aren’t affected by combat skills.' : ''">
-        <span class="text-[0.6rem] uppercase tracking-widest text-text-dim font-bold leading-none">Equipped Skills</span>
+        :title="
+          loadoutDisabled
+            ? 'Harvested items aren’t affected by combat skills.'
+            : ''
+        "
+      >
+        <span
+          class="text-[0.6rem] uppercase tracking-widest text-text-dim font-bold leading-none"
+          >Equipped Skills</span
+        >
         <div class="flex items-center gap-1">
           <select
             v-model="selectedSkill1"
             @change="onLoadoutChange"
-            class="px-2 py-1 text-xs bg-surface-card border border-border-light rounded text-text-primary outline-none focus:border-entity-item cursor-pointer max-w-[8.5rem]">
+            class="px-2 py-1 text-xs bg-surface-card border border-border-light rounded text-text-primary outline-none focus:border-entity-item cursor-pointer max-w-[8.5rem]"
+          >
             <option value="">— Any —</option>
-            <option v-for="s in combatSkillOptions" :key="s.internal_name" :value="s.internal_name">{{ s.name }}</option>
+            <option
+              v-for="s in combatSkillOptions"
+              :key="s.internal_name"
+              :value="s.internal_name"
+            >
+              {{ s.name }}
+            </option>
           </select>
           <span class="text-text-dim text-xs">+</span>
           <select
             v-model="selectedSkill2"
             @change="onLoadoutChange"
-            class="px-2 py-1 text-xs bg-surface-card border border-border-light rounded text-text-primary outline-none focus:border-entity-item cursor-pointer max-w-[8.5rem]">
+            class="px-2 py-1 text-xs bg-surface-card border border-border-light rounded text-text-primary outline-none focus:border-entity-item cursor-pointer max-w-[8.5rem]"
+          >
             <option value="">— Any —</option>
-            <option v-for="s in combatSkillOptions" :key="s.internal_name" :value="s.internal_name">{{ s.name }}</option>
+            <option
+              v-for="s in combatSkillOptions"
+              :key="s.internal_name"
+              :value="s.internal_name"
+            >
+              {{ s.name }}
+            </option>
           </select>
           <button
             v-if="liveLoadoutAvailable"
             @click="resetToLiveLoadout"
             title="Reset to your in-game equipped skills"
-            class="text-text-dim hover:text-entity-item cursor-pointer text-sm leading-none px-1">↺</button>
+            class="text-text-dim hover:text-entity-item cursor-pointer text-sm leading-none px-1"
+          >
+            ↺
+          </button>
           <button
             v-if="selectedSkill1 || selectedSkill2"
             @click="clearLoadout"
             title="Set both skills to Any — show data from every loadout"
-            class="text-text-dim hover:text-entity-item cursor-pointer text-sm leading-none px-1">✕</button>
+            class="text-text-dim hover:text-entity-item cursor-pointer text-sm leading-none px-1"
+          >
+            ✕
+          </button>
         </div>
       </div>
 
@@ -62,38 +96,49 @@
         <select
           v-model="exportFormat"
           title="Export file format — CSV opens in a spreadsheet; SQLite is a portable, loss-free .db file."
-          class="px-2 py-1.5 text-xs bg-surface-card border border-border-light rounded text-text-secondary outline-none focus:border-entity-item cursor-pointer">
+          class="px-2 py-1.5 text-xs bg-surface-card border border-border-light rounded text-text-secondary outline-none focus:border-entity-item cursor-pointer"
+        >
           <option value="csv">CSV</option>
           <option value="sqlite">SQLite</option>
         </select>
         <button
           @click="doExport"
           :disabled="exporting"
-          class="px-3 py-1.5 text-xs bg-[#2a2a3a]! border border-[#4a4a5a]! rounded text-text-secondary cursor-pointer transition-all font-medium hover:bg-[#3a3a4e] hover:text-text-primary disabled:opacity-50 disabled:cursor-not-allowed">
+          class="px-3 py-1.5 text-xs bg-[#2a2a3a]! border border-[#4a4a5a]! rounded text-text-secondary cursor-pointer transition-all font-medium hover:bg-[#3a3a4e] hover:text-text-primary disabled:opacity-50 disabled:cursor-not-allowed"
+        >
           {{ exporting ? "Exporting…" : "Export My Data" }}
         </button>
         <button
           @click="doImport"
           :disabled="importing"
-          class="px-3 py-1.5 text-xs bg-[#2a3a2a]! border border-[#4a5a4a]! rounded text-value-positive! cursor-pointer transition-all font-medium hover:bg-[#3a4a3a] disabled:opacity-50 disabled:cursor-not-allowed">
+          class="px-3 py-1.5 text-xs bg-[#2a3a2a]! border border-[#4a5a4a]! rounded text-value-positive! cursor-pointer transition-all font-medium hover:bg-[#3a4a3a] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
           {{ importing ? "Importing…" : "Import Database" }}
         </button>
       </div>
     </div>
 
-    <p v-if="importMessage" class="text-xs text-value-positive">{{ importMessage }}</p>
-    <p v-if="errorMessage" class="text-xs text-value-negative">{{ errorMessage }}</p>
+    <p v-if="importMessage" class="text-xs text-value-positive">
+      {{ importMessage }}
+    </p>
+    <p v-if="errorMessage" class="text-xs text-value-negative">
+      {{ errorMessage }}
+    </p>
 
     <!-- New kill/loot tracking stopped with the 10/21 game client -->
-    <div class="text-[11px] text-text-dim italic"
-      title="The current game client no longer writes the loot lines glogger used for new kills and drops. Imported databases still merge.">
-      New kills and loot stopped with the 10/21 game client — historic and imported data below. Loot drops are no longer tracked.
+    <div
+      class="text-[11px] text-text-dim italic"
+      title="The current game client no longer writes the loot lines glogger used for new kills and drops. Imported databases still merge."
+    >
+      New kills and loot stopped with the 10/21 game client — historic and
+      imported data below. Loot drops are no longer tracked.
     </div>
-
 
     <!-- Search / filter -->
     <div class="flex items-center gap-3">
-      <div class="flex items-center gap-1 bg-surface-dark border border-border-default rounded-lg p-1 shrink-0">
+      <div
+        class="flex items-center gap-1 bg-surface-dark border border-border-default rounded-lg p-1 shrink-0"
+      >
         <button
           v-for="opt in searchTargetOptions"
           :key="opt.value"
@@ -102,8 +147,9 @@
             'px-3 py-1.5 text-xs rounded font-medium transition-colors cursor-pointer',
             searchTarget === opt.value
               ? 'bg-entity-item/20 text-entity-item'
-              : 'text-text-secondary hover:text-text-primary'
-          ]">
+              : 'text-text-secondary hover:text-text-primary',
+          ]"
+        >
           {{ opt.label }}
         </button>
       </div>
@@ -118,7 +164,8 @@
           v-if="query"
           @click="query = ''"
           class="absolute right-2 top-1/2 -translate-y-1/2 text-text-dim hover:text-text-primary cursor-pointer text-sm leading-none"
-          title="Clear filter">
+          title="Clear filter"
+        >
           ✕
         </button>
       </div>
@@ -130,22 +177,25 @@
         v-if="loading && results.length === 0"
         variant="compact"
         primary="Loading…"
-        secondary="Reading your drop-rate database." />
+        secondary="Reading your drop-rate database."
+      />
       <EmptyState
         v-else-if="results.length === 0 && query.trim().length > 0"
         variant="compact"
         primary="No matches"
-        :secondary="`No ${entityNoun} contains “${query.trim()}”.`" />
+        :secondary="`No ${entityNoun} contains “${query.trim()}”.`"
+      />
       <EmptyState
         v-else-if="results.length === 0"
         variant="compact"
         :primary="emptyPrimary"
-        :secondary="emptySecondary" />
+        :secondary="emptySecondary"
+      />
 
       <div v-else class="flex flex-col gap-1">
         <div class="text-[0.65rem] text-text-dim px-1 pb-0.5">
           {{ results.length.toLocaleString() }}
-          {{ entityNoun }}{{ results.length === 1 ? '' : 's' }}
+          {{ entityNoun }}{{ results.length === 1 ? "" : "s" }}
           <template v-if="query.trim()">matching “{{ query.trim() }}”</template>
         </div>
 
@@ -154,23 +204,47 @@
           <div
             v-for="row in enemyResults"
             :key="enemyRowKey(row)"
-            class="rounded text-xs bg-black/20 border border-border-default">
+            class="rounded text-xs bg-black/20 border border-border-default"
+          >
             <div
               class="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-black/30 transition-colors"
-              @click="toggleEnemyExpanded(enemyRowKey(row))">
+              @click="toggleEnemyExpanded(enemyRowKey(row))"
+            >
               <div class="flex items-center gap-2 min-w-0">
                 <EnemyInline :reference="row.enemy_name" />
-                <AreaInline v-if="row.zone" :reference="row.zone" class="text-[0.65rem] text-text-dim truncate" />
-                <span v-else class="text-[0.65rem] text-text-dim italic truncate">Unknown zone</span>
+                <AreaInline
+                  v-if="row.zone"
+                  :reference="row.zone"
+                  class="text-[0.65rem] text-text-dim truncate"
+                />
+                <span
+                  v-else
+                  class="text-[0.65rem] text-text-dim italic truncate"
+                  >Unknown zone</span
+                >
               </div>
               <div class="flex items-center gap-3 shrink-0">
-                <span class="text-text-secondary">{{ row.total_kills.toLocaleString() }} kills</span>
-                <span class="text-text-dim">{{ row.distinct_loot_items }} loot items</span>
-                <span class="text-text-dim">{{ expandedEnemies.has(enemyRowKey(row)) ? '▲' : '▼' }}</span>
+                <span class="text-text-secondary"
+                  >{{ row.total_kills.toLocaleString() }} kills</span
+                >
+                <span class="text-text-dim"
+                  >{{ row.distinct_loot_items }} loot items</span
+                >
+                <span class="text-text-dim">{{
+                  expandedEnemies.has(enemyRowKey(row)) ? "▲" : "▼"
+                }}</span>
               </div>
             </div>
-            <div v-if="expandedEnemies.has(enemyRowKey(row))" class="border-t border-border-default px-3 py-2">
-              <EnemyDropTable :enemy-name="row.enemy_name" :scope="scope" :zone="row.zone" :combat-skills="selectedLoadout" />
+            <div
+              v-if="expandedEnemies.has(enemyRowKey(row))"
+              class="border-t border-border-default px-3 py-2"
+            >
+              <EnemyDropTable
+                :enemy-name="row.enemy_name"
+                :scope="scope"
+                :zone="row.zone"
+                :combat-skills="selectedLoadout"
+              />
             </div>
           </div>
         </template>
@@ -180,19 +254,34 @@
           <div
             v-for="row in itemResults"
             :key="row.item_name"
-            class="rounded text-xs bg-black/20 border border-border-default">
+            class="rounded text-xs bg-black/20 border border-border-default"
+          >
             <div
               class="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-black/30 transition-colors"
-              @click="toggleItemExpanded(row.item_name)">
+              @click="toggleItemExpanded(row.item_name)"
+            >
               <ItemInline :reference="row.item_name" />
               <div class="flex items-center gap-3 shrink-0">
-                <span class="text-text-secondary">{{ row.total_quantity.toLocaleString() }} looted</span>
-                <span class="text-text-dim">{{ row.distinct_enemies }} sources</span>
-                <span class="text-text-dim">{{ expandedItems.has(row.item_name) ? '▲' : '▼' }}</span>
+                <span class="text-text-secondary"
+                  >{{ row.total_quantity.toLocaleString() }} looted</span
+                >
+                <span class="text-text-dim"
+                  >{{ row.distinct_enemies }} sources</span
+                >
+                <span class="text-text-dim">{{
+                  expandedItems.has(row.item_name) ? "▲" : "▼"
+                }}</span>
               </div>
             </div>
-            <div v-if="expandedItems.has(row.item_name)" class="border-t border-border-default px-3 py-2">
-              <ItemDropBreakdownTable :item-name="row.item_name" :scope="scope" :combat-skills="selectedLoadout" />
+            <div
+              v-if="expandedItems.has(row.item_name)"
+              class="border-t border-border-default px-3 py-2"
+            >
+              <ItemDropBreakdownTable
+                :item-name="row.item_name"
+                :scope="scope"
+                :combat-skills="selectedLoadout"
+              />
             </div>
           </div>
         </template>
@@ -202,18 +291,30 @@
           <div
             v-for="row in harvestedResults"
             :key="row.item_name"
-            class="rounded text-xs bg-black/20 border border-border-default">
+            class="rounded text-xs bg-black/20 border border-border-default"
+          >
             <div
               class="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-black/30 transition-colors"
-              @click="toggleHarvestedExpanded(row.item_name)">
+              @click="toggleHarvestedExpanded(row.item_name)"
+            >
               <ItemInline :reference="row.item_name" />
               <div class="flex items-center gap-3 shrink-0">
-                <span class="text-text-secondary">{{ row.total_quantity.toLocaleString() }} harvested</span>
-                <span class="text-text-dim">{{ row.distinct_corpses }} {{ row.distinct_corpses === 1 ? 'corpse' : 'corpses' }}</span>
-                <span class="text-text-dim">{{ expandedHarvested.has(row.item_name) ? '▲' : '▼' }}</span>
+                <span class="text-text-secondary"
+                  >{{ row.total_quantity.toLocaleString() }} harvested</span
+                >
+                <span class="text-text-dim"
+                  >{{ row.distinct_corpses }}
+                  {{ row.distinct_corpses === 1 ? "corpse" : "corpses" }}</span
+                >
+                <span class="text-text-dim">{{
+                  expandedHarvested.has(row.item_name) ? "▲" : "▼"
+                }}</span>
               </div>
             </div>
-            <div v-if="expandedHarvested.has(row.item_name)" class="border-t border-border-default px-3 py-2">
+            <div
+              v-if="expandedHarvested.has(row.item_name)"
+              class="border-t border-border-default px-3 py-2"
+            >
               <ExtractDetailTable :item-name="row.item_name" />
             </div>
           </div>
@@ -222,21 +323,35 @@
     </div>
 
     <!-- Imported sources management -->
-    <div v-if="importedSources.length > 0" class="bg-surface-dark border border-border-default rounded-lg p-3 max-h-40 overflow-y-auto shrink-0">
-      <div class="text-[0.65rem] uppercase tracking-widest text-text-dim font-bold mb-1">Imported Sources</div>
-      <div class="text-[0.65rem] text-text-dim mb-2">Removing an entry only clears it from this list — the imported data stays merged into your database.</div>
+    <div
+      v-if="importedSources.length > 0"
+      class="bg-surface-dark border border-border-default rounded-lg p-3 max-h-40 overflow-y-auto shrink-0"
+    >
+      <div
+        class="text-[0.65rem] uppercase tracking-widest text-text-dim font-bold mb-1"
+      >
+        Imported Sources
+      </div>
+      <div class="text-[0.65rem] text-text-dim mb-2">
+        Removing an entry only clears it from this list — the imported data
+        stays merged into your database.
+      </div>
       <div class="flex flex-col gap-1">
         <div
           v-for="src in importedSources"
           :key="src.source_label"
-          class="flex items-center justify-between px-2 py-1.5 rounded text-xs bg-black/20 border border-border-default">
-          <span class="text-text-secondary truncate">{{ src.display_name }}</span>
+          class="flex items-center justify-between px-2 py-1.5 rounded text-xs bg-black/20 border border-border-default"
+        >
+          <span class="text-text-secondary truncate">{{
+            src.display_name
+          }}</span>
           <div class="flex items-center gap-3 shrink-0">
             <span class="text-text-dim">{{ src.enemy_count }} enemies</span>
             <span class="text-text-dim">{{ formatDate(src.imported_at) }}</span>
             <button
               @click="removeSource(src.source_label)"
-              class="text-value-negative hover:text-[#e87e7e] cursor-pointer">
+              class="text-value-negative hover:text-[#e87e7e] cursor-pointer"
+            >
               Remove
             </button>
           </div>
@@ -316,7 +431,9 @@ const itemResults = computed(() => {
 const harvestedResults = computed(() => {
   const q = query.value.trim().toLowerCase();
   if (!q) return allHarvested.value;
-  return allHarvested.value.filter((r) => r.item_name.toLowerCase().includes(q));
+  return allHarvested.value.filter((r) =>
+    r.item_name.toLowerCase().includes(q),
+  );
 });
 const results = computed(() => {
   if (searchTarget.value === "enemies") return enemyResults.value;
@@ -325,7 +442,11 @@ const results = computed(() => {
 });
 
 const entityNoun = computed(() =>
-  searchTarget.value === "enemies" ? "monster" : searchTarget.value === "items" ? "item" : "harvested item",
+  searchTarget.value === "enemies"
+    ? "monster"
+    : searchTarget.value === "items"
+      ? "item"
+      : "harvested item",
 );
 const filterPlaceholder = computed(() =>
   searchTarget.value === "enemies"
@@ -377,10 +498,13 @@ const settingsStore = useSettingsStore();
 // Persisted export prefs: the serial counter (drives the suggested filename) and
 // the chosen share format (CSV by default, or a portable SQLite .db file).
 type ExportFormat = "csv" | "sqlite";
-const { prefs: exportPrefs, update: updateExportPrefs } = useViewPrefs("database", {
-  exportSerial: 0,
-  exportFormat: "csv" as ExportFormat,
-});
+const { prefs: exportPrefs, update: updateExportPrefs } = useViewPrefs(
+  "database",
+  {
+    exportSerial: 0,
+    exportFormat: "csv" as ExportFormat,
+  },
+);
 const exportFormat = ref<ExportFormat>(exportPrefs.value.exportFormat ?? "csv");
 watch(exportFormat, (f) => updateExportPrefs({ exportFormat: f }));
 
@@ -399,10 +523,13 @@ const loadoutDisabled = computed(() => searchTarget.value === "harvested");
 const liveLoadout = computed<{ s1: string; s2: string }>(() => {
   const a = gameStateStore.activeSkills;
   if (!a) return { s1: "", s2: "" };
-  const byId = (id: number) => combatSkillOptions.value.find((s) => s.id === id)?.internal_name ?? "";
+  const byId = (id: number) =>
+    combatSkillOptions.value.find((s) => s.id === id)?.internal_name ?? "";
   return { s1: byId(a.skill1_id), s2: byId(a.skill2_id) };
 });
-const liveLoadoutAvailable = computed(() => !!(liveLoadout.value.s1 || liveLoadout.value.s2));
+const liveLoadoutAvailable = computed(
+  () => !!(liveLoadout.value.s1 || liveLoadout.value.s2),
+);
 
 // Normalized, order-independent loadout key (matches the backend's `skillA+skillB`).
 // Both slots must be set to form a valid pair; otherwise no loadout filter.
@@ -461,24 +588,33 @@ async function loadDatabase() {
   loading.value = true;
   try {
     if (searchTarget.value === "enemies") {
-      allEnemies.value = await invoke<EnemySearchResult[]>("search_database_enemies", {
-        query: "",
-        scope: scope.value,
-        limit: null,
-        combatSkills: selectedLoadout.value,
-      });
+      allEnemies.value = await invoke<EnemySearchResult[]>(
+        "search_database_enemies",
+        {
+          query: "",
+          scope: scope.value,
+          limit: null,
+          combatSkills: selectedLoadout.value,
+        },
+      );
     } else if (searchTarget.value === "items") {
-      allItems.value = await invoke<ItemSearchResult[]>("search_database_items", {
-        query: "",
-        scope: scope.value,
-        limit: null,
-        combatSkills: selectedLoadout.value,
-      });
+      allItems.value = await invoke<ItemSearchResult[]>(
+        "search_database_items",
+        {
+          query: "",
+          scope: scope.value,
+          limit: null,
+          combatSkills: selectedLoadout.value,
+        },
+      );
     } else {
-      allHarvested.value = await invoke<HarvestSearchResult[]>("search_database_harvested", {
-        query: "",
-        limit: null,
-      });
+      allHarvested.value = await invoke<HarvestSearchResult[]>(
+        "search_database_harvested",
+        {
+          query: "",
+          limit: null,
+        },
+      );
     }
   } catch (e) {
     console.error("[database-tab] Failed to load database:", e);
@@ -506,7 +642,9 @@ const importedSources = ref<ImportedSource[]>([]);
 
 async function loadImportedSources() {
   try {
-    importedSources.value = await invoke<ImportedSource[]>("list_imported_sources");
+    importedSources.value = await invoke<ImportedSource[]>(
+      "list_imported_sources",
+    );
   } catch (e) {
     console.error("[database-tab] Failed to load imported sources:", e);
   }
@@ -539,7 +677,9 @@ async function doExport() {
       defaultPath: exportFileName(nextSerial),
     });
     if (!filePath) return;
-    const count = await invoke<number>("export_kill_loot_database", { path: filePath });
+    const count = await invoke<number>("export_kill_loot_database", {
+      path: filePath,
+    });
     // Only advance the serial once the export actually succeeds.
     updateExportPrefs({ exportSerial: nextSerial });
     importMessage.value = `Exported ${count} enemies' drop data to ${filePath}.`;
@@ -556,11 +696,18 @@ async function doImport() {
   importing.value = true;
   try {
     const filePath = await open({
-      filters: [{ name: "Drop data", extensions: ["csv", "json", "db", "sqlite", "sqlite3"] }],
+      filters: [
+        {
+          name: "Drop data",
+          extensions: ["csv", "json", "db", "sqlite", "sqlite3"],
+        },
+      ],
       multiple: false,
     });
     if (!filePath) return;
-    const summary = await invoke<ImportSummary>("import_kill_loot_database", { path: filePath as string });
+    const summary = await invoke<ImportSummary>("import_kill_loot_database", {
+      path: filePath as string,
+    });
     importMessage.value = `Merged ${summary.enemies_imported} enemies (${summary.loot_rows_imported} loot rows) from "${summary.source_label}" into your database.`;
     await loadImportedSources();
     await loadDatabase();

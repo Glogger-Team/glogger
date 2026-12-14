@@ -20,13 +20,21 @@
         <button
           v-if="entityType && entityReference"
           class="absolute top-1.5 right-1.5 p-0.5 rounded transition-colors z-10"
-          :class="pinned
-            ? 'text-accent-blue hover:text-accent-blue-bright'
-            : 'text-text-muted hover:text-text-default'"
+          :class="
+            pinned
+              ? 'text-accent-blue hover:text-accent-blue-bright'
+              : 'text-text-muted hover:text-text-default'
+          "
           :title="pinned ? 'Unpin from shelf' : 'Pin to shelf'"
           @click.stop="togglePin"
         >
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" :fill="pinned ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
+          <svg
+            class="w-3.5 h-3.5"
+            viewBox="0 0 24 24"
+            :fill="pinned ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <path d="M12 2L12 12M9 4L12 2L15 4" />
             <path d="M5 12H19" />
             <path d="M12 12V22" />
@@ -69,7 +77,9 @@ const pinned = computed(() => {
 });
 
 // Make tooltip interactive when pin button is present, or when explicitly requested
-const isInteractive = computed(() => props.interactive || !!(props.entityType && props.entityReference));
+const isInteractive = computed(
+  () => props.interactive || !!(props.entityType && props.entityReference),
+);
 
 const anchorEl = ref<HTMLElement | null>(null);
 const anchorRect = ref<DOMRect | null>(null);
@@ -125,7 +135,10 @@ function updateTooltipPosition() {
   const spaceBelow = window.innerHeight - rect.bottom - gap;
   const spaceAbove = rect.top - gap;
   const openAbove = spaceBelow < tooltipHeight && spaceAbove > spaceBelow;
-  const left = Math.max(4, Math.min(rect.left, window.innerWidth - tooltipWidth - 4));
+  const left = Math.max(
+    4,
+    Math.min(rect.left, window.innerWidth - tooltipWidth - 4),
+  );
 
   tooltipStyle.value = {
     left: `${left}px`,
