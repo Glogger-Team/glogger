@@ -45,7 +45,7 @@ Implemented in the `useKeyboard` composable (`src/composables/useKeyboard.ts`). 
 
 glogger is a desktop application targeting desktop monitors (1920×1080 and above). All layout decisions should maximize use of the available screen real estate. Do not design as if this were a mobile or narrow-viewport web app.
 
-Dense toolbars wrap in labelled groups and two-pane layouts keep both panes; when the window narrows the shell wraps instead of clipping.
+Dense toolbars wrap in labelled groups; the menu bar wraps and its measured height offsets the content, and the Turn-in planner stacks its panes instead of clipping.
 
 **Horizontal space principles:**
 

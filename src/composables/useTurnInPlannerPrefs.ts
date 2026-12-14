@@ -16,10 +16,25 @@ export interface TurnInPlannerPrefs {
  * instance - the two surfaces always show the same From zone and mode.
  */
 export function useTurnInPlannerPrefs() {
-  return useViewPrefs<TurnInPlannerPrefs>("turn-in-planner", {
-    startZone: "",
-    mode: "ready",
-    scope: "both",
-    excludeGather: false,
-  });
+  const { prefs, update } = useViewPrefs<TurnInPlannerPrefs>(
+    "turn-in-planner",
+    {
+      startZone: "",
+      mode: "ready",
+      scope: "both",
+      excludeGather: false,
+    },
+  );
+  // useViewPrefs merges stored values without validating them. An unknown mode
+  // would fall through keysForMode's default arm ("anything") while no mode
+  // button is highlighted, so clamp hand-edited or corrupted settings.
+  const modes: TurnInMode[] = ["ready", "recipe", "anything"];
+  if (!modes.includes(prefs.value.mode)) update({ mode: "ready" });
+  if (!["quests", "orders", "both"].includes(prefs.value.scope)) {
+    update({ scope: "both" });
+  }
+  if (typeof prefs.value.excludeGather !== "boolean") {
+    update({ excludeGather: false });
+  }
+  return { prefs, update };
 }

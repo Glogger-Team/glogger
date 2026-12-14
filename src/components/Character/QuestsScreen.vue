@@ -291,7 +291,6 @@
             ref="detailDialogRef"
             tabindex="-1"
             class="w-full max-w-3xl max-h-[80vh] flex flex-col gap-2 p-3 rounded border border-border-default bg-surface-base shadow-xl outline-none"
-            @keydown.esc="detailOpen = false"
           >
             <div class="flex items-center justify-between">
               <span class="text-sm text-text-primary">Quest detail</span>
@@ -453,6 +452,7 @@ import type {
 } from "../../composables/useTurnInBatch";
 import { resolveZoneKey } from "../../composables/useZoneKeys";
 import { useRovingList } from "../../composables/useRovingList";
+import { useOverlayEscape } from "../../composables/useOverlayEscape";
 import { useTurnInPlannerPrefs } from "../../composables/useTurnInPlannerPrefs";
 import TurnInPlannerControls from "../Shared/TurnInPlannerControls.vue";
 import {
@@ -614,6 +614,14 @@ const batchCandidates = ref<TurnInCandidate[]>([]);
 const selectedBatchKey = ref<string | null>(null);
 const detailOpen = ref(false);
 const detailDialogRef = ref<HTMLElement | null>(null);
+// Window-level Esc (shared overlay stack), not a dialog-local keydown: focus
+// can leave the dialog and Esc must still close the topmost overlay.
+useOverlayEscape(
+  () => detailOpen.value,
+  () => {
+    detailOpen.value = false;
+  },
+);
 watch(detailOpen, (open) => {
   if (open) void nextTick(() => detailDialogRef.value?.focus());
 });
