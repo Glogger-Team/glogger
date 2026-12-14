@@ -51,6 +51,11 @@ export type QuestTurnInStatus = {
 	objectives: QuestObjectiveStatus[],
 	/**  Objectives glogger cannot verify (non-item, no item identifier, or no quantity). */
 	unverified: string[],
+	/**
+	 *  Description of the Scripted hand-in step used to resolve the turn-in
+	 *  NPC. It also appears in `unverified`; the planner list excludes it.
+	 */
+	turnInObjective: string | null,
 	/**  CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable. */
 	turnInZone: string | null,
 };
