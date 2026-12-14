@@ -45,6 +45,8 @@ Implemented in the `useKeyboard` composable (`src/composables/useKeyboard.ts`). 
 
 glogger is a desktop application targeting desktop monitors (1920×1080 and above). All layout decisions should maximize use of the available screen real estate. Do not design as if this were a mobile or narrow-viewport web app.
 
+The window minimum width is 900 px (`src-tauri/tauri.conf.json`). Above it, dense toolbars wrap in labelled groups and two-pane layouts keep both panes; nothing is silently clipped.
+
 **Horizontal space principles:**
 
 - **Use the full width.** Tables, grids, and data-heavy views should spread across the available width rather than centering in a narrow column. Avoid `max-w-*` constraints on data layouts unless there's a specific readability reason.

@@ -14,7 +14,8 @@
       {
         "title": "glogger v1.20.2 DEV",
         "width": 1280,
-        "height": 800
+        "height": 800,
+        "minWidth": 900
       }
     ],
     "security": {

@@ -123,8 +123,14 @@
         v-if="!snapshotIdentityMismatch && activeTab === 'turn_ins'"
         class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0"
       >
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-medium text-text-primary">Turn-in planner</span>
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-medium text-text-primary">Turn-in planner</span>
+            <span class="text-xs text-text-secondary">
+              {{ planableVisible }} planable ·
+              {{ filteredCandidates.length }} shown
+            </span>
+          </div>
           <TurnInPlannerControls
             :start-zone="plannerPrefs.startZone"
             :mode="turnInMode"
@@ -138,40 +144,39 @@
             "
             @update:scope="updatePlannerPrefs({ scope: $event })"
           />
-          <input
-            v-model="batchFilter"
-            aria-label="Filter turn-in candidates by name"
-            placeholder="Filter by name"
-            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          />
-          <button
-            class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            :disabled="planableVisible === 0"
-            title="Selects every planable row in the filtered list"
-            @click="selectAllShown"
-          >
-            Select all planable
-          </button>
-          <button
-            class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            @click="clearBatchSelection"
-          >
-            Clear
-          </button>
-          <button
-            class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            :disabled="plannedSelection.length === 0 || batchPlanning"
-            @click="planBatchTurnIns"
-          >
-            {{
-              batchPlanning
-                ? "Planning..."
-                : `Plan ${plannedSelection.length} turn-ins`
-            }}
-          </button>
-        </div>
-        <div class="text-text-secondary">
-          {{ planableVisible }} planable · {{ filteredCandidates.length }} shown
+          <div class="flex items-center gap-1 flex-wrap">
+            <input
+              v-model="batchFilter"
+              aria-label="Filter turn-in candidates by name"
+              placeholder="Filter by name"
+              class="flex-1 min-w-40 px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            />
+            <button
+              class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :disabled="planableVisible === 0"
+              title="Selects every planable row in the filtered list"
+              @click="selectAllShown"
+            >
+              Select all planable
+            </button>
+            <button
+              class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              @click="clearBatchSelection"
+            >
+              Clear
+            </button>
+            <button
+              class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :disabled="plannedSelection.length === 0 || batchPlanning"
+              @click="planBatchTurnIns"
+            >
+              {{
+                batchPlanning
+                  ? "Planning..."
+                  : `Plan ${plannedSelection.length} turn-ins`
+              }}
+            </button>
+          </div>
         </div>
         <div class="text-xs text-text-secondary">
           {{ plannerCaption }}
@@ -179,7 +184,9 @@
         <div v-if="selectionNotice" class="text-xs text-accent-warning">
           {{ selectionNotice }}
         </div>
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
+        <div
+          class="grid grid-cols-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1 gap-3 flex-1 min-h-0"
+        >
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
             <div
               v-if="filteredCandidates.length === 0"
@@ -196,7 +203,7 @@
               :key="group.title"
               class="flex flex-col gap-0.5"
             >
-              <div class="flex items-center gap-2">
+              <div class="flex items-start gap-2 flex-wrap">
                 <div :class="group.tone">
                   {{ group.title }} ({{ group.rows.length }})
                 </div>
