@@ -282,11 +282,7 @@ fn extract_color_header(line: &str) -> Option<String> {
         .find("</color>")
         .unwrap_or_else(|| rest.find('<').unwrap_or(rest.len()));
     let name = rest[..end].trim().to_string();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name)
-    }
+    if name.is_empty() { None } else { Some(name) }
 }
 
 /// Map section header text to a category key.
@@ -415,12 +411,16 @@ You have used <b>71 days</b> of VIP from a Steam subscription.
             .filter(|s| s.category == "challenges")
             .collect();
         assert!(challenges.len() >= 2);
-        assert!(challenges
-            .iter()
-            .any(|s| s.name == "bought_stock_items" && s.value == "1315"));
-        assert!(challenges
-            .iter()
-            .any(|s| s.name == "died_in_an_avoidable_way" && s.value == "822"));
+        assert!(
+            challenges
+                .iter()
+                .any(|s| s.name == "bought_stock_items" && s.value == "1315")
+        );
+        assert!(
+            challenges
+                .iter()
+                .any(|s| s.name == "died_in_an_avoidable_way" && s.value == "822")
+        );
 
         let badges: Vec<&ParsedStat> = stats.iter().filter(|s| s.category == "badges").collect();
         assert_eq!(badges.len(), 2);
@@ -429,29 +429,36 @@ You have used <b>71 days</b> of VIP from a Steam subscription.
             .iter()
             .filter(|s| s.category == "killing_stats")
             .collect();
-        assert!(kills
-            .iter()
-            .any(|s| s.name == "killed_foes_any" && s.value == "61453"));
-        assert!(kills
-            .iter()
-            .any(|s| s.name == "attacks_made" && s.value == "196208"));
+        assert!(
+            kills
+                .iter()
+                .any(|s| s.name == "killed_foes_any" && s.value == "61453")
+        );
+        assert!(
+            kills
+                .iter()
+                .any(|s| s.name == "attacks_made" && s.value == "196208")
+        );
 
         let misc: Vec<&ParsedStat> = stats
             .iter()
             .filter(|s| s.category == "misc_stats")
             .collect();
-        assert!(misc
-            .iter()
-            .any(|s| s.name == "time_spent_online" && s.value == "40 days 13 hours"));
-        assert!(misc
-            .iter()
-            .any(|s| s.name == "logged_into_game" && s.value == "4769"));
+        assert!(
+            misc.iter()
+                .any(|s| s.name == "time_spent_online" && s.value == "40 days 13 hours")
+        );
+        assert!(
+            misc.iter()
+                .any(|s| s.name == "logged_into_game" && s.value == "4769")
+        );
 
         // Creation date from first line
         let age: Vec<&ParsedStat> = stats.iter().filter(|s| s.category == "age").collect();
-        assert!(age
-            .iter()
-            .any(|s| s.name == "created_on" && s.value == "Sat Jan 31 09:40:49 EST 2026"));
+        assert!(
+            age.iter()
+                .any(|s| s.name == "created_on" && s.value == "Sat Jan 31 09:40:49 EST 2026")
+        );
     }
 
     #[test]

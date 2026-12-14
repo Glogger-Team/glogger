@@ -20,10 +20,10 @@ use std::fs;
 use std::sync::Arc;
 use tauri::State;
 
-use super::{DbPool, DbRead};
 use super::backfill_cursors;
+use super::{DbPool, DbRead};
 use crate::chat_parser::parse_chat_line;
-use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
+use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
 
 /// Per-monster aggregate for the Combat Wisdom widget's cooldown list.
@@ -68,12 +68,13 @@ pub fn record_combat_wisdom_earn(
     let Some(name) = source_name else {
         return Ok(false);
     };
-    let rows = conn.execute(
-        "INSERT OR IGNORE INTO combat_wisdom_earns (earned_at, amount, source_name, verb, zone)
+    let rows = conn
+        .execute(
+            "INSERT OR IGNORE INTO combat_wisdom_earns (earned_at, amount, source_name, verb, zone)
          VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![earned_at, amount, name, verb, zone],
-    )
-    .map_err(|e| format!("Failed to record combat wisdom earn: {e}"))?;
+            rusqlite::params![earned_at, amount, name, verb, zone],
+        )
+        .map_err(|e| format!("Failed to record combat wisdom earn: {e}"))?;
     Ok(rows == 1)
 }
 
@@ -220,19 +221,21 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         // One parsed wisdom earn: (timestamp, amount, source, verb, zone).
         type WisdomEarn = (String, u32, Option<String>, String, Option<String>);
         let key = path.to_string_lossy().into_owned();
-        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
-            position: 0,
-            identity: None,
-        });
-        let (bytes, new_position, identity) =
-            match backfill_cursors::read_window(&path, &saved) {
-                Ok(Some(window)) => window,
-                Ok(None) => continue,
-                Err(e) => {
-                    eprintln!("[backfill] skipping {}: {e}", path.display());
-                    continue;
-                }
-            };
+        let saved = cursors
+            .get(&key)
+            .cloned()
+            .unwrap_or(backfill_cursors::Cursor {
+                position: 0,
+                identity: None,
+            });
+        let (bytes, new_position, identity) = match backfill_cursors::read_window(&path, &saved) {
+            Ok(Some(window)) => window,
+            Ok(None) => continue,
+            Err(e) => {
+                eprintln!("[backfill] skipping {}: {e}", path.display());
+                continue;
+            }
+        };
         positions.push((key, new_position, identity));
 
         // Parse first, writer second: the pooled writer must not sit held
@@ -290,7 +293,9 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let mut conn = match db.get_write() {
             Ok(conn) => conn,
             Err(e) => {
-                eprintln!("[backfill] combat-wisdom cursor writer unavailable: {e}; positions will replay");
+                eprintln!(
+                    "[backfill] combat-wisdom cursor writer unavailable: {e}; positions will replay"
+                );
                 return Ok(inserted);
             }
         };
@@ -460,7 +465,10 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 1);
         let conn = pool.get().unwrap();
-        let chat_path = chat_dir.join("Chat-26-12-06.log").to_string_lossy().into_owned();
+        let chat_path = chat_dir
+            .join("Chat-26-12-06.log")
+            .to_string_lossy()
+            .into_owned();
         let position: i64 = conn
             .query_row(
                 &format!("SELECT last_position FROM backfill_cursors WHERE backfill='{}' AND file_path=?1", crate::db::backfill_cursors::BackfillKind::CombatWisdom.key()),
@@ -470,7 +478,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             position as u64,
-            std::fs::metadata(chat_dir.join("Chat-26-12-06.log")).unwrap().len()
+            std::fs::metadata(chat_dir.join("Chat-26-12-06.log"))
+                .unwrap()
+                .len()
         );
         let identity: Option<String> = conn
             .query_row(
@@ -494,9 +504,7 @@ mod tests {
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test combat_wisdom_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<CombatWisdomMonster>()
-        ;
+    let types = specta::Types::default().register::<CombatWisdomMonster>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -521,8 +529,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

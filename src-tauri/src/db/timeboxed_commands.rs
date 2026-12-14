@@ -310,8 +310,8 @@ mod tests {
             "tonight kills total"
         );
 
-        let loot =
-            get_timeboxed_loot_impl(&conn, day_start, day_end, Some("Hero"), Some("Dreva")).unwrap();
+        let loot = get_timeboxed_loot_impl(&conn, day_start, day_end, Some("Hero"), Some("Dreva"))
+            .unwrap();
         assert_eq!(loot.len(), 2, "Rat Tail + Bat Wing groups");
         let rat = loot.iter().find(|l| l.item_name == "Rat Tail").unwrap();
         assert_eq!(rat.net_quantity, 3, "2 + 1 gains; the -1 loss row excluded");
@@ -417,9 +417,7 @@ mod tests {
             .is_empty()
         );
         // Missing bounds are a caller error.
-        assert!(
-            get_timeboxed_kills_impl(&conn, "", "2026-06-15 23:59:59", None, None).is_err()
-        );
+        assert!(get_timeboxed_kills_impl(&conn, "", "2026-06-15 23:59:59", None, None).is_err());
     }
 
     #[test]
@@ -428,7 +426,8 @@ mod tests {
         seed(&conn);
         let day = ("2026-06-15 00:00:00", "2026-06-15 23:59:59");
         // Another character still sees the NULL-identity Spider kill.
-        let other = get_timeboxed_kills_impl(&conn, day.0, day.1, Some("Alt"), Some("Dreva")).unwrap();
+        let other =
+            get_timeboxed_kills_impl(&conn, day.0, day.1, Some("Alt"), Some("Dreva")).unwrap();
         assert_eq!(other.len(), 1, "only the legacy NULL row is visible to Alt");
         assert_eq!(other[0].enemy_name, "Spider");
         // No identity filter: global view sees everything in the window.
@@ -459,6 +458,9 @@ mod tests {
         .unwrap();
         let fallback = xp.iter().find(|s| s.skill_id == 99).unwrap();
         assert_eq!(fallback.skill_name, "Skill 99");
-        assert_eq!(fallback.levels_gained, 0, "levels never derived in a window");
+        assert_eq!(
+            fallback.levels_gained, 0,
+            "levels never derived in a window"
+        );
     }
 }

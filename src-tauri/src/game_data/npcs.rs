@@ -123,8 +123,7 @@ pub fn parse(json: &str) -> Result<HashMap<String, NpcInfo>, String> {
                                     .collect()
                             })
                             .unwrap_or_default(),
-                        pref: pref_val.get("Pref").and_then(|v| v.as_f64()).unwrap_or(0.0)
-                            as f32,
+                        pref: pref_val.get("Pref").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
                     })
                     .collect()
             })

@@ -79,10 +79,10 @@ use crate::cdn_commands::GameDataState;
 use crate::chat_combat_parser::{self, ChatCombatEvent};
 use crate::chat_parser::ChatMessage;
 use crate::chat_resuscitate_parser::{self, ChatResuscitateEvent};
-use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
+use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::db::DbPool;
-use crate::watch_rules::WatchRuleTriggered;
 use crate::settings::WatchRule;
+use crate::watch_rules::WatchRuleTriggered;
 
 /// Who a scanned/observed line belongs to. The live drain uses the global
 /// active identity; scan paths resolve this per file (login line, else
@@ -338,17 +338,17 @@ pub fn dispatch_chat_message(
         ctx.msg.sender.as_deref(),
         &ctx.msg.message,
         ctx.local_ts,
-    )
-        && let Ok(conn) = ctx.db.get_write()
-            && let Ok(1) = crate::db::arena_commands::record_arena_match(
-                &conn,
-                &m.fought_at,
-                &m.fighter_a,
-                &m.fighter_b,
-                &m.winner,
-            ) {
-                out.domain("arena");
-            }
+    ) && let Ok(conn) = ctx.db.get_write()
+        && let Ok(1) = crate::db::arena_commands::record_arena_match(
+            &conn,
+            &m.fought_at,
+            &m.fighter_a,
+            &m.fighter_b,
+            &m.winner,
+        )
+    {
+        out.domain("arena");
+    }
     // Watch rules fire on the raw message (same as the live drain's
     // post-insert evaluation). Rules match on channel/sender/text, none of
     // which are identity-scoped, so scans evaluate them too.
@@ -388,15 +388,15 @@ pub fn dispatch_chat_message(
     if ctx.msg.json_type.is_some() {
         match crate::chat_json_parser::parse_json_message(ctx.msg) {
             Some(event) => dispatch_json_event(&ctx, &event, &mut out, state),
-            None => out.malformed_json.push(
-                ctx.msg.json_type.clone().unwrap_or_default(),
-            ),
+            None => out
+                .malformed_json
+                .push(ctx.msg.json_type.clone().unwrap_or_default()),
         }
     }
 
-
     if let Some(id) = ctx.identity {
-        if let Some(combat_event) = chat_combat_parser::parse_combat_message(ctx.msg, &id.character) {
+        if let Some(combat_event) = chat_combat_parser::parse_combat_message(ctx.msg, &id.character)
+        {
             match &combat_event {
                 ChatCombatEvent::PlayerDeath { .. } => {
                     // Gate the event like the domain: a replayed death row
@@ -431,19 +431,18 @@ pub fn dispatch_chat_message(
                         None
                     };
                     if let Ok(conn) = ctx.db.get_write()
-                        && let Ok(Some(_)) =
-                            crate::db::kill_tracking_commands::record_enemy_kill(
-                                &conn,
-                                &id.character,
-                                &id.server,
-                                enemy_name,
-                                enemy_entity_id,
-                                killing_ability,
-                                *health_damage as i64,
-                                *armor_damage as i64,
-                                zone,
-                                timestamp,
-                            )
+                        && let Ok(Some(_)) = crate::db::kill_tracking_commands::record_enemy_kill(
+                            &conn,
+                            &id.character,
+                            &id.server,
+                            enemy_name,
+                            enemy_entity_id,
+                            killing_ability,
+                            *health_damage as i64,
+                            *armor_damage as i64,
+                            zone,
+                            timestamp,
+                        )
                     {
                         out.enemy_killed = Some(combat_event);
                     }
@@ -499,15 +498,17 @@ pub fn dispatch_chat_message(
                 ctx.msg.sender.as_deref(),
                 &ctx.msg.message,
                 &id.character,
-            ) && record_poop(ctx.db, &id.character, &id.server, &target, ctx.local_ts) {
+            ) && record_poop(ctx.db, &id.character, &id.server, &target, ctx.local_ts)
+            {
                 out.domain("report_stats");
             }
         }
 
         if let Some(rez_event) = chat_resuscitate_parser::parse_resuscitate_message(ctx.msg)
-            && persist_rez_event(ctx.db, id, &rez_event, &state.current_area) {
-                out.character_resuscitated = Some(rez_event);
-            }
+            && persist_rez_event(ctx.db, id, &rez_event, &state.current_area)
+        {
+            out.character_resuscitated = Some(rez_event);
+        }
     }
 
     out
@@ -538,10 +539,14 @@ fn dispatch_status_event(
                 ChatStatusEvent::Summoned { .. } => "summoned",
                 _ => "loot",
             };
-            let (internal_name, item_type_id): (Option<String>, Option<i64>) = ctx.game_data
+            let (internal_name, item_type_id): (Option<String>, Option<i64>) = ctx
+                .game_data
                 .try_read()
                 .ok()
-                .and_then(|gd| gd.resolve_item(item_name).map(|info| (info.internal_name.clone(), Some(info.id as i64))))
+                .and_then(|gd| {
+                    gd.resolve_item(item_name)
+                        .map(|info| (info.internal_name.clone(), Some(info.id as i64)))
+                })
                 .unwrap_or((None, None));
 
             if let Some(id) = ctx.identity {
@@ -595,32 +600,47 @@ fn dispatch_status_event(
                 false
             }
         }
-        ChatStatusEvent::ItemStudied { timestamp, item_name } => {
-            let base_name = ctx.game_data
+        ChatStatusEvent::ItemStudied {
+            timestamp,
+            item_name,
+        } => {
+            let base_name = ctx
+                .game_data
                 .try_read()
                 .ok()
                 .and_then(|gd| gd.find_equipment_base_name(item_name))
                 .unwrap_or_else(|| item_name.to_string());
             if let Some(id) = ctx.identity
-                && let Ok(conn) = ctx.db.get_write() {
-                    match crate::db::hoplology_commands::insert_hoplology_study_from_chat(
-                        &conn, &id.character, &id.server, &base_name, timestamp,
-                    ) {
-                        Ok(Some(_)) => {
-                            out.domain("hoplology");
-                            true
-                        }
-                        Ok(None) => false,
-                        Err(e) => {
-                            eprintln!("Failed to persist hoplology study: {e}");
-                            false
-                        }
+                && let Ok(conn) = ctx.db.get_write()
+            {
+                match crate::db::hoplology_commands::insert_hoplology_study_from_chat(
+                    &conn,
+                    &id.character,
+                    &id.server,
+                    &base_name,
+                    timestamp,
+                ) {
+                    Ok(Some(_)) => {
+                        out.domain("hoplology");
+                        true
                     }
-                } else {
+                    Ok(None) => false,
+                    Err(e) => {
+                        eprintln!("Failed to persist hoplology study: {e}");
+                        false
+                    }
+                }
+            } else {
                 false
             }
         }
-        ChatStatusEvent::CombatWisdomEarned { amount, source_name, verb, zone, .. } => {
+        ChatStatusEvent::CombatWisdomEarned {
+            amount,
+            source_name,
+            verb,
+            zone,
+            ..
+        } => {
             // Recorded here on the LOCAL wall clock (live + backfill dedup),
             // not the UTC-stamped generic path. `INSERT OR IGNORE` hides
             // duplicates, so the emit follows `changes()` on the single
@@ -635,7 +655,12 @@ fn dispatch_status_event(
                 return false;
             };
             crate::db::combat_wisdom_commands::record_combat_wisdom_earn(
-                &conn, ctx.local_ts, *amount, Some(name), verb, zone.as_deref(),
+                &conn,
+                ctx.local_ts,
+                *amount,
+                Some(name),
+                verb,
+                zone.as_deref(),
             )
             .unwrap_or_default()
         }
@@ -646,13 +671,29 @@ fn dispatch_status_event(
             if state.count_currency {
                 if ctx.is_scan {
                     if let Some(id) = ctx.identity {
-                        accrue_currency_delta(ctx.db, &id.character, &id.server, *amount as i64, timestamp, "coins_looted", ctx.source_line_id.as_deref())
+                        accrue_currency_delta(
+                            ctx.db,
+                            &id.character,
+                            &id.server,
+                            *amount as i64,
+                            timestamp,
+                            "coins_looted",
+                            ctx.source_line_id.as_deref(),
+                        )
                     } else {
                         false
                     }
                 } else {
                     if let Some(id) = ctx.identity {
-                        accrue_currency_delta(ctx.db, &id.character, &id.server, *amount as i64, timestamp, "coins_looted", ctx.source_line_id.as_deref());
+                        accrue_currency_delta(
+                            ctx.db,
+                            &id.character,
+                            &id.server,
+                            *amount as i64,
+                            timestamp,
+                            "coins_looted",
+                            ctx.source_line_id.as_deref(),
+                        );
                     }
                     true
                 }
@@ -664,13 +705,29 @@ fn dispatch_status_event(
             if state.count_currency {
                 if ctx.is_scan {
                     if let Some(id) = ctx.identity {
-                        accrue_currency_delta(ctx.db, &id.character, &id.server, *amount, timestamp, "councils_changed", ctx.source_line_id.as_deref())
+                        accrue_currency_delta(
+                            ctx.db,
+                            &id.character,
+                            &id.server,
+                            *amount,
+                            timestamp,
+                            "councils_changed",
+                            ctx.source_line_id.as_deref(),
+                        )
                     } else {
                         false
                     }
                 } else {
                     if let Some(id) = ctx.identity {
-                        accrue_currency_delta(ctx.db, &id.character, &id.server, *amount, timestamp, "councils_changed", ctx.source_line_id.as_deref());
+                        accrue_currency_delta(
+                            ctx.db,
+                            &id.character,
+                            &id.server,
+                            *amount,
+                            timestamp,
+                            "councils_changed",
+                            ctx.source_line_id.as_deref(),
+                        );
                     }
                     true
                 }
@@ -689,7 +746,8 @@ fn dispatch_status_event(
             // `changes()` on the single held write checkout — a replayed
             // line's 0-row write stays silent, with no check-then-act
             // race. Out-of-range numbers still error out of the helper.
-            match crate::db::roulette_commands::record_roulette_result(&conn, ctx.local_ts, *number) {
+            match crate::db::roulette_commands::record_roulette_result(&conn, ctx.local_ts, *number)
+            {
                 Ok(()) => conn.changes() == 1,
                 Err(_) => false,
             }
@@ -703,7 +761,9 @@ fn dispatch_status_event(
                         true
                     }
                     Err(e) => {
-                        eprintln!("[chat_status_dispatch] Failed to remove used word of power: {e}");
+                        eprintln!(
+                            "[chat_status_dispatch] Failed to remove used word of power: {e}"
+                        );
                         false
                     }
                 }
@@ -713,19 +773,32 @@ fn dispatch_status_event(
         }
         ChatStatusEvent::MilkedBy { milker, timestamp } => {
             if let Some(id) = ctx.identity
-                && record_player_milk(ctx.db, &id.character, &id.server, milker, "milked_by", timestamp) {
-                    out.domain("milking");
-                    true
-                } else {
+                && record_player_milk(
+                    ctx.db,
+                    &id.character,
+                    &id.server,
+                    milker,
+                    "milked_by",
+                    timestamp,
+                )
+            {
+                out.domain("milking");
+                true
+            } else {
                 false
             }
         }
-        ChatStatusEvent::LevelUp { skill, level, xp, timestamp } => {
+        ChatStatusEvent::LevelUp {
+            skill,
+            level,
+            xp,
+            timestamp,
+        } => {
             if let Some(id) = ctx.identity {
-                let resolved = ctx.game_data
-                    .try_read()
-                    .ok()
-                    .and_then(|gd| gd.resolve_skill(skill).map(|info| (info.id as i64, info.name.clone())));
+                let resolved = ctx.game_data.try_read().ok().and_then(|gd| {
+                    gd.resolve_skill(skill)
+                        .map(|info| (info.id as i64, info.name.clone()))
+                });
                 match resolved {
                     Some((skill_id, display_name)) => {
                         if let Ok(conn) = ctx.db.get_write() {
@@ -790,7 +863,10 @@ fn is_older_than_retention(timestamp: &str) -> bool {
     if timestamp.len() != 19 {
         return false;
     }
-    let cutoff = chrono::Utc::now() - chrono::Duration::hours(crate::db::unknown_source_commands::UNLINKED_GAIN_RETENTION_HOURS);
+    let cutoff = chrono::Utc::now()
+        - chrono::Duration::hours(
+            crate::db::unknown_source_commands::UNLINKED_GAIN_RETENTION_HOURS,
+        );
     timestamp < cutoff.format("%Y-%m-%d %H:%M:%S").to_string().as_str()
 }
 
@@ -811,7 +887,10 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
         return false;
     };
     let (source_kind, source_details): (Option<&str>, Option<String>) = match item.survey_use_id {
-        Some(id) => (Some("survey_chat"), Some(format!("{{\"survey_use_id\":{id}}}"))),
+        Some(id) => (
+            Some("survey_chat"),
+            Some(format!("{{\"survey_use_id\":{id}}}")),
+        ),
         None => (None, None),
     };
     // Replay guard: the natural key of a chat ledger row plus the looted-from
@@ -838,7 +917,16 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                AND (?7 IS NULL OR from_entity_id IS ?7)
                AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8
                     OR json_extract(source_details, '$.english_claimed_by') IS ?8))",
-            rusqlite::params![item.timestamp, item.character, item.server, item.item_name, item.quantity as i32, item.context, item.from_entity_id, item.source_line_id],
+            rusqlite::params![
+                item.timestamp,
+                item.character,
+                item.server,
+                item.item_name,
+                item.quantity as i32,
+                item.context,
+                item.from_entity_id,
+                item.source_line_id
+            ],
             |r| r.get(0),
         )
         .unwrap_or(false);
@@ -889,7 +977,9 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             Ok(n) if n > 0 => return false,
             Ok(_) => {}
             Err(e) => {
-                eprintln!("[dispatch] english twin-consume update failed, receipt left for retry: {e}");
+                eprintln!(
+                    "[dispatch] english twin-consume update failed, receipt left for retry: {e}"
+                );
                 return false;
             }
         }
@@ -901,14 +991,22 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
              source, source_kind, source_details, from_entity_id, source_line_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'chat_status', ?9, ?10, ?11, ?12)",
         rusqlite::params![
-            item.timestamp, item.character, item.server, item.item_name, item.internal_name,
-            item.item_type_id, item.quantity as i32, item.context, source_kind, source_details,
-            item.from_entity_id, item.source_line_id,
+            item.timestamp,
+            item.character,
+            item.server,
+            item.item_name,
+            item.internal_name,
+            item.item_type_id,
+            item.quantity as i32,
+            item.context,
+            source_kind,
+            source_details,
+            item.from_entity_id,
+            item.source_line_id,
         ],
     )
     .is_ok()
 }
-
 
 /// Twin-aware insert for a VIP JSON `AddItem` receipt. The English `[Status]`
 /// twin (same timestamp, item, quantity, `context = 'loot'`,
@@ -972,7 +1070,15 @@ fn insert_json_receipt_guarded(
                AND (?7 IS NULL OR source_line_id IS ?7
                     OR json_extract(source_details, '$.claimed_by') IS ?7
                     OR source_line_id IS NULL))",
-            rusqlite::params![timestamp, character, server, item_name, quantity as i32, from_entity_id, source_line_id],
+            rusqlite::params![
+                timestamp,
+                character,
+                server,
+                item_name,
+                quantity as i32,
+                from_entity_id,
+                source_line_id
+            ],
             |r| r.get(0),
         )
         .unwrap_or(false);
@@ -1060,7 +1166,15 @@ fn insert_json_receipt_guarded(
                AND (?7 IS NULL OR source_line_id IS ?7
                     OR json_extract(source_details, '$.claimed_by') IS ?7
                     OR source_line_id IS NULL))",
-            rusqlite::params![timestamp, character, server, item_name, quantity as i32, from_entity_id, source_line_id],
+            rusqlite::params![
+                timestamp,
+                character,
+                server,
+                item_name,
+                quantity as i32,
+                from_entity_id,
+                source_line_id
+            ],
             |r| r.get(0),
         )
         .unwrap_or(false);
@@ -1269,7 +1383,11 @@ fn dispatch_json_event(
                 }
             }
         }
-        E::Book { timestamp, title, body } => {
+        E::Book {
+            timestamp,
+            title,
+            body,
+        } => {
             if let Some(id) = ctx.identity {
                 let book_type = classify_json_book_title(title);
                 // `current` tracks whether the row is known to hold this
@@ -1345,7 +1463,12 @@ fn dispatch_json_event(
                 // Bodies are serde_json-decoded, so newlines are already real —
                 // no `normalize_book_content` step.
                 if current {
-                    out.json_book = Some((book_type.to_string(), title.clone(), body.clone(), timestamp.clone()));
+                    out.json_book = Some((
+                        book_type.to_string(),
+                        title.clone(),
+                        body.clone(),
+                        timestamp.clone(),
+                    ));
                 }
                 // Fresh warden write (not a rescan — `wrote` stays false on
                 // the identical re-read path): the Status widget's Warden
@@ -1370,9 +1493,9 @@ fn dispatch_json_event(
                     .ok()
                     .and_then(|gd| {
                         gd.resolve_npc(npc).map(|info| {
-                            let giftable = !crate::game_data::is_gift_capped_area(
-                                info.area_name.as_deref(),
-                            ) && crate::game_data::has_gift_tastes(info);
+                            let giftable =
+                                !crate::game_data::is_gift_capped_area(info.area_name.as_deref())
+                                    && crate::game_data::has_gift_tastes(info);
                             (info.name.clone(), giftable)
                         })
                     })
@@ -1423,7 +1546,14 @@ fn dispatch_json_event(
                              WHERE character_name = ?1 AND server_name = ?2 AND npc_key = ?3
                                AND timestamp = ?4 AND delta = ?5
                                AND (?6 IS NULL OR source_line_id IS NULL OR source_line_id IS ?6))",
-                            rusqlite::params![id.character, id.server, npc, timestamp, *delta, source_line_id],
+                            rusqlite::params![
+                                id.character,
+                                id.server,
+                                npc,
+                                timestamp,
+                                *delta,
+                                source_line_id
+                            ],
                             |r| r.get(0),
                         )
                         .unwrap_or(false);
@@ -1560,7 +1690,11 @@ fn dispatch_json_event(
             // already covers live). Typed so the shape is pinned and
             // `unknown_json` stays clean for genuinely unobserved Types.
         }
-        E::EntityReport { timestamp, title, body } => {
+        E::EntityReport {
+            timestamp,
+            title,
+            body,
+        } => {
             if let Some(id) = ctx.identity
                 && record_player_message(
                     ctx.db,
@@ -1602,7 +1736,10 @@ fn dispatch_json_event(
                 }
             }
         }
-        E::QuestAccepted { timestamp, quest_id } => {
+        E::QuestAccepted {
+            timestamp,
+            quest_id,
+        } => {
             if let Some(id) = ctx.identity
                 && let Ok(conn) = ctx.db.get_write()
             {
@@ -1620,21 +1757,28 @@ fn dispatch_json_event(
                 // Single statement, single table: atomic without a txn (the
                 // BEGIN IMMEDIATE rule covers multi-table arms only).
                 let source_line_id = ctx.source_line_id.as_deref();
-                let seen: bool = match conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM quest_accepts
+                let seen: bool = match conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM quest_accepts
                          WHERE character_name = ?1 AND server_name = ?2
                            AND accepted_at = ?3 AND quest_id = ?4
                            AND (?5 IS NULL OR source_line_id IS NULL OR source_line_id IS ?5))",
-                        rusqlite::params![id.character, id.server, timestamp, *quest_id as i64, source_line_id],
-                        |r| r.get(0),
-                    ) {
+                    rusqlite::params![
+                        id.character,
+                        id.server,
+                        timestamp,
+                        *quest_id as i64,
+                        source_line_id
+                    ],
+                    |r| r.get(0),
+                ) {
                     Ok(seen) => seen,
                     Err(e) => {
                         // Guard unreadable (e.g. v104 not applied): fail
                         // closed and loud, not a silent skip — a later
                         // replay retries the whole accept.
-                        eprintln!("[chat_status_dispatch] quest accept replay-guard failed, skipping: {e}");
+                        eprintln!(
+                            "[chat_status_dispatch] quest accept replay-guard failed, skipping: {e}"
+                        );
                         return;
                     }
                 };
@@ -1674,7 +1818,15 @@ fn dispatch_json_event(
 /// (live owns accumulation, as today). Returns true only when a row actually
 /// accrued.
 #[allow(clippy::too_many_arguments)]
-fn accrue_currency_delta(db: &DbPool, character: &str, server: &str, amount: i64, event_ts: &str, kind: &str, source_line_id: Option<&str>) -> bool {
+fn accrue_currency_delta(
+    db: &DbPool,
+    character: &str,
+    server: &str,
+    amount: i64,
+    event_ts: &str,
+    kind: &str,
+    source_line_id: Option<&str>,
+) -> bool {
     if amount == 0 {
         return false;
     }
@@ -1687,16 +1839,15 @@ fn accrue_currency_delta(db: &DbPool, character: &str, server: &str, amount: i64
     // IGNORE keeps successful replays no-ops). Same unchecked-transaction
     // shape as the survey aggregator: the pool checkout is exclusive and no
     // outer transaction is open here.
-    let tx = match rusqlite::Transaction::new_unchecked(
-        &conn,
-        rusqlite::TransactionBehavior::Immediate,
-    ) {
-        Ok(tx) => tx,
-        Err(e) => {
-            eprintln!("[chat_status_dispatch] council txn begin failed: {e}");
-            return false;
-        }
-    };
+    let tx =
+        match rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)
+        {
+            Ok(tx) => tx,
+            Err(e) => {
+                eprintln!("[chat_status_dispatch] council txn begin failed: {e}");
+                return false;
+            }
+        };
     let event_ts = crate::db::game_state_commands::normalize_contract_ts(event_ts);
     // Upgrade-boundary replay guard (favor-ledger shape): a stamped line
     // matching a pre-identity (`NULL`) row is a rescan replay, not a genuine
@@ -1759,7 +1910,9 @@ fn accrue_currency_delta(db: &DbPool, character: &str, server: &str, amount: i64
 /// anchor, milking key) has no observed trigger.
 fn utc_naive_to_rfc3339(event_ts: &str) -> String {
     match chrono::NaiveDateTime::parse_from_str(event_ts.trim(), "%Y-%m-%d %H:%M:%S") {
-        Ok(dt) => chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc).to_rfc3339(),
+        Ok(dt) => {
+            chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc).to_rfc3339()
+        }
         Err(_) => chrono::Utc::now().to_rfc3339(),
     }
 }
@@ -1778,7 +1931,12 @@ fn record_player_milk(
         return false;
     };
     match crate::db::game_state_commands::record_milking_event(
-        &conn, character, server, other_player, direction, &milked_at,
+        &conn,
+        character,
+        server,
+        other_player,
+        direction,
+        &milked_at,
     ) {
         Ok(true) => true,
         Ok(false) => false,
@@ -1805,7 +1963,9 @@ pub fn record_cow_milk_session(
     let Ok(conn) = db.get_write() else {
         return false;
     };
-    match crate::db::game_state_commands::record_cow_milk(&conn, character, server, cow_name, zone, &milked_at) {
+    match crate::db::game_state_commands::record_cow_milk(
+        &conn, character, server, cow_name, zone, &milked_at,
+    ) {
         Ok(advanced) => advanced,
         Err(e) => {
             eprintln!("[chat_status_dispatch] Failed to record cow milk: {e}");
@@ -1813,7 +1973,6 @@ pub fn record_cow_milk_session(
         }
     }
 }
-
 
 /// Returns `true` when a row was written (caller emits `report_stats`).
 fn record_poop(db: &DbPool, character: &str, server: &str, target: &str, local_ts: &str) -> bool {
@@ -1935,7 +2094,10 @@ fn persist_death_event(
     let damage_type: Option<String> = game_data
         .try_read()
         .ok()
-        .and_then(|gd| gd.resolve_ability(killing_ability).map(|a| a.damage_type.clone()))
+        .and_then(|gd| {
+            gd.resolve_ability(killing_ability)
+                .map(|a| a.damage_type.clone())
+        })
         .flatten();
     let Ok(mut conn) = db.get_write() else {
         return false;
@@ -1966,8 +2128,16 @@ fn persist_death_event(
                  killing_ability, health_damage, armor_damage, area, damage_type)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             rusqlite::params![
-                &id.character, &id.server, timestamp, killer_name, killer_entity_id,
-                killing_ability, health_damage, armor_damage, state.current_area.as_deref(), damage_type,
+                &id.character,
+                &id.server,
+                timestamp,
+                killer_name,
+                killer_entity_id,
+                killing_ability,
+                health_damage,
+                armor_damage,
+                state.current_area.as_deref(),
+                damage_type,
             ],
         )
         .is_err()
@@ -1992,18 +2162,24 @@ fn persist_death_event(
                          ability_name, health_damage, armor_damage, is_crit)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                     rusqlite::params![
-                        death_id, order as i64, dmg_ts, attacker_name, attacker_entity_id,
-                        ability_name, hp, ap, *is_crit,
+                        death_id,
+                        order as i64,
+                        dmg_ts,
+                        attacker_name,
+                        attacker_entity_id,
+                        ability_name,
+                        hp,
+                        ap,
+                        *is_crit,
                     ],
                 )
                 .is_err()
-            {
-                return false;
-            }
+        {
+            return false;
+        }
     }
     tx.commit().is_ok()
 }
-
 
 /// Persist a resuscitation. Returns `true` when a row was written (caller emits the event).
 fn persist_rez_event(
@@ -2013,12 +2189,16 @@ fn persist_rez_event(
     current_area: &Option<String>,
 ) -> bool {
     let (timestamp, caster_name, target_name, success) = match event {
-        ChatResuscitateEvent::Resuscitated { timestamp, caster_name, target_name } => {
-            (timestamp, caster_name, target_name, true)
-        }
-        ChatResuscitateEvent::ResuscitateFailed { timestamp, caster_name, target_name } => {
-            (timestamp, caster_name, target_name, false)
-        }
+        ChatResuscitateEvent::Resuscitated {
+            timestamp,
+            caster_name,
+            target_name,
+        } => (timestamp, caster_name, target_name, true),
+        ChatResuscitateEvent::ResuscitateFailed {
+            timestamp,
+            caster_name,
+            target_name,
+        } => (timestamp, caster_name, target_name, false),
     };
     let Ok(conn) = db.get_write() else {
         return false;
@@ -2029,7 +2209,13 @@ fn persist_rez_event(
             "SELECT EXISTS(SELECT 1 FROM character_resuscitations
              WHERE character_name = ?1 AND server_name = ?2 AND occurred_at = ?3
                AND caster_name = ?4 AND target_name = ?5)",
-            rusqlite::params![&id.character, &id.server, timestamp, caster_name, target_name],
+            rusqlite::params![
+                &id.character,
+                &id.server,
+                timestamp,
+                caster_name,
+                target_name
+            ],
             |r| r.get(0),
         )
         .unwrap_or(false);
@@ -2041,8 +2227,13 @@ fn persist_rez_event(
             (character_name, server_name, occurred_at, caster_name, target_name, success, area)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
-            &id.character, &id.server, timestamp, caster_name, target_name,
-            success, current_area.as_deref(),
+            &id.character,
+            &id.server,
+            timestamp,
+            caster_name,
+            target_name,
+            success,
+            current_area.as_deref(),
         ],
     )
     .is_ok()
@@ -2088,7 +2279,9 @@ mod tests {
     }
 
     fn game_data() -> GameDataState {
-        std::sync::Arc::new(tauri::async_runtime::RwLock::new(crate::game_data::GameData::empty()))
+        std::sync::Arc::new(tauri::async_runtime::RwLock::new(
+            crate::game_data::GameData::empty(),
+        ))
     }
 
     fn state<'a>(
@@ -2133,7 +2326,10 @@ mod tests {
     }
 
     fn id() -> DispatchIdentity {
-        DispatchIdentity { character: "Alice".to_string(), server: "Dreva".to_string() }
+        DispatchIdentity {
+            character: "Alice".to_string(),
+            server: "Dreva".to_string(),
+        }
     }
     fn dispatch(
         pool: &DbPool,
@@ -2234,7 +2430,6 @@ mod tests {
         seed_skill(&gd, "Sword", 7);
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
 
         let ts = "26-04-01 05:30:53";
         let msgs = vec![
@@ -2272,9 +2467,13 @@ mod tests {
             )
             .unwrap();
         assert_eq!(loot, 1);
-        let spins: i64 = conn.query_row("SELECT COUNT(*) FROM roulette_results", [], |r| r.get(0)).unwrap();
+        let spins: i64 = conn
+            .query_row("SELECT COUNT(*) FROM roulette_results", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(spins, 1);
-        let milks: i64 = conn.query_row("SELECT COUNT(*) FROM player_milking_log", [], |r| r.get(0)).unwrap();
+        let milks: i64 = conn
+            .query_row("SELECT COUNT(*) FROM player_milking_log", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(milks, 1);
         // Live-equivalent dispatch (count_currency: true) accrues the
         // wallet delta exactly once. The anchor is required first.
@@ -2325,9 +2524,13 @@ mod tests {
             )
             .unwrap();
         assert_eq!(loot2, 1);
-        let spins2: i64 = conn.query_row("SELECT COUNT(*) FROM roulette_results", [], |r| r.get(0)).unwrap();
+        let spins2: i64 = conn
+            .query_row("SELECT COUNT(*) FROM roulette_results", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(spins2, 1);
-        let milks2: i64 = conn.query_row("SELECT COUNT(*) FROM player_milking_log", [], |r| r.get(0)).unwrap();
+        let milks2: i64 = conn
+            .query_row("SELECT COUNT(*) FROM player_milking_log", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(milks2, 1);
     }
 
@@ -2350,11 +2553,30 @@ mod tests {
             )
             .unwrap();
         let councils = status_msg("You received 10 Councils.", "26-04-01 05:30:53");
-        let loot = status_msg("You searched the corpse and found 5 coins.", "26-04-01 05:31:53");
+        let loot = status_msg(
+            "You searched the corpse and found 5 coins.",
+            "26-04-01 05:31:53",
+        );
         let mut st = state(&mut arena, &mut dmg);
-        dispatch_with_line(&pool, &gd, Some(&id()), &councils, "26-04-01 05:30:53", &mut st, Some("chat.log:100"));
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &councils,
+            "26-04-01 05:30:53",
+            &mut st,
+            Some("chat.log:100"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        dispatch_with_line(&pool, &gd, Some(&id()), &loot, "26-04-01 05:31:53", &mut st, Some("chat.log:200"));
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &loot,
+            "26-04-01 05:31:53",
+            &mut st,
+            Some("chat.log:200"),
+        );
         let conn = pool.get_write().unwrap();
         let rows: Vec<(String, i64, String, Option<String>)> = conn
             .prepare("SELECT event_ts, delta, kind, source_line_id FROM council_events ORDER BY event_ts")
@@ -2366,38 +2588,84 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("2026-04-01 05:30:53".to_string(), 10, "councils_changed".to_string(), Some("chat.log:100".to_string())),
-                ("2026-04-01 05:31:53".to_string(), 5, "coins_looted".to_string(), Some("chat.log:200".to_string())),
+                (
+                    "2026-04-01 05:30:53".to_string(),
+                    10,
+                    "councils_changed".to_string(),
+                    Some("chat.log:100".to_string())
+                ),
+                (
+                    "2026-04-01 05:31:53".to_string(),
+                    5,
+                    "coins_looted".to_string(),
+                    Some("chat.log:200".to_string())
+                ),
             ],
             "one ledger row per event, timestamp + delta + kind + identity"
         );
         // Anchor-reconciliation contract: delta_since equals the post-anchor
         // ledger sum while every post-anchor event accrued exactly once.
         let delta: i64 = conn
-            .query_row("SELECT delta_since FROM currency_estimate WHERE character_name = 'Alice'", [], |r| r.get(0))
+            .query_row(
+                "SELECT delta_since FROM currency_estimate WHERE character_name = 'Alice'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         let ledger_sum: i64 = conn
             .query_row("SELECT COALESCE(SUM(delta), 0) FROM council_events WHERE event_ts > '2026-04-01 05:00:00'", [], |r| r.get(0))
             .unwrap();
-        assert_eq!((delta, ledger_sum), (15, 15), "accumulator reconciles with the ledger");
+        assert_eq!(
+            (delta, ledger_sum),
+            (15, 15),
+            "accumulator reconciles with the ledger"
+        );
         drop(conn);
         // Same lines replayed with the same ids: ledger converges to one row
         // per line. The accumulator has no per-line memory, so it accrues
         // again (documented double-accrue limit — live owns accumulation).
         let mut st = state(&mut arena, &mut dmg);
-        dispatch_with_line(&pool, &gd, Some(&id()), &councils, "26-04-01 05:30:53", &mut st, Some("chat.log:100"));
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &councils,
+            "26-04-01 05:30:53",
+            &mut st,
+            Some("chat.log:100"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        dispatch_with_line(&pool, &gd, Some(&id()), &loot, "26-04-01 05:31:53", &mut st, Some("chat.log:200"));
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &loot,
+            "26-04-01 05:31:53",
+            &mut st,
+            Some("chat.log:200"),
+        );
         let conn = pool.get_write().unwrap();
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 2, "replay converges to one row per line");
         // A genuinely distinct second receipt (different offset, same second
         // and content) inserts its own row.
         drop(conn);
         let mut st = state(&mut arena, &mut dmg);
-        dispatch_with_line(&pool, &gd, Some(&id()), &loot, "26-04-01 05:31:53", &mut st, Some("chat.log:300"));
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &loot,
+            "26-04-01 05:31:53",
+            &mut st,
+            Some("chat.log:300"),
+        );
         let conn = pool.get_write().unwrap();
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 3, "distinct line id inserts a genuine second receipt");
     }
 
@@ -2421,21 +2689,50 @@ mod tests {
             .unwrap();
         let councils = status_msg("You received 10 Councils.", "26-04-01 05:30:53");
         let mut st = state(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &councils, "26-04-01 05:30:53", &mut st);
+        dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &councils,
+            "26-04-01 05:30:53",
+            &mut st,
+        );
         let mut st = state(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &councils, "26-04-01 05:30:53", &mut st);
+        dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &councils,
+            "26-04-01 05:30:53",
+            &mut st,
+        );
         let conn = pool.get_write().unwrap();
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1, "legacy NULL ids collapse match-any");
         drop(conn);
         // Scan path records nothing (live owns accumulation, as today).
         let mut st = state_scan(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &councils, "26-04-01 05:30:53", &mut st);
+        dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &councils,
+            "26-04-01 05:30:53",
+            &mut st,
+        );
         let conn = pool.get_write().unwrap();
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM council_events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1, "scan records no ledger row");
         let delta: i64 = conn
-            .query_row("SELECT delta_since FROM currency_estimate WHERE character_name = 'Alice'", [], |r| r.get(0))
+            .query_row(
+                "SELECT delta_since FROM currency_estimate WHERE character_name = 'Alice'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         // Two live accrues (10 + 10); the scan added nothing.
         assert_eq!(delta, 20, "scan accrues nothing");
@@ -2448,11 +2745,17 @@ mod tests {
         seed_skill(&gd, "Sword", 7);
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-04-01 05:30:53";
 
-        let alice = DispatchIdentity { character: "Alice".to_string(), server: "Dreva".to_string() };
-        let bob = DispatchIdentity { character: "Bob".to_string(), server: "Legacy".to_string() };
+        let alice = DispatchIdentity {
+            character: "Alice".to_string(),
+            server: "Dreva".to_string(),
+        };
+        let bob = DispatchIdentity {
+            character: "Bob".to_string(),
+            server: "Legacy".to_string(),
+        };
         let m = status_msg("You earned 62 XP and reached level 5 in Sword!", ts);
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&alice), &m, ts, &mut st);
@@ -2461,7 +2764,9 @@ mod tests {
 
         let conn = pool.get_write().unwrap();
         let rows: Vec<(String, String)> = conn
-            .prepare("SELECT character_name, server_name FROM game_state_skills ORDER BY character_name")
+            .prepare(
+                "SELECT character_name, server_name FROM game_state_skills ORDER BY character_name",
+            )
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
@@ -2482,14 +2787,16 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-04-01 05:30:53";
         let m = status_msg("Tiny Brain Bug Meat added to inventory.", ts);
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch(&pool, &gd, None, &m, ts, &mut st);
         assert!(out.staged_gains.is_empty());
         let conn = pool.get_write().unwrap();
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 0);
     }
 
@@ -2499,7 +2806,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-04-01 05:30:53";
 
         let death = combat_msg(
@@ -2510,7 +2817,11 @@ mod tests {
         dispatch(&pool, &gd, Some(&id()), &death, ts, &mut st);
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &death, ts, &mut st);
-        let n: i64 = pool.get().unwrap().query_row("SELECT COUNT(*) FROM character_deaths", [], |r| r.get(0)).unwrap();
+        let n: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM character_deaths", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1);
     }
 
@@ -2524,7 +2835,6 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
 
         let r1 = emote_msg("Zabael resuscitates Bumblebutt", "26-06-11 22:19:33");
         let r2 = emote_msg("Zabael resuscitates Bumblebutt", "26-06-11 22:19:41");
@@ -2533,7 +2843,13 @@ mod tests {
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch(&pool, &gd, Some(&id()), &r2, "26-06-11 22:19:41", &mut st);
         assert!(out.character_resuscitated.is_some());
-        let n: i64 = pool.get().unwrap().query_row("SELECT COUNT(*) FROM character_resuscitations", [], |r| r.get(0)).unwrap();
+        let n: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM character_resuscitations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(n, 2);
     }
 
@@ -2545,7 +2861,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-04-01 05:30:53";
         let m = status_msg("You earned 64 Combat Wisdom: Killed the Aktaari Queen", ts);
         let mut st = state(&mut arena, &mut dmg);
@@ -2553,7 +2869,11 @@ mod tests {
         assert!(out.chat_status_event.is_some());
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &m, ts, &mut st);
-        let n: i64 = pool.get().unwrap().query_row("SELECT COUNT(*) FROM combat_wisdom_earns", [], |r| r.get(0)).unwrap();
+        let n: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM combat_wisdom_earns", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1);
     }
 
@@ -2602,7 +2922,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-04-01 05:30:53";
         let m = status_msg("Saved report to C:/Games/Reports/Character_Alice.json", ts);
         let mut st = state(&mut arena, &mut dmg);
@@ -2627,7 +2947,9 @@ mod tests {
 
     /// One `quest_accepts` row as read back by tests.
     #[allow(clippy::type_complexity)]
-    fn quest_rows(conn: &rusqlite::Connection) -> Vec<(String, String, String, i64, Option<String>, Option<String>)> {
+    fn quest_rows(
+        conn: &rusqlite::Connection,
+    ) -> Vec<(String, String, String, i64, Option<String>, Option<String>)> {
         let mut stmt = conn
             .prepare(
                 "SELECT character_name, server_name, accepted_at, quest_id, quest_name, source_line_id
@@ -2635,7 +2957,14 @@ mod tests {
             )
             .unwrap();
         stmt.query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
@@ -2652,7 +2981,15 @@ mod tests {
         let ts = "26-11-18 10:22:45";
         let m = json_msg("StartQuest", r#"{"QuestId":25521}"#, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch_with_line(&pool, &gd, Some(&id()), &m, ts, &mut st, Some("chat.log:42"));
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:42"),
+        );
         assert!(out.domains.contains(&"quests".to_string()));
         let conn = pool.get_write().unwrap();
         let rows = quest_rows(&conn);
@@ -2661,7 +2998,10 @@ mod tests {
         assert_eq!(rows[0].1, "Dreva");
         assert_eq!(rows[0].2, "2026-11-18 10:22:45");
         assert_eq!(rows[0].3, 25521);
-        assert_eq!(rows[0].4.as_deref(), Some("Aurest Mission: Labyrinth Chests"));
+        assert_eq!(
+            rows[0].4.as_deref(),
+            Some("Aurest Mission: Labyrinth Chests")
+        );
         assert_eq!(rows[0].5.as_deref(), Some("chat.log:42"));
     }
 
@@ -2741,11 +3081,27 @@ mod tests {
         let ts = "26-11-18 10:22:45";
         let m = json_msg("StartQuest", r#"{"QuestId":25542}"#, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch_with_line(&pool, &gd, Some(&id()), &m, ts, &mut st, Some("chat.log:42"));
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:42"),
+        );
         assert!(out.domains.contains(&"quests".to_string()));
         // Same line re-scanned: silent no-op.
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch_with_line(&pool, &gd, Some(&id()), &m, ts, &mut st, Some("chat.log:42"));
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:42"),
+        );
         assert!(!out.domains.contains(&"quests".to_string()));
         // Legacy unstamped rescan collapses too.
         let mut st = state(&mut arena, &mut dmg);
@@ -2756,7 +3112,15 @@ mod tests {
         drop(conn);
         // Genuinely distinct same-second line: its own row.
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch_with_line(&pool, &gd, Some(&id()), &m, ts, &mut st, Some("chat.log:97"));
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:97"),
+        );
         assert!(out.domains.contains(&"quests".to_string()));
         let conn = pool.get_write().unwrap();
         assert_eq!(quest_rows(&conn).len(), 2);
@@ -3051,7 +3415,11 @@ mod tests {
                 area_friendly_name: None,
                 trains_skills: vec![],
                 preferences: vec![],
-                gift_favor_tiers: if tastes { vec!["T1".to_string()] } else { vec![] },
+                gift_favor_tiers: if tastes {
+                    vec!["T1".to_string()]
+                } else {
+                    vec![]
+                },
                 pos: None,
                 services: None,
                 raw_json: serde_json::Value::Null,
@@ -3081,7 +3449,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:50:27";
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
@@ -3245,7 +3613,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:50:27";
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
@@ -3280,11 +3648,17 @@ mod tests {
         let mut staged = 0;
         for m in [&english, &json_a, &english, &json_b] {
             let mut st = state(&mut arena, &mut dmg);
-            staged += dispatch(&pool, &gd, Some(&id()), m, ts, &mut st).staged_gains.len();
+            staged += dispatch(&pool, &gd, Some(&id()), m, ts, &mut st)
+                .staged_gains
+                .len();
         }
         assert_eq!(staged, 2, "each entity's gain stages exactly once");
         let rows = item_rows(&pool);
-        assert_eq!(rows.len(), 2, "second entity's gain survives its English twin's skip");
+        assert_eq!(
+            rows.len(),
+            2,
+            "second entity's gain survives its English twin's skip"
+        );
         let mut entities: Vec<Option<i64>> = rows.iter().map(|r| r.3).collect();
         entities.sort_unstable();
         assert_eq!(entities, vec![Some(257400), Some(257401)]);
@@ -3306,7 +3680,9 @@ mod tests {
         let mut staged = 0;
         for m in [&json_a, &json_b, &english, &english] {
             let mut st = state(&mut arena, &mut dmg);
-            staged += dispatch(&pool, &gd, Some(&id()), m, ts, &mut st).staged_gains.len();
+            staged += dispatch(&pool, &gd, Some(&id()), m, ts, &mut st)
+                .staged_gains
+                .len();
         }
         assert_eq!(staged, 2, "each entity's gain stages exactly once");
         let rows = item_rows(&pool);
@@ -3316,7 +3692,10 @@ mod tests {
         assert_eq!(entities, vec![Some(257400), Some(257401)]);
     }
 
-    fn english_ctx(entity: Option<i64>, source_line_id: Option<&'static str>) -> ItemLedgerCtx<'static> {
+    fn english_ctx(
+        entity: Option<i64>,
+        source_line_id: Option<&'static str>,
+    ) -> ItemLedgerCtx<'static> {
         ItemLedgerCtx {
             timestamp: "26-11-17 08:50:27",
             character: "Alice",
@@ -3338,7 +3717,10 @@ mod tests {
         // Same line id twice is a true replay: an identical resend
         // collapses, exactly as before the line-identity key.
         let (_guard, pool) = test_pool();
-        assert!(insert_item_transaction_guarded(&pool, english_ctx(None, Some("Chat.log:11"))));
+        assert!(insert_item_transaction_guarded(
+            &pool,
+            english_ctx(None, Some("Chat.log:11"))
+        ));
         assert!(
             !insert_item_transaction_guarded(&pool, english_ctx(None, Some("Chat.log:11"))),
             "identical English resend collapses"
@@ -3354,7 +3736,10 @@ mod tests {
         // (no entity on the line), so this exercises the key for
         // entity-knowing callers.
         let (_guard, pool) = test_pool();
-        assert!(insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:11"))));
+        assert!(insert_item_transaction_guarded(
+            &pool,
+            english_ctx(Some(1001), Some("Chat.log:11"))
+        ));
         assert!(
             insert_item_transaction_guarded(&pool, english_ctx(Some(1002), Some("Chat.log:12"))),
             "second entity's gain is a distinct gain"
@@ -3408,9 +3793,16 @@ mod tests {
                     .staged_gains
                     .len();
             }
-            assert_eq!(staged, 2, "each event stages exactly once (json_first={json_first})");
+            assert_eq!(
+                staged, 2,
+                "each event stages exactly once (json_first={json_first})"
+            );
             let rows = item_rows(&pool);
-            assert_eq!(rows.len(), 2, "two events keep two rows (json_first={json_first})");
+            assert_eq!(
+                rows.len(),
+                2,
+                "two events keep two rows (json_first={json_first})"
+            );
             assert!(
                 rows.iter().all(|r| r.3 == Some(257400)),
                 "both rows stamped (json_first={json_first})"
@@ -3433,22 +3825,58 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:11"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:11"),
+        );
         assert_eq!(out1.staged_gains.len(), 1);
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:21"));
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
         assert!(out2.staged_gains.is_empty());
         assert_eq!(item_rows(&pool).len(), 1);
         // E2's twin never lands: malformed JSON is counted, never stored.
         let bad = json_msg("AddItem", "not-json", ts);
         let mut st = state(&mut arena, &mut dmg);
-        let bad_out = dispatch_with_line(&pool, &gd, Some(&id()), &bad, ts, &mut st, Some("Chat.log:22"));
+        let bad_out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &bad,
+            ts,
+            &mut st,
+            Some("Chat.log:22"),
+        );
         assert_eq!(bad_out.malformed_json, vec!["AddItem".to_string()]);
         assert_eq!(item_rows(&pool).len(), 1);
         // The genuine second receipt inserts and stages despite the stamp.
         let mut st = state(&mut arena, &mut dmg);
-        let out3 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:12"));
-        assert_eq!(out3.staged_gains.len(), 1, "malformed-twin second gain must survive");
+        let out3 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:12"),
+        );
+        assert_eq!(
+            out3.staged_gains.len(),
+            1,
+            "malformed-twin second gain must survive"
+        );
         assert_eq!(item_rows(&pool).len(), 2);
     }
 
@@ -3469,11 +3897,30 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:21"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
         assert_eq!(out1.staged_gains.len(), 1);
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:11"));
-        assert!(out2.staged_gains.is_empty(), "twin-second consumes, stages nothing");
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:11"),
+        );
+        assert!(
+            out2.staged_gains.is_empty(),
+            "twin-second consumes, stages nothing"
+        );
         assert_eq!(item_rows(&pool).len(), 1);
         let claimed: i64 = pool
             .get()
@@ -3487,8 +3934,20 @@ mod tests {
             .unwrap();
         assert_eq!(claimed, 1, "consume leaves a per-line trace");
         let mut st = state(&mut arena, &mut dmg);
-        let out3 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:12"));
-        assert_eq!(out3.staged_gains.len(), 1, "post-completed-pair English inserts");
+        let out3 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:12"),
+        );
+        assert_eq!(
+            out3.staged_gains.len(),
+            1,
+            "post-completed-pair English inserts"
+        );
         assert_eq!(item_rows(&pool).len(), 2);
     }
     #[test]
@@ -3558,9 +4017,10 @@ mod tests {
         let mut staged_second = 0;
         for (m, line) in seq {
             let mut st = state(&mut arena, &mut dmg);
-            staged_second += dispatch_with_line(&pool, &gd, Some(&id()), m, ts, &mut st, Some(line))
-                .staged_gains
-                .len();
+            staged_second +=
+                dispatch_with_line(&pool, &gd, Some(&id()), m, ts, &mut st, Some(line))
+                    .staged_gains
+                    .len();
         }
         assert_eq!(staged_second, 0, "replays must not restage");
         assert_eq!(item_rows(&pool).len(), 2, "replays must not duplicate");
@@ -3577,11 +4037,31 @@ mod tests {
         let ts = "26-11-17 08:50:27";
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:11"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:11"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some("Chat.log:12"));
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:12"),
+        );
         assert_eq!(out1.staged_gains.len(), 1);
-        assert_eq!(out2.staged_gains.len(), 1, "genuine second stack stages its own gain");
+        assert_eq!(
+            out2.staged_gains.len(),
+            1,
+            "genuine second stack stages its own gain"
+        );
         assert_eq!(item_rows(&pool).len(), 2);
     }
 
@@ -3596,11 +4076,31 @@ mod tests {
         let ts = "26-11-17 08:50:27";
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:21"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:22"));
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:22"),
+        );
         assert_eq!(out1.staged_gains.len(), 1);
-        assert_eq!(out2.staged_gains.len(), 1, "genuine second receipt stages its own gain");
+        assert_eq!(
+            out2.staged_gains.len(),
+            1,
+            "genuine second receipt stages its own gain"
+        );
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.3 == Some(257400)));
@@ -3621,9 +4121,19 @@ mod tests {
             let json = json_msg("AddItem", LOOT_BODY, ts);
             // Line ids stay with their lines across both orders.
             let seq: [(bool, &str); 4] = if json_first {
-                [(true, "Chat.log:21"), (true, "Chat.log:22"), (false, "Chat.log:11"), (false, "Chat.log:12")]
+                [
+                    (true, "Chat.log:21"),
+                    (true, "Chat.log:22"),
+                    (false, "Chat.log:11"),
+                    (false, "Chat.log:12"),
+                ]
             } else {
-                [(false, "Chat.log:11"), (false, "Chat.log:12"), (true, "Chat.log:21"), (true, "Chat.log:22")]
+                [
+                    (false, "Chat.log:11"),
+                    (false, "Chat.log:12"),
+                    (true, "Chat.log:21"),
+                    (true, "Chat.log:22"),
+                ]
             };
             let mut staged = 0;
             for (is_json, line) in seq {
@@ -3633,9 +4143,16 @@ mod tests {
                     .staged_gains
                     .len();
             }
-            assert_eq!(staged, 2, "each event stages exactly once (json_first={json_first})");
+            assert_eq!(
+                staged, 2,
+                "each event stages exactly once (json_first={json_first})"
+            );
             let rows = item_rows(&pool);
-            assert_eq!(rows.len(), 2, "two events keep two rows (json_first={json_first})");
+            assert_eq!(
+                rows.len(),
+                2,
+                "two events keep two rows (json_first={json_first})"
+            );
             assert!(
                 rows.iter().all(|r| r.3 == Some(257400)),
                 "both rows stamped (json_first={json_first})"
@@ -3673,9 +4190,10 @@ mod tests {
         let mut staged_second = 0;
         for (m, line) in seq {
             let mut st = state(&mut arena, &mut dmg);
-            staged_second += dispatch_with_line(&pool, &gd, Some(&id()), m, ts, &mut st, Some(line))
-                .staged_gains
-                .len();
+            staged_second +=
+                dispatch_with_line(&pool, &gd, Some(&id()), m, ts, &mut st, Some(line))
+                    .staged_gains
+                    .len();
         }
         assert_eq!(staged_second, 0, "replays must not restage");
         assert_eq!(item_rows(&pool).len(), 2, "replays must not duplicate");
@@ -3687,7 +4205,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:50:27";
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
@@ -3769,22 +4287,46 @@ mod tests {
         let (_guard, pool) = test_pool();
         let ts = "26-11-17 08:50:27";
         let first = insert_json_receipt_guarded(
-            &pool, ts, "Alice", "Dreva", "Coin Sack", None, None, 1,
-            Some("Slime A"), Some(1001),
+            &pool,
+            ts,
+            "Alice",
+            "Dreva",
+            "Coin Sack",
+            None,
+            None,
+            1,
+            Some("Slime A"),
+            Some(1001),
             None,
             false,
         );
         assert!(first);
         let second = insert_json_receipt_guarded(
-            &pool, ts, "Alice", "Dreva", "Coin Sack", None, None, 1,
-            Some("Slime B"), Some(1002),
+            &pool,
+            ts,
+            "Alice",
+            "Dreva",
+            "Coin Sack",
+            None,
+            None,
+            1,
+            Some("Slime B"),
+            Some(1002),
             None,
             false,
         );
         assert!(second, "second entity's receipt is a distinct gain");
         let resend = insert_json_receipt_guarded(
-            &pool, ts, "Alice", "Dreva", "Coin Sack", None, None, 1,
-            Some("Slime A"), Some(1001),
+            &pool,
+            ts,
+            "Alice",
+            "Dreva",
+            "Coin Sack",
+            None,
+            None,
+            1,
+            Some("Slime A"),
+            Some(1001),
             None,
             false,
         );
@@ -3866,7 +4408,7 @@ mod tests {
         seed_skill(&gd, "Teleportation", 4242);
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:42:52";
         let json = json_msg(
             "EarnedXP",
@@ -3900,7 +4442,9 @@ mod tests {
         ] {
             let json = json_msg(
                 "EarnedXP",
-                &format!("{{\"Skill\":\"Riding\", \"XP\": {amount}, \"OldLevel\": 102, \"NewLevel\": 102}}"),
+                &format!(
+                    "{{\"Skill\":\"Riding\", \"XP\": {amount}, \"OldLevel\": 102, \"NewLevel\": 102}}"
+                ),
                 ts,
             );
             let mut st = state(&mut arena, &mut dmg);
@@ -3925,7 +4469,7 @@ mod tests {
         seed_skill(&gd, "Sword", 4243);
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:42:52";
         let json = json_msg(
             "EarnedXP",
@@ -3962,7 +4506,9 @@ mod tests {
         for amount in [250, 350] {
             let json = json_msg(
                 "EarnedXP",
-                &format!("{{\"Skill\":\"Riding\", \"XP\": {amount}, \"OldLevel\": 102, \"NewLevel\": 102}}"),
+                &format!(
+                    "{{\"Skill\":\"Riding\", \"XP\": {amount}, \"OldLevel\": 102, \"NewLevel\": 102}}"
+                ),
                 ts,
             );
             let mut st = state(&mut arena, &mut dmg);
@@ -4000,7 +4546,14 @@ mod tests {
             "26-11-17 08:44:38",
         );
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch(&pool, &gd, Some(&id()), &newer, "26-11-17 08:44:38", &mut st);
+        let out = dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &newer,
+            "26-11-17 08:44:38",
+            &mut st,
+        );
         assert!(out.domains.iter().any(|d| d == "skills"));
         let older = json_msg(
             "EarnedXP",
@@ -4008,7 +4561,14 @@ mod tests {
             "26-11-17 08:44:08",
         );
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch(&pool, &gd, Some(&id()), &older, "26-11-17 08:44:08", &mut st);
+        let out = dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &older,
+            "26-11-17 08:44:08",
+            &mut st,
+        );
         assert!(out.domains.iter().any(|d| d == "skills"));
         let (xp, ts): (i64, String) = pool
             .get()
@@ -4085,10 +4645,16 @@ mod tests {
             };
             let mut st = state(&mut arena, &mut dmg);
             let out = dispatch(&pool, &gd, Some(&id()), first, ts, &mut st);
-            assert!(out.domains.iter().any(|d| d == "skills"), "first twin applies (english_first={english_first})");
+            assert!(
+                out.domains.iter().any(|d| d == "skills"),
+                "first twin applies (english_first={english_first})"
+            );
             let mut st = state(&mut arena, &mut dmg);
             let out = dispatch(&pool, &gd, Some(&id()), second, ts, &mut st);
-            assert!(out.domains.iter().all(|d| d != "skills"), "twin second skips (english_first={english_first})");
+            assert!(
+                out.domains.iter().all(|d| d != "skills"),
+                "twin second skips (english_first={english_first})"
+            );
             let (level, xp): (i64, i64) = pool
                 .get()
                 .unwrap()
@@ -4099,7 +4665,11 @@ mod tests {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .unwrap();
-            assert_eq!((level, xp), (5, 62), "twin awards once (english_first={english_first})");
+            assert_eq!(
+                (level, xp),
+                (5, 62),
+                "twin awards once (english_first={english_first})"
+            );
         }
     }
 
@@ -4111,7 +4681,11 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 08:32:34";
-        let json = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}", ts);
+        let json = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         let out1 = dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
         let mut st = state(&mut arena, &mut dmg);
@@ -4161,11 +4735,31 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 08:32:34";
-        let json = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}", ts);
+        let json = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:100"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:200"));
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:200"),
+        );
         assert!(out1.domains.iter().any(|d| d == "favor"));
         assert!(out2.domains.iter().any(|d| d == "favor"));
         let conn = pool.get().unwrap();
@@ -4199,11 +4793,31 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 08:32:34";
-        let json = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}", ts);
+        let json = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:100"));
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:100"));
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         assert!(out1.domains.iter().any(|d| d == "favor"));
         assert!(out2.domains.iter().all(|d| d != "favor"));
         let conn = pool.get().unwrap();
@@ -4229,11 +4843,23 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 08:32:34";
-        let json = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}", ts);
+        let json = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 18.06948}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("Chat.log:100"));
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         assert!(out.domains.iter().all(|d| d != "favor"));
         let conn = pool.get().unwrap();
         let events: i64 = conn
@@ -4264,7 +4890,11 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 08:32:34";
-        let json = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": -52.65}", ts);
+        let json = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": -52.65}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
         let conn = pool.get().unwrap();
@@ -4307,7 +4937,11 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let old_ts = "26-11-17 08:00:00";
-        let old = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 5.0}", old_ts);
+        let old = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 5.0}",
+            old_ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &old, old_ts, &mut st);
         let conn = pool.get().unwrap();
@@ -4323,7 +4957,11 @@ mod tests {
         assert_eq!(confirmed, "2026-11-17 10:00:00");
         drop(conn);
         let new_ts = "26-11-17 11:00:00";
-        let new = json_msg("DeltaFavor", "{\"Npc\":\"NPC_Elune\", \"Delta\": 5.0}", new_ts);
+        let new = json_msg(
+            "DeltaFavor",
+            "{\"Npc\":\"NPC_Elune\", \"Delta\": 5.0}",
+            new_ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &new, new_ts, &mut st);
         let conn = pool.get().unwrap();
@@ -4354,7 +4992,16 @@ mod tests {
             [],
         )
         .unwrap();
-        let changed = upsert_chat_xp(&conn, "Alice", "Dreva", 7, "Sword", 0, 53, "2026-11-17 11:00:00");
+        let changed = upsert_chat_xp(
+            &conn,
+            "Alice",
+            "Dreva",
+            7,
+            "Sword",
+            0,
+            53,
+            "2026-11-17 11:00:00",
+        );
         assert!(!changed);
         let (level, xp): (i64, i64) = conn
             .query_row(
@@ -4365,7 +5012,16 @@ mod tests {
             )
             .unwrap();
         assert_eq!((level, xp), (5, 100));
-        let changed = upsert_chat_xp(&conn, "Alice", "Dreva", 7, "Sword", 6, 10, "2026-11-17 12:00:00");
+        let changed = upsert_chat_xp(
+            &conn,
+            "Alice",
+            "Dreva",
+            7,
+            "Sword",
+            6,
+            10,
+            "2026-11-17 12:00:00",
+        );
         assert!(changed);
         let (level, xp): (i64, i64) = conn
             .query_row(
@@ -4391,7 +5047,16 @@ mod tests {
             [],
         )
         .unwrap();
-        let changed = upsert_chat_xp(&conn, "Alice", "Dreva", 7, "Sword", 5, 50, "2026-11-17 11:00:00");
+        let changed = upsert_chat_xp(
+            &conn,
+            "Alice",
+            "Dreva",
+            7,
+            "Sword",
+            5,
+            50,
+            "2026-11-17 11:00:00",
+        );
         assert!(changed);
         let (level, xp): (i64, i64) = conn
             .query_row(
@@ -4412,7 +5077,7 @@ mod tests {
         seed_npc(&gd, "NPC_Card", "Card", Some("AreaSerbule"), false);
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:32:34";
         for npc in ["NPC_Goss", "NPC_Card"] {
             let json = json_msg(
@@ -4449,7 +5114,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:42:52";
         let json = json_msg(
             "RecipeUsage",
@@ -4501,7 +5166,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:31:58";
         let json = json_msg(
             "Book",
@@ -4510,7 +5175,10 @@ mod tests {
         );
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
-        assert!(out.domains.is_empty(), "book upserts stay silent — no FE books consumer");
+        assert!(
+            out.domains.is_empty(),
+            "book upserts stay silent — no FE books consumer"
+        );
         let (book_type, title): (String, String) = pool
             .get()
             .unwrap()
@@ -4525,7 +5193,10 @@ mod tests {
         assert_eq!(title, "Skill Info");
         let (t, b, by, at): (String, String, String, String) =
             out.json_book.expect("book trigger payload");
-        assert_eq!((t.as_str(), b.as_str(), at.as_str()), ("SkillReport", "Skill Info", "2026-11-17 08:31:58"));
+        assert_eq!(
+            (t.as_str(), b.as_str(), at.as_str()),
+            ("SkillReport", "Skill Info", "2026-11-17 08:31:58")
+        );
         assert!(by.contains("Bacon"));
         // Rescan of the identical book: no write, no domain — but the
         // trigger payload still flows so caller-side imports stay converged.
@@ -4545,14 +5216,31 @@ mod tests {
         let body = "{\"Title\":\"Skill Info\", \"Body\":\"Foods Consumed:\\n\\n  Bacon: 22\"}";
         let ts1 = "26-11-17 08:31:58";
         let mut st = state(&mut arena, &mut dmg);
-        let out = dispatch(&pool, &gd, Some(&id()), &json_msg("Book", body, ts1), ts1, &mut st);
-        assert!(out.domains.is_empty(), "book upserts stay silent — no FE books consumer");
+        let out = dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json_msg("Book", body, ts1),
+            ts1,
+            &mut st,
+        );
+        assert!(
+            out.domains.is_empty(),
+            "book upserts stay silent — no FE books consumer"
+        );
 
         // Identical body re-observed later: no domain (rescan silent),
         // but captured_at advances to the newer observation.
         let ts2 = "26-11-17 08:41:58";
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch(&pool, &gd, Some(&id()), &json_msg("Book", body, ts2), ts2, &mut st);
+        let out2 = dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json_msg("Book", body, ts2),
+            ts2,
+            &mut st,
+        );
         assert!(out2.domains.iter().all(|d| d != "books"));
         let captured: String = pool
             .get()
@@ -4571,7 +5259,14 @@ mod tests {
         let ts0 = "26-11-17 08:21:58";
         let stale = "{\"Title\":\"Skill Info\", \"Body\":\"Foods Consumed:\\n\\n  Eggs: 3\"}";
         let mut st = state(&mut arena, &mut dmg);
-        let out3 = dispatch(&pool, &gd, Some(&id()), &json_msg("Book", stale, ts0), ts0, &mut st);
+        let out3 = dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json_msg("Book", stale, ts0),
+            ts0,
+            &mut st,
+        );
         assert!(out3.domains.iter().all(|d| d != "books"));
         let content: String = pool
             .get()
@@ -4592,7 +5287,7 @@ mod tests {
         let gd = game_data();
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
-        
+
         let ts = "26-11-17 08:50:27";
         let unknown = json_msg("Report", "{\"Title\":\"Something\"}", ts);
         let mut st = state(&mut arena, &mut dmg);
@@ -4641,16 +5336,22 @@ mod tests {
         // Same-second pair from the live fixture: the text-only line lands
         // first and must not swallow the item-bearing one (body is in the
         // rescan key, not just the sender + second).
-        let plain = json_msg("Pigeon", "{\"Title\":\"Pigeon From TestFriend\", \"Body\":\"This is a pigeon\\n\"}", ts);
+        let plain = json_msg(
+            "Pigeon",
+            "{\"Title\":\"Pigeon From TestFriend\", \"Body\":\"This is a pigeon\\n\"}",
+            ts,
+        );
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch(&pool, &gd, Some(&id()), &plain, ts, &mut st);
         assert!(out.domains.iter().any(|d| d == "player_messages"));
         let count: i64 = pool
             .get_write()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM player_messages WHERE message_type = 'pigeon'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM player_messages WHERE message_type = 'pigeon'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(count, 2);
         // Rescan: both lines replay to the existing rows, domains stay silent.
@@ -4663,9 +5364,11 @@ mod tests {
         let count: i64 = pool
             .get_write()
             .unwrap()
-            .query_row("SELECT COUNT(*) FROM player_messages WHERE message_type = 'pigeon'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM player_messages WHERE message_type = 'pigeon'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(count, 2);
     }
@@ -4693,7 +5396,9 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-17 16:55:02";
-        let msgs = crate::chat_parser::parse_chat_lines(include_str!("../../test_data/vip_json/chat-entityreport.log"));
+        let msgs = crate::chat_parser::parse_chat_lines(include_str!(
+            "../../test_data/vip_json/chat-entityreport.log"
+        ));
         assert_eq!(msgs.len(), 1);
         let msg = msgs.into_iter().next().unwrap();
         let mut st = state(&mut arena, &mut dmg);
@@ -4719,7 +5424,9 @@ mod tests {
         let mut arena = ArenaTracker::new();
         let mut dmg = Vec::new();
         let ts = "26-11-19 21:48:19";
-        let msgs = crate::chat_parser::parse_chat_lines(include_str!("../../test_data/vip_json/chat-tip.log"));
+        let msgs = crate::chat_parser::parse_chat_lines(include_str!(
+            "../../test_data/vip_json/chat-tip.log"
+        ));
         assert_eq!(msgs.len(), 11);
         // First pass: ten discoveries write, the dementia tip does not.
         let mut hit = false;
@@ -4745,7 +5452,10 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(rows.len(), 10);
-        let breath = rows.iter().find(|(w, _, _, _)| w == "BWEPFYW").expect("BWEPFYW");
+        let breath = rows
+            .iter()
+            .find(|(w, _, _, _)| w == "BWEPFYW")
+            .expect("BWEPFYW");
         assert_eq!(breath.1, "Hold Your Breath");
         assert_eq!(breath.2, "chat");
         assert!(breath.3.starts_with("2026-11-19"));
@@ -4874,7 +5584,14 @@ mod tests {
             "26-11-17 17:04:47",
         );
         let mut st = state(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &receipt, "26-11-17 17:04:47", &mut st);
+        dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &receipt,
+            "26-11-17 17:04:47",
+            &mut st,
+        );
         // The ledger row carries the stamped entity — the join's only key.
         let ledger: Vec<(String, i64, Option<i64>)> = pool
             .get_write()
@@ -4892,7 +5609,9 @@ mod tests {
             .get_write()
             .unwrap()
             .query_row(
-                &format!("SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"),
+                &format!(
+                    "SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"
+                ),
                 [],
                 |r| r.get(0),
             )
@@ -4900,7 +5619,14 @@ mod tests {
         assert_eq!(joined, 1);
         // Receipt rescan: still one ledger row, join still attributes one.
         let mut st = state(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &receipt, "26-11-17 17:04:47", &mut st);
+        dispatch(
+            &pool,
+            &gd,
+            Some(&id()),
+            &receipt,
+            "26-11-17 17:04:47",
+            &mut st,
+        );
         let ledger_count: i64 = pool
             .get_write()
             .unwrap()
@@ -4911,7 +5637,9 @@ mod tests {
             .get_write()
             .unwrap()
             .query_row(
-                &format!("SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"),
+                &format!(
+                    "SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"
+                ),
                 [],
                 |r| r.get(0),
             )
@@ -4943,7 +5671,9 @@ mod tests {
             .get_write()
             .unwrap()
             .query_row(
-                &format!("SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"),
+                &format!(
+                    "SELECT COUNT(*) FROM enemy_kills k JOIN item_transactions it ON {join_on}"
+                ),
                 [],
                 |r| r.get(0),
             )
@@ -4971,7 +5701,11 @@ mod tests {
         use chrono::NaiveDateTime;
 
         fn notify() -> WatchNotifyConfig {
-            WatchNotifyConfig { sound: false, toast: true, highlight: true }
+            WatchNotifyConfig {
+                sound: false,
+                toast: true,
+                highlight: true,
+            }
         }
         fn auto_rule(id: u64, book: &str) -> WatchRule {
             WatchRule {
@@ -4999,8 +5733,11 @@ mod tests {
         }
         fn link_msg(books: &[&str]) -> ChatMessage {
             ChatMessage {
-                timestamp: NaiveDateTime::parse_from_str("2026-03-11 12:00:00", "%Y-%m-%d %H:%M:%S")
-                    .unwrap(),
+                timestamp: NaiveDateTime::parse_from_str(
+                    "2026-03-11 12:00:00",
+                    "%Y-%m-%d %H:%M:%S",
+                )
+                .unwrap(),
                 channel: Some("Trade".to_string()),
                 sender: Some("Seller".to_string()),
                 message: books
@@ -5063,7 +5800,13 @@ mod tests {
         assert_eq!(out.watch_triggered.len(), 1);
         assert_eq!(out.watch_triggered[0].rule_id, 1);
         // Manual absent: the auto twin still fires (merge path is live).
-        let out = run(&pool, &gd, &link_msg(&["Sword Basics"]), &[], &[auto_rule(2, "Sword Basics")]);
+        let out = run(
+            &pool,
+            &gd,
+            &link_msg(&["Sword Basics"]),
+            &[],
+            &[auto_rule(2, "Sword Basics")],
+        );
         assert_eq!(out.watch_triggered.len(), 1);
         assert_eq!(out.watch_triggered[0].rule_id, 2);
         // Two uncovered books: both twins fire (no over-suppression).

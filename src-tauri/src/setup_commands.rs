@@ -75,9 +75,10 @@ fn is_placeholder_report(character: &str, race: Option<&str>) -> bool {
         return true;
     }
     if let Some(r) = race
-        && r.trim().eq_ignore_ascii_case("error") {
-            return true;
-        }
+        && r.trim().eq_ignore_ascii_case("error")
+    {
+        return true;
+    }
     false
 }
 
@@ -148,9 +149,10 @@ pub fn scan_reports_for_characters(path: String) -> Result<Vec<DiscoveredCharact
 
         // Track the latest timestamp
         if let Some(ts) = &header.timestamp
-            && entry.1.as_ref().is_none_or(|existing| ts > existing) {
-                entry.1 = Some(ts.clone());
-            }
+            && entry.1.as_ref().is_none_or(|existing| ts > existing)
+        {
+            entry.1 = Some(ts.clone());
+        }
     }
 
     let mut result: Vec<DiscoveredCharacter> = char_map
@@ -543,10 +545,11 @@ fn delete_character_on_write_conn(
                 "SELECT id FROM character_item_snapshots WHERE character_name = ?1 AND server_name = ?2",
             )
             .map_err(|e| format!("Query error: {e}"))?;
-        let rows = stmt.query_map(rusqlite::params![character_name, server_name], |row| {
-            row.get(0)
-        })
-        .map_err(|e| format!("Query error: {e}"))?;
+        let rows = stmt
+            .query_map(rusqlite::params![character_name, server_name], |row| {
+                row.get(0)
+            })
+            .map_err(|e| format!("Query error: {e}"))?;
         rows.flatten().collect()
     };
     for sid in &item_snapshot_ids {
@@ -773,7 +776,8 @@ fn rename_character_on_write_conn(
         .map_err(|e| format!("Query failed: {e}"))?;
     if new_character_name != character_name && name_shared > 0 {
         return Err(
-            "cannot rename: stall and brewing history is ambiguous across servers under this name".to_string(),
+            "cannot rename: stall and brewing history is ambiguous across servers under this name"
+                .to_string(),
         );
     }
     // Retained-history guard: delete deliberately leaves name-only owner
@@ -932,17 +936,18 @@ pub fn import_latest_report_for_character(
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server {
-                continue;
-            }
+            && &header.server_name != wanted_server
+        {
+            continue;
+        }
 
         if let Some(ts) = &header.timestamp
             && best_file
                 .as_ref()
                 .is_none_or(|(existing_ts, _)| ts > existing_ts)
-            {
-                best_file = Some((ts.clone(), file_path));
-            }
+        {
+            best_file = Some((ts.clone(), file_path));
+        }
     }
 
     let Some((_, file_path)) = best_file else {
@@ -950,11 +955,8 @@ pub fn import_latest_report_for_character(
     };
 
     let file_path_str = file_path.to_string_lossy().to_string();
-    let result = crate::db::character_commands::import_character_report_internal(
-        &db,
-        &file_path_str,
-        &cdn,
-    )?;
+    let result =
+        crate::db::character_commands::import_character_report_internal(&db, &file_path_str, &cdn)?;
 
     // If it was a duplicate, return None (already imported)
     if result.was_duplicate {
@@ -1130,17 +1132,18 @@ pub fn import_latest_inventory_for_character(
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server {
-                continue;
-            }
+            && &header.server_name != wanted_server
+        {
+            continue;
+        }
 
         if let Some(ts) = &header.timestamp
             && best_file
                 .as_ref()
                 .is_none_or(|(existing_ts, _)| ts > existing_ts)
-            {
-                best_file = Some((ts.clone(), file_path));
-            }
+        {
+            best_file = Some((ts.clone(), file_path));
+        }
     }
 
     let Some((_, file_path)) = best_file else {
@@ -1598,10 +1601,21 @@ mod tests {
         delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
 
         for table in SCOPED_TABLES {
-            assert_eq!(count(&conn, table, CHAR), 0, "table {table} still has {CHAR} rows");
-            assert_eq!(count(&conn, table, OTHER), 1, "table {table} lost {OTHER} rows");
+            assert_eq!(
+                count(&conn, table, CHAR),
+                0,
+                "table {table} still has {CHAR} rows"
+            );
+            assert_eq!(
+                count(&conn, table, OTHER),
+                1,
+                "table {table} lost {OTHER} rows"
+            );
         }
-        for (id, want) in [(format!("{CHAR}@{SERVER}"), 0), (format!("{OTHER}@{SERVER}"), 1)] {
+        for (id, want) in [
+            (format!("{CHAR}@{SERVER}"), 0),
+            (format!("{OTHER}@{SERVER}"), 1),
+        ] {
             let n: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM build_remembered_gear WHERE character_id = ?1",
@@ -1613,7 +1627,9 @@ mod tests {
         }
         // Singleton cleared with the deleted character.
         let session_left: i64 = conn
-            .query_row("SELECT COUNT(*) FROM game_state_session", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM game_state_session", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(session_left, 0);
         // Child tables cascade / are explicitly cleared: only OTHER's single
@@ -1630,9 +1646,14 @@ mod tests {
             "death_damage_sources",
         ] {
             let total: i64 = conn
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
                 .unwrap();
-            assert_eq!(total, 1, "child table {table} should keep only {OTHER}'s row");
+            assert_eq!(
+                total, 1,
+                "child table {table} should keep only {OTHER}'s row"
+            );
         }
     }
 
@@ -1664,12 +1685,26 @@ mod tests {
         // Old identity gone everywhere, new identity holds CHAR's rows,
         // OTHER untouched.
         for table in SCOPED_TABLES {
-            assert_eq!(count(&conn, table, CHAR), 0, "table {table} still has {CHAR} rows");
-            assert_eq!(count(&conn, table, NEW), 1, "table {table} lost renamed rows");
-            assert_eq!(count(&conn, table, OTHER), 1, "table {table} lost {OTHER} rows");
+            assert_eq!(
+                count(&conn, table, CHAR),
+                0,
+                "table {table} still has {CHAR} rows"
+            );
+            assert_eq!(
+                count(&conn, table, NEW),
+                1,
+                "table {table} lost renamed rows"
+            );
+            assert_eq!(
+                count(&conn, table, OTHER),
+                1,
+                "table {table} lost {OTHER} rows"
+            );
         }
         let session_who: String = conn
-            .query_row("SELECT character_name FROM game_state_session", [], |row| row.get(0))
+            .query_row("SELECT character_name FROM game_state_session", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(session_who, NEW);
         // Children follow their renamed parents (same row counts as delete
@@ -1686,9 +1721,14 @@ mod tests {
             "death_damage_sources",
         ] {
             let total: i64 = conn
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
                 .unwrap();
-            assert_eq!(total, 2, "child table {table} should keep renamed + {OTHER} rows");
+            assert_eq!(
+                total, 2,
+                "child table {table} should keep renamed + {OTHER} rows"
+            );
         }
         // Owner/name-scoped rows follow the name change.
         for (table, column, old, new) in [
@@ -1750,8 +1790,8 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("no character"), "unexpected error: {err}");
         // Occupied target — no merge.
-        let err = rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER)
-            .unwrap_err();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
         assert!(err.contains("already exists"), "unexpected error: {err}");
         // Both identities intact after the refused renames.
         assert_eq!(count(&conn, "user_characters", CHAR), 1);
@@ -1767,9 +1807,12 @@ mod tests {
             rusqlite::params![format!("NewName@{SERVER}")],
         )
         .unwrap();
-        let err = rename_character_on_write_conn(&mut conn, CHAR, SERVER, "NewName", SERVER)
-            .unwrap_err();
-        assert!(err.contains("build_remembered_gear"), "unexpected error: {err}");
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, "NewName", SERVER).unwrap_err();
+        assert!(
+            err.contains("build_remembered_gear"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
@@ -1810,7 +1853,10 @@ mod tests {
                     |row| row.get(0),
                 )
                 .unwrap();
-            assert_eq!(kept, 1, "{table} owner rows must stay under the shared name");
+            assert_eq!(
+                kept, 1,
+                "{table} owner rows must stay under the shared name"
+            );
         }
     }
 
@@ -1823,9 +1869,12 @@ mod tests {
         delete_character_on_write_conn(&mut conn, OTHER, SERVER).unwrap();
         // Renaming CHAR into OTHER's freed name would merge CHAR's owner
         // rows with OTHER's retained stall/brewing rows. Refuse instead.
-        let err = rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER)
-            .unwrap_err();
-        assert!(err.contains("still holds history"), "unexpected error: {err}");
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("still holds history"),
+            "unexpected error: {err}"
+        );
         // Nothing moved: scoped rows and owner rows all stay under CHAR.
         assert_eq!(count(&conn, "user_characters", CHAR), 1);
         for (table, column) in [
@@ -1858,12 +1907,16 @@ mod tests {
         .unwrap();
         // Renaming CHAR into OTHER would merge CHAR's preset with OTHER's
         // retained preset under one key. Refuse instead.
-        let err = rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER)
-            .unwrap_err();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
         assert!(err.contains("build_presets"), "unexpected error: {err}");
         // Nothing moved: scoped rows, owner rows, and presets stay under CHAR.
         assert_eq!(count(&conn, "user_characters", CHAR), 1);
-        assert_eq!(count(&conn, "game_state_skills", CHAR), 1, "scoped rows must roll back");
+        assert_eq!(
+            count(&conn, "game_state_skills", CHAR),
+            1,
+            "scoped rows must roll back"
+        );
         let kept: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
@@ -1894,8 +1947,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<GameDataPathValidation>()
         .register::<DiscoveredCharacter>()
-        .register::<UserCharacter>()
-        ;
+        .register::<UserCharacter>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1912,16 +1964,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_setup_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/setup.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/setup.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

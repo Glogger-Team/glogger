@@ -1,11 +1,11 @@
 use super::DbPool;
 use crate::books_watcher::rescan_books_once;
 use crate::settings::SettingsManager;
-use crate::shop_log_parser::{parse_shop_log, ShopLog};
+use crate::shop_log_parser::{ShopLog, parse_shop_log};
 use crate::stall_aggregations::{
-    aggregate_revenue, aggregate_sales_timeseries, BaselineSeed, Granularity,
-    InventoryEvent, InventoryResult, RevenueEvent, RevenueResult, SalesTimeseriesResult,
-    TimeseriesEvent, TimeseriesMode, TimeseriesPeriod,
+    BaselineSeed, Granularity, InventoryEvent, InventoryResult, RevenueEvent, RevenueResult,
+    SalesTimeseriesResult, TimeseriesEvent, TimeseriesMode, TimeseriesPeriod, aggregate_revenue,
+    aggregate_sales_timeseries,
 };
 use chrono::{Datelike, Local};
 use rusqlite::types::Value;
@@ -125,8 +125,7 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
         }
         // Every call site stamps one owner per batch; `owner IS ?` (NULL-safe,
         // never `=`) keeps legacy NULL-owner rows matchable.
-        let batch_owner: Option<String> =
-            events.iter().find_map(|e| e.owner.clone());
+        let batch_owner: Option<String> = events.iter().find_map(|e| e.owner.clone());
         let mut max_stored = tx
             .prepare(
                 "SELECT COUNT(*) FROM stall_events
@@ -153,8 +152,7 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
             let n_max: usize = match max_stored
                 .query_row(rusqlite::params![ts, msg, batch_owner.clone()], |r| {
                     r.get::<_, i64>(0)
-                })
-            {
+                }) {
                 Ok(n) => n as usize,
                 // No stored batch: first sighting, witness below.
                 Err(rusqlite::Error::QueryReturnedNoRows) => 0,
@@ -172,10 +170,9 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
                 // Snapshot BEFORE the delete: mute flags of the rows about
                 // to go, oldest-first (whole-set OR at carry time).
                 let was_muted: Vec<bool> = doomed_mutes
-                    .query_map(
-                        rusqlite::params![ts, msg, batch_owner.clone()],
-                        |r| r.get::<_, i64>(0).map(|v| v != 0),
-                    )
+                    .query_map(rusqlite::params![ts, msg, batch_owner.clone()], |r| {
+                        r.get::<_, i64>(0).map(|v| v != 0)
+                    })
                     .map_err(|e| format!("Mute snapshot failed: {e}"))?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| format!("Mute snapshot failed: {e}"))?;
@@ -224,12 +221,7 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
             }
             let held: i64 = clash
                 .query_row(
-                    rusqlite::params![
-                        ev.event_timestamp,
-                        ev.raw_message,
-                        ev.entry_index,
-                        ev.owner
-                    ],
+                    rusqlite::params![ev.event_timestamp, ev.raw_message, ev.entry_index, ev.owner],
                     |r| r.get(0),
                 )
                 .map_err(|e| format!("Owner-collision check failed: {e}"))?;
@@ -304,9 +296,7 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
     // a deliberately muted event). Same policy as the v89 witness pass.
     if !mute_carry.is_empty() {
         let mut flag = tx
-            .prepare(
-                "UPDATE stall_events SET ignored = 1 WHERE id = ?1",
-            )
+            .prepare("UPDATE stall_events SET ignored = 1 WHERE id = ?1")
             .map_err(|e| format!("Failed to prepare mute carry: {e}"))?;
         for ((ts, msg), mutes) in &mute_carry {
             if !mutes.iter().any(|m| *m) {
@@ -325,7 +315,9 @@ pub fn insert_stall_events(db: &DbPool, events: &[StallEventInput]) -> Result<us
                      ORDER BY id ASC",
                 )
                 .map_err(|e| format!("Failed to prepare mute carry lookup: {e}"))?
-                .query_map(rusqlite::params![ts, msg, batch_owner], |r| r.get::<_, i64>(0))
+                .query_map(rusqlite::params![ts, msg, batch_owner], |r| {
+                    r.get::<_, i64>(0)
+                })
                 .map_err(|e| format!("Mute carry lookup failed: {e}"))?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| format!("Mute carry lookup failed: {e}"))?;
@@ -976,9 +968,13 @@ pub fn get_stall_inventory(
         .map_err(|e| format!("Failed to read baselines: {e}"))?;
 
     let period_days = params.period_days.unwrap_or(7);
-    Ok(crate::stall_aggregations::aggregate_inventory_with_baselines(
-        events, period_days, baselines,
-    ))
+    Ok(
+        crate::stall_aggregations::aggregate_inventory_with_baselines(
+            events,
+            period_days,
+            baselines,
+        ),
+    )
 }
 
 /// Parameters for `get_stall_sales_timeseries` (Trends tab).
@@ -1443,10 +1439,7 @@ fn recount_counts(entries: &[crate::shop_log_parser::ShopLogEntry]) -> Vec<Recou
 /// every alt's logs, the confirm dialog names the active character, and
 /// applying against the alt would stamp zero baselines under the wrong
 /// owner (recoverable only via the alt's Undo, which also eats real counts).
-fn recount_owner(
-    shop_log: &ShopLog,
-    current_owner: &Option<String>,
-) -> Result<String, String> {
+fn recount_owner(shop_log: &ShopLog, current_owner: &Option<String>) -> Result<String, String> {
     if let (Some(parsed), Some(requested)) = (
         shop_log.owner.as_ref(),
         opt_nonempty(current_owner).map(|s| s.to_string()),
@@ -1461,7 +1454,8 @@ fn recount_owner(
         .clone()
         .or_else(|| opt_nonempty(current_owner).map(str::to_string))
         .ok_or_else(|| {
-            "Cannot recount: file has no owner actions and no active character to claim it for".to_string()
+            "Cannot recount: file has no owner actions and no active character to claim it for"
+                .to_string()
         })
 }
 
@@ -1711,16 +1705,19 @@ pub fn apply_stall_recount(
     }
     if counted_key(&confirmed_counted) != counted_key(&preview.counted) {
         return Err(
-            "Stall changed since preview — re-run the recount preview before applying."
-                .to_string(),
+            "Stall changed since preview — re-run the recount preview before applying.".to_string(),
         );
     }
-    let zeroed_match = confirmed_zeroed.iter().collect::<std::collections::BTreeSet<_>>()
-        == preview.zeroed.iter().collect::<std::collections::BTreeSet<_>>();
+    let zeroed_match = confirmed_zeroed
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        == preview
+            .zeroed
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>();
     if !zeroed_match {
         return Err(
-            "Stall changed since preview — re-run the recount preview before applying."
-                .to_string(),
+            "Stall changed since preview — re-run the recount preview before applying.".to_string(),
         );
     }
     // One BEGIN IMMEDIATE transaction for the whole write set (pool-is-the-
@@ -2085,9 +2082,10 @@ fn save_stall_baseline_internal(
         return Err("save_stall_baseline quantity out of range (0-1000000)".to_string());
     }
     if let Some(p) = input.price_unit
-        && !(0.0..=1_000_000_000.0).contains(&p) {
-            return Err("save_stall_baseline price out of range".to_string());
-        }
+        && !(0.0..=1_000_000_000.0).contains(&p)
+    {
+        return Err("save_stall_baseline price out of range".to_string());
+    }
 
     // qty 0 stores a zero row (not a DELETE): the zero seed makes the
     // aggregator drop all older events for the item and report quantity 0,
@@ -2394,8 +2392,7 @@ mod tests {
         // the live resolver via `book_base_year`.
         use crate::shop_log_parser::parse_shop_log;
         let body = "Mon Apr 13 09:00 - Deradon added Quality Reins to shop\n";
-        let export_path =
-            std::path::Path::new("Deradon-shop-log-2025-04-13.txt");
+        let export_path = std::path::Path::new("Deradon-shop-log-2025-04-13.txt");
         assert_eq!(import_base_year(export_path, body), 2025);
         let parsed = parse_shop_log(
             "Imported",
@@ -2471,13 +2468,15 @@ mod tests {
     fn baseline_upsert_replaces_same_item() {
         let db = baseline_pool();
         let conn = db.get_write().expect("write conn");
-        let first = save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None)
-            .expect("save")
-            .expect("row");
+        let first =
+            save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None)
+                .expect("save")
+                .expect("row");
         assert_eq!(first.quantity, 5);
-        let second = save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 3), None)
-            .expect("re-save")
-            .expect("row");
+        let second =
+            save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 3), None)
+                .expect("re-save")
+                .expect("row");
         assert_eq!(second.quantity, 3);
         assert_eq!(first.id, second.id, "upsert keeps the same row");
         drop(conn);
@@ -2507,7 +2506,10 @@ mod tests {
         )
         .expect("save")
         .expect("row");
-        assert_eq!(old.recorded_at, "2026-11-01 10:00:00", "sane past stamp wins");
+        assert_eq!(
+            old.recorded_at, "2026-11-01 10:00:00",
+            "sane past stamp wins"
+        );
         let now_row = save_stall_baseline_internal(
             &conn,
             &baseline_input("Deradon", "Saddle", 2),
@@ -2515,7 +2517,10 @@ mod tests {
         )
         .expect("save")
         .expect("row");
-        assert_ne!(now_row.recorded_at, "2999-01-01 00:00:00", "future stamp falls back to now");
+        assert_ne!(
+            now_row.recorded_at, "2999-01-01 00:00:00",
+            "future stamp falls back to now"
+        );
         let garbage = save_stall_baseline_internal(
             &conn,
             &baseline_input("Deradon", "Belt", 1),
@@ -2523,14 +2528,18 @@ mod tests {
         )
         .expect("save")
         .expect("row");
-        assert_ne!(garbage.recorded_at, "not-a-stamp", "garbage falls back to now");
+        assert_ne!(
+            garbage.recorded_at, "not-a-stamp",
+            "garbage falls back to now"
+        );
     }
 
     #[test]
     fn baseline_zero_quantity_stores_zero_row() {
         let db = baseline_pool();
         let conn = db.get_write().expect("write conn");
-        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None).expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None)
+            .expect("save");
         // qty 0 = cleared: stored as a zero row (not deleted) so the
         // aggregator supersedes pre-clear history for the item.
         let cleared =
@@ -2552,8 +2561,10 @@ mod tests {
     fn baselines_are_owner_scoped() {
         let db = baseline_pool();
         let conn = db.get_write().expect("write conn");
-        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None).expect("save");
-        save_stall_baseline_internal(&conn, &baseline_input("Alvida", "Reins", 2), None).expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None)
+            .expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Alvida", "Reins", 2), None)
+            .expect("save");
         // Wrong-owner delete is a no-op (same predicate the command uses).
         let deleted = conn
             .execute(
@@ -2563,11 +2574,9 @@ mod tests {
             .expect("delete");
         assert_eq!(deleted, 0);
         let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM stall_inventory_baseline",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM stall_inventory_baseline", [], |r| {
+                r.get(0)
+            })
             .expect("count");
         assert_eq!(count, 2);
     }
@@ -2575,9 +2584,12 @@ mod tests {
     fn delete_all_baselines_is_owner_scoped() {
         let db = baseline_pool();
         let conn = db.get_write().expect("write conn");
-        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None).expect("save");
-        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Saddle", 2), None).expect("save");
-        save_stall_baseline_internal(&conn, &baseline_input("Alvida", "Reins", 7), None).expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Reins", 5), None)
+            .expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Deradon", "Saddle", 2), None)
+            .expect("save");
+        save_stall_baseline_internal(&conn, &baseline_input("Alvida", "Reins", 7), None)
+            .expect("save");
         // Same helper the command uses: one owner's rows go, the other's stay.
         let deleted = delete_all_stall_baselines_internal(&conn, "Deradon").expect("delete");
         assert_eq!(deleted, 2);
@@ -2601,13 +2613,7 @@ mod tests {
         // repeats are all kept: Deradon's 8x same-minute bulk buys are 8
         // real occurrences, not a re-ingest.
         let db = baseline_pool();
-        fn input(
-            ts: &str,
-            msg: &str,
-            idx: i64,
-            title: &str,
-            log_ts: &str,
-        ) -> StallEventInput {
+        fn input(ts: &str, msg: &str, idx: i64, title: &str, log_ts: &str) -> StallEventInput {
             StallEventInput {
                 event_timestamp: ts.to_string(),
                 event_at: Some("2026-04-20 08:55:00".to_string()),
@@ -2626,7 +2632,13 @@ mod tests {
         }
         let line = "Deradon removed Kilderkin from shop";
         // First book ingests the line at index 14.
-        let first = vec![input("Mon Apr 20 08:55", line, 14, "Today's Shop Logs", "23:22:02")];
+        let first = vec![input(
+            "Mon Apr 20 08:55",
+            line,
+            14,
+            "Today's Shop Logs",
+            "23:22:02",
+        )];
         assert_eq!(insert_stall_events(&db, &first).expect("first ingest"), 1);
         // Overlapping second book holds the same line at index 12, plus one
         // genuinely new line. The re-ingested occurrence replaces its row
@@ -2634,7 +2646,13 @@ mod tests {
         // new line, 0 for the replacement.
         let second = vec![
             input("Mon Apr 20 08:55", line, 12, "Imported", "imported"),
-            input("Mon Apr 20 08:56", "Deradon added Kilderkin to shop", 13, "Imported", "imported"),
+            input(
+                "Mon Apr 20 08:56",
+                "Deradon added Kilderkin to shop",
+                13,
+                "Imported",
+                "imported",
+            ),
         ];
         assert_eq!(insert_stall_events(&db, &second).expect("re-ingest"), 1);
         let count: i64 = db
@@ -2739,13 +2757,17 @@ mod tests {
                 quantity: 1,
                 price_unit: Some(4500.0),
                 price_total: Some(4500),
-                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500".to_string(),
+                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500"
+                    .to_string(),
                 entry_index: idx,
             }
         }
         assert_eq!(
-            insert_stall_events(&db, &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")])
-                .expect("alt A ingest"),
+            insert_stall_events(
+                &db,
+                &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")]
+            )
+            .expect("alt A ingest"),
             1
         );
         // Same line, other owner, other batch: first sighting FOR THAT OWNER.
@@ -2803,7 +2825,8 @@ mod tests {
                 quantity: 1,
                 price_unit: Some(4500.0),
                 price_total: Some(4500),
-                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500".to_string(),
+                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500"
+                    .to_string(),
                 entry_index: idx,
             }
         }
@@ -2825,8 +2848,11 @@ mod tests {
             }
         }
         assert_eq!(
-            insert_stall_events(&db, &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")])
-                .expect("alt A ingest"),
+            insert_stall_events(
+                &db,
+                &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")]
+            )
+            .expect("alt A ingest"),
             1
         );
         assert_eq!(
@@ -2876,13 +2902,17 @@ mod tests {
                 quantity: 1,
                 price_unit: Some(4500.0),
                 price_total: Some(4500),
-                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500".to_string(),
+                raw_message: "MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500"
+                    .to_string(),
                 entry_index: idx,
             }
         }
         assert_eq!(
-            insert_stall_events(&db, &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")])
-                .expect("alt A ingest"),
+            insert_stall_events(
+                &db,
+                &[input("Deradon", 14, "Today's Shop Logs", "23:22:02")]
+            )
+            .expect("alt A ingest"),
             1
         );
         assert_eq!(
@@ -2933,7 +2963,10 @@ mod tests {
         assert_eq!(
             insert_stall_events(
                 &db,
-                &[input(14, "Today's Shop Logs", "23:22:02"), input(15, "Today's Shop Logs", "23:22:02")]
+                &[
+                    input(14, "Today's Shop Logs", "23:22:02"),
+                    input(15, "Today's Shop Logs", "23:22:02")
+                ]
             )
             .expect("first ingest"),
             2
@@ -2949,7 +2982,10 @@ mod tests {
         assert_eq!(
             insert_stall_events(
                 &db,
-                &[input(12, "Imported", "imported"), input(13, "Imported", "imported")]
+                &[
+                    input(12, "Imported", "imported"),
+                    input(13, "Imported", "imported")
+                ]
             )
             .expect("re-ingest"),
             0,
@@ -2968,7 +3004,11 @@ mod tests {
             .expect("query")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect");
-        assert_eq!(mutes, vec![(12, 1), (13, 1)], "any doomed mute mutes the set");
+        assert_eq!(
+            mutes,
+            vec![(12, 1), (13, 1)],
+            "any doomed mute mutes the set"
+        );
     }
 
     #[test]
@@ -2997,14 +3037,12 @@ mod tests {
             }
         }
         assert_eq!(
-            insert_stall_events(&db, &[input(14), input(15)])
-                .expect("first ingest"),
+            insert_stall_events(&db, &[input(14), input(15)]).expect("first ingest"),
             2
         );
         // Same batch, every line shifted down one (oldest entry dropped).
         assert_eq!(
-            insert_stall_events(&db, &[input(13), input(14)])
-                .expect("shifted re-ingest"),
+            insert_stall_events(&db, &[input(13), input(14)]).expect("shifted re-ingest"),
             0,
             "same-batch re-ingest replaces, never grows"
         );
@@ -3150,7 +3188,8 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("no stock signal"), "unexpected: {err}");
-        let bought_only = "Day Mon Apr 20 08:55 - MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500\n";
+        let bought_only =
+            "Day Mon Apr 20 08:55 - MrBonq bought Quality Reins at a cost of 4500 per 1 = 4500\n";
         let err2 = preview_from_content(
             &db,
             std::path::Path::new("PlayerShopLog_260420_085500.txt"),
@@ -3194,8 +3233,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<crate::stall_aggregations::InventoryItem>()
         .register::<crate::stall_aggregations::InventoryResult>()
         .register::<crate::stall_aggregations::TimeseriesLine>()
-        .register::<crate::stall_aggregations::SalesTimeseriesResult>()
-        ;
+        .register::<crate::stall_aggregations::SalesTimeseriesResult>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -3212,16 +3250,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_stall_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/stall.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/stall.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

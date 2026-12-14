@@ -13,8 +13,8 @@
 
 use crate::cdn_commands::GameDataState;
 use crate::game_data::SurveyKind;
-use crate::survey::types::{SessionStartTrigger, SurveyUseKind, SurveyUseStatus};
 use crate::survey::persistence;
+use crate::survey::types::{SessionStartTrigger, SurveyUseKind, SurveyUseStatus};
 use rusqlite::Connection;
 use std::collections::VecDeque;
 /// Chat-loot gate, Basic surveys: a `[Status]` gain counts as survey loot
@@ -387,7 +387,8 @@ impl SurveySessionAggregator {
                         .map_err(|e| format!("claim status update failed: {e}"))?;
                 }
             }
-            tx.commit().map_err(|e| format!("claim txn commit failed: {e}"))?;
+            tx.commit()
+                .map_err(|e| format!("claim txn commit failed: {e}"))?;
             Ok(claimed)
         })();
         match claim_outcome {
@@ -442,7 +443,7 @@ impl SurveySessionAggregator {
     /// `internal_name` is the CDN internal name of the gained item when
     /// resolvable; `timestamp` is the UTC `YYYY-MM-DD HH:MM:SS` timestamp of
     /// the chat line.
-#[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn attribute_chat_gain(
         &mut self,
         conn: &Connection,
@@ -549,16 +550,18 @@ impl SurveySessionAggregator {
                 }
             };
             if let Some((use_id, kind, used_at)) = latest {
-                let in_window = kind != SurveyUseKind::Basic || match parse_utc_datetime(&used_at)
-                {
-                    Some(used) => (chat_ts - used).num_seconds().abs() <= CHAT_BASIC_WINDOW_SECS,
-                    None => {
-                        eprintln!(
-                            "[survey-aggregator] use timestamp parse failed, skipping chat attribution for {character}@{server} use {use_id}: {used_at}"
-                        );
-                        false
-                    }
-                };
+                let in_window = kind != SurveyUseKind::Basic
+                    || match parse_utc_datetime(&used_at) {
+                        Some(used) => {
+                            (chat_ts - used).num_seconds().abs() <= CHAT_BASIC_WINDOW_SECS
+                        }
+                        None => {
+                            eprintln!(
+                                "[survey-aggregator] use timestamp parse failed, skipping chat attribution for {character}@{server} use {use_id}: {used_at}"
+                            );
+                            false
+                        }
+                    };
                 if in_window {
                     return self.record_chat_attribution(
                         conn,
@@ -597,7 +600,7 @@ impl SurveySessionAggregator {
     /// method re-bumps exactly once and a later pass never double-counts.
     /// The caller stages the inputs on `Err` for a bounded retry at batch
     /// end (TODO 53).
-#[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn attribute_and_tag_chat_gain(
         &mut self,
         conn: &Connection,
@@ -608,11 +611,9 @@ impl SurveySessionAggregator {
         timestamp: &str,
         display_name: Option<&str>,
     ) -> Result<Option<i64>, String> {
-        let tx = rusqlite::Transaction::new_unchecked(
-            conn,
-            rusqlite::TransactionBehavior::Immediate,
-        )
-        .map_err(|e| format!("survey attr txn begin failed: {e}"))?;
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+                .map_err(|e| format!("survey attr txn begin failed: {e}"))?;
         let use_id = match self.attribute_chat_gain(
             &tx,
             character,
@@ -785,11 +786,10 @@ impl SurveySessionAggregator {
                     return None;
                 }
             };
-        if !already_counted
-            && let Err(e) = persistence::add_loot_qty(conn, use_id, quantity) {
-                eprintln!("[survey-aggregator] chat add_loot_qty failed: {e}");
-                return None;
-            }
+        if !already_counted && let Err(e) = persistence::add_loot_qty(conn, use_id, quantity) {
+            eprintln!("[survey-aggregator] chat add_loot_qty failed: {e}");
+            return None;
+        }
         // Claim-time speed-bonus stamp (issue #211): a Basic use chained
         // back-to-back after a prior Basic use earned the game's speed
         // bonus, so its rows carry `$.is_speed_bonus`. Chat has no per-item
@@ -835,7 +835,6 @@ impl SurveySessionAggregator {
     // ============================================================
     // Event ingestion
     // ============================================================
-
 
     /// Bump the in-memory current-mining-entity tracking when a non-mining
     /// interaction starts. The coordinator can call this from
@@ -907,8 +906,7 @@ impl SurveySessionAggregator {
         match persistence::active_session(conn, character, server) {
             Ok(s) => {
                 let id = s.map(|s| s.id);
-                self.cached_active_session =
-                    Some((character.to_string(), server.to_string(), id));
+                self.cached_active_session = Some((character.to_string(), server.to_string(), id));
                 Ok(id)
             }
             Err(e) => {
@@ -942,17 +940,15 @@ fn update_session_loot_timestamps(conn: &Connection, use_id: i64, ts: &str) {
             }
         }
         Ok(None) => {}
-        Err(e) => eprintln!("[survey-aggregator] session-use lookup failed, skipping loot stamps: {e}"),
+        Err(e) => {
+            eprintln!("[survey-aggregator] session-use lookup failed, skipping loot stamps: {e}")
+        }
     }
 }
 
 // ============================================================
 // Free helpers
 // ============================================================
-
-
-
-
 
 /// Parse a UTC `YYYY-MM-DD HH:MM:SS` string (the shape produced by
 /// `to_utc_datetime_with_base` and by the chat pipeline) for window math.
@@ -984,9 +980,9 @@ mod tests {
     }
 
     fn empty_aggregator() -> SurveySessionAggregator {
-        SurveySessionAggregator::new(std::sync::Arc::new(
-            tauri::async_runtime::RwLock::new(crate::game_data::GameData::empty()),
-        ))
+        SurveySessionAggregator::new(std::sync::Arc::new(tauri::async_runtime::RwLock::new(
+            crate::game_data::GameData::empty(),
+        )))
     }
 
     /// Aggregator with `IronOre` resolvable as survey yield (`Ore` keyword).
@@ -1023,18 +1019,11 @@ mod tests {
                 raw_json: serde_json::Value::Null,
             },
         );
-        gd.item_internal_name_index
-            .insert("IronOre".to_string(), 1);
-        SurveySessionAggregator::new(std::sync::Arc::new(
-            tauri::async_runtime::RwLock::new(gd),
-        ))
+        gd.item_internal_name_index.insert("IronOre".to_string(), 1);
+        SurveySessionAggregator::new(std::sync::Arc::new(tauri::async_runtime::RwLock::new(gd)))
     }
 
-    fn record_basic(
-        agg: &mut SurveySessionAggregator,
-        conn: &Connection,
-        now_iso: &str,
-    ) -> i64 {
+    fn record_basic(agg: &mut SurveySessionAggregator, conn: &Connection, now_iso: &str) -> i64 {
         let (use_id, _) = agg
             .record_manual_use(
                 conn,
@@ -1210,11 +1199,8 @@ mod tests {
                 },
             )
             .expect("record manual Motherlode use");
-        conn.execute(
-            "ALTER TABLE survey_uses RENAME TO survey_uses_hidden",
-            [],
-        )
-        .expect("hide uses table");
+        conn.execute("ALTER TABLE survey_uses RENAME TO survey_uses_hidden", [])
+            .expect("hide uses table");
         let hit = agg.attribute_chat_gain(
             &conn,
             "Zenith",
@@ -1225,11 +1211,8 @@ mod tests {
             None,
         );
         assert_eq!(hit, None);
-        conn.execute(
-            "ALTER TABLE survey_uses_hidden RENAME TO survey_uses",
-            [],
-        )
-        .expect("restore uses table");
+        conn.execute("ALTER TABLE survey_uses_hidden RENAME TO survey_uses", [])
+            .expect("restore uses table");
         let stored = persistence::get_use(&conn, use_id)
             .expect("read use")
             .expect("use present");
@@ -1499,10 +1482,7 @@ mod tests {
             .unwrap();
         assert_eq!(kind, None);
         // Single loot authority still holds: the gain bumps exactly once.
-        assert_eq!(
-            persistence::get_use(&conn, b).unwrap().unwrap().loot_qty,
-            2
-        );
+        assert_eq!(persistence::get_use(&conn, b).unwrap().unwrap().loot_qty, 2);
     }
 
     #[test]
@@ -1590,10 +1570,7 @@ mod tests {
         insert_chat_loot(&conn, "2026-04-15 12:00:00", "Iron Ore", 3);
         let a = record_basic(&mut agg, &conn, "2026-04-15 12:00:00");
         assert_eq!(speed_bonus_flag(&conn, "Iron Ore"), None);
-        assert_eq!(
-            persistence::get_use(&conn, a).unwrap().unwrap().loot_qty,
-            3
-        );
+        assert_eq!(persistence::get_use(&conn, a).unwrap().unwrap().loot_qty, 3);
     }
 
     fn record_mining_use(
@@ -1850,5 +1827,4 @@ mod tests {
             .expect("use present");
         assert_eq!(stored.loot_qty, 2);
     }
-
 }

@@ -83,10 +83,7 @@ mod tests {
 
     #[test]
     fn cdn_daily_resolves_by_name() {
-        let gd = game_data_with_quest(
-            "quest_25521",
-            "Aurest Mission: Labyrinth Chests",
-        );
+        let gd = game_data_with_quest("quest_25521", "Aurest Mission: Labyrinth Chests");
         assert_eq!(
             quest_display_name(&gd, 25521).as_deref(),
             Some("Aurest Mission: Labyrinth Chests")

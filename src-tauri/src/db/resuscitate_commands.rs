@@ -62,9 +62,7 @@ pub fn get_character_resuscitations(
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test resuscitate_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<CharacterResuscitation>()
-        ;
+    let types = specta::Types::default().register::<CharacterResuscitation>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -89,8 +87,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

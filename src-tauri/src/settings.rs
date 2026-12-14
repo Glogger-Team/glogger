@@ -550,17 +550,18 @@ impl SettingsManager {
 /// On Windows returns empty so callers fall back to game_data_path/Player.log.
 pub fn get_default_player_log_path() -> String {
     if cfg!(target_os = "macos")
-        && let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Logs")
-                .join("Elder Game")
-                .join("Project Gorgon")
-                .join("Player.log")
-                .to_str()
-                .unwrap_or_default()
-                .to_string();
-        }
+        && let Ok(home) = std::env::var("HOME")
+    {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Logs")
+            .join("Elder Game")
+            .join("Project Gorgon")
+            .join("Player.log")
+            .to_str()
+            .unwrap_or_default()
+            .to_string();
+    }
     String::new()
 }
 
@@ -583,15 +584,16 @@ pub fn get_default_game_data_path() -> String {
             }
         }
     } else if cfg!(target_os = "macos")
-        && let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("unity.Elder Game.Project Gorgon")
-                .to_str()
-                .unwrap_or_default()
-                .to_string();
-        }
+        && let Ok(home) = std::env::var("HOME")
+    {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("unity.Elder Game.Project Gorgon")
+            .to_str()
+            .unwrap_or_default()
+            .to_string();
+    }
 
     // Fallback for other OSes or if we can't determine the path
     String::new()
@@ -728,8 +730,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ConditionMatch>()
         .register::<WatchRule>()
         .register::<WatchCondition>()
-        .register::<WatchNotifyConfig>()
-        ;
+        .register::<WatchNotifyConfig>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -754,8 +755,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

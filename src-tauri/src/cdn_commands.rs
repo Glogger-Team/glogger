@@ -266,14 +266,16 @@ fn resolve_batch_reference(data: &GameData, reference: &str) -> Option<ItemInfo>
     for info in data.tsys.client_info.values() {
         if let Some(p) = info.prefix.as_deref()
             && !p.is_empty()
-            && !prefixes.contains(&p) {
-                prefixes.push(p);
-            }
+            && !prefixes.contains(&p)
+        {
+            prefixes.push(p);
+        }
         if let Some(s) = info.suffix.as_deref()
             && !s.is_empty()
-            && !suffixes.contains(&s) {
-                suffixes.push(s);
-            }
+            && !suffixes.contains(&s)
+        {
+            suffixes.push(s);
+        }
     }
     for prefix in &prefixes {
         let Some(rest) = reference.strip_prefix(*prefix) else {
@@ -292,9 +294,10 @@ fn resolve_batch_reference(data: &GameData, reference: &str) -> Option<ItemInfo>
                 continue;
             }
             if let Some(item) = data.item_by_name(base)
-                && item.equip_slot.is_some() {
-                    return Some(item.clone());
-                }
+                && item.equip_slot.is_some()
+            {
+                return Some(item.clone());
+            }
         }
     }
     None
@@ -472,33 +475,34 @@ pub async fn search_items(
             }
             // Effect text filter (search within effect descriptions)
             if let Some(ref eq) = effect_q
-                && !eq.is_empty() {
-                    let has_match = item.effect_descs.iter().any(|desc| {
-                        // Check raw effect desc string
-                        if desc.to_lowercase().contains(eq) {
-                            return true;
-                        }
-                        // Also try resolving the effect for a human-readable match
-                        if let Some(resolved) = resolve_single_effect(desc, &data)
-                            && (resolved.formatted.to_lowercase().contains(eq)
-                                || resolved.label.to_lowercase().contains(eq))
-                            {
-                                return true;
-                            }
-                        false
-                    });
-                    if !has_match {
-                        // Also check the item description as fallback
-                        let desc_match = item
-                            .description
-                            .as_ref()
-                            .map(|d| d.to_lowercase().contains(eq))
-                            .unwrap_or(false);
-                        if !desc_match {
-                            return false;
-                        }
+                && !eq.is_empty()
+            {
+                let has_match = item.effect_descs.iter().any(|desc| {
+                    // Check raw effect desc string
+                    if desc.to_lowercase().contains(eq) {
+                        return true;
+                    }
+                    // Also try resolving the effect for a human-readable match
+                    if let Some(resolved) = resolve_single_effect(desc, &data)
+                        && (resolved.formatted.to_lowercase().contains(eq)
+                            || resolved.label.to_lowercase().contains(eq))
+                    {
+                        return true;
+                    }
+                    false
+                });
+                if !has_match {
+                    // Also check the item description as fallback
+                    let desc_match = item
+                        .description
+                        .as_ref()
+                        .map(|d| d.to_lowercase().contains(eq))
+                        .unwrap_or(false);
+                    if !desc_match {
+                        return false;
                     }
                 }
+            }
             true
         })
         .cloned()
@@ -798,9 +802,10 @@ pub async fn search_ability_families(
             }
             // Filter by skill if specified
             if let Some(sm) = skill_match
-                && f.skill.as_deref() != Some(sm) {
-                    return false;
-                }
+                && f.skill.as_deref() != Some(sm)
+            {
+                return false;
+            }
             // Match on family base_name first (fast path)
             if f.base_name.to_lowercase().contains(&lower) {
                 return true;
@@ -812,9 +817,10 @@ pub async fn search_ability_families(
                         return true;
                     }
                     if let Some(desc) = &ability.description
-                        && desc.to_lowercase().contains(&lower) {
-                            return true;
-                        }
+                        && desc.to_lowercase().contains(&lower)
+                    {
+                        return true;
+                    }
                 }
             }
             false
@@ -992,7 +998,6 @@ fn recipes_for_skills_in(
     result
 }
 
-
 /// Get all recipes that produce any of the given item IDs.
 /// Used by Cook's Helper to find all food-producing recipes without hardcoding skill names.
 #[tauri::command]
@@ -1008,9 +1013,10 @@ pub async fn get_recipes_producing_items(
         if let Some(recipe_ids) = data.recipes_producing_item.get(item_id) {
             for recipe_id in recipe_ids {
                 if seen.insert(*recipe_id)
-                    && let Some(recipe) = data.recipes.get(recipe_id) {
-                        results.push(recipe.clone());
-                    }
+                    && let Some(recipe) = data.recipes.get(recipe_id)
+                {
+                    results.push(recipe.clone());
+                }
             }
         }
     }
@@ -1223,11 +1229,7 @@ pub async fn get_current_moon_phase() -> Result<MoonPhaseResult, String> {
     for i in 0..31 {
         if assigned[i].is_none() {
             assigned[i] = Some(if days[i].1.waning {
-                if days[i].1.illuminated >= 0.5 {
-                    5
-                } else {
-                    7
-                }
+                if days[i].1.illuminated >= 0.5 { 5 } else { 7 }
             } else if days[i].1.illuminated <= 0.5 {
                 1
             } else {
@@ -1270,11 +1272,7 @@ pub async fn get_current_moon_phase() -> Result<MoonPhaseResult, String> {
             // Simple classification for extended days (no 3-day span logic needed
             // since we only need the first occurrence of each missing phase)
             let phase_idx = if md.waning {
-                if md.illuminated >= 0.5 {
-                    5
-                } else {
-                    7
-                }
+                if md.illuminated >= 0.5 { 5 } else { 7 }
             } else if md.illuminated <= 0.5 {
                 1
             } else {
@@ -2081,33 +2079,34 @@ fn resolve_single_effect(desc: &str, data: &GameData) -> Option<ResolvedEffect> 
         let value_str = parts[1].trim_end_matches('}');
 
         if let Some(attr) = data.attributes.get(token)
-            && let Some(label) = attr.raw.get("Label").and_then(|v| v.as_str()) {
-                let label = label.to_string();
-                let display_type = attr
-                    .raw
-                    .get("DisplayType")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("AsInt")
-                    .to_string();
-                let icon_id = attr
-                    .raw
-                    .get("IconIds")
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| arr.first())
-                    .and_then(|v| v.as_u64())
-                    .map(|v| v as u32);
+            && let Some(label) = attr.raw.get("Label").and_then(|v| v.as_str())
+        {
+            let label = label.to_string();
+            let display_type = attr
+                .raw
+                .get("DisplayType")
+                .and_then(|v| v.as_str())
+                .unwrap_or("AsInt")
+                .to_string();
+            let icon_id = attr
+                .raw
+                .get("IconIds")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32);
 
-                let value: f64 = value_str.parse().unwrap_or(0.0);
-                let formatted = format_effect_value(&label, value, &display_type);
+            let value: f64 = value_str.parse().unwrap_or(0.0);
+            let formatted = format_effect_value(&label, value, &display_type);
 
-                return Some(ResolvedEffect {
-                    label,
-                    value: value_str.to_string(),
-                    display_type,
-                    formatted,
-                    icon_id,
-                });
-            }
+            return Some(ResolvedEffect {
+                label,
+                value: value_str.to_string(),
+                display_type,
+                formatted,
+                icon_id,
+            });
+        }
     }
 
     // Handle "<icon=XXXX>text" format (pre-rendered effect descriptions)
@@ -2423,17 +2422,18 @@ fn parse_conditional_direct_text(desc: &str) -> Vec<(String, f64, String)> {
         return out;
     }
     if d.starts_with("Direct ")
-        && let Some(tail) = RE_PCT_TAIL.captures(d) {
-            let pct = tail[1].parse::<f64>().unwrap_or(0.0) / 100.0;
-            let skill = tail[2].to_string();
-            for t in RE_DIRECT_TYPE.captures_iter(d) {
-                out.push((
-                    format!("MOD_{}_DIRECT", t[1].to_uppercase()),
-                    pct,
-                    skill.clone(),
-                ));
-            }
+        && let Some(tail) = RE_PCT_TAIL.captures(d)
+    {
+        let pct = tail[1].parse::<f64>().unwrap_or(0.0) / 100.0;
+        let skill = tail[2].to_string();
+        for t in RE_DIRECT_TYPE.captures_iter(d) {
+            out.push((
+                format!("MOD_{}_DIRECT", t[1].to_uppercase()),
+                pct,
+                skill.clone(),
+            ));
         }
+    }
     out
 }
 
@@ -2802,9 +2802,10 @@ fn harvest_type_rules(
             && ids
                 .iter()
                 .any(|id| data.ability_to_family.get(id).map(|s| s.as_str()) == Some(tf))
-            && let Some(to) = parse_named_type_conversion(&rest) {
-                conversions.push(to);
-            }
+            && let Some(to) = parse_named_type_conversion(&rest)
+        {
+            conversions.push(to);
+        }
     }
 
     if let Some((subject, dot_name, seconds)) = parse_dot_apply(&body) {
@@ -2861,9 +2862,10 @@ fn resolve_mod_effects(
 
     for (token, value, condition) in candidates {
         if let Some(skill) = &condition
-            && !equipped.contains(&skill.to_lowercase()) {
-                continue;
-            }
+            && !equipped.contains(&skill.to_lowercase())
+        {
+            continue;
+        }
         let (label, display_type) = attr_label(data, &token);
         out.push(crate::game_data::ability_stats::ModEffect {
             token,
@@ -3081,9 +3083,10 @@ fn resolve_direct_add(
         && let (Ok(v), Some(token)) = (
             caps[1].parse::<f64>(),
             stats.attributes_that_delta_power_cost.first(),
-        ) {
-            push(&token.clone(), -v, effects);
-        }
+        )
+    {
+        push(&token.clone(), -v, effects);
+    }
 }
 
 /// One assigned build mod, as the frontend knows it (preset mods + slot label).
@@ -3160,7 +3163,7 @@ pub async fn compute_ability_build_stats(
     pvp: bool,
     state: State<'_, GameDataState>,
 ) -> Result<Option<crate::game_data::ability_stats::AbilityBuildStats>, String> {
-    use crate::game_data::ability_stats::{compute, AbilityBuildStats, ModEffect};
+    use crate::game_data::ability_stats::{AbilityBuildStats, ModEffect, compute};
 
     let data = state.read().await;
     let Some(ability) = data.abilities.get(&ability_id) else {
@@ -4060,9 +4063,10 @@ pub async fn get_quests_by_moon_phase(
     fn has_moon_phase(req: &serde_json::Value, phase: &str) -> bool {
         if let Some(t) = req.get("T").and_then(|v| v.as_str())
             && t == "MoonPhase"
-                && let Some(mp) = req.get("MoonPhase").and_then(|v| v.as_str()) {
-                    return mp == phase;
-                }
+            && let Some(mp) = req.get("MoonPhase").and_then(|v| v.as_str())
+        {
+            return mp == phase;
+        }
         false
     }
 
@@ -4226,63 +4230,63 @@ pub async fn get_cp_recipes_for_slot(
                 && let Some(inner) = effect
                     .find('(')
                     .and_then(|start| effect.strip_suffix(')').map(|s| &s[start + 1..]))
-                {
-                    let parts: Vec<&str> = inner.split(',').collect();
-                    if parts.len() != 2 {
-                        continue;
-                    }
-                    let cp_cost: u32 = match parts[1].trim().parse() {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    };
-
-                    // Crafting enhancements apply to armor slots only
-                    let armor_slots = ["Head", "Chest", "Legs", "Hands", "Feet"];
-                    if !armor_slots.contains(&cdn_slot) {
-                        continue;
-                    }
-
-                    // Filter by item type in recipe name — recipes target specific
-                    // body parts via name patterns like "...Cloth Pants", "...Leather Shirt"
-                    let name_lower = recipe.name.to_lowercase();
-                    let slot_matches = match cdn_slot {
-                        "Head" => name_lower.contains("helmet") || name_lower.contains("head"),
-                        "Chest" => name_lower.contains("shirt") || name_lower.contains("chest"),
-                        "Legs" => name_lower.contains("pants") || name_lower.contains("legs"),
-                        "Hands" => {
-                            name_lower.contains("gloves")
-                                || name_lower.contains("hands")
-                                || name_lower.contains("gauntlets")
-                        }
-                        "Feet" => {
-                            name_lower.contains("boots")
-                                || name_lower.contains("feet")
-                                || name_lower.contains("shoes")
-                        }
-                        _ => false,
-                    };
-                    if !slot_matches {
-                        continue;
-                    }
-
-                    // Use recipe description as the effect description
-                    let description = recipe
-                        .description
-                        .clone()
-                        .unwrap_or_else(|| recipe.name.clone());
-
-                    results.push(CpRecipeOption {
-                        recipe_id: recipe.id,
-                        recipe_name: recipe.name.clone(),
-                        icon_id: recipe.icon_id,
-                        skill: recipe.skill.clone(),
-                        skill_level_req: recipe.skill_level_req,
-                        cp_cost,
-                        effect_type: "crafting_enhancement".to_string(),
-                        effect_key: effect.clone(),
-                        effect_description: description,
-                    });
+            {
+                let parts: Vec<&str> = inner.split(',').collect();
+                if parts.len() != 2 {
+                    continue;
                 }
+                let cp_cost: u32 = match parts[1].trim().parse() {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+
+                // Crafting enhancements apply to armor slots only
+                let armor_slots = ["Head", "Chest", "Legs", "Hands", "Feet"];
+                if !armor_slots.contains(&cdn_slot) {
+                    continue;
+                }
+
+                // Filter by item type in recipe name — recipes target specific
+                // body parts via name patterns like "...Cloth Pants", "...Leather Shirt"
+                let name_lower = recipe.name.to_lowercase();
+                let slot_matches = match cdn_slot {
+                    "Head" => name_lower.contains("helmet") || name_lower.contains("head"),
+                    "Chest" => name_lower.contains("shirt") || name_lower.contains("chest"),
+                    "Legs" => name_lower.contains("pants") || name_lower.contains("legs"),
+                    "Hands" => {
+                        name_lower.contains("gloves")
+                            || name_lower.contains("hands")
+                            || name_lower.contains("gauntlets")
+                    }
+                    "Feet" => {
+                        name_lower.contains("boots")
+                            || name_lower.contains("feet")
+                            || name_lower.contains("shoes")
+                    }
+                    _ => false,
+                };
+                if !slot_matches {
+                    continue;
+                }
+
+                // Use recipe description as the effect description
+                let description = recipe
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| recipe.name.clone());
+
+                results.push(CpRecipeOption {
+                    recipe_id: recipe.id,
+                    recipe_name: recipe.name.clone(),
+                    icon_id: recipe.icon_id,
+                    skill: recipe.skill.clone(),
+                    skill_level_req: recipe.skill_level_req,
+                    cp_cost,
+                    effect_type: "crafting_enhancement".to_string(),
+                    effect_key: effect.clone(),
+                    effect_description: description,
+                });
+            }
         }
     }
 
@@ -4316,9 +4320,10 @@ pub async fn get_tsys_ability_map(
         }
         // Try as internal_name via precomputed index — O(1)
         if let Some(cdn_key) = data.tsys_internal_name_index.get(key)
-            && let Some(ids) = data.tsys_to_abilities.get(cdn_key) {
-                result.insert(key.clone(), ids.clone());
-            }
+            && let Some(ids) = data.tsys_to_abilities.get(cdn_key)
+        {
+            result.insert(key.clone(), ids.clone());
+        }
     }
     Ok(result)
 }
@@ -4356,9 +4361,10 @@ fn extract_icon_ids(effect_descs: &[String]) -> std::collections::HashSet<u32> {
         while let Some(start) = remaining.find("<icon=") {
             let after = &remaining[start + 6..];
             if let Some(end) = after.find('>')
-                && let Ok(id) = after[..end].parse::<u32>() {
-                    icons.insert(id);
-                }
+                && let Ok(id) = after[..end].parse::<u32>()
+            {
+                icons.insert(id);
+            }
             remaining = &remaining[start + 6..];
         }
     }
@@ -4688,9 +4694,10 @@ pub async fn get_abilities_for_tsys(
     if !tsys_icon_ids.is_empty() {
         for ability in data.abilities.values() {
             if let Some(icon_id) = ability.icon_id
-                && tsys_icon_ids.contains(&icon_id) {
-                    matched_ability_ids.insert(ability.id);
-                }
+                && tsys_icon_ids.contains(&icon_id)
+            {
+                matched_ability_ids.insert(ability.id);
+            }
         }
     }
 
@@ -4715,11 +4722,12 @@ pub async fn get_abilities_for_tsys(
                     .map(|n| n.as_str())
                     .collect();
                 if text_contains_ability_name(&clean, base_name, &longer)
-                    && let Some(ids) = ability_base_names.get(base_name.as_str()) {
-                        for id in ids {
-                            matched_ability_ids.insert(*id);
-                        }
+                    && let Some(ids) = ability_base_names.get(base_name.as_str())
+                {
+                    for id in ids {
+                        matched_ability_ids.insert(*id);
                     }
+                }
             }
         }
     }
@@ -4961,24 +4969,25 @@ pub async fn find_recipe_items_in_inventory(
         // Check skill requirements
         let mut unmet_requirements: Vec<UnmetRequirement> = Vec::new();
         if let Some(ref skill_reqs) = item.skill_reqs
-            && let Some(obj) = skill_reqs.as_object() {
-                for (skill_ref, level_val) in obj {
-                    let required = level_val.as_u64().unwrap_or(0) as u32;
-                    // Resolve skill name
-                    let skill_name = data
-                        .resolve_skill(skill_ref)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_else(|| skill_ref.clone());
-                    let current = skill_levels.get(&skill_name).copied().unwrap_or(0);
-                    if current < required {
-                        unmet_requirements.push(UnmetRequirement {
-                            skill_name,
-                            required,
-                            current,
-                        });
-                    }
+            && let Some(obj) = skill_reqs.as_object()
+        {
+            for (skill_ref, level_val) in obj {
+                let required = level_val.as_u64().unwrap_or(0) as u32;
+                // Resolve skill name
+                let skill_name = data
+                    .resolve_skill(skill_ref)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| skill_ref.clone());
+                let current = skill_levels.get(&skill_name).copied().unwrap_or(0);
+                if current < required {
+                    unmet_requirements.push(UnmetRequirement {
+                        skill_name,
+                        required,
+                        current,
+                    });
                 }
             }
+        }
 
         let meets_requirements = unmet_requirements.is_empty();
 
@@ -5062,9 +5071,10 @@ pub async fn search_lorebooks(
         .filter(|b| {
             // Category filter
             if let Some(ref cat) = category
-                && b.category.as_deref() != Some(cat.as_str()) {
-                    return false;
-                }
+                && b.category.as_deref() != Some(cat.as_str())
+            {
+                return false;
+            }
             // Text query filter
             if q.is_empty() {
                 return true;
@@ -5486,9 +5496,10 @@ fn find_seedling_for_plant<'a>(data: &'a GameData, plant: &ItemInfo) -> Option<&
     for suffix in SEEDLING_SUFFIXES {
         let candidate = format!("{}{}", plant_internal, suffix);
         if let Some(item) = data.resolve_item(&candidate)
-            && is_seedling(item) {
-                return Some(item);
-            }
+            && is_seedling(item)
+        {
+            return Some(item);
+        }
     }
 
     None
@@ -5547,30 +5558,31 @@ pub async fn get_gardening_product_chain(
     // Build product list from recipes that use the plant item
     let mut products = Vec::new();
     if let Some(plant) = plant_item
-        && let Some(recipe_ids) = data.recipes_using_item.get(&plant.id) {
-            for recipe_id in recipe_ids {
-                if let Some(recipe) = data.recipes.get(recipe_id) {
-                    let product_items: Vec<GardeningChainItem> = recipe
-                        .result_item_ids
-                        .iter()
-                        .filter_map(|rid| data.items.get(rid))
-                        .map(|i| item_to_chain_item(i, "product"))
-                        .collect();
+        && let Some(recipe_ids) = data.recipes_using_item.get(&plant.id)
+    {
+        for recipe_id in recipe_ids {
+            if let Some(recipe) = data.recipes.get(recipe_id) {
+                let product_items: Vec<GardeningChainItem> = recipe
+                    .result_item_ids
+                    .iter()
+                    .filter_map(|rid| data.items.get(rid))
+                    .map(|i| item_to_chain_item(i, "product"))
+                    .collect();
 
-                    if !product_items.is_empty() {
-                        products.push(GardeningChainProduct {
-                            recipe: GardeningChainRecipe {
-                                id: recipe.id,
-                                name: recipe.name.clone(),
-                                skill: recipe.skill.clone(),
-                                skill_level_req: recipe.skill_level_req,
-                            },
-                            items: product_items,
-                        });
-                    }
+                if !product_items.is_empty() {
+                    products.push(GardeningChainProduct {
+                        recipe: GardeningChainRecipe {
+                            id: recipe.id,
+                            name: recipe.name.clone(),
+                            skill: recipe.skill.clone(),
+                            skill_level_req: recipe.skill_level_req,
+                        },
+                        items: product_items,
+                    });
                 }
             }
         }
+    }
 
     // Sort products by skill level requirement
     products.sort_by(|a, b| {
@@ -5592,11 +5604,11 @@ pub async fn get_gardening_product_chain(
 #[cfg(test)]
 mod build_stats_parsing_tests {
     use super::{
-        category_attack_tokens, parse_attacks_deal, parse_base_damage,
+        TsysTierInfo, category_attack_tokens, parse_attacks_deal, parse_base_damage,
         parse_conditional_direct_text, parse_conditional_indirect_text, parse_dot_apply,
         parse_dot_clause, parse_named_damage_rest, parse_named_type_conversion,
         parse_names_deal_direct, parse_skill_type_conversion, parse_token_value,
-        select_default_tier_key, sniff_damage_type, TsysTierInfo,
+        select_default_tier_key, sniff_damage_type,
     };
     use std::collections::HashMap;
 
@@ -5709,10 +5721,12 @@ mod build_stats_parsing_tests {
         assert!(
             parse_conditional_direct_text("Max Armor +75 while Shield skill active").is_empty()
         );
-        assert!(parse_conditional_direct_text(
-            "Indirect Psychic damage is +53% per tick while Vampirism skill active"
-        )
-        .is_empty());
+        assert!(
+            parse_conditional_direct_text(
+                "Indirect Psychic damage is +53% per tick while Vampirism skill active"
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -5808,7 +5822,9 @@ mod build_stats_parsing_tests {
         );
         // Keyword-wide flat.
         assert_eq!(
-            parse_attacks_deal("Bomb attacks deal +50 damage and hasten the current reuse timer of Healing Mist by 1 second"),
+            parse_attacks_deal(
+                "Bomb attacks deal +50 damage and hasten the current reuse timer of Healing Mist by 1 second"
+            ),
             Some(("Bomb".to_string(), 50.0, false))
         );
         // "Your" prefix.
@@ -5856,7 +5872,11 @@ mod build_stats_parsing_tests {
             parse_skill_type_conversion(
                 "Staff abilities that normally deal Crushing damage instead deal Slashing damage. All slashing abilities apply Poison Slice damage for 10 seconds."
             ),
-            Some(("Staff".to_string(), "Crushing".to_string(), "Slashing".to_string()))
+            Some((
+                "Staff".to_string(),
+                "Crushing".to_string(),
+                "Slashing".to_string()
+            ))
         );
         assert_eq!(
             parse_skill_type_conversion(
@@ -5891,7 +5911,9 @@ mod build_stats_parsing_tests {
         );
         // Possessive form rest ("Fairy Fire's damage type becomes Fire, and it deals …").
         assert_eq!(
-            parse_named_type_conversion("damage type becomes Fire, and it deals an additional 100 Fire damage over 10 seconds"),
+            parse_named_type_conversion(
+                "damage type becomes Fire, and it deals an additional 100 Fire damage over 10 seconds"
+            ),
             Some("Fire".to_string())
         );
         // "direct damage becomes <Type> damage" (Horns of Hate → Deadly Emission).
@@ -5914,7 +5936,9 @@ mod build_stats_parsing_tests {
         // "deals <Type> damage instead of <Type>" (Embrace of Despair — becomes a Sonic ability
         // but its DAMAGE type is Nature).
         assert_eq!(
-            parse_named_type_conversion("becomes a Sonic ability and deals Nature damage instead of Psychic. Sonic Ability Damage +15% while Vampirism skill active"),
+            parse_named_type_conversion(
+                "becomes a Sonic ability and deals Nature damage instead of Psychic. Sonic Ability Damage +15% while Vampirism skill active"
+            ),
             Some("Nature".to_string())
         );
         // Parenthesized "deals <Type> damage (instead of <Type>)" (SpiritFox's SoulBiteFire /
@@ -5932,12 +5956,16 @@ mod build_stats_parsing_tests {
         // Keyword changes are NOT damage-type conversions ("Delerium becomes a 15m Burst attack
         // that deals +30% damage to targets that are not focused on you").
         assert_eq!(
-            parse_named_type_conversion("becomes a 15m Burst attack that deals +30% damage to targets that are not focused on you"),
+            parse_named_type_conversion(
+                "becomes a 15m Burst attack that deals +30% damage to targets that are not focused on you"
+            ),
             None
         );
         // The "deal direct <Type> damage" item form is handled by parse_names_deal_direct, not here.
         assert_eq!(
-            parse_named_type_conversion("causes your next attack to deal +50 damage if it deals direct Psychic, Trauma, or Poison damage"),
+            parse_named_type_conversion(
+                "causes your next attack to deal +50 damage if it deals direct Psychic, Trauma, or Poison damage"
+            ),
             None
         );
     }
@@ -6408,7 +6436,10 @@ mod resolve_recipes_batch_tests {
     fn game_data() -> GameData {
         let mut data = GameData::empty();
         data.recipes = HashMap::from([
-            (101u32, recipe(101, "Orcish Flour", "OrcishFlour", "Cooking")),
+            (
+                101u32,
+                recipe(101, "Orcish Flour", "OrcishFlour", "Cooking"),
+            ),
             (102u32, recipe(102, "Butter", "Butter", "Cheesemaking")),
         ]);
         data.recipe_name_index = HashMap::from([
@@ -6471,10 +6502,17 @@ mod resolve_recipes_batch_tests {
     #[test]
     fn per_skill_batch_matches_single_lookups() {
         let data = game_data();
-        let got = recipes_for_skills_in(&data, &["Cooking".to_string(), "Cheesemaking".to_string()]);
+        let got =
+            recipes_for_skills_in(&data, &["Cooking".to_string(), "Cheesemaking".to_string()]);
         assert_eq!(got.len(), 2);
-        assert_eq!(got["Cooking"].iter().map(|r| r.id).collect::<Vec<_>>(), vec![101]);
-        assert_eq!(got["Cheesemaking"].iter().map(|r| r.id).collect::<Vec<_>>(), vec![102]);
+        assert_eq!(
+            got["Cooking"].iter().map(|r| r.id).collect::<Vec<_>>(),
+            vec![101]
+        );
+        assert_eq!(
+            got["Cheesemaking"].iter().map(|r| r.id).collect::<Vec<_>>(),
+            vec![102]
+        );
     }
 
     #[test]
@@ -6545,8 +6583,10 @@ fn match_storage_gifts(
     rarity_floor: u8,
 ) -> Vec<StatehelmGiftMatch> {
     // Best candidate per (vault, item, npc, rarity): Love outranks Like, then pref.
-    let mut best: std::collections::HashMap<(String, String, String, Option<String>), StatehelmGiftMatch> =
-        std::collections::HashMap::new();
+    let mut best: std::collections::HashMap<
+        (String, String, String, Option<String>),
+        StatehelmGiftMatch,
+    > = std::collections::HashMap::new();
     let mut consider = |row: &StorageRow,
                         item_name: &str,
                         npc_key: &str,
@@ -6618,10 +6658,7 @@ fn match_storage_gifts(
             None => continue,
         };
 
-        if let Some(entries) = data
-            .npc_favor_by_item_name
-            .get(&item.name.to_lowercase())
-        {
+        if let Some(entries) = data.npc_favor_by_item_name.get(&item.name.to_lowercase()) {
             for (npc_key, desire, pref) in entries {
                 consider(row, &item.name, npc_key, desire, *pref, "name".to_string());
             }
@@ -6971,10 +7008,12 @@ mod plan_statehelm_gifts_tests {
     #[test]
     fn same_item_rarity_stacks_stay_separate() {
         let data = fixture();
-        let make_rows = || vec![
-            row("V1", "Garlic", Some(7), 2, Some("Common")),
-            row("V1", "Garlic", Some(7), 3, Some("Epic")),
-        ];
+        let make_rows = || {
+            vec![
+                row("V1", "Garlic", Some(7), 2, Some("Common")),
+                row("V1", "Garlic", Some(7), 3, Some("Epic")),
+            ]
+        };
         let epic = match_storage_gifts(&data, &wanted(&["NPC_A"]), make_rows(), 4);
         assert_eq!(epic.len(), 1);
         assert_eq!(epic[0].rarity.as_deref(), Some("Epic"));
@@ -7065,8 +7104,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<crate::cdn_diff::FileDiffSummary>()
         .register::<crate::cdn_diff::FieldChange>()
         .register::<crate::cdn_diff::EntryDiff>()
-        .register::<crate::cdn_diff::FileDiff>()
-        ;
+        .register::<crate::cdn_diff::FileDiff>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -7083,16 +7121,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_cdn_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/cdn.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/cdn.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

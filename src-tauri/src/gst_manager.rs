@@ -172,12 +172,13 @@ pub async fn gst_download(app: tauri::AppHandle) -> Result<GstStatus, String> {
     // a big body past the chunk cap).
     const MAX_GST_BYTES: u64 = 256 * 1024 * 1024;
     if let Some(len) = resp.content_length()
-        && len > MAX_GST_BYTES {
-            return Err(format!(
-                "Download too large (declared {len} bytes, cap {} MiB): refusing to download",
-                MAX_GST_BYTES / (1024 * 1024)
-            ));
-        }
+        && len > MAX_GST_BYTES
+    {
+        return Err(format!(
+            "Download too large (declared {len} bytes, cap {} MiB): refusing to download",
+            MAX_GST_BYTES / (1024 * 1024)
+        ));
+    }
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = resp
         .chunk()
@@ -247,9 +248,7 @@ pub async fn gst_launch(app: tauri::AppHandle) -> Result<(), String> {
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test gst_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<GstStatus>()
-        ;
+    let types = specta::Types::default().register::<GstStatus>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -266,16 +265,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_gst_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/gst.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/gst.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

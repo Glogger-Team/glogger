@@ -2,7 +2,7 @@ use crate::game_data::{
     AbilityInfo, AchievementInfo, AreaInfo, GameData, ItemInfo, ItemUseInfo, QuestInfo, RecipeInfo,
     SkillInfo, TsysClientInfo, XpTableInfo,
 };
-use rusqlite::{params, Connection, OptionalExtension, Result, Transaction};
+use rusqlite::{Connection, OptionalExtension, Result, Transaction, params};
 
 /// Persist all CDN data to the database
 pub fn persist_cdn_data(conn: &mut Connection, data: &GameData) -> Result<()> {
@@ -837,11 +837,7 @@ fn parse_survey_zone(internal_name: &str) -> Option<String> {
         .trim_end_matches(|c: char| c.is_ascii_digit() || c == 'X')
         .to_string();
 
-    if zone.is_empty() {
-        None
-    } else {
-        Some(zone)
-    }
+    if zone.is_empty() { None } else { Some(zone) }
 }
 
 /// Load CDN data from database (for initialization)

@@ -52,11 +52,7 @@ pub fn parse_zone_from_internal_name(internal_name: &str) -> Option<String> {
     let zone: String = rest
         .trim_end_matches(|c: char| c.is_ascii_digit() || c == 'X')
         .to_string();
-    if zone.is_empty() {
-        None
-    } else {
-        Some(zone)
-    }
+    if zone.is_empty() { None } else { Some(zone) }
 }
 
 #[cfg(test)]

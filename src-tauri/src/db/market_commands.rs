@@ -309,8 +309,7 @@ pub fn bulk_delete_market_values(
 
     // Array binding via rarray: one ?1 + ?2 instead of N placeholders.
     use std::rc::Rc;
-    let sql =
-        "DELETE FROM market_values WHERE server_name = ?1 AND item_type_id IN (SELECT value FROM rarray(?2))";
+    let sql = "DELETE FROM market_values WHERE server_name = ?1 AND item_type_id IN (SELECT value FROM rarray(?2))";
 
     let ids: Rc<Vec<rusqlite::types::Value>> = Rc::new(
         item_ids
@@ -382,8 +381,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<MarketValue>()
         .register::<ImportMarketValuesResult>()
-        .register::<BulkMarketUpdate>()
-        ;
+        .register::<BulkMarketUpdate>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -400,16 +398,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_market_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/market.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/market.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

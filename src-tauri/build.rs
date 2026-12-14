@@ -49,10 +49,7 @@ fn is_windows_msvc() -> bool {
     matches!(
         std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
         Ok("windows")
-    ) && matches!(
-        std::env::var("CARGO_CFG_TARGET_ENV").as_deref(),
-        Ok("msvc")
-    )
+    ) && matches!(std::env::var("CARGO_CFG_TARGET_ENV").as_deref(), Ok("msvc"))
 }
 
 // Write the manifest to OUT_DIR and link it into every target via link.exe.
@@ -71,9 +68,8 @@ fn embed_comctl_manifest_for_all_targets() {
 // copied verbatim from `tauri_build::build` so diagnostics stay identical.
 fn tauri_build_without_bundled_manifest() {
     if let Err(error) = tauri_build::try_build(
-        tauri_build::Attributes::default().windows_attributes(
-            tauri_build::WindowsAttributes::new_without_app_manifest(),
-        ),
+        tauri_build::Attributes::default()
+            .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest()),
     ) {
         let error = format!("{error:#}");
         println!("{error}");

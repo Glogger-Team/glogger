@@ -102,19 +102,20 @@ fn period_label(key: &str, granularity: Granularity, show_year: bool) -> String 
             let parts: Vec<&str> = key.split("-W").collect();
             if parts.len() == 2
                 && let (Ok(year), Ok(week)) = (parts[0].parse::<i32>(), parts[1].parse::<u32>())
-                    && let Some(monday) = NaiveDate::from_isoywd_opt(year, week, Weekday::Mon) {
-                        let sunday = monday + chrono::Duration::days(6);
-                        return if show_year {
-                            format!(
-                                "{} – {} {}",
-                                monday.format("%b %-d"),
-                                sunday.format("%b %-d"),
-                                year
-                            )
-                        } else {
-                            format!("{} – {}", monday.format("%b %-d"), sunday.format("%b %-d"))
-                        };
-                    }
+                && let Some(monday) = NaiveDate::from_isoywd_opt(year, week, Weekday::Mon)
+            {
+                let sunday = monday + chrono::Duration::days(6);
+                return if show_year {
+                    format!(
+                        "{} – {} {}",
+                        monday.format("%b %-d"),
+                        sunday.format("%b %-d"),
+                        year
+                    )
+                } else {
+                    format!("{} – {}", monday.format("%b %-d"), sunday.format("%b %-d"))
+                };
+            }
             key.to_string()
         }
         Granularity::Monthly => {
@@ -122,9 +123,10 @@ fn period_label(key: &str, granularity: Granularity, show_year: bool) -> String 
             let parts: Vec<&str> = key.split('-').collect();
             if parts.len() == 2
                 && let (Ok(year), Ok(month)) = (parts[0].parse::<i32>(), parts[1].parse::<u32>())
-                    && let Some(d) = NaiveDate::from_ymd_opt(year, month, 1) {
-                        return d.format("%b %Y").to_string();
-                    }
+                && let Some(d) = NaiveDate::from_ymd_opt(year, month, 1)
+            {
+                return d.format("%b %Y").to_string();
+            }
             key.to_string()
         }
     }
@@ -617,9 +619,10 @@ pub fn aggregate_inventory_with_baselines(
     // the ground truth for everything up to its timestamp.
     for ev in events {
         if let Some(at) = baseline_at.get(&ev.item)
-            && ev.event_at.as_str() <= at.as_str() {
-                continue;
-            }
+            && ev.event_at.as_str() <= at.as_str()
+        {
+            continue;
+        }
         let state = by_item.entry(ev.item.clone()).or_default();
         if state.baseline_at.is_some() {
             state.post_baseline_count += 1;
@@ -1044,9 +1047,10 @@ pub fn aggregate_sales_timeseries(
 
     for (dt, e) in &parsed {
         if let TimeseriesMode::Item(item) = &mode
-            && &e.item != item {
-                continue;
-            }
+            && &e.item != item
+        {
+            continue;
+        }
         let key = bucket_key(dt, bucket);
         let Some(&i) = index.get(&key) else {
             continue; // outside the window
@@ -1751,10 +1755,7 @@ mod tests {
         assert_eq!(item.estimated_value, 1800);
         assert_eq!(item.fallback_priced_qty, 4);
         assert!(!item.history_truncated);
-        assert_eq!(
-            item.first_event_at.as_deref(),
-            Some("2026-04-13 09:00:00")
-        );
+        assert_eq!(item.first_event_at.as_deref(), Some("2026-04-13 09:00:00"));
     }
 
     #[test]
@@ -1793,10 +1794,7 @@ mod tests {
         let r = aggregate_inventory(events, 7);
         let item = &r.items[0];
         assert!(item.history_truncated);
-        assert_eq!(
-            item.first_event_at.as_deref(),
-            Some("2026-04-13 09:00:00")
-        );
+        assert_eq!(item.first_event_at.as_deref(), Some("2026-04-13 09:00:00"));
     }
 
     #[test]
@@ -1841,8 +1839,20 @@ mod tests {
         // The pre-baseline sale belongs to scrolled-out history; only the
         // post-baseline sale replays on top of the counted stock.
         let events = vec![
-            inv("bought", "Counted Reins", "2026-04-12 10:00:00", 2, Some(4500.0)),
-            inv("bought", "Counted Reins", "2026-04-14 10:00:00", 1, Some(4500.0)),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-12 10:00:00",
+                2,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-14 10:00:00",
+                1,
+                Some(4500.0),
+            ),
         ];
         let r = aggregate_inventory_with_baselines(
             events,
@@ -1868,10 +1878,34 @@ mod tests {
         // divisor: only the baseline date (04-13) and the live sale date
         // (04-14) count. One sale over 2 live dates → avg 0.5/day, not 1/5.
         let events = vec![
-            inv("bought", "Counted Reins", "2026-04-10 10:00:00", 1, Some(4500.0)),
-            inv("bought", "Counted Reins", "2026-04-11 10:00:00", 1, Some(4500.0)),
-            inv("bought", "Counted Reins", "2026-04-12 10:00:00", 1, Some(4500.0)),
-            inv("bought", "Counted Reins", "2026-04-14 10:00:00", 1, Some(4500.0)),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-10 10:00:00",
+                1,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-11 10:00:00",
+                1,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-12 10:00:00",
+                1,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-14 10:00:00",
+                1,
+                Some(4500.0),
+            ),
         ];
         let r = aggregate_inventory_with_baselines(
             events,
@@ -1907,8 +1941,20 @@ mod tests {
     #[test]
     fn inventory_baseline_counts_only_surviving_events() {
         let events = vec![
-            inv("bought", "Counted Reins", "2026-04-12 10:00:00", 2, Some(4500.0)),
-            inv("bought", "Counted Reins", "2026-04-14 10:00:00", 1, Some(4500.0)),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-12 10:00:00",
+                2,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Counted Reins",
+                "2026-04-14 10:00:00",
+                1,
+                Some(4500.0),
+            ),
         ];
         let r = aggregate_inventory_with_baselines(
             events,
@@ -1931,8 +1977,20 @@ mod tests {
         // Clear-unsure writes qty 0: pre-clear sales drop out, quantity
         // reports 0, and the row keeps baseline provenance (not truncated).
         let events = vec![
-            inv("bought", "Guessed Bridle", "2026-04-12 10:00:00", 2, Some(4500.0)),
-            inv("bought", "Guessed Bridle", "2026-04-14 10:00:00", 1, Some(4500.0)),
+            inv(
+                "bought",
+                "Guessed Bridle",
+                "2026-04-12 10:00:00",
+                2,
+                Some(4500.0),
+            ),
+            inv(
+                "bought",
+                "Guessed Bridle",
+                "2026-04-14 10:00:00",
+                1,
+                Some(4500.0),
+            ),
         ];
         let r = aggregate_inventory_with_baselines(
             events,
@@ -1944,7 +2002,11 @@ mod tests {
                 recorded_at: "2026-04-13 09:00:00".into(),
             }],
         );
-        let item = r.items.iter().find(|i| i.item == "Guessed Bridle").expect("cleared row present");
+        let item = r
+            .items
+            .iter()
+            .find(|i| i.item == "Guessed Bridle")
+            .expect("cleared row present");
         assert_eq!(item.quantity, 0);
         assert!(item.price_tiers.is_empty());
         assert!(!item.history_truncated);
@@ -1957,7 +2019,13 @@ mod tests {
     fn inventory_unbaselined_item_has_no_provenance() {
         let events = vec![
             inv("added", "Wild Saddle", "2026-04-14 10:00:00", 3, None),
-            inv("visible", "Wild Saddle", "2026-04-14 11:00:00", 3, Some(4000.0)),
+            inv(
+                "visible",
+                "Wild Saddle",
+                "2026-04-14 11:00:00",
+                3,
+                Some(4000.0),
+            ),
         ];
         let r = aggregate_inventory_with_baselines(events, 7, Vec::new());
         let item = &r.items[0];

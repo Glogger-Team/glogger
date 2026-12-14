@@ -8,9 +8,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::chat_parser::{
-    is_timestamped_line, parse_chat_line, parse_chat_login_line, ChatMessage,
+    ChatMessage, is_timestamped_line, parse_chat_line, parse_chat_login_line,
 };
-use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
+use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::db::DbPool;
 use crate::game_state::GameStateManager;
 use crate::parsers::chat_local_to_utc;
@@ -124,10 +124,11 @@ fn parse_chat_log_events(path: &PathBuf) -> Result<Vec<TimedEvent>, String> {
 
         // Regular chat message
         if is_timestamped_line(line)
-            && let Some(msg) = parse_chat_line(line) {
-                let utc_second = msg.timestamp.and_utc().timestamp();
-                events.push(TimedEvent::ChatMessage { utc_second, msg });
-            }
+            && let Some(msg) = parse_chat_line(line)
+        {
+            let utc_second = msg.timestamp.and_utc().timestamp();
+            events.push(TimedEvent::ChatMessage { utc_second, msg });
+        }
     }
 
     Ok(events)
@@ -178,7 +179,6 @@ fn run_replay<R: Runtime>(
 
     eprintln!("[replay] Chat.log timezone offset: {tz_offset}s");
 
-
     // --- Phase 3: Apply timezone offset to chat events and merge ---
     // Chat.log timestamps are local time; convert to UTC using the detected offset.
     let chat_events: Vec<TimedEvent> = chat_events
@@ -221,13 +221,13 @@ fn run_replay<R: Runtime>(
             .iter()
             .rev()
             .find(|e| matches!(e, TimedEvent::ChatMessage { .. }))
-        {
-            eprintln!(
-                "[replay] Chat.log UTC range: {} .. {}",
-                first_chat.utc_second(),
-                last_chat.utc_second()
-            );
-        }
+    {
+        eprintln!(
+            "[replay] Chat.log UTC range: {} .. {}",
+            first_chat.utc_second(),
+            last_chat.utc_second()
+        );
+    }
 
     // --- Phase 4: Process through coordinator pipeline ---
     let mut game_state = GameStateManager::new();
@@ -268,7 +268,6 @@ fn run_replay<R: Runtime>(
                 game_state.set_active_server_name(server_name);
             }
 
-
             TimedEvent::ChatMessage { msg, .. } => {
                 result.chat_messages_processed += 1;
 
@@ -281,17 +280,16 @@ fn run_replay<R: Runtime>(
                 // keeps the emit line byte-identical: the event name is
                 // unchanged, only the payload is tagged.
                 if let Some(status_event) = parse_status_message(msg) {
-                    let status_event =
-                        ReplayChatStatusEnvelope { is_replay: true, event: &status_event };
+                    let status_event = ReplayChatStatusEnvelope {
+                        is_replay: true,
+                        event: &status_event,
+                    };
                     app.emit("chat-status-event", &status_event).ok();
                     result.chat_status_events_emitted += 1;
                 }
             }
         }
-
-
     }
-
 
     // Final progress
     app.emit(
@@ -300,10 +298,7 @@ fn run_replay<R: Runtime>(
             phase: "complete".into(),
             current: total_events,
             total: total_events,
-            detail: format!(
-                "Done: {} chat messages",
-                result.chat_messages_processed,
-            ),
+            detail: format!("Done: {} chat messages", result.chat_messages_processed,),
         },
     )
     .ok();
@@ -346,8 +341,8 @@ pub async fn replay_chat_log(
 
     // Run on a blocking thread since file I/O is synchronous
     let result = tokio::task::spawn_blocking(move || run_replay(chat_path, &app, &db))
-    .await
-    .map_err(|e| format!("Replay task failed: {}", e))??;
+        .await
+        .map_err(|e| format!("Replay task failed: {}", e))??;
 
     Ok(result)
 }
@@ -355,7 +350,6 @@ pub async fn replay_chat_log(
 // ============================================================
 // Historical kill/loot backfill (silent — no frontend events)
 // ============================================================
-
 
 /// FNV-1a hash of file contents — cheap, dependency-free idempotency key.
 fn content_hash(bytes: &[u8]) -> String {
@@ -574,18 +568,18 @@ pub fn spawn_player_prev_watcher(
             if settings.get_auto_ingest_player_prev()
                 && let Some(prev_path) = settings.get_player_prev_log_path()
                 && let Ok(mtime) = std::fs::metadata(&prev_path).and_then(|m| m.modified())
-                && last_mtime != Some(mtime) {
-                            last_mtime = Some(mtime);
-                            // Archive the rotated session (content-hashed, so
-                            // re-scans/repeated startups never duplicate it).
-                            // Errors are non-fatal — never abort the loop.
-                            if let Some(dir) = player_log_archive_dir(&settings)
-                                && let Err(e) =
-                                    archive_player_log(&prev_path, &dir, archive_limits(&settings))
-                                {
-                                    eprintln!("[ingest] Player.log archive failed: {e}");
-                                }
-                        }
+                && last_mtime != Some(mtime)
+            {
+                last_mtime = Some(mtime);
+                // Archive the rotated session (content-hashed, so
+                // re-scans/repeated startups never duplicate it).
+                // Errors are non-fatal — never abort the loop.
+                if let Some(dir) = player_log_archive_dir(&settings)
+                    && let Err(e) = archive_player_log(&prev_path, &dir, archive_limits(&settings))
+                {
+                    eprintln!("[ingest] Player.log archive failed: {e}");
+                }
+            }
             std::thread::sleep(Duration::from_secs(30));
         }
     });
@@ -594,9 +588,9 @@ pub fn spawn_player_prev_watcher(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tauri::Listener;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tauri::Listener;
 
     static SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -642,15 +636,12 @@ mod tests {
         DbPool::from_pools(reads, writes)
     }
 
-
     /// Chat.log exercising the preview's login arm: one login line (timezone
     /// + server identity) plus a status line and a plain chat line.
     fn fixture_log() -> PathBuf {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "replay_preview_test_{}_{n}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("replay_preview_test_{}_{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("Chat.log");
         std::fs::write(
@@ -728,11 +719,8 @@ mod tests {
     /// (sessionSkills + combat XP rate).
     fn tagged_fixture_log() -> PathBuf {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "replay_tag_test_{}_{}",
-            std::process::id(),
-            n
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("replay_tag_test_{}_{}", std::process::id(), n));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("Chat.log");
         std::fs::write(
@@ -762,8 +750,7 @@ mod tests {
         let db = pool();
         let app = tauri::test::mock_app();
 
-        let seen: Arc<std::sync::Mutex<Vec<String>>> =
-            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
         // Bind the id so the listener outlives the replay below (EventId is
         // Copy; registration itself lives on the app's listener map).
         let _status_listener = app.listen("chat-status-event", {
@@ -780,7 +767,11 @@ mod tests {
         assert_eq!(result.chat_status_events_emitted, 2);
 
         let seen = seen.lock().expect("payload lock");
-        assert_eq!(seen.len(), 2, "preview must emit one payload per status line");
+        assert_eq!(
+            seen.len(),
+            2,
+            "preview must emit one payload per status line"
+        );
         for raw in seen.iter() {
             let v: serde_json::Value = serde_json::from_str(raw).expect("payload is JSON");
             assert_eq!(
@@ -815,8 +806,7 @@ mod tests {
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<ReplayProgress>()
-        .register::<ReplayResult>()
-        ;
+        .register::<ReplayResult>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -833,16 +823,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_replay_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/replay.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/replay.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

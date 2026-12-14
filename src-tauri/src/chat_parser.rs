@@ -120,7 +120,6 @@ pub fn parse_chat_line(line: &str) -> Option<ChatMessage> {
             });
         }
 
-
         // Special handling for Tell messages: [Tell] Sender->Recipient: Message
         if channel == "Tell" {
             if let Some(arrow_pos) = remaining.find("->") {
@@ -323,9 +322,7 @@ pub fn parse_chat_lines_tagged(text: &str) -> Vec<(ChatMessage, Option<ChatSessi
         // system record — never anywhere in a physical line, and never when
         // parse returns None (e.g. an untimestamped Guild continuation).
         if let Some(msg) = parse_chat_line(line).filter(|m| {
-            m.is_system
-                && m.json_type.is_none()
-                && m.message.contains("******** Logged Out")
+            m.is_system && m.json_type.is_none() && m.message.contains("******** Logged Out")
         }) {
             tagged.push((msg, session.clone()));
             session = None;
@@ -362,7 +359,9 @@ pub fn line_starts_tagged_message(line: &str) -> bool {
         return parse_chat_line(line).is_some();
     }
     if let Some(m) = parse_chat_line(line)
-        && m.is_system && m.json_type.is_none() && m.message.contains("******** Logged Out")
+        && m.is_system
+        && m.json_type.is_none()
+        && m.message.contains("******** Logged Out")
     {
         return true;
     }
@@ -455,14 +454,16 @@ pub fn get_chat_log_files(chat_logs_dir: &Path) -> std::io::Result<Vec<ChatLogFi
 
         if path.is_file()
             && let Some(file_name) = path.file_name().and_then(|n| n.to_str())
-                && file_name.starts_with("Chat-") && file_name.ends_with(".log")
-                    && let Some(date) = parse_chat_log_filename(file_name) {
-                        files.push(ChatLogFile {
-                            file_path: path.clone(),
-                            file_name: file_name.to_string(),
-                            file_date: date,
-                        });
-                    }
+            && file_name.starts_with("Chat-")
+            && file_name.ends_with(".log")
+            && let Some(date) = parse_chat_log_filename(file_name)
+        {
+            files.push(ChatLogFile {
+                file_path: path.clone(),
+                file_name: file_name.to_string(),
+                file_date: date,
+            });
+        }
     }
 
     // Sort by date, newest first
@@ -610,10 +611,7 @@ pub fn read_chat_log(
 /// file's own login lines for per-file session identity: the parsed
 /// `ChatMessage` stream drops the login marker's server info (system
 /// messages keep only text), so identity must come from the raw lines.
-pub fn read_chat_log_raw(
-    file_path: &Path,
-    start_position: u64,
-) -> std::io::Result<(String, u64)> {
+pub fn read_chat_log_raw(file_path: &Path, start_position: u64) -> std::io::Result<(String, u64)> {
     use std::io::Read;
 
     let mut file = File::open(file_path)?;
@@ -1066,10 +1064,12 @@ Dying together\n\
                 })
             );
         }
-        assert!(tagged[2]
-            .0
-            .message
-            .contains("still talking here, I Logged Out yesterday"));
+        assert!(
+            tagged[2]
+                .0
+                .message
+                .contains("still talking here, I Logged Out yesterday")
+        );
     }
 
     #[test]
@@ -1103,14 +1103,18 @@ Dying together\n\
         let plain = parse_chat_lines(text);
 
         assert_eq!(tagged.len(), plain.len());
-        assert!(tagged[1]
-            .0
-            .message
-            .contains("still talking, ******** Logged Out"));
-        assert_eq!(tagged[2].1, Some(ChatSessionTag {
-            character_name: "Zenith".to_string(),
-            server_name: "Dreva".to_string(),
-        }));
+        assert!(
+            tagged[1]
+                .0
+                .message
+                .contains("still talking, ******** Logged Out")
+        );
+        assert_eq!(
+            tagged[2].1,
+            Some(ChatSessionTag {
+                character_name: "Zenith".to_string(),
+                server_name: "Dreva".to_string(),
+            })
+        );
     }
-
 }
