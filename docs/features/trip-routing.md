@@ -212,11 +212,11 @@ Plans a route for a turn-in-ready ordinary quest from its quest key, start zone,
 
 ### `plan_turn_in_batch`
 
-Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this is the Ready mode. `includeProduction: true` emits a `Craft` or `Gather` stop for each missing objective but performs no skill or ingredient check; this is the May craft mode. The UI's best-effort hint comes from `get_quest_craftable_statuses` and adds no ingredient-pickup stops. The Turn-in planner tab and Turn-in Planner widget both expose the two modes, with all pickups/production planned before all turn-ins.
+Plans one trip for several ordinary quests and work orders against a single shared stock ledger. `includeProduction: false` accepts only turn-in-ready items and errors if any selection is short; this backs the Turn in now mode. `includeProduction: true` emits a `Craft` or `Gather` stop for each missing objective but performs no skill or ingredient check; this backs both Include production scopes (Known recipes and Anything routable), whose difference is client-side selection only. The UI's best-effort hint comes from `get_quest_craftable_statuses` and adds no ingredient-pickup stops. The Turn-in planner tab and Turn-in Planner widget expose the same controls, with all pickups/production planned before all turn-ins.
 
 ### `get_quest_craftable_statuses`
 
-Best-effort hint for the **May craft** mode. For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the objective's full required amount against the shared owned-stock pool, matching the production stop. Covered units are reserved first. It does not prove a multi-step production chain; the hint is display-only and does not gate the mode or guarantee every selected item can be produced.
+Best-effort hint for the **Include production** mode (the Known recipes scope). For each missing objective it checks one producing recipe, that recipe's skill requirement against the player's skill level, and ingredient quantities scaled to the objective's full required amount against the shared owned-stock pool, matching the production stop. Covered units are reserved first. It does not prove a multi-step production chain; the hint is display-only and does not gate the mode or guarantee every selected item can be produced.
 
 ### `get_teleportation_binds`
 

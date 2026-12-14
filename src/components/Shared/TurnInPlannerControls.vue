@@ -77,12 +77,13 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { ZONES, zoneName, resolveZoneKey } from '../../composables/useZoneKeys'
 import { useGameStateStore } from '../../stores/gameStateStore'
 
 export type TurnInScope = 'quests' | 'orders' | 'both'
 
-defineProps<{
+const props = defineProps<{
   startZone: string
   includeProduction: boolean
   productionScope: 'recipes' | 'anything'
@@ -114,4 +115,13 @@ function useCurrentZone() {
   const key = resolveZoneKey(areaName)
   if (key) emit('update:startZone', key)
 }
+
+// The select has no empty option: seed the persisted start zone on first use
+// so the shown value is the one planning uses.
+onMounted(() => {
+  if (!props.startZone) {
+    const areaName = gameState.world.area?.area_name
+    emit('update:startZone', (areaName && resolveZoneKey(areaName)) || 'AreaSerbule')
+  }
+})
 </script>

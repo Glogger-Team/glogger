@@ -546,6 +546,7 @@ watch(
           if (rightPane.value === 'detail') rightPane.value = 'route'
         }
         const wanted = new Set(keysForMode(selection.candidates, turnInMode.value))
+        selectionNotice.value = ''
         batchSelection.value = batchSelection.value.filter(k => wanted.has(k))
       }
     } catch (e) {
@@ -606,6 +607,7 @@ function candidateSelectable(c: TurnInCandidate): boolean {
 }
 
 function selectVisible() {
+  selectionNotice.value = ''
   const wanted = new Set(keysForMode(filteredCandidates.value, turnInMode.value))
   batchSelection.value = filteredCandidates.value.filter(c => wanted.has(c.key)).map(c => c.key)
 }
@@ -620,6 +622,7 @@ function groupAllSelected(group: TurnInGroup): boolean {
 }
 
 function toggleGroupSelection(group: TurnInGroup) {
+  selectionNotice.value = ''
   const rows = groupSelectable(group)
   if (rows.length === 0) return
   const keys = new Set(rows.map(c => c.key))
@@ -645,6 +648,7 @@ const plannerCaption = computed(() => {
 })
 
 function clearBatchSelection() {
+  selectionNotice.value = ''
   batchSelection.value = []
 }
 
