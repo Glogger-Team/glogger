@@ -75,6 +75,13 @@ STOPWORDS = {
     # 2026-11-24 — the guard fn + per-target maps used both).
     "hashmap",
     "naivedatetime",
+    # Sibling chrono types, same reasoning: `DateTime`/`NaiveDate` are
+    # only ever used (in `use` lists + type positions), never defined
+    # in-tree, so live_definitions can never suppress them; a reformat
+    # that rewraps a use-line otherwise orphans legitimate doc mentions
+    # (formatter-gates series, 2026-12-14).
+    "datetime",
+    "naivedate",
 }
 MOD_TESTS_RE = re.compile(r"^\s*(?:pub\s+)?mod\s+\w*tests?\b")
 
