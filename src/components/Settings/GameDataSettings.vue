@@ -7,25 +7,42 @@
         <div v-if="gameDataStore.cacheStatus" class="status-panel">
           <div class="status-row">
             <span class="status-label">Local Version:</span>
-            <span class="status-value">{{ gameDataStore.cacheStatus.cached_version || 'None' }}</span>
+            <span class="status-value">{{
+              gameDataStore.cacheStatus.cached_version || "None"
+            }}</span>
           </div>
           <div class="status-row">
             <span class="status-label">CDN Version:</span>
-            <span class="status-value">{{ gameDataStore.cacheStatus.remote_version || 'Unknown' }}</span>
+            <span class="status-value">{{
+              gameDataStore.cacheStatus.remote_version || "Unknown"
+            }}</span>
           </div>
           <div class="status-row">
             <span class="status-label">Status:</span>
-            <span class="status-value" :class="{ 'text-accent-green!': gameDataStore.cacheStatus.up_to_date }">
-              {{ gameDataStore.cacheStatus.up_to_date ? 'Up to date' : 'Update available' }}
+            <span
+              class="status-value"
+              :class="{
+                'text-accent-green!': gameDataStore.cacheStatus.up_to_date,
+              }"
+            >
+              {{
+                gameDataStore.cacheStatus.up_to_date
+                  ? "Up to date"
+                  : "Update available"
+              }}
             </span>
           </div>
           <div class="status-row">
             <span class="status-label">Items:</span>
-            <span class="status-value">{{ gameDataStore.cacheStatus.item_count.toLocaleString() }}</span>
+            <span class="status-value">{{
+              gameDataStore.cacheStatus.item_count.toLocaleString()
+            }}</span>
           </div>
           <div class="status-row">
             <span class="status-label">Skills:</span>
-            <span class="status-value">{{ gameDataStore.cacheStatus.skill_count.toLocaleString() }}</span>
+            <span class="status-value">{{
+              gameDataStore.cacheStatus.skill_count.toLocaleString()
+            }}</span>
           </div>
         </div>
 
@@ -42,12 +59,14 @@
         <button
           @click="forceRefreshCDN"
           :disabled="refreshing"
-          class="btn btn-secondary">
-          {{ refreshing ? 'Refreshing...' : 'Force Refresh CDN Data' }}
+          class="btn btn-secondary"
+        >
+          {{ refreshing ? "Refreshing..." : "Force Refresh CDN Data" }}
         </button>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Re-download all game data from the Project: Gorgon CDN and rebuild local tables.
-          This will update items, skills, recipes, quests, NPCs, and abilities.
+          Re-download all game data from the Project: Gorgon CDN and rebuild
+          local tables. This will update items, skills, recipes, quests, NPCs,
+          and abilities.
         </p>
         <div v-if="refreshError" class="error-box">{{ refreshError }}</div>
       </div>
@@ -56,14 +75,17 @@
         <button
           @click="rebuildCdnTables"
           :disabled="rebuilding"
-          class="btn btn-secondary btn-warning">
-          {{ rebuilding ? 'Rebuilding...' : 'Rebuild Local Tables Only' }}
+          class="btn btn-secondary btn-warning"
+        >
+          {{ rebuilding ? "Rebuilding..." : "Rebuild Local Tables Only" }}
         </button>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Rebuild all CDN-derived database tables from the currently cached JSON data
-          without re-downloading. Your player data will not be affected.
+          Rebuild all CDN-derived database tables from the currently cached JSON
+          data without re-downloading. Your player data will not be affected.
         </p>
-        <div v-if="rebuildSuccess" class="success-box">{{ rebuildSuccess }}</div>
+        <div v-if="rebuildSuccess" class="success-box">
+          {{ rebuildSuccess }}
+        </div>
         <div v-if="rebuildError" class="error-box">{{ rebuildError }}</div>
       </div>
     </div>
@@ -77,11 +99,13 @@
             type="checkbox"
             v-model="autoCheck"
             @change="saveAutoCheck"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Automatically check for new game data versions</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          When enabled, the app will check the CDN for updated game data on startup.
+          When enabled, the app will check the CDN for updated game data on
+          startup.
         </p>
       </div>
 
@@ -91,12 +115,13 @@
             type="checkbox"
             v-model="autoUpdate"
             @change="saveAutoUpdate"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Automatically download and apply updates</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          When enabled along with auto-check, new game data will be downloaded and applied
-          automatically without user interaction.
+          When enabled along with auto-check, new game data will be downloaded
+          and applied automatically without user interaction.
         </p>
       </div>
     </div>
@@ -138,7 +163,7 @@ async function rebuildCdnTables() {
   rebuildSuccess.value = null;
   rebuildError.value = null;
   try {
-    const result = await invoke<string>('force_rebuild_cdn_tables');
+    const result = await invoke<string>("force_rebuild_cdn_tables");
     rebuildSuccess.value = result;
   } catch (e: any) {
     rebuildError.value = e.toString();

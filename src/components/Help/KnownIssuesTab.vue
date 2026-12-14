@@ -10,7 +10,8 @@
     <!-- Known Issues -->
     <section class="card p-5">
       <h2
-        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2">
+        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2"
+      >
         <span class="text-accent-red">!</span>
         Known Issues
       </h2>
@@ -18,14 +19,16 @@
         <IssueCard
           v-for="issue in knownIssues"
           :key="issue.id"
-          :issue="issue" />
+          :issue="issue"
+        />
       </div>
     </section>
 
     <!-- Limitations -->
     <section class="card p-5">
       <h2
-        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2">
+        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2"
+      >
         <span class="text-accent-warning">~</span>
         Known Limitations
       </h2>
@@ -33,14 +36,16 @@
         <IssueCard
           v-for="issue in limitations"
           :key="issue.id"
-          :issue="issue" />
+          :issue="issue"
+        />
       </div>
     </section>
 
     <!-- Tips -->
     <section class="card p-5">
       <h2
-        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2">
+        class="text-sm font-bold text-text-primary uppercase tracking-wider m-0 mb-4 flex items-center gap-2"
+      >
         <span class="text-accent-gold">&#9733;</span>
         Tips
       </h2>
@@ -48,7 +53,8 @@
         <div
           v-for="tip in tips"
           :key="tip"
-          class="flex gap-3 text-sm text-text-muted px-3 py-2.5 rounded-lg hover:bg-surface-base/50 transition-colors">
+          class="flex gap-3 text-sm text-text-muted px-3 py-2.5 rounded-lg hover:bg-surface-base/50 transition-colors"
+        >
           <span class="text-accent-gold/60 shrink-0 mt-0.5">&#8226;</span>
           <span>{{ tip }}</span>
         </div>

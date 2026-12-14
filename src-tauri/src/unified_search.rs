@@ -182,10 +182,13 @@ impl ParsedQuery {
 
     /// Get has: filter values
     pub fn has_filters(&self) -> Vec<&str> {
-        self.filters.iter().filter_map(|f| match f {
-            SearchFilter::Has(h) => Some(h.as_str()),
-            _ => None,
-        }).collect()
+        self.filters
+            .iter()
+            .filter_map(|f| match f {
+                SearchFilter::Has(h) => Some(h.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// True when a *positive* filter is present that `entity_type` doesn't
@@ -347,7 +350,6 @@ fn filter_applies_to(filter: &SearchFilter, entity_type: &str) -> bool {
     }
 }
 
-
 // ── Search result types ──────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -498,13 +500,15 @@ fn search_items(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Unifi
         // Level range (all ranges — positive and negated — must hold)
         let in_range = |lvl: u32, min: Option<u32>, max: Option<u32>| {
             if let Some(m) = min
-                && lvl < m {
-                    return false;
-                }
+                && lvl < m
+            {
+                return false;
+            }
             if let Some(m) = max
-                && lvl > m {
-                    return false;
-                }
+                && lvl > m
+            {
+                return false;
+            }
             true
         };
         if let Some((min, max)) = level_range {
@@ -519,7 +523,10 @@ fn search_items(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Unifi
         }
         match item.crafting_target_level {
             Some(lvl) => {
-                if neg_levels.iter().any(|(min, max)| in_range(lvl, *min, *max)) {
+                if neg_levels
+                    .iter()
+                    .any(|(min, max)| in_range(lvl, *min, *max))
+                {
                     continue;
                 }
             }
@@ -545,20 +552,23 @@ fn search_items(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Unifi
         }
         if let Some(ns) = neg_slot
             && let Some(es) = &item.equip_slot
-                && es.to_lowercase().contains(ns) {
-                    continue;
-                }
+            && es.to_lowercase().contains(ns)
+        {
+            continue;
+        }
 
         // Name filter (restricts to name-only matching)
         // Name filter (positive restricts to name-only; negated excludes names)
         if let Some(nf) = name_filter
-            && !item.name.to_lowercase().contains(nf) {
-                continue;
-            }
+            && !item.name.to_lowercase().contains(nf)
+        {
+            continue;
+        }
         if let Some(nn) = neg_name
-            && item.name.to_lowercase().contains(nn) {
-                continue;
-            }
+            && item.name.to_lowercase().contains(nn)
+        {
+            continue;
+        }
 
         // Text matching
         let searchable = combine_fields(&[
@@ -646,9 +656,10 @@ fn search_recipes(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Uni
         }
         if let Some(ns) = neg_skill
             && let Some(s) = &recipe.skill
-                && s.to_lowercase().contains(ns) {
-                    continue;
-                }
+            && s.to_lowercase().contains(ns)
+        {
+            continue;
+        }
 
         // Level filter on skill_level_req (recipes have no other level).
         // Missing requirement fails a positive range (can't prove a match);
@@ -658,35 +669,40 @@ fn search_recipes(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Uni
                 Some(req) => {
                     let lvl = req as u32;
                     if let Some(m) = min
-                        && lvl < m {
-                            continue;
-                        }
+                        && lvl < m
+                    {
+                        continue;
+                    }
                     if let Some(m) = max
-                        && lvl > m {
-                            continue;
-                        }
+                        && lvl > m
+                    {
+                        continue;
+                    }
                 }
                 None => continue,
             }
         }
         if !neg_levels.is_empty()
-            && let Some(req) = recipe.skill_level_req {
-                let lvl = req as u32;
-                let inside = neg_levels.iter().any(|(min, max)| {
-                    if let Some(m) = min
-                        && lvl < *m {
-                            return false;
-                        }
-                    if let Some(m) = max
-                        && lvl > *m {
-                            return false;
-                        }
-                    true
-                });
-                if inside {
-                    continue;
+            && let Some(req) = recipe.skill_level_req
+        {
+            let lvl = req as u32;
+            let inside = neg_levels.iter().any(|(min, max)| {
+                if let Some(m) = min
+                    && lvl < *m
+                {
+                    return false;
                 }
+                if let Some(m) = max
+                    && lvl > *m
+                {
+                    return false;
+                }
+                true
+            });
+            if inside {
+                continue;
             }
+        }
 
         let ingredient_names: Vec<String> = recipe
             .ingredients
@@ -805,17 +821,17 @@ fn search_npcs(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Unifie
                 .trains_skills
                 .iter()
                 .any(|s| s.to_lowercase().contains(sf))
-            {
-                continue;
-            }
+        {
+            continue;
+        }
         if let Some(ns) = neg_skill
             && npc
                 .trains_skills
                 .iter()
                 .any(|s| s.to_lowercase().contains(ns))
-            {
-                continue;
-            }
+        {
+            continue;
+        }
 
         let searchable = combine_fields(&[
             &npc.name,
@@ -904,13 +920,15 @@ fn search_quests(data: &GameData, query: &ParsedQuery, limit: usize) -> Vec<Unif
 
         // Area filter (positive + negated) on the displayed location
         if let Some(af) = area_filter
-            && !location.to_lowercase().contains(af) {
-                continue;
-            }
+            && !location.to_lowercase().contains(af)
+        {
+            continue;
+        }
         if let Some(na) = neg_area
-            && location.to_lowercase().contains(na) {
-                continue;
-            }
+            && location.to_lowercase().contains(na)
+        {
+            continue;
+        }
 
         let searchable = combine_fields(&[name, description, location, favor_npc]);
 
@@ -1033,9 +1051,10 @@ fn search_abilities(
         }
         if let Some(ns) = neg_skill
             && let Some(s) = &family.skill
-                && s.to_lowercase().contains(ns) {
-                    continue;
-                }
+            && s.to_lowercase().contains(ns)
+        {
+            continue;
+        }
 
         // Build searchable text from family + tier abilities
         let mut search_parts = vec![family.base_name.clone()];
@@ -1491,9 +1510,7 @@ mod tests {
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test unified_search_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<UnifiedSearchResult>()
-        ;
+    let types = specta::Types::default().register::<UnifiedSearchResult>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1518,8 +1535,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

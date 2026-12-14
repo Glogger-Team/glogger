@@ -6,10 +6,18 @@
         <button class="btn btn-secondary text-xs" @click="gameState.loadAll()">
           Reload All
         </button>
-        <button class="btn btn-secondary text-xs" @click="startAutoRefresh" v-if="!autoRefreshActive">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="startAutoRefresh"
+          v-if="!autoRefreshActive"
+        >
           Auto-refresh
         </button>
-        <button class="btn btn-secondary text-xs" @click="stopAutoRefresh" v-else>
+        <button
+          class="btn btn-secondary text-xs"
+          @click="stopAutoRefresh"
+          v-else
+        >
           Stop refresh
         </button>
       </div>
@@ -17,8 +25,8 @@
 
     <p class="text-text-muted text-xs mb-4">
       Live view of all game state domains stored in the database for
-      <span class="text-accent-gold">{{ characterName || '(none)' }}</span> on
-      <span class="text-accent-gold">{{ serverName || '(none)' }}</span>.
+      <span class="text-accent-gold">{{ characterName || "(none)" }}</span> on
+      <span class="text-accent-gold">{{ serverName || "(none)" }}</span>.
     </p>
 
     <!-- Session -->
@@ -26,30 +34,44 @@
       <template #title>Session</template>
       <template #badge>
         <span class="text-text-muted text-xs">
-          {{ gameState.activeSkills ? 'active' : 'no data' }}
+          {{ gameState.activeSkills ? "active" : "no data" }}
         </span>
       </template>
       <div class="space-y-1 text-xs">
         <div v-if="gameState.activeSkills">
           <span class="text-text-muted">Active Skills:</span>
-          {{ gameState.activeSkills.skill1_name }} / {{ gameState.activeSkills.skill2_name }}
-          <span class="text-text-muted ml-2">({{ gameState.activeSkills.last_confirmed_at }})</span>
+          {{ gameState.activeSkills.skill1_name }} /
+          {{ gameState.activeSkills.skill2_name }}
+          <span class="text-text-muted ml-2"
+            >({{ gameState.activeSkills.last_confirmed_at }})</span
+          >
         </div>
         <div v-if="gameState.world.weather">
           <span class="text-text-muted">Weather:</span>
           {{ gameState.world.weather.weather_name }}
-          <span class="text-text-muted ml-2">(active: {{ gameState.world.weather.is_active }})</span>
+          <span class="text-text-muted ml-2"
+            >(active: {{ gameState.world.weather.is_active }})</span
+          >
         </div>
         <div v-if="gameState.world.combat">
           <span class="text-text-muted">Combat:</span>
-          {{ gameState.world.combat.in_combat ? 'In combat' : 'Out of combat' }}
+          {{ gameState.world.combat.in_combat ? "In combat" : "Out of combat" }}
         </div>
         <div v-if="gameState.world.mount">
           <span class="text-text-muted">Mount:</span>
-          {{ gameState.world.mount.is_mounted ? 'Mounted' : 'Not mounted' }}
+          {{ gameState.world.mount.is_mounted ? "Mounted" : "Not mounted" }}
         </div>
-        <div v-if="!gameState.activeSkills && !gameState.world.weather && !gameState.world.combat && !gameState.world.mount"
-          class="text-text-muted italic">No session data</div>
+        <div
+          v-if="
+            !gameState.activeSkills &&
+            !gameState.world.weather &&
+            !gameState.world.combat &&
+            !gameState.world.mount
+          "
+          class="text-text-muted italic"
+        >
+          No session data
+        </div>
       </div>
     </AccordionSection>
 
@@ -57,7 +79,17 @@
     <DomainTable
       title="Skills"
       :count="gameState.skills.length"
-      :columns="['skill_name', 'level', 'base_level', 'bonus_levels', 'xp', 'tnl', 'max_level', 'source', 'last_confirmed_at']"
+      :columns="[
+        'skill_name',
+        'level',
+        'base_level',
+        'bonus_levels',
+        'xp',
+        'tnl',
+        'max_level',
+        'source',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.skills"
     />
 
@@ -73,7 +105,15 @@
     <DomainTable
       title="Inventory"
       :count="gameState.inventory.length"
-      :columns="['instance_id', 'item_name', 'item_type_id', 'stack_size', 'slot_index', 'source', 'last_confirmed_at']"
+      :columns="[
+        'instance_id',
+        'item_name',
+        'item_type_id',
+        'stack_size',
+        'slot_index',
+        'source',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.inventory"
     />
 
@@ -89,7 +129,12 @@
     <DomainTable
       title="Recipes"
       :count="gameState.recipes.length"
-      :columns="['recipe_id', 'completion_count', 'source', 'last_confirmed_at']"
+      :columns="[
+        'recipe_id',
+        'completion_count',
+        'source',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.recipes"
     />
 
@@ -97,7 +142,14 @@
     <DomainTable
       title="Favor"
       :count="gameState.favor.length"
-      :columns="['npc_key', 'npc_name', 'session_delta', 'favor_tier', 'source', 'last_confirmed_at']"
+      :columns="[
+        'npc_key',
+        'npc_name',
+        'session_delta',
+        'favor_tier',
+        'source',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.favor"
     />
 
@@ -113,7 +165,12 @@
     <DomainTable
       title="Effects"
       :count="gameState.effects.length"
-      :columns="['effect_instance_id', 'effect_name', 'source_entity_id', 'last_confirmed_at']"
+      :columns="[
+        'effect_instance_id',
+        'effect_name',
+        'source_entity_id',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.effects"
     />
 
@@ -121,7 +178,16 @@
     <DomainTable
       title="Storage"
       :count="gameState.storage.length"
-      :columns="['vault_key', 'instance_id', 'item_name', 'item_type_id', 'stack_size', 'slot_index', 'source', 'last_confirmed_at']"
+      :columns="[
+        'vault_key',
+        'instance_id',
+        'item_name',
+        'item_type_id',
+        'stack_size',
+        'slot_index',
+        'source',
+        'last_confirmed_at',
+      ]"
       :rows="gameState.storage"
     />
 
@@ -129,24 +195,47 @@
     <AccordionSection :default-open="false">
       <template #title>Live Inventory (in-memory)</template>
       <template #badge>
-        <span class="text-text-muted text-xs">{{ gameState.liveItemCount }} items</span>
+        <span class="text-text-muted text-xs"
+          >{{ gameState.liveItemCount }} items</span
+        >
       </template>
-      <div v-if="gameState.liveItemCount === 0" class="text-text-muted text-xs italic">No live inventory data</div>
+      <div
+        v-if="gameState.liveItemCount === 0"
+        class="text-text-muted text-xs italic"
+      >
+        No live inventory data
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full text-xs border-collapse">
           <thead>
             <tr class="text-text-muted text-left">
-              <th class="px-2 py-1 border-b border-border-default">instance_id</th>
-              <th class="px-2 py-1 border-b border-border-default">item_name</th>
-              <th class="px-2 py-1 border-b border-border-default">stack_size</th>
-              <th class="px-2 py-1 border-b border-border-default">slot_index</th>
+              <th class="px-2 py-1 border-b border-border-default">
+                instance_id
+              </th>
+              <th class="px-2 py-1 border-b border-border-default">
+                item_name
+              </th>
+              <th class="px-2 py-1 border-b border-border-default">
+                stack_size
+              </th>
+              <th class="px-2 py-1 border-b border-border-default">
+                slot_index
+              </th>
               <th class="px-2 py-1 border-b border-border-default">is_new</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in gameState.liveItems" :key="item.instance_id" class="hover:bg-surface-elevated/30">
-              <td class="px-2 py-0.5 text-text-muted">{{ item.instance_id }}</td>
-              <td class="px-2 py-0.5 text-text-primary">{{ item.item_name }}</td>
+            <tr
+              v-for="item in gameState.liveItems"
+              :key="item.instance_id"
+              class="hover:bg-surface-elevated/30"
+            >
+              <td class="px-2 py-0.5 text-text-muted">
+                {{ item.instance_id }}
+              </td>
+              <td class="px-2 py-0.5 text-text-primary">
+                {{ item.item_name }}
+              </td>
               <td class="px-2 py-0.5">{{ item.stack_size }}</td>
               <td class="px-2 py-0.5">{{ item.slot_index }}</td>
               <td class="px-2 py-0.5">{{ item.is_new }}</td>
@@ -160,9 +249,16 @@
     <AccordionSection :default-open="false">
       <template #title>Live Event Log</template>
       <template #badge>
-        <span class="text-text-muted text-xs">{{ gameState.liveEventLog.length }} events</span>
+        <span class="text-text-muted text-xs"
+          >{{ gameState.liveEventLog.length }} events</span
+        >
       </template>
-      <div v-if="gameState.liveEventLog.length === 0" class="text-text-muted text-xs italic">No events yet</div>
+      <div
+        v-if="gameState.liveEventLog.length === 0"
+        class="text-text-muted text-xs italic"
+      >
+        No events yet
+      </div>
       <div v-else class="overflow-x-auto max-h-60 overflow-y-auto">
         <table class="w-full text-xs border-collapse">
           <thead class="sticky top-0 bg-surface-base">
@@ -174,9 +270,17 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(evt, i) in gameState.liveEventLog" :key="i" class="hover:bg-surface-elevated/30">
-              <td class="px-2 py-0.5 text-text-muted">{{ formatTs(evt.timestamp) }}</td>
-              <td class="px-2 py-0.5" :class="eventKindColor(evt.kind)">{{ evt.kind }}</td>
+            <tr
+              v-for="(evt, i) in gameState.liveEventLog"
+              :key="i"
+              class="hover:bg-surface-elevated/30"
+            >
+              <td class="px-2 py-0.5 text-text-muted">
+                {{ formatTs(evt.timestamp) }}
+              </td>
+              <td class="px-2 py-0.5" :class="eventKindColor(evt.kind)">
+                {{ evt.kind }}
+              </td>
               <td class="px-2 py-0.5 text-text-primary">{{ evt.item_name }}</td>
               <td class="px-2 py-0.5 text-text-muted">{{ evt.detail }}</td>
             </tr>
@@ -189,27 +293,44 @@
     <AccordionSection :default-open="false">
       <template #title>Session Skills (in-memory)</template>
       <template #badge>
-        <span class="text-text-muted text-xs">{{ gameState.sessionSkillList.length }} skills</span>
+        <span class="text-text-muted text-xs"
+          >{{ gameState.sessionSkillList.length }} skills</span
+        >
       </template>
-      <div v-if="gameState.sessionSkillList.length === 0" class="text-text-muted text-xs italic">No session skill data</div>
+      <div
+        v-if="gameState.sessionSkillList.length === 0"
+        class="text-text-muted text-xs italic"
+      >
+        No session skill data
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full text-xs border-collapse">
           <thead>
             <tr class="text-text-muted text-left">
               <th class="px-2 py-1 border-b border-border-default">skill</th>
               <th class="px-2 py-1 border-b border-border-default">level</th>
-              <th class="px-2 py-1 border-b border-border-default">xp_gained</th>
-              <th class="px-2 py-1 border-b border-border-default">levels_gained</th>
+              <th class="px-2 py-1 border-b border-border-default">
+                xp_gained
+              </th>
+              <th class="px-2 py-1 border-b border-border-default">
+                levels_gained
+              </th>
               <th class="px-2 py-1 border-b border-border-default">xp/hr</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="s in gameState.sessionSkillList" :key="s.skillType" class="hover:bg-surface-elevated/30">
+            <tr
+              v-for="s in gameState.sessionSkillList"
+              :key="s.skillType"
+              class="hover:bg-surface-elevated/30"
+            >
               <td class="px-2 py-0.5 text-text-primary">{{ s.skillType }}</td>
               <td class="px-2 py-0.5">{{ s.currentLevel }}</td>
               <td class="px-2 py-0.5">{{ s.xpGained.toLocaleString() }}</td>
               <td class="px-2 py-0.5">{{ s.levelsGained }}</td>
-              <td class="px-2 py-0.5">{{ gameState.xpPerHour(s).toLocaleString() }}</td>
+              <td class="px-2 py-0.5">
+                {{ gameState.xpPerHour(s).toLocaleString() }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -230,7 +351,9 @@ import type { InventoryEventKind } from "../../stores/gameStateStore";
 const gameState = useGameStateStore();
 const settingsStore = useSettingsStore();
 
-const characterName = computed(() => settingsStore.settings.activeCharacterName);
+const characterName = computed(
+  () => settingsStore.settings.activeCharacterName,
+);
 const serverName = computed(() => settingsStore.settings.activeServerName);
 
 const autoRefreshActive = ref(false);
@@ -252,10 +375,14 @@ function stopAutoRefresh() {
 
 function eventKindColor(kind: InventoryEventKind): string {
   switch (kind) {
-    case 'added': return 'text-value-positive';
-    case 'removed': return 'text-value-negative';
-    case 'stack_changed': return 'text-value-neutral-warm';
-    default: return 'text-text-secondary';
+    case "added":
+      return "text-value-positive";
+    case "removed":
+      return "text-value-negative";
+    case "stack_changed":
+      return "text-value-neutral-warm";
+    default:
+      return "text-text-secondary";
   }
 }
 

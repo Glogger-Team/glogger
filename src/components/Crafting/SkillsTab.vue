@@ -1,15 +1,22 @@
 <template>
   <PaneLayout
     screen-key="crafting-skills"
-    :left-pane="{ title: 'Skills', defaultWidth: 220, minWidth: 160, maxWidth: 360 }">
+    :left-pane="{
+      title: 'Skills',
+      defaultWidth: 220,
+      minWidth: 160,
+      maxWidth: 360,
+    }"
+  >
     <template #left>
       <div class="flex flex-col gap-1 px-2 pb-2">
         <div class="flex items-center justify-between px-1 pb-1">
           <button
             class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default disabled:opacity-50 disabled:cursor-default"
             :disabled="loading"
-            @click="reloadFresh">
-            {{ loading ? 'Loading...' : 'Refresh' }}
+            @click="reloadFresh"
+          >
+            {{ loading ? "Loading..." : "Refresh" }}
           </button>
           <select v-model="sortMode" class="input text-xs w-24">
             <option value="alpha">A–Z</option>
@@ -24,15 +31,23 @@
           v-for="entry in sortedSkills"
           :key="entry.skill_name"
           class="flex items-center justify-between px-2 py-1.5 rounded text-xs text-left cursor-pointer border-none w-full"
-          :class="selectedSkill === entry.skill_name
-            ? 'bg-accent-gold/15 text-accent-gold border border-accent-gold/30'
-            : 'bg-transparent text-text-secondary hover:bg-surface-base border border-transparent'"
-          @click="selectSkill(entry.skill_name)">
+          :class="
+            selectedSkill === entry.skill_name
+              ? 'bg-accent-gold/15 text-accent-gold border border-accent-gold/30'
+              : 'bg-transparent text-text-secondary hover:bg-surface-base border border-transparent'
+          "
+          @click="selectSkill(entry.skill_name)"
+        >
           <span class="truncate">{{ entry.skill_name }}</span>
-          <span class="text-text-muted font-mono shrink-0 ml-2">{{ entry.level ?? '—' }}</span>
+          <span class="text-text-muted font-mono shrink-0 ml-2">{{
+            entry.level ?? "—"
+          }}</span>
         </button>
 
-        <div v-if="!loading && sortedSkills.length === 0" class="text-text-dim text-xs italic px-1">
+        <div
+          v-if="!loading && sortedSkills.length === 0"
+          class="text-text-dim text-xs italic px-1"
+        >
           No crafting skills found.
         </div>
       </div>
@@ -44,33 +59,50 @@
         v-if="!loading && !selectedSkill"
         variant="panel"
         primary="Select a skill"
-        secondary="Choose a crafting skill from the list to view details." />
+        secondary="Choose a crafting skill from the list to view details."
+      />
 
       <EmptyState
         v-else-if="!loading && sortedSkills.length === 0"
         variant="panel"
         primary="No crafting data available"
-        secondary="Import a character report to see crafting skill details." />
+        secondary="Import a character report to see crafting skill details."
+      />
 
       <template v-else-if="selectedSkill && detail">
         <!-- Hero Header -->
-        <div class="bg-surface-base border border-surface-elevated rounded-lg px-5 py-3">
+        <div
+          class="bg-surface-base border border-surface-elevated rounded-lg px-5 py-3"
+        >
           <div class="flex items-center gap-6">
             <!-- Left: crafting stats -->
             <div class="shrink-0 text-sm leading-snug">
               <div class="text-text-primary">
-                <span class="font-bold font-mono">{{ formatCompact(stats?.total_completions ?? 0) }}</span>
+                <span class="font-bold font-mono">{{
+                  formatCompact(stats?.total_completions ?? 0)
+                }}</span>
                 <span class="text-text-muted"> Total Crafts</span>
-                <span class="text-text-dim"> ({{ stats?.crafted_recipes ?? 0 }} Unique)</span>
+                <span class="text-text-dim">
+                  ({{ stats?.crafted_recipes ?? 0 }} Unique)</span
+                >
               </div>
               <div class="text-text-primary">
-                <span class="font-bold font-mono">{{ stats?.crafted_recipes ?? 0 }}</span>
+                <span class="font-bold font-mono">{{
+                  stats?.crafted_recipes ?? 0
+                }}</span>
                 <span class="text-text-muted"> Recipes Known of </span>
-                <span class="font-bold font-mono">{{ stats?.total_recipes ?? 0 }}</span>
+                <span class="font-bold font-mono">{{
+                  stats?.total_recipes ?? 0
+                }}</span>
                 <span class="text-text-muted"> Possible</span>
-                <span class="text-text-dim"> ({{ stats?.completion_percent ?? 0 }}%)</span>
+                <span class="text-text-dim">
+                  ({{ stats?.completion_percent ?? 0 }}%)</span
+                >
               </div>
-              <div v-if="availableRecipeCount > 0" class="text-text-muted text-xs mt-0.5">
+              <div
+                v-if="availableRecipeCount > 0"
+                class="text-text-muted text-xs mt-0.5"
+              >
                 ({{ availableRecipeCount }} Recipes Beyond Current Skill)
               </div>
             </div>
@@ -78,77 +110,152 @@
             <!-- Center: level + name + XP bar -->
             <div class="flex-1 flex flex-col items-center text-center">
               <div class="flex items-baseline gap-3 mb-1">
-                <span class="text-text-primary text-2xl font-bold uppercase tracking-[0.25em] leading-none">{{ detail.totalLevel }}</span>
-                <span class="text-text-primary text-2xl font-bold uppercase tracking-[0.25em] leading-none">
+                <span
+                  class="text-text-primary text-2xl font-bold uppercase tracking-[0.25em] leading-none"
+                  >{{ detail.totalLevel }}</span
+                >
+                <span
+                  class="text-text-primary text-2xl font-bold uppercase tracking-[0.25em] leading-none"
+                >
                   <SkillInline :reference="selectedSkill" :show-icon="true" />
                 </span>
               </div>
-              <div v-if="detail.bonusLevels > 0" class="text-text-muted text-xs mb-1">
-                {{ detail.baseLevel }} Base + <span class="text-accent-gold">{{ detail.bonusLevels }}</span> Bonus
+              <div
+                v-if="detail.bonusLevels > 0"
+                class="text-text-muted text-xs mb-1"
+              >
+                {{ detail.baseLevel }} Base +
+                <span class="text-accent-gold">{{ detail.bonusLevels }}</span>
+                Bonus
               </div>
               <div v-if="detail.xpNeededForNext > 0" class="w-64">
                 <div class="h-2 bg-surface-dark rounded-full overflow-hidden">
                   <div
                     class="h-full bg-green-500 rounded-full transition-all duration-300"
-                    :style="{ width: xpPercent + '%' }" />
+                    :style="{ width: xpPercent + '%' }"
+                  />
                 </div>
                 <div class="text-xs text-text-muted mt-0.5">
-                  {{ detail.xpTowardNext.toLocaleString() }} of {{ detail.xpNeededForNext.toLocaleString() }} XP
+                  {{ detail.xpTowardNext.toLocaleString() }} of
+                  {{ detail.xpNeededForNext.toLocaleString() }} XP
                   <span class="text-text-dim">({{ xpPercent }}%)</span>
                 </div>
               </div>
-              <div v-else class="text-xs text-accent-gold font-semibold">MAX LEVEL</div>
+              <div v-else class="text-xs text-accent-gold font-semibold">
+                MAX LEVEL
+              </div>
             </div>
 
             <!-- Right: lifetime value stats -->
-            <div v-if="materialSummary" class="shrink-0 text-right text-sm leading-snug">
+            <div
+              v-if="materialSummary"
+              class="shrink-0 text-right text-sm leading-snug"
+            >
               <div class="text-text-muted">
                 <span class="text-text-dim">estimated material cost </span>
-                <span class="text-text-primary font-bold font-mono">{{ formatCompact(materialSummary.totalInputCost) }}</span>
+                <span class="text-text-primary font-bold font-mono">{{
+                  formatCompact(materialSummary.totalInputCost)
+                }}</span>
               </div>
               <div class="text-text-muted">
                 <span class="text-text-dim">estimated craft value </span>
-                <span class="text-text-primary font-bold font-mono">{{ formatCompact(materialSummary.totalOutputValue) }}</span>
+                <span class="text-text-primary font-bold font-mono">{{
+                  formatCompact(materialSummary.totalOutputValue)
+                }}</span>
               </div>
               <div class="text-text-muted">
                 <span class="text-text-dim">estimated total profit </span>
-                <span class="font-bold font-mono" :class="profitLoss >= 0 ? 'text-green-400' : 'text-red-400'">
-                  {{ profitLoss >= 0 ? '+' : '' }}{{ formatCompact(Math.abs(profitLoss)) }}
+                <span
+                  class="font-bold font-mono"
+                  :class="profitLoss >= 0 ? 'text-green-400' : 'text-red-400'"
+                >
+                  {{ profitLoss >= 0 ? "+" : ""
+                  }}{{ formatCompact(Math.abs(profitLoss)) }}
                 </span>
               </div>
             </div>
-            <div v-else-if="materialsLoading" class="shrink-0 text-text-dim text-xs italic">Calculating...</div>
+            <div
+              v-else-if="materialsLoading"
+              class="shrink-0 text-text-dim text-xs italic"
+            >
+              Calculating...
+            </div>
           </div>
         </div>
 
         <!-- Charts (left) + Recipe list (right) — side by side -->
         <div class="flex gap-4 flex-1 min-h-0">
           <!-- Charts column — two charts side by side, each with own scrollable list -->
-          <div v-if="materialSummary && (materialSummary.topInputs.length > 0 || materialSummary.topOutputs.length > 0)"
-               class="flex gap-3 min-h-0" style="width: 65%; min-width: 400px;">
-            <div v-if="materialSummary.topInputs.length > 0" class="flex-1 bg-surface-base border border-surface-elevated rounded p-3 flex flex-col min-w-0 min-h-0">
-              <div class="text-text-dim text-[0.65rem] uppercase tracking-widest mb-2 shrink-0">Top Materials Used</div>
-              <div v-if="inputChartDataset.length > 0" class="h-56 shrink-0">
-                <VueUiDonut :dataset="inputChartDataset" :config="donutConfig" />
+          <div
+            v-if="
+              materialSummary &&
+              (materialSummary.topInputs.length > 0 ||
+                materialSummary.topOutputs.length > 0)
+            "
+            class="flex gap-3 min-h-0"
+            style="width: 65%; min-width: 400px"
+          >
+            <div
+              v-if="materialSummary.topInputs.length > 0"
+              class="flex-1 bg-surface-base border border-surface-elevated rounded p-3 flex flex-col min-w-0 min-h-0"
+            >
+              <div
+                class="text-text-dim text-[0.65rem] uppercase tracking-widest mb-2 shrink-0"
+              >
+                Top Materials Used
               </div>
-              <div class="flex flex-col gap-1 text-xs mt-2 overflow-y-auto flex-1 min-h-0 pr-1.5">
-                <div v-for="mat in allInputItems" :key="mat.itemId" class="flex items-center justify-between text-text-secondary shrink-0">
-                  <span v-if="mat.isDynamic" class="text-text-muted italic">{{ mat.name }}</span>
+              <div v-if="inputChartDataset.length > 0" class="h-56 shrink-0">
+                <VueUiDonut
+                  :dataset="inputChartDataset"
+                  :config="donutConfig"
+                />
+              </div>
+              <div
+                class="flex flex-col gap-1 text-xs mt-2 overflow-y-auto flex-1 min-h-0 pr-1.5"
+              >
+                <div
+                  v-for="mat in allInputItems"
+                  :key="mat.itemId"
+                  class="flex items-center justify-between text-text-secondary shrink-0"
+                >
+                  <span v-if="mat.isDynamic" class="text-text-muted italic">{{
+                    mat.name
+                  }}</span>
                   <ItemInline v-else :reference="String(mat.itemId)" />
-                  <span class="text-text-muted font-mono ml-2 shrink-0">&times;{{ mat.quantity.toLocaleString() }}</span>
+                  <span class="text-text-muted font-mono ml-2 shrink-0"
+                    >&times;{{ mat.quantity.toLocaleString() }}</span
+                  >
                 </div>
               </div>
             </div>
 
-            <div v-if="materialSummary.topOutputs.length > 0" class="flex-1 bg-surface-base border border-surface-elevated rounded p-3 flex flex-col min-w-0 min-h-0">
-              <div class="text-text-dim text-[0.65rem] uppercase tracking-widest mb-2 shrink-0">Top Items Crafted</div>
-              <div v-if="outputChartDataset.length > 0" class="h-56 shrink-0">
-                <VueUiDonut :dataset="outputChartDataset" :config="donutConfig" />
+            <div
+              v-if="materialSummary.topOutputs.length > 0"
+              class="flex-1 bg-surface-base border border-surface-elevated rounded p-3 flex flex-col min-w-0 min-h-0"
+            >
+              <div
+                class="text-text-dim text-[0.65rem] uppercase tracking-widest mb-2 shrink-0"
+              >
+                Top Items Crafted
               </div>
-              <div class="flex flex-col gap-1 text-xs mt-2 overflow-y-auto flex-1 min-h-0 pr-1.5">
-                <div v-for="out in allOutputItems" :key="out.itemId" class="flex items-center justify-between text-text-secondary shrink-0">
+              <div v-if="outputChartDataset.length > 0" class="h-56 shrink-0">
+                <VueUiDonut
+                  :dataset="outputChartDataset"
+                  :config="donutConfig"
+                />
+              </div>
+              <div
+                class="flex flex-col gap-1 text-xs mt-2 overflow-y-auto flex-1 min-h-0 pr-1.5"
+              >
+                <div
+                  v-for="out in allOutputItems"
+                  :key="out.itemId"
+                  class="flex items-center justify-between text-text-secondary shrink-0"
+                >
                   <ItemInline :reference="String(out.itemId)" />
-                  <span class="text-text-muted font-mono ml-2 shrink-0">&times;{{ out.quantity.toLocaleString() }}</span>
+                  <span class="text-text-muted font-mono ml-2 shrink-0"
+                    >&times;{{ out.quantity.toLocaleString() }}</span
+                  >
                 </div>
               </div>
             </div>
@@ -157,16 +264,30 @@
           <!-- Recipe list — independently scrollable -->
           <div class="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
             <div class="flex items-center justify-between">
-              <div class="text-[0.65rem] uppercase tracking-widest text-text-dim">
+              <div
+                class="text-[0.65rem] uppercase tracking-widest text-text-dim"
+              >
                 Recipes ({{ filteredRecipes.length }})
               </div>
               <div class="flex items-center gap-2">
-                <label class="flex items-center gap-1 text-xs text-text-muted cursor-pointer">
-                  <input type="checkbox" v-model="hideUnlearned" class="accent-accent-gold" />
+                <label
+                  class="flex items-center gap-1 text-xs text-text-muted cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    v-model="hideUnlearned"
+                    class="accent-accent-gold"
+                  />
                   Hide unlearned
                 </label>
-                <label class="flex items-center gap-1 text-xs text-text-muted cursor-pointer">
-                  <input type="checkbox" v-model="hideHighLevel" class="accent-accent-gold" />
+                <label
+                  class="flex items-center gap-1 text-xs text-text-muted cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    v-model="hideHighLevel"
+                    class="accent-accent-gold"
+                  />
                   Hide too high level
                 </label>
                 <select v-model="recipeSortMode" class="input text-xs w-24">
@@ -180,28 +301,42 @@
             <div class="overflow-y-auto flex-1 min-h-0 pr-1.5">
               <DataTable
                 :columns="recipeColumns"
-                :rows="(filteredRecipes as unknown as Record<string, unknown>[])"
+                :rows="filteredRecipes as unknown as Record<string, unknown>[]"
                 :row-key="(row) => String(row.id)"
                 compact
                 :hoverable="false"
                 empty-variant="compact"
                 empty-text="No recipes match the current filters."
-                :row-class="recipeRowClass">
+                :row-class="recipeRowClass"
+              >
                 <template #cell-name="{ value }">
-                  <RecipeInline :reference="(value as string)" />
+                  <RecipeInline :reference="value as string" />
                 </template>
                 <template #cell-skill_level_req="{ value }">
-                  <span class="text-text-muted font-mono">{{ value ?? '—' }}</span>
+                  <span class="text-text-muted font-mono">{{
+                    value ?? "—"
+                  }}</span>
                 </template>
                 <template #cell-completions="{ value }">
                   <span
                     class="font-mono"
-                    :class="(value as number) > 0 ? 'text-text-primary font-semibold' : 'text-text-muted'">
-                    {{ (value as number) > 0 ? (value as number).toLocaleString() : '—' }}
+                    :class="
+                      (value as number) > 0
+                        ? 'text-text-primary font-semibold'
+                        : 'text-text-muted'
+                    "
+                  >
+                    {{
+                      (value as number) > 0
+                        ? (value as number).toLocaleString()
+                        : "—"
+                    }}
                   </span>
                 </template>
                 <template #cell-reward_skill_xp="{ value }">
-                  <span class="text-text-muted font-mono">{{ value ?? '—' }}</span>
+                  <span class="text-text-muted font-mono">{{
+                    value ?? "—"
+                  }}</span>
                 </template>
               </DataTable>
             </div>
@@ -231,7 +366,12 @@ import ItemInline from "../Shared/Item/ItemInline.vue";
 import { useMarketStore } from "../../stores/marketStore";
 import { VueUiDonut } from "vue-data-ui";
 import type { VueUiDonutConfig, VueUiDonutDatasetItem } from "vue-data-ui";
-import { chartPalette, themeText, themeTooltipBg, themeTooltipBorder } from "../../composables/useChartTheme";
+import {
+  chartPalette,
+  themeText,
+  themeTooltipBg,
+  themeTooltipBorder,
+} from "../../composables/useChartTheme";
 
 const craftingStore = useCraftingStore();
 const gameData = useGameDataStore();
@@ -313,13 +453,16 @@ const sortedSkills = computed(() => {
   return list;
 });
 
-const stats = computed(() =>
-  allStats.value.find((s) => s.skill_name === selectedSkill.value) ?? null
+const stats = computed(
+  () =>
+    allStats.value.find((s) => s.skill_name === selectedSkill.value) ?? null,
 );
 
 const xpPercent = computed(() => {
   if (!detail.value || detail.value.xpNeededForNext <= 0) return 100;
-  return Math.round((detail.value.xpTowardNext / detail.value.xpNeededForNext) * 100);
+  return Math.round(
+    (detail.value.xpTowardNext / detail.value.xpNeededForNext) * 100,
+  );
 });
 
 /**
@@ -334,13 +477,23 @@ const availableRecipeCount = computed(() => {
 
   return skillRecipes.value.filter((r) => {
     if (r.completions > 0) return false;
-    if (r.skill_level_req !== null && r.skill_level_req > playerLevel) return false;
+    if (r.skill_level_req !== null && r.skill_level_req > playerLevel)
+      return false;
     if (r.prereq_recipe) {
       const prereqRecipe = skillRecipes.value.find(
-        (pr) => pr.internal_name === r.prereq_recipe || pr.name === r.prereq_recipe
+        (pr) =>
+          pr.internal_name === r.prereq_recipe || pr.name === r.prereq_recipe,
       );
-      if (prereqRecipe && completionMap[`Recipe_${prereqRecipe.id}`] === undefined) return false;
-      if (prereqRecipe && (completionMap[`Recipe_${prereqRecipe.id}`] ?? 0) === 0) return false;
+      if (
+        prereqRecipe &&
+        completionMap[`Recipe_${prereqRecipe.id}`] === undefined
+      )
+        return false;
+      if (
+        prereqRecipe &&
+        (completionMap[`Recipe_${prereqRecipe.id}`] ?? 0) === 0
+      )
+        return false;
     }
     return true;
   }).length;
@@ -348,7 +501,10 @@ const availableRecipeCount = computed(() => {
 
 const profitLoss = computed(() => {
   if (!materialSummary.value) return 0;
-  return materialSummary.value.totalOutputValue - materialSummary.value.totalInputCost;
+  return (
+    materialSummary.value.totalOutputValue -
+    materialSummary.value.totalInputCost
+  );
 });
 
 function formatCompact(n: number): string {
@@ -496,7 +652,9 @@ const filteredRecipes = computed(() => {
   }
   if (hideHighLevel.value && detail.value) {
     recipes = recipes.filter(
-      (r) => r.skill_level_req === null || r.skill_level_req <= detail.value!.totalLevel
+      (r) =>
+        r.skill_level_req === null ||
+        r.skill_level_req <= detail.value!.totalLevel,
     );
   }
 
@@ -505,7 +663,9 @@ const filteredRecipes = computed(() => {
       recipes.sort((a, b) => a.name.localeCompare(b.name));
       break;
     case "level":
-      recipes.sort((a, b) => (a.skill_level_req ?? 0) - (b.skill_level_req ?? 0));
+      recipes.sort(
+        (a, b) => (a.skill_level_req ?? 0) - (b.skill_level_req ?? 0),
+      );
       break;
     case "crafts":
       recipes.sort((a, b) => b.completions - a.completions);
@@ -518,7 +678,13 @@ const filteredRecipes = computed(() => {
 const recipeColumns: ColumnDef[] = [
   { key: "name", label: "Recipe", align: "left" },
   { key: "skill_level_req", label: "Level", align: "right", width: "4rem" },
-  { key: "completions", label: "Crafts", align: "right", width: "5rem", numeric: true },
+  {
+    key: "completions",
+    label: "Crafts",
+    align: "right",
+    width: "5rem",
+    numeric: true,
+  },
   { key: "reward_skill_xp", label: "XP", align: "right", width: "4rem" },
 ];
 
@@ -592,7 +758,10 @@ async function loadSkills() {
   }
 }
 
-function getItemPrice(itemId: number, vendorValue: number | null | undefined): number | null {
+function getItemPrice(
+  itemId: number,
+  vendorValue: number | null | undefined,
+): number | null {
   const market = marketStore.valuesByItemId[itemId];
   if (market) return market.market_value;
   if (vendorValue) return vendorValue * 2;
@@ -629,7 +798,9 @@ async function selectSkill(skillName: string) {
   computeMaterialSummary(enriched);
 }
 
-async function computeMaterialSummary(recipes: (RecipeInfo & { completions: number })[]) {
+async function computeMaterialSummary(
+  recipes: (RecipeInfo & { completions: number })[],
+) {
   const craftedRecipes = recipes.filter((r) => r.completions > 0);
   if (craftedRecipes.length === 0) return;
 
@@ -655,7 +826,15 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
 
     const items = await gameData.resolveItemsBatch([...allItemIds].map(String));
 
-    const inputMap = new Map<number, { quantity: number; cost: number; isDynamic?: boolean; dynamicName?: string }>();
+    const inputMap = new Map<
+      number,
+      {
+        quantity: number;
+        cost: number;
+        isDynamic?: boolean;
+        dynamicName?: string;
+      }
+    >();
     const outputMap = new Map<number, { quantity: number; value: number }>();
     let dynamicKeyCounter = -1;
     const dynamicKeyMap = new Map<string, number>();
@@ -676,10 +855,14 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
             existing.quantity += qty;
             existing.cost += (price ?? 0) * qty;
           } else {
-            inputMap.set(ing.item_id, { quantity: qty, cost: (price ?? 0) * qty });
+            inputMap.set(ing.item_id, {
+              quantity: qty,
+              cost: (price ?? 0) * qty,
+            });
           }
         } else if (ing.item_keys.length > 0 || ing.description) {
-          const dynKey = ing.item_keys.join(",") || ing.description || "unknown";
+          const dynKey =
+            ing.item_keys.join(",") || ing.description || "unknown";
           let mapKey = dynamicKeyMap.get(dynKey);
           if (mapKey === undefined) {
             mapKey = dynamicKeyCounter--;
@@ -691,17 +874,30 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
           if (existing) {
             existing.quantity += qty;
           } else {
-            inputMap.set(mapKey, { quantity: qty, cost: 0, isDynamic: true, dynamicName: dynName });
+            inputMap.set(mapKey, {
+              quantity: qty,
+              cost: 0,
+              isDynamic: true,
+              dynamicName: dynName,
+            });
           }
         }
       }
 
       // Use result_items when available; fall back to result_item_ids for enchanted recipes
       // (which have empty result_items but populated ProtoResultItems via result_item_ids)
-      const outputs: { item_id: number; stack_size: number; percent_chance: number | null }[] =
+      const outputs: {
+        item_id: number;
+        stack_size: number;
+        percent_chance: number | null;
+      }[] =
         r.result_items.length > 0
           ? r.result_items
-          : r.result_item_ids.map((id) => ({ item_id: id, stack_size: 1, percent_chance: null }));
+          : r.result_item_ids.map((id) => ({
+              item_id: id,
+              stack_size: 1,
+              percent_chance: null,
+            }));
 
       for (const out of outputs) {
         const chance = (out.percent_chance ?? 100) / 100;
@@ -714,7 +910,10 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
           existing.quantity += qty;
           existing.value += (price ?? 0) * qty;
         } else {
-          outputMap.set(out.item_id, { quantity: qty, value: (price ?? 0) * qty });
+          outputMap.set(out.item_id, {
+            quantity: qty,
+            value: (price ?? 0) * qty,
+          });
         }
       }
     }
@@ -722,7 +921,9 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
     const allInputsSorted = [...inputMap.entries()]
       .map(([itemId, d]) => ({
         itemId,
-        name: d.isDynamic ? (d.dynamicName ?? "Unknown") : (items[String(itemId)]?.name ?? `Item #${itemId}`),
+        name: d.isDynamic
+          ? (d.dynamicName ?? "Unknown")
+          : (items[String(itemId)]?.name ?? `Item #${itemId}`),
         quantity: d.quantity,
         value: d.cost,
         isDynamic: d.isDynamic,
@@ -732,7 +933,12 @@ async function computeMaterialSummary(recipes: (RecipeInfo & { completions: numb
     const topInputs = allInputsSorted.slice(0, 8);
 
     const allOutputsSorted = [...outputMap.entries()]
-      .map(([itemId, d]) => ({ itemId, name: items[String(itemId)]?.name ?? `Item #${itemId}`, quantity: d.quantity, value: d.value }))
+      .map(([itemId, d]) => ({
+        itemId,
+        name: items[String(itemId)]?.name ?? `Item #${itemId}`,
+        quantity: d.quantity,
+        value: d.value,
+      }))
       .sort((a, b) => b.quantity - a.quantity);
 
     const topOutputs = allOutputsSorted.slice(0, 8);
@@ -840,7 +1046,8 @@ let unlisten: UnlistenFn | null = null;
 
 onMounted(async () => {
   unlisten = await listen<string[]>("game-state-updated", (e) => {
-    if (e.payload.includes("skills") || e.payload.includes("recipes")) requestReload();
+    if (e.payload.includes("skills") || e.payload.includes("recipes"))
+      requestReload();
   });
 });
 

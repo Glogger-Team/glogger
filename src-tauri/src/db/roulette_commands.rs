@@ -17,10 +17,10 @@ use std::fs;
 use std::sync::Arc;
 use tauri::State;
 
-use super::{DbPool, DbRead};
 use super::backfill_cursors;
+use super::{DbPool, DbRead};
 use crate::chat_parser::parse_chat_line;
-use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
+use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
 
 /// Count of spins that landed on a given number.
@@ -54,7 +54,9 @@ pub fn record_roulette_result(
     number: u32,
 ) -> Result<(), String> {
     if number > 36 {
-        return Err(format!("Invalid roulette number: {number} (must be 0..=36)"));
+        return Err(format!(
+            "Invalid roulette number: {number} (must be 0..=36)"
+        ));
     }
     conn.execute(
         "INSERT OR IGNORE INTO roulette_results (spun_at, number) VALUES (?1, ?2)",
@@ -164,19 +166,21 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         }
 
         let key = path.to_string_lossy().into_owned();
-        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
-            position: 0,
-            identity: None,
-        });
-        let (bytes, new_position, identity) =
-            match backfill_cursors::read_window(&path, &saved) {
-                Ok(Some(window)) => window,
-                Ok(None) => continue,
-                Err(e) => {
-                    eprintln!("[backfill] skipping {}: {e}", path.display());
-                    continue;
-                }
-            };
+        let saved = cursors
+            .get(&key)
+            .cloned()
+            .unwrap_or(backfill_cursors::Cursor {
+                position: 0,
+                identity: None,
+            });
+        let (bytes, new_position, identity) = match backfill_cursors::read_window(&path, &saved) {
+            Ok(Some(window)) => window,
+            Ok(None) => continue,
+            Err(e) => {
+                eprintln!("[backfill] skipping {}: {e}", path.display());
+                continue;
+            }
+        };
         positions.push((key, new_position, identity));
 
         // Parse first, writer second; the lookback window can replay rows,
@@ -229,7 +233,9 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         let mut conn = match db.get_write() {
             Ok(conn) => conn,
             Err(e) => {
-                eprintln!("[backfill] roulette cursor writer unavailable: {e}; positions will replay");
+                eprintln!(
+                    "[backfill] roulette cursor writer unavailable: {e}; positions will replay"
+                );
                 return Ok(inserted);
             }
         };
@@ -378,12 +384,13 @@ mod tests {
             [],
         )
         .unwrap();
-        assert!(conn
-            .execute(
+        assert!(
+            conn.execute(
                 "INSERT INTO roulette_results (spun_at, number) VALUES ('t3', 37)",
                 [],
             )
-            .is_err());
+            .is_err()
+        );
     }
 }
 
@@ -397,8 +404,7 @@ mod tests {
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<RouletteNumberCount>()
-        .register::<RouletteStats>()
-        ;
+        .register::<RouletteStats>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -423,8 +429,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

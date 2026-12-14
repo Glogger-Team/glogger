@@ -18,7 +18,8 @@
 # review-patterns on src-tauri/src/**/*.rs + its script (whole-tree rules);
 # sql-prepare on src-tauri/src/**/*.rs + its script; tests+clippy on
 # src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
-# script; version-sync on manifests + sync script + release workflow.
+# script; version-sync on manifests + sync script + release workflow;
+# prettier format rides the frontend scope, rustfmt rides the rust scope.
 # Local hooks (pre-commit lint:fast, pre-push lint) are untouched.
 # PR gates on PRs and main pushes: frontend type-check/build, Rust tests
 # (plus clippy `-D warnings` on all targets), plus fast local-feedback
@@ -29,8 +30,9 @@
 # fast + markdown-push + parity-push + typecheck + clippy). The full gate
 # is manual `mise run lint:full` (push set + test + audit + constraints);
 # only the full vite bundle (`lint:build`) is CI-only — too slow even for
-# push. Rust (rustfmt) stays advisory in
-# AGENTS.md (823 unformatted spots pre-existing); markdown is a
+# push. Formatters are gated: prettier defaults on the frontend scope
+# (`lint:format`) and rustfmt on the rust scope (`lint:fmt`), both also
+# in `lint:fast`; markdown is a
 # changed-files gate (all hand-maintained docs except generated
 # CHANGELOG.md) — only the green gates run here. The release workflow
 # re-runs the frontend build, Rust tests, and TOS scan before bundling
@@ -104,6 +106,7 @@ jobs:
               - 'scripts/lint-markdown-changed.py'
             frontend:
               - 'src/**'
+              - '.prettierignore'
               - 'package.json'
               - 'package-lock.json'
               - 'vite.config.ts'
@@ -649,6 +652,27 @@ jobs:
             echo "frontend scope: skipped (no src or manifest paths changed)"
           fi
 
+      - name: Format check (prettier defaults)
+        # Same `mise run lint:format` slice (`lint:fast` commit set, also
+        # in push `lint`).
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run lint:format
+
+      - name: Format scope note
+        # Always-run note: skipped = exit 0 with note, never a job-level
+        # `if:` (keeps the check visible, not missing).
+        if: always()
+        env:
+          FRONTEND_SCOPE: ${{ needs.changes.outputs.frontend }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$FRONTEND_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
+            echo "format scope: ran"
+          else
+            echo "format scope: skipped (no src or manifest paths changed)"
+          fi
+
       - name: Grid standards
         # Same `mise run lint:grids` slice (`lint:fast` commit set, also in
         # push `lint`).
@@ -823,7 +847,7 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -894,6 +918,12 @@ jobs:
         # Same `mise run lint:clippy` slice (push `lint` keeps it).
         if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         run: mise run lint:clippy
+
+      - name: Rustfmt check
+        # Same `mise run lint:fmt` slice (`lint:fast` commit set, also
+        # in push `lint`).
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run lint:fmt
 
       - name: Rust scope note
         # Always-run note: skipped = exit 0 with note, never a job-level

@@ -261,7 +261,10 @@ pub fn import_inventory_report_internal(
                 .map_err(|e| format!("Failed to prepare ordinal guard: {e}"))?;
             let stored_counts: std::collections::HashMap<(i64, String), i64> = count_stmt
                 .query_map([snapshot_id], |r| {
-                    Ok(((r.get::<_, i64>(0)?, r.get::<_, String>(1)?), r.get::<_, i64>(2)?))
+                    Ok((
+                        (r.get::<_, i64>(0)?, r.get::<_, String>(1)?),
+                        r.get::<_, i64>(2)?,
+                    ))
                 })
                 .map_err(|e| format!("Failed to read ordinal guard counts: {e}"))?
                 .collect::<rusqlite::Result<_>>()
@@ -459,7 +462,9 @@ pub fn import_inventory_report_internal(
             .map_err(|e| format!("Failed to read storage item rows: {e}"))?;
 
         let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        for (i, (vault_key, type_id, item_name, stack_size, rarity)) in storage_rows.iter().enumerate() {
+        for (i, (vault_key, type_id, item_name, stack_size, rarity)) in
+            storage_rows.iter().enumerate()
+        {
             let synthetic_id = -(i as i64 + 1);
             storage_insert
                 .execute(rusqlite::params![
@@ -877,7 +882,11 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .expect("field counts");
-        assert_eq!((aug, dye, insc, inscr), (8, 4, 1, 1), "dropped fields populated");
+        assert_eq!(
+            (aug, dye, insc, inscr),
+            (8, 4, 1, 1),
+            "dropped fields populated"
+        );
 
         // Spot-check values on a known augmented row.
         let (name, aug_flag): (String, Option<bool>) = conn
@@ -961,8 +970,14 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .expect("rarity comparison");
-        assert_eq!(joined, storage_rows, "every storage row pairs with its snapshot row");
-        assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
+        assert_eq!(
+            joined, storage_rows,
+            "every storage row pairs with its snapshot row"
+        );
+        assert_eq!(
+            mismatches, 0,
+            "every storage row carries its snapshot rarity"
+        );
 
         let (rared, legendary): (i64, i64) = conn
             .query_row(
@@ -1099,7 +1114,11 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("aug row");
-        assert_eq!(aug, Some(true), "duplicate re-import must restore is_augmented");
+        assert_eq!(
+            aug,
+            Some(true),
+            "duplicate re-import must restore is_augmented"
+        );
     }
 
     #[test]
@@ -1120,10 +1139,9 @@ mod tests {
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        let raw: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(FIXTURE).expect("read fixture"),
-        )
-        .expect("parse fixture");
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(FIXTURE).expect("read fixture"))
+                .expect("parse fixture");
         let mut stripped = raw.clone();
         if let Some(items) = stripped.get_mut("Items").and_then(|v| v.as_array_mut()) {
             for item in items.iter_mut() {
@@ -1151,7 +1169,11 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("aug row");
-        assert_eq!(aug, Some(true), "stale re-import must not clobber is_augmented");
+        assert_eq!(
+            aug,
+            Some(true),
+            "stale re-import must not clobber is_augmented"
+        );
     }
     #[test]
     fn duplicate_import_backfill_preserves_newer_non_null_values() {
@@ -1195,7 +1217,11 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("inscription row");
-        assert_eq!(insc.as_deref(), Some("Newer"), "stored inscription must beat incoming 'Limited 3/11'");
+        assert_eq!(
+            insc.as_deref(),
+            Some("Newer"),
+            "stored inscription must beat incoming 'Limited 3/11'"
+        );
     }
     #[test]
     fn duplicate_import_backfill_matches_ordinals_within_vault() {
@@ -1217,14 +1243,19 @@ mod tests {
             ]}"#,
         )
         .expect("write report");
-        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        let r =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
         assert_eq!(r.items_imported, 2, "one row per entry, in order");
         // Simulate pre-v81 rows: NULL the columns, re-import to backfill.
         let conn = db.get_write().expect("write conn");
-        conn.execute("UPDATE character_snapshot_items SET is_augmented = NULL", [])
-            .expect("null out");
+        conn.execute(
+            "UPDATE character_snapshot_items SET is_augmented = NULL",
+            [],
+        )
+        .expect("null out");
         drop(conn);
-        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        let r =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
         assert!(r.was_duplicate);
         let conn = db.get().expect("read conn");
         let vals: Vec<Option<bool>> = {
@@ -1236,7 +1267,11 @@ mod tests {
                 .collect::<Result<_, _>>()
                 .expect("collect rows")
         };
-        assert_eq!(vals, vec![Some(true), Some(false)], "Nth entry fills Nth row");
+        assert_eq!(
+            vals,
+            vec![Some(true), Some(false)],
+            "Nth entry fills Nth row"
+        );
     }
 
     #[test]
@@ -1264,17 +1299,24 @@ mod tests {
         // Corrupt the group: NULL the columns, then delete one twin so
         // stored (1) != file (2).
         let conn = db.get_write().expect("write conn");
-        conn.execute("UPDATE character_snapshot_items SET is_augmented = NULL", [])
-            .expect("null out");
+        conn.execute(
+            "UPDATE character_snapshot_items SET is_augmented = NULL",
+            [],
+        )
+        .expect("null out");
         conn.execute(
             "DELETE FROM character_snapshot_items WHERE id = (SELECT MIN(id) FROM character_snapshot_items)",
             [],
         )
         .expect("delete one twin");
         drop(conn);
-        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        let r =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
         assert!(r.was_duplicate);
-        assert_eq!(r.items_imported, 0, "divergent group must be skipped entirely");
+        assert_eq!(
+            r.items_imported, 0,
+            "divergent group must be skipped entirely"
+        );
         let conn = db.get().expect("read conn");
         let vals: Vec<Option<bool>> = {
             let mut stmt = conn
@@ -1285,7 +1327,11 @@ mod tests {
                 .collect::<Result<_, _>>()
                 .expect("collect rows")
         };
-        assert_eq!(vals, vec![None], "surviving twin must stay NULL, not mistagged");
+        assert_eq!(
+            vals,
+            vec![None],
+            "surviving twin must stay NULL, not mistagged"
+        );
     }
 
     #[test]
@@ -1317,7 +1363,8 @@ mod tests {
             )
             .expect("seed non-null rarity");
         }
-        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        let r =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
         assert!(r.was_duplicate);
         let conn = db.get().expect("read conn");
         let rows: Vec<(String, Option<String>)> = conn
@@ -1371,7 +1418,8 @@ mod tests {
             )
             .expect("seed kept storage rarity");
         }
-        let r = import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
+        let r =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("re-import");
         assert!(r.was_duplicate);
         let conn = db.get().expect("read conn");
         let rows: Vec<(String, Option<String>)> = conn
@@ -1454,8 +1502,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<InventorySnapshotSummary>()
         .register::<SnapshotItem>()
         .register::<InventorySummary>()
-        .register::<CrossCharacterItem>()
-        ;
+        .register::<CrossCharacterItem>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1480,8 +1527,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

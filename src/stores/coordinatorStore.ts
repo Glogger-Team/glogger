@@ -1,50 +1,50 @@
-import { defineStore, acceptHMRUpdate } from 'pinia'
-import { ref, computed } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { defineStore, acceptHMRUpdate } from "pinia";
+import { ref, computed } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface CoordinatorStatus {
-  player_log_active: boolean
-  chat_log_active: boolean
-  active_character: string | null
-  current_chat_log: string | null
+  player_log_active: boolean;
+  chat_log_active: boolean;
+  active_character: string | null;
+  current_chat_log: string | null;
 }
 
-export const useCoordinatorStore = defineStore('coordinator', () => {
+export const useCoordinatorStore = defineStore("coordinator", () => {
   // ── State ──────────────────────────────────────────────────────────────────
   const status = ref<CoordinatorStatus>({
     player_log_active: false,
     chat_log_active: false,
     active_character: null,
     current_chat_log: null,
-  })
+  });
 
-  const newChatMessageCount = ref(0)
-  const activeCharacter = computed(() => status.value.active_character)
-  const isPlayerLogTailing = computed(() => status.value.player_log_active)
-  const isChatLogTailing = computed(() => status.value.chat_log_active)
+  const newChatMessageCount = ref(0);
+  const activeCharacter = computed(() => status.value.active_character);
+  const isPlayerLogTailing = computed(() => status.value.player_log_active);
+  const isChatLogTailing = computed(() => status.value.chat_log_active);
 
   // ── Event Listeners ────────────────────────────────────────────────────────
 
   // Listen for coordinator status changes
-  listen<CoordinatorStatus>('coordinator-status', (event) => {
-    status.value = event.payload
-  })
+  listen<CoordinatorStatus>("coordinator-status", (event) => {
+    status.value = event.payload;
+  });
 
   // Listen for character login events
-  listen<string>('character-login', (event) => {
-    console.log('Character logged in:', event.payload)
-  })
+  listen<string>("character-login", (event) => {
+    console.log("Character logged in:", event.payload);
+  });
 
   // Listen for area transitions
-  listen<string>('area-transition', (event) => {
-    console.log('Area transition:', event.payload)
-  })
+  listen<string>("area-transition", (event) => {
+    console.log("Area transition:", event.payload);
+  });
 
   // Listen for chat message insertions
-  listen<number>('chat-messages-inserted', (event) => {
-    newChatMessageCount.value += event.payload
-  })
+  listen<number>("chat-messages-inserted", (event) => {
+    newChatMessageCount.value += event.payload;
+  });
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
@@ -53,11 +53,11 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function startPlayerTailing(): Promise<void> {
     try {
-      await invoke('start_player_tailing')
-      await refreshStatus()
+      await invoke("start_player_tailing");
+      await refreshStatus();
     } catch (e) {
-      console.error('Failed to start player log tailing:', e)
-      throw e
+      console.error("Failed to start player log tailing:", e);
+      throw e;
     }
   }
 
@@ -66,11 +66,11 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function stopPlayerTailing(): Promise<void> {
     try {
-      await invoke('stop_player_tailing')
-      await refreshStatus()
+      await invoke("stop_player_tailing");
+      await refreshStatus();
     } catch (e) {
-      console.error('Failed to stop player log tailing:', e)
-      throw e
+      console.error("Failed to stop player log tailing:", e);
+      throw e;
     }
   }
 
@@ -79,11 +79,11 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function startChatTailing(): Promise<void> {
     try {
-      await invoke('start_chat_tailing')
-      await refreshStatus()
+      await invoke("start_chat_tailing");
+      await refreshStatus();
     } catch (e) {
-      console.error('Failed to start chat log tailing:', e)
-      throw e
+      console.error("Failed to start chat log tailing:", e);
+      throw e;
     }
   }
 
@@ -92,11 +92,11 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function stopChatTailing(): Promise<void> {
     try {
-      await invoke('stop_chat_tailing')
-      await refreshStatus()
+      await invoke("stop_chat_tailing");
+      await refreshStatus();
     } catch (e) {
-      console.error('Failed to stop chat log tailing:', e)
-      throw e
+      console.error("Failed to stop chat log tailing:", e);
+      throw e;
     }
   }
 
@@ -107,10 +107,10 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function pollWatchers(): Promise<void> {
     try {
-      await invoke('poll_watchers')
+      await invoke("poll_watchers");
     } catch (e) {
-      console.error('Failed to poll watchers:', e)
-      throw e
+      console.error("Failed to poll watchers:", e);
+      throw e;
     }
   }
 
@@ -119,10 +119,12 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function refreshStatus(): Promise<void> {
     try {
-      const newStatus = await invoke<CoordinatorStatus>('get_coordinator_status')
-      status.value = newStatus
+      const newStatus = await invoke<CoordinatorStatus>(
+        "get_coordinator_status",
+      );
+      status.value = newStatus;
     } catch (e) {
-      console.error('Failed to get coordinator status:', e)
+      console.error("Failed to get coordinator status:", e);
     }
   }
 
@@ -131,9 +133,9 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function startPolling(): Promise<void> {
     try {
-      await invoke('start_background_polling')
+      await invoke("start_background_polling");
     } catch (e) {
-      console.error('Failed to start background polling:', e)
+      console.error("Failed to start background polling:", e);
     }
   }
 
@@ -142,9 +144,9 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    */
   async function stopPolling(): Promise<void> {
     try {
-      await invoke('stop_background_polling')
+      await invoke("stop_background_polling");
     } catch (e) {
-      console.error('Failed to stop background polling:', e)
+      console.error("Failed to stop background polling:", e);
     }
   }
 
@@ -152,13 +154,13 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
    * Reset the new message count
    */
   function resetMessageCount(): void {
-    newChatMessageCount.value = 0
+    newChatMessageCount.value = 0;
   }
 
   // ── Initialization ─────────────────────────────────────────────────────────
 
   // Fetch initial status
-  refreshStatus()
+  refreshStatus();
 
   return {
     // State
@@ -177,9 +179,9 @@ export const useCoordinatorStore = defineStore('coordinator', () => {
     stopPolling,
     pollWatchers,
     resetMessageCount,
-  }
-})
+  };
+});
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useCoordinatorStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useCoordinatorStore, import.meta.hot));
 }

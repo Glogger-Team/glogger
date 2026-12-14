@@ -1,9 +1,7 @@
 <template>
   <div class="flex flex-col gap-3">
     <div v-if="!bare" class="flex items-center justify-between">
-      <h4 class="panel-label m-0">
-        Material Availability
-      </h4>
+      <h4 class="panel-label m-0">Material Availability</h4>
       <div class="flex gap-3 text-[0.65rem] text-text-muted">
         <span>
           <span class="text-green-400">{{ coveredCount }}</span> covered
@@ -19,9 +17,14 @@
 
     <!-- Intermediates section (craftable items still in the material list) -->
     <div v-if="intermediateNeeds.length > 0" class="flex flex-col gap-1">
-      <h5 class="text-text-dim text-[0.65rem] font-semibold uppercase tracking-wide m-0 px-0.5">
+      <h5
+        class="text-text-dim text-[0.65rem] font-semibold uppercase tracking-wide m-0 px-0.5"
+      >
         Intermediates
-        <span class="text-text-muted font-normal normal-case tracking-normal ml-1">{{ intermediateNeeds.length }}</span>
+        <span
+          class="text-text-muted font-normal normal-case tracking-normal ml-1"
+          >{{ intermediateNeeds.length }}</span
+        >
       </h5>
       <MaterialTable
         :items="intermediateNeeds"
@@ -29,16 +32,23 @@
         :customer-provides="customerProvides"
         :expanded-keys="expandedKeys"
         @toggle-expanded="toggleExpanded"
-        @update-customer-provides="(key, qty) => emit('update-customer-provides', key, qty)" />
+        @update-customer-provides="
+          (key, qty) => emit('update-customer-provides', key, qty)
+        "
+      />
     </div>
 
     <!-- Raw materials section -->
     <div v-if="rawNeeds.length > 0" class="flex flex-col gap-1">
       <h5
         v-if="intermediateNeeds.length > 0"
-        class="text-text-dim text-[0.65rem] font-semibold uppercase tracking-wide m-0 px-0.5">
+        class="text-text-dim text-[0.65rem] font-semibold uppercase tracking-wide m-0 px-0.5"
+      >
         Raw Materials
-        <span class="text-text-muted font-normal normal-case tracking-normal ml-1">{{ rawNeeds.length }}</span>
+        <span
+          class="text-text-muted font-normal normal-case tracking-normal ml-1"
+          >{{ rawNeeds.length }}</span
+        >
       </h5>
       <MaterialTable
         :items="rawNeeds"
@@ -46,7 +56,10 @@
         :customer-provides="customerProvides"
         :expanded-keys="expandedKeys"
         @toggle-expanded="toggleExpanded"
-        @update-customer-provides="(key, qty) => emit('update-customer-provides', key, qty)" />
+        @update-customer-provides="
+          (key, qty) => emit('update-customer-provides', key, qty)
+        "
+      />
     </div>
   </div>
 </template>
@@ -56,18 +69,21 @@ import { computed, ref } from "vue";
 import type { MaterialNeed } from "../../types/crafting";
 import MaterialTable from "./MaterialTable.vue";
 
-const props = withDefaults(defineProps<{
-  needs: MaterialNeed[]
-  bare?: boolean
-  pricingMode?: boolean
-  customerProvides?: Record<string, number>
-}>(), {
-  bare: false,
-  pricingMode: false,
-});
+const props = withDefaults(
+  defineProps<{
+    needs: MaterialNeed[];
+    bare?: boolean;
+    pricingMode?: boolean;
+    customerProvides?: Record<string, number>;
+  }>(),
+  {
+    bare: false,
+    pricingMode: false,
+  },
+);
 
 const emit = defineEmits<{
-  'update-customer-provides': [key: string, quantity: number]
+  "update-customer-provides": [key: string, quantity: number];
 }>();
 
 const expandedKeys = ref(new Set<string>());
@@ -92,11 +108,19 @@ const rawNeeds = computed(() =>
   props.needs.filter((m) => !m.is_craftable || m.is_dynamic),
 );
 
-const coveredCount = computed(() => props.needs.filter((m) => m.shortfall === 0).length);
-const partialCount = computed(() =>
-  props.needs.filter((m) => m.shortfall > 0 && (m.inventory_have > 0 || m.storage_have > 0)).length
+const coveredCount = computed(
+  () => props.needs.filter((m) => m.shortfall === 0).length,
 );
-const missingCount = computed(() =>
-  props.needs.filter((m) => m.shortfall > 0 && m.inventory_have === 0 && m.storage_have === 0).length
+const partialCount = computed(
+  () =>
+    props.needs.filter(
+      (m) => m.shortfall > 0 && (m.inventory_have > 0 || m.storage_have > 0),
+    ).length,
+);
+const missingCount = computed(
+  () =>
+    props.needs.filter(
+      (m) => m.shortfall > 0 && m.inventory_have === 0 && m.storage_have === 0,
+    ).length,
 );
 </script>

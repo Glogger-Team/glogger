@@ -1,8 +1,8 @@
-use super::word_of_power_catalog;
 use super::DbPool;
 use super::backfill_cursors;
+use super::word_of_power_catalog;
 use crate::chat_parser::{parse_chat_line, parse_chat_log_filename};
-use crate::chat_status_parser::{parse_status_message, ChatStatusEvent};
+use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -415,19 +415,21 @@ pub fn backfill_used_words_from_chat_logs(
         }
 
         let key = path.to_string_lossy().into_owned();
-        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
-            position: 0,
-            identity: None,
-        });
-        let (bytes, new_position, identity) =
-            match backfill_cursors::read_window(&path, &saved) {
-                Ok(Some(window)) => window,
-                Ok(None) => continue,
-                Err(e) => {
-                    eprintln!("[backfill] skipping {}: {e}", path.display());
-                    continue;
-                }
-            };
+        let saved = cursors
+            .get(&key)
+            .cloned()
+            .unwrap_or(backfill_cursors::Cursor {
+                position: 0,
+                identity: None,
+            });
+        let (bytes, new_position, identity) = match backfill_cursors::read_window(&path, &saved) {
+            Ok(Some(window)) => window,
+            Ok(None) => continue,
+            Err(e) => {
+                eprintln!("[backfill] skipping {}: {e}", path.display());
+                continue;
+            }
+        };
         positions.push((key, new_position, identity));
 
         // Parse first, writer second; replayed lookback deletes are idempotent.
@@ -467,7 +469,9 @@ pub fn backfill_used_words_from_chat_logs(
         let mut conn = match db.get_write() {
             Ok(conn) => conn,
             Err(e) => {
-                eprintln!("[backfill] words-of-power cursor writer unavailable: {e}; positions will replay");
+                eprintln!(
+                    "[backfill] words-of-power cursor writer unavailable: {e}; positions will replay"
+                );
                 return Ok(deleted);
             }
         };
@@ -563,9 +567,30 @@ mod tests {
     fn test_delete_words_by_word_removes_all_characters_copies() {
         let conn = setup();
         // Same word saved by two characters, plus an unrelated word.
-        seed_word(&conn, "Alt", "Dreva", "ABCWORD", "Haste", "2026-07-01 00:00:00");
-        seed_word(&conn, "Main", "Dreva", "ABCWORD", "Haste", "2026-07-01 00:00:00");
-        seed_word(&conn, "Main", "Dreva", "OTHERWORD", "Luck", "2026-07-02 00:00:00");
+        seed_word(
+            &conn,
+            "Alt",
+            "Dreva",
+            "ABCWORD",
+            "Haste",
+            "2026-07-01 00:00:00",
+        );
+        seed_word(
+            &conn,
+            "Main",
+            "Dreva",
+            "ABCWORD",
+            "Haste",
+            "2026-07-01 00:00:00",
+        );
+        seed_word(
+            &conn,
+            "Main",
+            "Dreva",
+            "OTHERWORD",
+            "Luck",
+            "2026-07-02 00:00:00",
+        );
 
         let n = delete_words_by_word(&conn, "ABCWORD").unwrap();
         assert_eq!(n, 2);
@@ -576,7 +601,14 @@ mod tests {
     fn test_delete_words_by_word_case_and_whitespace_insensitive() {
         let conn = setup();
         // Manual entries may be lowercased or carry stray whitespace.
-        seed_word(&conn, "Main", "Dreva", " abcword ", "Haste", "2026-07-01 00:00:00");
+        seed_word(
+            &conn,
+            "Main",
+            "Dreva",
+            " abcword ",
+            "Haste",
+            "2026-07-01 00:00:00",
+        );
 
         let n = delete_words_by_word(&conn, "ABCWORD").unwrap();
         assert_eq!(n, 1);
@@ -586,7 +618,14 @@ mod tests {
     #[test]
     fn test_delete_words_by_word_unknown_word_is_noop() {
         let conn = setup();
-        seed_word(&conn, "Main", "Dreva", "ABCWORD", "Haste", "2026-07-01 00:00:00");
+        seed_word(
+            &conn,
+            "Main",
+            "Dreva",
+            "ABCWORD",
+            "Haste",
+            "2026-07-01 00:00:00",
+        );
 
         let n = delete_words_by_word(&conn, "NEVERSPOKEN").unwrap();
         assert_eq!(n, 0);
@@ -623,8 +662,7 @@ mod tests {
             "2026-07-01 14:30",
             "2026-07-01T14:30:00Z",
         ] {
-            let out =
-                parse_csv_datetime(input).unwrap_or_else(|| panic!("unparsed input {input}"));
+            let out = parse_csv_datetime(input).unwrap_or_else(|| panic!("unparsed input {input}"));
             assert_eq!(out, "2026-07-01 14:30:00", "wrong normalization of {input}");
         }
         assert_eq!(parse_csv_datetime("not a date"), None);
@@ -640,12 +678,18 @@ mod tests {
     fn test_written_rows_order_chronologically_in_space_format() {
         let conn = setup();
         // Legacy v98-shape row, later clock time.
-        seed_word(&conn, "Main", "Dreva", "LATEWORD", "Haste", "2026-07-01 15:00:00");
+        seed_word(
+            &conn,
+            "Main",
+            "Dreva",
+            "LATEWORD",
+            "Haste",
+            "2026-07-01 15:00:00",
+        );
         // CSV-shape row: an RFC3339 cell normalized exactly as the CSV
         // writer binds it (parse, falling back to `now` on garbage).
         let csv_cell = "2026-07-01T14:30:00Z";
-        let csv_stamped =
-            parse_csv_datetime(csv_cell).unwrap_or_else(utc_now_stamp);
+        let csv_stamped = parse_csv_datetime(csv_cell).unwrap_or_else(utc_now_stamp);
         seed_word(&conn, "Main", "Dreva", "EARLYWORD", "Luck", &csv_stamped);
         // Manual-shape row: stamped exactly as `add_word_of_power` binds it.
         seed_word(&conn, "Main", "Dreva", "NOWWORD", "Haste", &utc_now_stamp());
@@ -669,15 +713,17 @@ mod tests {
                 "T separator persisted in row {discovered_at}"
             );
             assert!(
-                chrono::NaiveDateTime::parse_from_str(discovered_at, "%Y-%m-%d %H:%M:%S")
-                    .is_ok(),
+                chrono::NaiveDateTime::parse_from_str(discovered_at, "%Y-%m-%d %H:%M:%S").is_ok(),
                 "row does not parse as space-format naive UTC: {discovered_at}"
             );
         }
         // Newest (now) first, then 15:00, then the normalized 14:30 CSV row.
         assert_eq!(rows[0].0, "NOWWORD");
         assert_eq!(rows[1].0, "LATEWORD");
-        assert_eq!(rows[2], ("EARLYWORD".to_string(), "2026-07-01 14:30:00".to_string()));
+        assert_eq!(
+            rows[2],
+            ("EARLYWORD".to_string(), "2026-07-01 14:30:00".to_string())
+        );
     }
 
     /// Specta pilot pin: the checked-in `src/types/wordsOfPower.specta.ts`
@@ -699,8 +745,7 @@ mod tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1"

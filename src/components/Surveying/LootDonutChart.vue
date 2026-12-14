@@ -1,12 +1,19 @@
 <template>
-  <section class="bg-surface-card border border-border-default rounded p-3 flex flex-col gap-2 h-full">
+  <section
+    class="bg-surface-card border border-border-default rounded p-3 flex flex-col gap-2 h-full"
+  >
     <header class="shrink-0">
-      <h3 class="text-[10px] uppercase tracking-widest text-text-secondary font-semibold">
+      <h3
+        class="text-[10px] uppercase tracking-widest text-text-secondary font-semibold"
+      >
         Loot Distribution
       </h3>
     </header>
 
-    <div v-if="dataset.length === 0" class="flex-1 flex items-center justify-center text-text-dim text-xs italic">
+    <div
+      v-if="dataset.length === 0"
+      class="flex-1 flex items-center justify-center text-text-dim text-xs italic"
+    >
       No loot data.
     </div>
 
@@ -21,35 +28,39 @@
 // Items under 3% of total share are bucketed into "Other" to keep
 // the chart readable. Config matches the app's existing SkillsTab
 // donut pattern.
-import { computed } from 'vue'
-import { VueUiDonut } from 'vue-data-ui'
-import type { VueUiDonutConfig, VueUiDonutDatasetItem } from 'vue-data-ui'
-import type { LootSummaryRow } from '../../stores/surveyTrackerStore'
-import { chartPalette, themeText, themeTooltipBg, themeTooltipBorder } from '../../composables/useChartTheme'
+import { computed } from "vue";
+import { VueUiDonut } from "vue-data-ui";
+import type { VueUiDonutConfig, VueUiDonutDatasetItem } from "vue-data-ui";
+import type { LootSummaryRow } from "../../stores/surveyTrackerStore";
+import {
+  chartPalette,
+  themeText,
+  themeTooltipBg,
+  themeTooltipBorder,
+} from "../../composables/useChartTheme";
 
 const props = defineProps<{
-  rows: LootSummaryRow[]
-}>()
+  rows: LootSummaryRow[];
+}>();
 
-
-const textPrimary = themeText('--color-text-primary', '#d4d4d4')
-const textSecondary = themeText('--color-text-secondary', '#a0a0a0')
-const textDim = themeText('--color-text-dim', '#6a6a6a')
-const tooltipBg = themeTooltipBg()
-const tooltipBorder = themeTooltipBorder()
+const textPrimary = themeText("--color-text-primary", "#d4d4d4");
+const textSecondary = themeText("--color-text-secondary", "#a0a0a0");
+const textDim = themeText("--color-text-dim", "#6a6a6a");
+const tooltipBg = themeTooltipBg();
+const tooltipBorder = themeTooltipBorder();
 
 const dataset = computed<VueUiDonutDatasetItem[]>(() => {
-  if (props.rows.length === 0) return []
-  const total = props.rows.reduce((sum, r) => sum + r.total_qty, 0)
-  if (total === 0) return []
-  const threshold = total * 0.03
+  if (props.rows.length === 0) return [];
+  const total = props.rows.reduce((sum, r) => sum + r.total_qty, 0);
+  if (total === 0) return [];
+  const threshold = total * 0.03;
 
-  const result: VueUiDonutDatasetItem[] = []
-  let otherQty = 0
-  let colorIdx = 0
+  const result: VueUiDonutDatasetItem[] = [];
+  let otherQty = 0;
+  let colorIdx = 0;
 
   // Sort by quantity descending so the biggest slices get the first colors.
-  const sorted = [...props.rows].sort((a, b) => b.total_qty - a.total_qty)
+  const sorted = [...props.rows].sort((a, b) => b.total_qty - a.total_qty);
 
   for (const row of sorted) {
     if (row.total_qty >= threshold) {
@@ -57,32 +68,32 @@ const dataset = computed<VueUiDonutDatasetItem[]>(() => {
         name: row.item_name,
         color: chartPalette[colorIdx % chartPalette.length],
         values: [row.total_qty],
-      })
-      colorIdx++
+      });
+      colorIdx++;
     } else {
-      otherQty += row.total_qty
+      otherQty += row.total_qty;
     }
   }
 
   if (otherQty > 0) {
     result.push({
-      name: 'Other',
+      name: "Other",
       color: textDim,
       values: [otherQty],
-    })
+    });
   }
 
-  return result
-})
+  return result;
+});
 
 const config = computed<VueUiDonutConfig>(() => ({
   responsive: true,
   useCssAnimation: true,
   useBlurOnHover: false,
   style: {
-    fontFamily: 'inherit',
+    fontFamily: "inherit",
     chart: {
-      backgroundColor: 'transparent',
+      backgroundColor: "transparent",
       color: textSecondary,
       layout: {
         labels: {
@@ -113,7 +124,7 @@ const config = computed<VueUiDonutConfig>(() => ({
               bold: true,
               fontSize: 14,
               color: textPrimary,
-              text: 'Items',
+              text: "Items",
               value: {
                 color: textPrimary,
                 fontSize: 16,
@@ -134,7 +145,7 @@ const config = computed<VueUiDonutConfig>(() => ({
         show: false,
       },
       title: {
-        text: '',
+        text: "",
       },
       tooltip: {
         show: true,
@@ -153,5 +164,5 @@ const config = computed<VueUiDonutConfig>(() => ({
   },
   userOptions: { show: false },
   table: { show: false },
-}))
+}));
 </script>

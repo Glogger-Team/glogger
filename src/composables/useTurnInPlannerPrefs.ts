@@ -1,13 +1,13 @@
-import { useViewPrefs } from './useViewPrefs'
-import type { TurnInMode } from './useTurnInBatch'
+import { useViewPrefs } from "./useViewPrefs";
+import type { TurnInMode } from "./useTurnInBatch";
 
 export interface TurnInPlannerPrefs {
-  startZone: string
-  mode: TurnInMode
-  scope: 'quests' | 'orders' | 'both'
+  startZone: string;
+  mode: TurnInMode;
+  scope: "quests" | "orders" | "both";
   /** Drop no-recipe Gather stops (and their production lines) from batch plans. */
-  excludeGather: boolean
-  [key: string]: unknown
+  excludeGather: boolean;
+  [key: string]: unknown;
 }
 
 /**
@@ -16,10 +16,10 @@ export interface TurnInPlannerPrefs {
  * instance - the two surfaces always show the same From zone and mode.
  */
 export function useTurnInPlannerPrefs() {
-  return useViewPrefs<TurnInPlannerPrefs>('turn-in-planner', {
-    startZone: '',
-    mode: 'ready',
-    scope: 'both',
+  return useViewPrefs<TurnInPlannerPrefs>("turn-in-planner", {
+    startZone: "",
+    mode: "ready",
+    scope: "both",
     excludeGather: false,
-  })
+  });
 }

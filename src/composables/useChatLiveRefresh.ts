@@ -1,5 +1,5 @@
-import { onMounted, onUnmounted, ref, type Ref } from 'vue'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { onMounted, onUnmounted, ref, type Ref } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /**
  * Live-refresh hook for the chat message tabs.
@@ -23,78 +23,80 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
  * resolves after unmount is released immediately.
  */
 export function useChatLiveRefresh(options: {
-  sortOrder: Ref<'asc' | 'desc'>
-  hasOlderPages: Ref<boolean>
+  sortOrder: Ref<"asc" | "desc">;
+  hasOlderPages: Ref<boolean>;
   dateNav: {
-    activeDay: Ref<string | null>
-    days: Ref<Array<{ day: string }>>
-    loadDays: () => Promise<void>
-    jumpToDay: (day: string | null) => void
-  }
-  reset: () => void
-  onInsert?: () => void
+    activeDay: Ref<string | null>;
+    days: Ref<Array<{ day: string }>>;
+    loadDays: () => Promise<void>;
+    jumpToDay: (day: string | null) => void;
+  };
+  reset: () => void;
+  onInsert?: () => void;
 }) {
-  const pendingCount = ref(0)
-  let unlisten: UnlistenFn | null = null
-  let mounted = true
+  const pendingCount = ref(0);
+  let unlisten: UnlistenFn | null = null;
+  let mounted = true;
 
   /** True when viewing the newest day (or no day filter at all). */
   function isLatestDay(): boolean {
-    const active = options.dateNav.activeDay.value
-    if (!active) return true
-    const days = options.dateNav.days.value
-    if (days.length === 0) return true
-    return days[0].day === active
+    const active = options.dateNav.activeDay.value;
+    if (!active) return true;
+    const days = options.dateNav.days.value;
+    if (days.length === 0) return true;
+    return days[0].day === active;
   }
 
   function isLiveHead(): boolean {
-    return options.sortOrder.value === 'desc'
-      && !options.hasOlderPages.value
-      && isLatestDay()
+    return (
+      options.sortOrder.value === "desc" &&
+      !options.hasOlderPages.value &&
+      isLatestDay()
+    );
   }
 
   /** Pending-pill action: jump to the newest window and reload it. */
   function showNewest(): void {
-    pendingCount.value = 0
-    options.sortOrder.value = 'desc'
+    pendingCount.value = 0;
+    options.sortOrder.value = "desc";
     if (options.dateNav.activeDay.value !== null) {
       // The day watcher restarts the window for the unfiltered live view.
-      options.dateNav.jumpToDay(null)
+      options.dateNav.jumpToDay(null);
     } else {
-      options.reset()
+      options.reset();
     }
   }
 
   async function handleInsert(count: number): Promise<void> {
     try {
-      await options.dateNav.loadDays()
+      await options.dateNav.loadDays();
     } catch {
       // Fall through with the cached day list.
     }
-    options.onInsert?.()
-    if (!mounted) return
+    options.onInsert?.();
+    if (!mounted) return;
     if (isLiveHead()) {
-      options.reset()
+      options.reset();
     } else {
-      pendingCount.value += count
+      pendingCount.value += count;
     }
   }
 
   onMounted(async () => {
-    const stop = await listen<number>('chat-messages-inserted', (event) => {
-      void handleInsert(typeof event.payload === 'number' ? event.payload : 1)
-    })
+    const stop = await listen<number>("chat-messages-inserted", (event) => {
+      void handleInsert(typeof event.payload === "number" ? event.payload : 1);
+    });
     if (mounted) {
-      unlisten = stop
+      unlisten = stop;
     } else {
-      stop()
+      stop();
     }
-  })
+  });
 
   onUnmounted(() => {
-    mounted = false
-    if (unlisten) unlisten()
-  })
+    mounted = false;
+    if (unlisten) unlisten();
+  });
 
-  return { pendingCount, showNewest }
+  return { pendingCount, showNewest };
 }

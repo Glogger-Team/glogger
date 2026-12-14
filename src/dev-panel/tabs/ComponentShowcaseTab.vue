@@ -1,7 +1,9 @@
 <template>
   <div class="space-y-6">
     <h3 class="m-0 text-text-primary">Component Showcase</h3>
-    <p class="text-text-muted text-xs">Interactive preview of shared UI components.</p>
+    <p class="text-text-muted text-xs">
+      Interactive preview of shared UI components.
+    </p>
 
     <!-- AccordionSection -->
     <section class="border border-border-default rounded p-4">
@@ -12,14 +14,16 @@
           <span class="text-text-muted text-xs">3 items</span>
         </template>
         <div class="text-xs text-text-secondary">
-          This is the accordion content. It supports a title slot, badge slot, and default content slot.
+          This is the accordion content. It supports a title slot, badge slot,
+          and default content slot.
         </div>
       </AccordionSection>
       <div class="mt-2">
         <AccordionSection :default-open="false">
           <template #title>Collapsed by Default</template>
           <div class="text-xs text-text-secondary">
-            This one starts closed via <code class="text-accent-gold">:default-open="false"</code>.
+            This one starts closed via
+            <code class="text-accent-gold">:default-open="false"</code>.
           </div>
         </AccordionSection>
       </div>
@@ -31,10 +35,7 @@
       <div class="flex flex-wrap gap-4 items-end">
         <div>
           <label class="text-xs text-text-muted block mb-1">Default</label>
-          <StyledSelect
-            v-model="selectValue"
-            :options="selectOptions"
-          />
+          <StyledSelect v-model="selectValue" :options="selectOptions" />
         </div>
         <div>
           <label class="text-xs text-text-muted block mb-1">Small</label>
@@ -54,17 +55,18 @@
           />
         </div>
       </div>
-      <p class="text-xs text-text-muted mt-2">Selected: <code class="text-accent-gold">{{ selectValue }}</code></p>
+      <p class="text-xs text-text-muted mt-2">
+        Selected: <code class="text-accent-gold">{{ selectValue }}</code>
+      </p>
     </section>
 
     <!-- TabBar -->
     <section class="border border-border-default rounded p-4">
       <h4 class="text-text-secondary text-sm mb-3 mt-0">TabBar</h4>
-      <TabBar
-        v-model="tabValue"
-        :tabs="demotabs"
-      />
-      <div class="mt-2 p-2 bg-surface-elevated rounded text-xs text-text-secondary">
+      <TabBar v-model="tabValue" :tabs="demotabs" />
+      <div
+        class="mt-2 p-2 bg-surface-elevated rounded text-xs text-text-secondary"
+      >
         Active tab: <code class="text-accent-gold">{{ tabValue }}</code>
       </div>
     </section>
@@ -74,7 +76,11 @@
       <h4 class="text-text-secondary text-sm mb-3 mt-0">EmptyState</h4>
       <div class="flex gap-4">
         <div class="flex-1 border border-border-default rounded h-32">
-          <EmptyState primary="No data found" secondary="Try adjusting your filters" variant="panel" />
+          <EmptyState
+            primary="No data found"
+            secondary="Try adjusting your filters"
+            variant="panel"
+          />
         </div>
         <div class="flex-1 border border-border-default rounded p-2">
           <EmptyState primary="Nothing here" variant="compact" />
@@ -91,7 +97,9 @@
           <NumberInput v-model="numberSm" :min="0" :max="99" size="sm" />
         </div>
         <div>
-          <label class="text-xs text-text-muted block mb-1">Medium (default)</label>
+          <label class="text-xs text-text-muted block mb-1"
+            >Medium (default)</label
+          >
           <NumberInput v-model="numberMd" :min="0" :max="999" />
         </div>
         <div>
@@ -108,10 +116,14 @@
         </div>
       </div>
       <p class="text-xs text-text-muted mt-2">
-        Values: sm=<code class="text-accent-gold">{{ numberSm }}</code>
-        md=<code class="text-accent-gold">{{ numberMd }}</code>
-        lg=<code class="text-accent-gold">{{ numberLg }}</code>
-        step=<code class="text-accent-gold">{{ numberStep }}</code>
+        Values: sm=<code class="text-accent-gold">{{ numberSm }}</code> md=<code
+          class="text-accent-gold"
+          >{{ numberMd }}</code
+        >
+        lg=<code class="text-accent-gold">{{ numberLg }}</code> step=<code
+          class="text-accent-gold"
+          >{{ numberStep }}</code
+        >
       </p>
     </section>
 
@@ -119,13 +131,22 @@
     <section class="border border-border-default rounded p-4">
       <h4 class="text-text-secondary text-sm mb-3 mt-0">ModalDialog</h4>
       <div class="flex gap-2">
-        <button class="btn btn-secondary text-xs" @click="showPromptModal = true">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="showPromptModal = true"
+        >
           Prompt Modal
         </button>
-        <button class="btn btn-secondary text-xs" @click="showConfirmModal = true">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="showConfirmModal = true"
+        >
           Confirm Modal
         </button>
-        <button class="btn btn-secondary text-xs" @click="showDangerModal = true">
+        <button
+          class="btn btn-secondary text-xs"
+          @click="showDangerModal = true"
+        >
           Danger Modal
         </button>
       </div>

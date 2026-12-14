@@ -1312,8 +1312,14 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .expect("rarity comparison");
-        assert_eq!(joined, storage_rows, "every storage row pairs with its snapshot row");
-        assert_eq!(mismatches, 0, "every storage row carries its snapshot rarity");
+        assert_eq!(
+            joined, storage_rows,
+            "every storage row pairs with its snapshot row"
+        );
+        assert_eq!(
+            mismatches, 0,
+            "every storage row carries its snapshot rarity"
+        );
 
         let rows: Vec<(String, Option<String>)> = conn
             .prepare(
@@ -1626,8 +1632,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<SnapshotCurrency>()
         .register::<SnapshotActiveQuest>()
         .register::<CharacterInfo>()
-        .register::<SkillDiff>()
-        ;
+        .register::<SkillDiff>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1652,8 +1657,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

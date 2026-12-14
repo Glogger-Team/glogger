@@ -8,14 +8,27 @@
   >
     <span
       class="inline-flex items-center gap-0.5 cursor-pointer hover:underline text-entity-ability font-medium"
-      :class="bordered ? 'bg-entity-ability/5 border border-entity-ability/20 rounded px-1 py-0.5' : ''"
+      :class="
+        bordered
+          ? 'bg-entity-ability/5 border border-entity-ability/20 rounded px-1 py-0.5'
+          : ''
+      "
       @click="handleClick"
     >
-      <GameIcon v-if="showIcon && resolvedAbility?.icon_id" :icon-id="resolvedAbility.icon_id" :alt="displayName" size="inline" />
+      <GameIcon
+        v-if="showIcon && resolvedAbility?.icon_id"
+        :icon-id="resolvedAbility.icon_id"
+        :alt="displayName"
+        size="inline"
+      />
       <span>{{ displayName }}</span>
     </span>
     <template #tooltip>
-      <AbilityTooltip v-if="resolvedAbility" :ability="resolvedAbility" :icon-src="iconSrc" />
+      <AbilityTooltip
+        v-if="resolvedAbility"
+        :ability="resolvedAbility"
+        :icon-src="iconSrc"
+      />
     </template>
   </EntityTooltipWrapper>
 </template>
@@ -30,17 +43,20 @@ import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import GameIcon from "../GameIcon.vue";
 import AbilityTooltip from "./AbilityTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  /** Pre-resolved ability object */
-  ability?: AbilityInfo;
-  /** String reference (display name or numeric ID) — resolved on hover */
-  reference?: string;
-  showIcon?: boolean;
-  bordered?: boolean;
-}>(), {
-  showIcon: true,
-  bordered: false,
-});
+const props = withDefaults(
+  defineProps<{
+    /** Pre-resolved ability object */
+    ability?: AbilityInfo;
+    /** String reference (display name or numeric ID) — resolved on hover */
+    reference?: string;
+    showIcon?: boolean;
+    bordered?: boolean;
+  }>(),
+  {
+    showIcon: true,
+    bordered: false,
+  },
+);
 
 const store = useGameDataStore();
 const { navigateToEntity } = useEntityNavigation();
@@ -48,7 +64,9 @@ const { navigateToEntity } = useEntityNavigation();
 const resolvedAbility = ref<AbilityInfo | null>(props.ability ?? null);
 const iconSrc = ref<string | null>(null);
 
-const displayName = computed(() => resolvedAbility.value?.name ?? props.reference ?? "Unknown");
+const displayName = computed(
+  () => resolvedAbility.value?.name ?? props.reference ?? "Unknown",
+);
 
 async function loadData() {
   // If we already have the full ability, just load the icon
@@ -84,20 +102,26 @@ onMounted(() => {
   if (props.ability) loadIcon();
 });
 
-watch(() => props.reference, () => {
-  if (!props.ability) {
-    resolvedAbility.value = null;
-    iconSrc.value = null;
-  }
-});
+watch(
+  () => props.reference,
+  () => {
+    if (!props.ability) {
+      resolvedAbility.value = null;
+      iconSrc.value = null;
+    }
+  },
+);
 
-watch(() => props.ability, (newVal) => {
-  if (newVal) {
-    resolvedAbility.value = newVal;
-    iconSrc.value = null;
-    loadIcon();
-  }
-});
+watch(
+  () => props.ability,
+  (newVal) => {
+    if (newVal) {
+      resolvedAbility.value = newVal;
+      iconSrc.value = null;
+      loadIcon();
+    }
+  },
+);
 
 function handleClick() {
   if (resolvedAbility.value) {

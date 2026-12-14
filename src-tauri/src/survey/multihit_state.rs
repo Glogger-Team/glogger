@@ -13,7 +13,7 @@
 //! loot attribution, so we persist it. See
 //! `docs/architecture/survey-mechanics.md` for the full mechanics.
 use crate::db::DbRead;
-use rusqlite::{params, Connection, OptionalExtension, Result};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::{Deserialize, Serialize};
 
 /// One row from `open_multihit_nodes`.

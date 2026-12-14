@@ -1,8 +1,5 @@
 <template>
-  <EntityTooltipWrapper
-    border-class="border-entity-item/50"
-    @hover="loadData"
-  >
+  <EntityTooltipWrapper border-class="border-entity-item/50" @hover="loadData">
     <button class="cursor-pointer" @click="handleClick">
       <GameIcon :icon-id="itemData?.icon_id" :alt="name" :size="size" />
     </button>
@@ -22,12 +19,15 @@ import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import GameIcon from "../GameIcon.vue";
 import ItemTooltip from "./ItemTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  name: string;
-  size?: "xs" | "sm" | "md" | "lg";
-}>(), {
-  size: "sm",
-});
+const props = withDefaults(
+  defineProps<{
+    name: string;
+    size?: "xs" | "sm" | "md" | "lg";
+  }>(),
+  {
+    size: "sm",
+  },
+);
 
 const store = useGameDataStore();
 const { navigateToEntity } = useEntityNavigation();

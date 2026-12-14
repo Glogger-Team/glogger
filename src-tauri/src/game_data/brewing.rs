@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn test_parse_brew_item_complex() {
         let result = parse_brew_item(
-            "BrewItem(5,175,BrewingVegetableB4+BrewingFruitC3+BrewingMushroomC4+BrewingGarnishC3=Partying4+Gathering4+SkillSpecificPowerCosts12+Endurance12+RacialBonuses48+RacialBonuses48+Endurance12+Partying4)"
+            "BrewItem(5,175,BrewingVegetableB4+BrewingFruitC3+BrewingMushroomC4+BrewingGarnishC3=Partying4+Gathering4+SkillSpecificPowerCosts12+Endurance12+RacialBonuses48+RacialBonuses48+Endurance12+Partying4)",
         );
         assert!(result.is_some());
         let r = result.unwrap();
@@ -340,21 +340,22 @@ mod tests {
     #[test]
     fn test_parse_brew_item_liquor() {
         let result = parse_brew_item(
-            "BrewItem(1001,0,BrewingFruitA3+BrewingMushroomA4+BrewingAnimalPartA5+BrewingGarnishA4=Endurance12+Partying4+BasicMitigation18+DamageVsAnatomy32+Gathering4+DirectDamageBoosts15+EliteFighting4+Endurance12+Partying4+BasicMitigation18+DamageVsAnatomy32+Gathering4+DirectDamageBoosts15+EliteFighting4+RacialBonuses48+Endurance12+Endurance2)"
+            "BrewItem(1001,0,BrewingFruitA3+BrewingMushroomA4+BrewingAnimalPartA5+BrewingGarnishA4=Endurance12+Partying4+BasicMitigation18+DamageVsAnatomy32+Gathering4+DirectDamageBoosts15+EliteFighting4+Endurance12+Partying4+BasicMitigation18+DamageVsAnatomy32+Gathering4+DirectDamageBoosts15+EliteFighting4+RacialBonuses48+Endurance12+Endurance2)",
         );
         assert!(result.is_some());
         let r = result.unwrap();
         assert_eq!(r.tier, 1001);
         assert_eq!(r.ingredient_slots.len(), 4);
-        assert!(r
-            .ingredient_slots
-            .contains(&"BrewingAnimalPartA5".to_string()));
+        assert!(
+            r.ingredient_slots
+                .contains(&"BrewingAnimalPartA5".to_string())
+        );
     }
 
     #[test]
     fn test_parse_brew_item_wine() {
         let result = parse_brew_item(
-            "BrewItem(2005,85,BrewingHerbsX2+BrewingAdditiveW3+BrewingFlowersW4+BrewingCrunchX4=Partying4+Endurance4+FishAndGame6+SkillBaseDamage32+BasicMitigation18+DamageVsAnatomy32)"
+            "BrewItem(2005,85,BrewingHerbsX2+BrewingAdditiveW3+BrewingFlowersW4+BrewingCrunchX4=Partying4+Endurance4+FishAndGame6+SkillBaseDamage32+BasicMitigation18+DamageVsAnatomy32)",
         );
         assert!(result.is_some());
         let r = result.unwrap();

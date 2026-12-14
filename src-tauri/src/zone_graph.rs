@@ -212,11 +212,7 @@ impl ZoneGraph {
         let i = *self.zone_index.get(from_resolved)?;
         let j = *self.zone_index.get(to_resolved)?;
         let d = self.dist[i][j];
-        if d == u32::MAX {
-            None
-        } else {
-            Some(d)
-        }
+        if d == u32::MAX { None } else { Some(d) }
     }
 
     /// Return the shortest walking path between two zones as a list of zone IDs.
@@ -292,7 +288,9 @@ impl ZoneGraph {
             // Sub-zones / dungeons that appear in bind locations
             "Caves Beneath Gazluk" | "Gazluk Caves" => AREA_GAZLUK_CAVES,
             "Caves Under Serbule" | "Serbule Caves" => AREA_SERBULE_CAVES,
-            "Dungeons Beneath Eltibule" | "Beneath Eltibule" | "Goblin Dungeon"
+            "Dungeons Beneath Eltibule"
+            | "Beneath Eltibule"
+            | "Goblin Dungeon"
             | "Hogan's Basement" => AREA_ELTIBULE_DUNGEON,
             "Rahu Sewers" | "Rahu Sewer" => AREA_RAHU_CAVES,
             "Caves Beneath Kur Mountains" | "Kur Caves" => AREA_KUR_CAVES,

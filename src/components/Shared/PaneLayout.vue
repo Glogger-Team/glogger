@@ -9,11 +9,15 @@
       :min-width="leftPane.minWidth ?? 200"
       :max-width="leftPane.maxWidth ?? 700"
       :default-collapsed="leftPane.defaultCollapsed ?? false"
-      :fixed-width="leftPane.fixedWidth">
+      :fixed-width="leftPane.fixedWidth"
+    >
       <slot name="left" />
     </SidePane>
 
-    <div class="flex-1 min-w-0 overflow-hidden min-h-0" :class="{ relative: help }">
+    <div
+      class="flex-1 min-w-0 overflow-hidden min-h-0"
+      :class="{ relative: help }"
+    >
       <slot />
       <template v-if="help">
         <button
@@ -23,7 +27,8 @@
           :title="isOpen ? 'Close help (F1)' : 'Screen help (F1)'"
           :aria-label="isOpen ? 'Close help' : 'Screen help'"
           :aria-expanded="isOpen"
-          @click="toggle">
+          @click="toggle"
+        >
           {{ isOpen ? "×" : "?" }}
         </button>
         <ScreenHelpPanel :help="help" :open="isOpen" @close="close" />
@@ -39,7 +44,8 @@
       :min-width="rightPane.minWidth ?? 200"
       :max-width="rightPane.maxWidth ?? 700"
       :default-collapsed="rightPane.defaultCollapsed ?? false"
-      :fixed-width="rightPane.fixedWidth">
+      :fixed-width="rightPane.fixedWidth"
+    >
       <slot name="right" />
     </SidePane>
   </div>
@@ -71,5 +77,8 @@ const props = defineProps<{
 
 const containerRef = ref<HTMLElement | null>(null);
 const help = computed(() => getScreenHelp(props.helpKey));
-const { isOpen, toggle, close } = useScreenHelp(containerRef, () => help.value != null);
+const { isOpen, toggle, close } = useScreenHelp(
+  containerRef,
+  () => help.value != null,
+);
 </script>

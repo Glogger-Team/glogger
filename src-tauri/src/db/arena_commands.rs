@@ -11,14 +11,14 @@
 //! `(fought_at, fighter_a, fighter_b)` via a unique index, so re-ingesting the
 //! same match from chat backfill is a no-op.
 
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::fs;
 use std::sync::Arc;
 use tauri::State;
-use rusqlite::OptionalExtension;
 
-use super::{DbPool, DbRead};
 use super::backfill_cursors;
+use super::{DbPool, DbRead};
 use crate::arena_parser::ArenaTracker;
 use crate::chat_parser::parse_chat_line;
 use crate::settings::SettingsManager;
@@ -150,8 +150,11 @@ static TIP_EDGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new
 });
 
 static TIP_SOLO_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(&format!(r"(?is)\b({A})\b.*?\(([+-]?\d+)%\)", A = TIP_ALIASES))
-        .expect("tip solo pattern is static")
+    regex::Regex::new(&format!(
+        r"(?is)\b({A})\b.*?\(([+-]?\d+)%\)",
+        A = TIP_ALIASES
+    ))
+    .expect("tip solo pattern is static")
 });
 
 /// Strip chat markup (`<i>…</i>`, `<indent=20>`) to a fixpoint so tag
@@ -238,18 +241,18 @@ fn eastern_today_range() -> Result<(String, String), String> {
     ))
 }
 
- /// Today's arena tips for one character+server, newest first. Tips are
- /// per-character rows (like pigeons), unlike the global fight history, so
- /// callers pass the active identity. The game day resets at midnight
- /// America/New_York, so "today" is the current Eastern calendar day: the
- /// UTC-converted stamps the dispatch writes (see `crate::chat_json_parser`)
- /// are compared against the Eastern-midnight UTC range as fixed-format
- /// strings (no schema change; `timestamp` stays `"%Y-%m-%d %H:%M:%S"`).
- pub fn get_today_tips<C: DbRead + ?Sized>(
-     conn: &C,
-     character_name: &str,
-     server_name: &str,
- ) -> Result<Vec<ArenaTip>, String> {
+/// Today's arena tips for one character+server, newest first. Tips are
+/// per-character rows (like pigeons), unlike the global fight history, so
+/// callers pass the active identity. The game day resets at midnight
+/// America/New_York, so "today" is the current Eastern calendar day: the
+/// UTC-converted stamps the dispatch writes (see `crate::chat_json_parser`)
+/// are compared against the Eastern-midnight UTC range as fixed-format
+/// strings (no schema change; `timestamp` stays `"%Y-%m-%d %H:%M:%S"`).
+pub fn get_today_tips<C: DbRead + ?Sized>(
+    conn: &C,
+    character_name: &str,
+    server_name: &str,
+) -> Result<Vec<ArenaTip>, String> {
     let (start_s, end_s) = eastern_today_range()?;
     let mut stmt = conn
         .prepare(
@@ -280,8 +283,7 @@ fn eastern_today_range() -> Result<(String, String), String> {
             },
         )
         .map_err(|e| format!("Tips query error: {e}"))?;
-    rows
-        .collect::<Result<Vec<_>, _>>()
+    rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Tips row error: {e}"))
 }
 
@@ -345,7 +347,10 @@ pub fn get_blood_target<C: DbRead + ?Sized>(
     for row in rows {
         let (received_at, body) = row.map_err(|e| format!("Blood target row error: {e}"))?;
         if let Some(target) = parse_blood_target(&body) {
-            return Ok(Some(BloodTarget { target, received_at }));
+            return Ok(Some(BloodTarget {
+                target,
+                received_at,
+            }));
         }
     }
     Ok(None)
@@ -396,8 +401,7 @@ static WARDEN_THREAT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock
 });
 
 static WARDEN_INDENT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?is)<indent=\d+>(.+?)</indent>")
-        .expect("warden indent pattern is static")
+    regex::Regex::new(r"(?is)<indent=\d+>(.+?)</indent>").expect("warden indent pattern is static")
 });
 
 static WARDEN_ENDS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -415,8 +419,14 @@ pub fn parse_warden_alerts(content: &str) -> Vec<WardenAlert> {
         .split("<h2>")
         .filter_map(|chunk| WARDEN_H2_RE.captures(chunk))
         .map(|caps| {
-            let npc = caps.get(1).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
-            let zone = caps.get(2).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+            let npc = caps
+                .get(1)
+                .map(|m| m.as_str().trim().to_string())
+                .unwrap_or_default();
+            let zone = caps
+                .get(2)
+                .map(|m| m.as_str().trim().to_string())
+                .unwrap_or_default();
             let rest = caps.get(3).map(|m| m.as_str()).unwrap_or("");
             let threat = WARDEN_THREAT_RE
                 .captures(rest)
@@ -434,7 +444,12 @@ pub fn parse_warden_alerts(content: &str) -> Vec<WardenAlert> {
                 .and_then(|t| t.get(1))
                 .map(|m| m.as_str().trim().to_string())
                 .unwrap_or_default();
-            WardenAlert { npc, zone, threat, ends }
+            WardenAlert {
+                npc,
+                zone,
+                threat,
+                ends,
+            }
         })
         .collect()
 }
@@ -729,19 +744,21 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
         // byte boundary visible to a fresh tracker.
         let mut tracker = ArenaTracker::new();
         let key = path.to_string_lossy().into_owned();
-        let saved = cursors.get(&key).cloned().unwrap_or(backfill_cursors::Cursor {
-            position: 0,
-            identity: None,
-        });
-        let (bytes, new_position, identity) =
-            match backfill_cursors::read_window(&path, &saved) {
-                Ok(Some(window)) => window,
-                Ok(None) => continue,
-                Err(e) => {
-                    eprintln!("[backfill] skipping {}: {e}", path.display());
-                    continue;
-                }
-            };
+        let saved = cursors
+            .get(&key)
+            .cloned()
+            .unwrap_or(backfill_cursors::Cursor {
+                position: 0,
+                identity: None,
+            });
+        let (bytes, new_position, identity) = match backfill_cursors::read_window(&path, &saved) {
+            Ok(Some(window)) => window,
+            Ok(None) => continue,
+            Err(e) => {
+                eprintln!("[backfill] skipping {}: {e}", path.display());
+                continue;
+            }
+        };
         positions.push((key, new_position, identity));
 
         // Parse first, writer second; replayed lookback matches are deduped
@@ -886,9 +903,7 @@ mod tests {
     }
 
     fn blood_body(target: &str) -> String {
-        format!(
-            "<h1>Current Blood Season:</h1>\n<indent=20><h2>{target} Blood</h2></indent>..."
-        )
+        format!("<h1>Current Blood Season:</h1>\n<indent=20><h2>{target} Blood</h2></indent>...")
     }
 
     #[test]
@@ -957,7 +972,9 @@ mod tests {
             rusqlite::params![blood_body("Elf"), blood_body("Fish and Snail")],
         )
         .unwrap();
-        let got = get_blood_target(&conn, "Aka", "Dreva").unwrap().expect("row expected");
+        let got = get_blood_target(&conn, "Aka", "Dreva")
+            .unwrap()
+            .expect("row expected");
         assert_eq!(got.target, "Fish and Snail");
     }
 
@@ -1031,8 +1048,8 @@ mod tests {
         assert_eq!(plus.opponent, None);
         assert_eq!(plus.edge_pct, 5);
         // The widget's client parse only covers (+N%); the backend covers (-N%) too.
-        let minus = parse_tip_edge("Leo is in terrible form today. (-5%)")
-            .expect("solo minus must parse");
+        let minus =
+            parse_tip_edge("Leo is in terrible form today. (-5%)").expect("solo minus must parse");
         assert_eq!(minus.favored, "Leo");
         assert_eq!(minus.edge_pct, -5);
     }
@@ -1056,8 +1073,10 @@ mod tests {
     fn tip_edge_canonicalizes_aliases_to_dashboard_names() {
         // Monitor aliases (Otiz, Viz) resolve to the dashboard vocabulary
         // (SEED_ROSTER: Otis, Vizlark).
-        let edge = parse_tip_edge("If Otiz and Viz fight today, that Viz will have the upper hand. (+10%)")
-            .expect("aliased edge must parse");
+        let edge = parse_tip_edge(
+            "If Otiz and Viz fight today, that Viz will have the upper hand. (+10%)",
+        )
+        .expect("aliased edge must parse");
         assert_eq!(edge.favored, "Vizlark");
         assert_eq!(edge.opponent.as_deref(), Some("Otis"));
     }
@@ -1145,10 +1164,15 @@ mod tests {
             ],
         )
         .unwrap();
-        let report = get_warden_alerts(&conn, "Aka", "Dreva").unwrap().expect("row expected");
+        let report = get_warden_alerts(&conn, "Aka", "Dreva")
+            .unwrap()
+            .expect("row expected");
         assert_eq!(report.alerts.len(), 2);
         assert_eq!(report.alerts[0].npc, "Yusuf");
-        assert_eq!(report.captured_at.as_deref(), Some("2026-06-01T00:00:00+00:00"));
+        assert_eq!(
+            report.captured_at.as_deref(),
+            Some("2026-06-01T00:00:00+00:00")
+        );
     }
 
     #[test]
@@ -1271,9 +1295,7 @@ mod tests {
         // them. The 01:00 UTC shape lands on the previous Eastern day
         // (20:00/21:00 Eastern) and must be excluded.
         let eastern = chrono_tz::US::Eastern;
-        let eastern_today = chrono::Utc::now()
-            .with_timezone(&eastern)
-            .date_naive();
+        let eastern_today = chrono::Utc::now().with_timezone(&eastern).date_naive();
         let eastern_midnight_utc = chrono::TimeZone::from_local_datetime(
             &eastern,
             &eastern_today.and_hms_opt(0, 0, 0).unwrap(),
@@ -1325,8 +1347,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ArenaTip>()
         .register::<BloodTarget>()
         .register::<WardenAlert>()
-        .register::<WardenReport>()
-        ;
+        .register::<WardenReport>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1343,16 +1364,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_arena_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/arena.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/arena.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

@@ -32,8 +32,8 @@ export type {
   ExportResult,
   RecountLine,
   RecountPreview,
-} from './stall.specta'
-import type { PriceTier } from './stall.specta'
+} from "./stall.specta";
+import type { PriceTier } from "./stall.specta";
 
 /** Filter shape sent to backend. camelCase to match Rust serde rename. */
 export interface StallEventsFilters {
@@ -49,7 +49,7 @@ export interface StallEventsFilters {
 /** Params for `get_stall_events`. Filters are flattened into the top level. */
 export interface StallEventsParams extends StallEventsFilters {
   sortBy?: string | null;
-  sortDir?: 'asc' | 'desc' | null;
+  sortDir?: "asc" | "desc" | null;
   limit?: number | null;
   offset?: number | null;
   forceAction?: string | null;
@@ -57,7 +57,7 @@ export interface StallEventsParams extends StallEventsFilters {
 
 // ── Revenue (aggregations) ──────────────────────────────────────────────
 
-export type Granularity = 'daily' | 'weekly' | 'monthly';
+export type Granularity = "daily" | "weekly" | "monthly";
 
 export interface StallRevenueParams {
   owner?: string | null;
@@ -93,9 +93,9 @@ export interface InventoryItem {
   baseline_at: string | null;
   // Surviving log events replayed on top of the baseline. 0 when none / no baseline.
   events_since_baseline: number;
-   /** Earliest `event_at` seen for this item (`YYYY-MM-DD HH:MM:SS`). */
-   first_event_at: string | null;
- }
+  /** Earliest `event_at` seen for this item (`YYYY-MM-DD HH:MM:SS`). */
+  first_event_at: string | null;
+}
 
 export interface InventoryResult {
   items: InventoryItem[];
@@ -127,7 +127,7 @@ export interface StallBaselineInput {
 
 // ── Sales time-series (Trends tab) ──────────────────────────────────────
 
-export type TrendsPeriod = '1d' | '3d' | '7d' | '1m' | 'all';
+export type TrendsPeriod = "1d" | "3d" | "7d" | "1m" | "all";
 
 export interface StallTimeseriesParams {
   owner?: string | null;

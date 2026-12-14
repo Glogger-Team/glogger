@@ -14,15 +14,21 @@
           v-if="iconCache[item.type_id]"
           :src="iconCache[item.type_id]"
           :alt="item.item_name"
-          class="absolute inset-0 w-full h-full object-cover" />
+          class="absolute inset-0 w-full h-full object-cover"
+        />
         <span v-else class="text-[10px] text-text-muted">?</span>
         <span
           v-if="item.stack_size > 1"
           class="absolute bottom-0 right-0 text-[10px] leading-none bg-black/70 text-text-primary px-0.5 rounded-tl-sm"
-        >{{ item.stack_size }}</span>
+          >{{ item.stack_size }}</span
+        >
       </button>
       <template #tooltip>
-        <ItemTooltip v-if="itemDataCache[item.type_id]" :item="itemDataCache[item.type_id]!" :icon-src="iconCache[item.type_id] ?? null" />
+        <ItemTooltip
+          v-if="itemDataCache[item.type_id]"
+          :item="itemDataCache[item.type_id]!"
+          :icon-src="iconCache[item.type_id] ?? null"
+        />
         <div v-else class="text-text-primary text-xs">{{ item.item_name }}</div>
       </template>
     </EntityTooltipWrapper>
@@ -30,49 +36,55 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
-import { convertFileSrc } from '@tauri-apps/api/core'
-import { useGameDataStore } from '../../stores/gameDataStore'
-import { useEntityNavigation } from '../../composables/useEntityNavigation'
-import type { SnapshotItem } from '../../types/database'
-import type { ItemInfo } from '../../types/gameData'
-import EntityTooltipWrapper from '../Shared/EntityTooltipWrapper.vue'
-import ItemTooltip from '../Shared/Item/ItemTooltip.vue'
+import { reactive, watch } from "vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { useGameDataStore } from "../../stores/gameDataStore";
+import { useEntityNavigation } from "../../composables/useEntityNavigation";
+import type { SnapshotItem } from "../../types/database";
+import type { ItemInfo } from "../../types/gameData";
+import EntityTooltipWrapper from "../Shared/EntityTooltipWrapper.vue";
+import ItemTooltip from "../Shared/Item/ItemTooltip.vue";
 
-const props = defineProps<{ items: SnapshotItem[] }>()
+const props = defineProps<{ items: SnapshotItem[] }>();
 
-const store = useGameDataStore()
-const { navigateToEntity } = useEntityNavigation()
+const store = useGameDataStore();
+const { navigateToEntity } = useEntityNavigation();
 
-const iconCache = reactive<Record<number, string>>({})
-const itemDataCache = reactive<Record<number, ItemInfo>>({})
+const iconCache = reactive<Record<number, string>>({});
+const itemDataCache = reactive<Record<number, ItemInfo>>({});
 
 async function loadItem(item: SnapshotItem) {
-  if (itemDataCache[item.type_id]) return
+  if (itemDataCache[item.type_id]) return;
   try {
-    const data = await store.resolveItem(item.type_id)
-    if (!data) return
-    itemDataCache[item.type_id] = data
+    const data = await store.resolveItem(item.type_id);
+    if (!data) return;
+    itemDataCache[item.type_id] = data;
     if (data.icon_id) {
-      const path = await store.getIconPath(data.icon_id)
-      iconCache[item.type_id] = convertFileSrc(path)
+      const path = await store.getIconPath(data.icon_id);
+      iconCache[item.type_id] = convertFileSrc(path);
     }
-  } catch { /* skip */ }
+  } catch {
+    /* skip */
+  }
 }
 
 function handleClick(item: SnapshotItem) {
-  navigateToEntity({ type: 'item', id: item.item_name })
+  navigateToEntity({ type: "item", id: item.item_name });
 }
 
 // Eagerly load icons for visible items (grid views need icons before hover)
 async function preloadIcons(items: SnapshotItem[]) {
-  const seen = new Set<number>()
+  const seen = new Set<number>();
   for (const item of items) {
-    if (seen.has(item.type_id) || iconCache[item.type_id]) continue
-    seen.add(item.type_id)
-    loadItem(item)
+    if (seen.has(item.type_id) || iconCache[item.type_id]) continue;
+    seen.add(item.type_id);
+    loadItem(item);
   }
 }
 
-watch(() => props.items, (items) => preloadIcons(items), { immediate: true })
+watch(
+  () => props.items,
+  (items) => preloadIcons(items),
+  { immediate: true },
+);
 </script>

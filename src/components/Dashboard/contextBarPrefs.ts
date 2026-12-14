@@ -5,48 +5,48 @@
 
 /** Ordered list of known currency keys (lowercase) for display sorting. */
 export const CURRENCY_DISPLAY_ORDER = [
-  'gold',                // Councils
-  'vidaria_renown',
-  'statehelm_renown',
-  'glamour_credits',
-  'liveeventcredits',
-  'combat_wisdom',
-  'guildcredits',
-  'redwingtokens',
-  'druidcredits',
-  'wardenpoints',
-  'faeenergy',
-  'blood_oaths',
-  'norala_tokens',
-  'statehelm_demerits',
-]
+  "gold", // Councils
+  "vidaria_renown",
+  "statehelm_renown",
+  "glamour_credits",
+  "liveeventcredits",
+  "combat_wisdom",
+  "guildcredits",
+  "redwingtokens",
+  "druidcredits",
+  "wardenpoints",
+  "faeenergy",
+  "blood_oaths",
+  "norala_tokens",
+  "statehelm_demerits",
+];
 
 /** Display name overrides for currency keys from the game data. */
 export const CURRENCY_DISPLAY_NAMES: Record<string, string> = {
-  gold: 'Councils',
-  liveeventcredits: 'Live Event Credits',
-  glamour_credits: 'Glamour Credits',
-  combat_wisdom: 'Combat Wisdom',
-  vidaria_renown: 'Vidaria Renown',
-  statehelm_renown: 'Statehelm Renown',
-  guildcredits: 'Guild Credits',
-  redwingtokens: 'Red Wing Tokens',
-  druidcredits: 'Druid Credits',
-  wardenpoints: 'Warden Points',
-  faeenergy: 'Fae Energy',
-  blood_oaths: 'Blood Oaths',
-  norala_tokens: 'Norala Tokens',
-  statehelm_demerits: 'Statehelm Demerits',
-}
+  gold: "Councils",
+  liveeventcredits: "Live Event Credits",
+  glamour_credits: "Glamour Credits",
+  combat_wisdom: "Combat Wisdom",
+  vidaria_renown: "Vidaria Renown",
+  statehelm_renown: "Statehelm Renown",
+  guildcredits: "Guild Credits",
+  redwingtokens: "Red Wing Tokens",
+  druidcredits: "Druid Credits",
+  wardenpoints: "Warden Points",
+  faeenergy: "Fae Energy",
+  blood_oaths: "Blood Oaths",
+  norala_tokens: "Norala Tokens",
+  statehelm_demerits: "Statehelm Demerits",
+};
 
 /** Human-readable label for a raw currency key (export spelling, any case). */
 export function formatCurrencyDisplayName(name: string): string {
-  const lower = name.toLowerCase()
-  if (CURRENCY_DISPLAY_NAMES[lower]) return CURRENCY_DISPLAY_NAMES[lower]
+  const lower = name.toLowerCase();
+  if (CURRENCY_DISPLAY_NAMES[lower]) return CURRENCY_DISPLAY_NAMES[lower];
   return name
-    .split('_')
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
 }
 
 /** Known currency pref keys and their default visibility. */
@@ -65,22 +65,22 @@ export const CURRENCY_DEFAULTS: Record<string, boolean> = {
   currency_blood_oaths: true,
   currency_norala_tokens: true,
   currency_statehelm_demerits: true,
-}
+};
 
 export interface ContextBarPrefs extends Record<string, unknown> {
-  showCharacter: boolean
-  showServer: boolean
-  showZone: boolean
-  showGameTime: boolean
-  showServerTime: boolean
-  showLocalTime: boolean
-  showMoon: boolean
-  showWeather: boolean
-  showBloodTarget: boolean
-  showWardenAlerts: boolean
-  use24h: boolean
+  showCharacter: boolean;
+  showServer: boolean;
+  showZone: boolean;
+  showGameTime: boolean;
+  showServerTime: boolean;
+  showLocalTime: boolean;
+  showMoon: boolean;
+  showWeather: boolean;
+  showBloodTarget: boolean;
+  showWardenAlerts: boolean;
+  use24h: boolean;
   // Per-currency toggles are dynamic: `currency_<lowercase_name>: boolean`
-  [key: string]: unknown
+  [key: string]: unknown;
 }
 
 export const CONTEXT_BAR_DEFAULTS: ContextBarPrefs = {
@@ -96,4 +96,4 @@ export const CONTEXT_BAR_DEFAULTS: ContextBarPrefs = {
   showWardenAlerts: true,
   use24h: true,
   ...CURRENCY_DEFAULTS,
-}
+};

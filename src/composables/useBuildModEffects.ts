@@ -87,7 +87,10 @@ export function useBuildModEffects() {
               formatted: string;
               icon_id: number | null;
             }>;
-          } | null>("get_tsys_power_info", { powerName: mod.power_name, tier: mod.tier });
+          } | null>("get_tsys_power_info", {
+            powerName: mod.power_name,
+            tier: mod.tier,
+          });
           if (info) {
             if (info.tier_effects) effects[key] = info.tier_effects;
             skills[key] = info.skill;
@@ -109,7 +112,9 @@ export function useBuildModEffects() {
       }
 
       // Cross-reference mods → abilities via the precomputed backend index.
-      const powerNames = [...new Set(store.presetMods.map((m) => m.power_name))];
+      const powerNames = [
+        ...new Set(store.presetMods.map((m) => m.power_name)),
+      ];
       let map: Record<string, number[]> = {};
       if (powerNames.length > 0) {
         try {
@@ -133,7 +138,11 @@ export function useBuildModEffects() {
   if (!scope) {
     scope = effectScope(true);
     scope.run(() => {
-      watch(() => store.presetMods, () => resolve(), { immediate: true });
+      watch(
+        () => store.presetMods,
+        () => resolve(),
+        { immediate: true },
+      );
     });
   }
 

@@ -5,7 +5,8 @@
       :key="tab.id"
       class="tab"
       :class="{ 'tab-active': modelValue === tab.id }"
-      @click="$emit('update:modelValue', tab.id)">
+      @click="$emit('update:modelValue', tab.id)"
+    >
       {{ tab.label }}
     </button>
   </div>

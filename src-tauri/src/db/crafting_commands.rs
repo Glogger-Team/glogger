@@ -1,5 +1,5 @@
 use super::{DbPool, DbRead};
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 /// Crafting helper project persistence commands
 use std::collections::HashMap;
@@ -1074,8 +1074,8 @@ mod import_export_tests {
         assert_eq!(customer_provides, "{\"item:123\":4}");
 
         // One project entry row: (recipe_id, name, qty, sort, expanded_ids, target_stock, slot_ids).
-    type ProjectEntryRow = (i64, String, i32, i32, String, Option<i32>, String);
-    let entries: Vec<ProjectEntryRow> = conn
+        type ProjectEntryRow = (i64, String, i32, i32, String, Option<i32>, String);
+        let entries: Vec<ProjectEntryRow> = conn
             .prepare("SELECT recipe_id, recipe_name, quantity, sort_order, expanded_ingredient_ids, target_stock, slot_item_ids FROM crafting_project_entries WHERE project_id = ?1 ORDER BY sort_order")
             .unwrap()
             .query_map([new_id], |row| {
@@ -1218,7 +1218,10 @@ mod import_export_tests {
 
         let rows = query_all_character_work_orders(&conn, Some("Serbule")).unwrap();
         assert_eq!(rows.len(), 2);
-        let alice: Vec<_> = rows.iter().filter(|r| r.character_name == "Alice").collect();
+        let alice: Vec<_> = rows
+            .iter()
+            .filter(|r| r.character_name == "Alice")
+            .collect();
         assert_eq!(alice.len(), 1);
         assert_eq!(alice[0].quest_key, "WO_A");
         assert_eq!(alice[0].category, "completed_work_order");
@@ -1254,8 +1257,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<VaultStock>()
         .register::<MaterialAvailability>()
         .register::<WorkOrderData>()
-        .register::<WorkOrderPresence>()
-        ;
+        .register::<WorkOrderPresence>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1280,8 +1282,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

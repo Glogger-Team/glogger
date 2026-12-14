@@ -11,11 +11,11 @@
 </template>
 
 <script setup lang="ts">
-import PaneLayout from '../Shared/PaneLayout.vue'
+import PaneLayout from "../Shared/PaneLayout.vue";
 
-import InventoryView from '../Character/InventoryView.vue'
-import VaultDatabaseTab from './VaultDatabaseTab.vue'
-import ConsolidateTab from './ConsolidateTab.vue'
+import InventoryView from "../Character/InventoryView.vue";
+import VaultDatabaseTab from "./VaultDatabaseTab.vue";
+import ConsolidateTab from "./ConsolidateTab.vue";
 
 defineProps<{
   activeTab: string;

@@ -791,7 +791,10 @@ fn migration_v81_snapshot_item_details(conn: &Connection) -> Result<()> {
             std::collections::HashMap::new();
         for item in items {
             let type_id = item.get("TypeID").and_then(|v| v.as_i64());
-            let vault = item.get("StorageVault").and_then(|v| v.as_str()).unwrap_or("");
+            let vault = item
+                .get("StorageVault")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let type_id = match type_id {
                 Some(id) => id,
                 None => continue,
@@ -921,9 +924,7 @@ fn migration_v82_purge_placeholder_characters(conn: &Connection) -> Result<()> {
             continue;
         }
         conn.execute(
-            &format!(
-                "DELETE FROM {table} WHERE TRIM(character_name) IN ('', '???')"
-            ),
+            &format!("DELETE FROM {table} WHERE TRIM(character_name) IN ('', '???')"),
             [],
         )?;
     }
@@ -1069,15 +1070,15 @@ fn migration_v83_clear_divergent_ordinal_details(conn: &Connection) -> Result<()
                  WHERE item_snapshot_id = ?1 GROUP BY type_id, storage_vault",
             )?;
             let rows = stmt.query_map([snapshot_id], |r| {
-                Ok(((r.get::<_, i64>(0)?, r.get::<_, String>(1)?), r.get::<_, i64>(2)?))
+                Ok((
+                    (r.get::<_, i64>(0)?, r.get::<_, String>(1)?),
+                    r.get::<_, i64>(2)?,
+                ))
             })?;
             rows.collect::<Result<_, _>>()?
         };
         for ((type_id, vault), n) in &file_counts {
-            let s = stored
-                .get(&(*type_id, vault.clone()))
-                .copied()
-                .unwrap_or(0);
+            let s = stored.get(&(*type_id, vault.clone())).copied().unwrap_or(0);
             if s != *n {
                 eprintln!(
                     "[migration_v83] clearing possibly-mistagged details for ({type_id}, {vault}): file={n} stored={s}"
@@ -1467,38 +1468,38 @@ fn backfill_gifts_this_week(conn: &Connection) -> Result<()> {
                 |r| r.get(0),
             )
             .unwrap_or(false);
-        if has_snapshots {
-            let pending: Vec<(i64, String)> = {
-                let mut stmt = conn.prepare(
-                    "SELECT DISTINCT cs.id, cs.raw_json FROM character_snapshots cs
+    if has_snapshots {
+        let pending: Vec<(i64, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT cs.id, cs.raw_json FROM character_snapshots cs
                      JOIN character_npc_favor cnf ON cnf.snapshot_id = cs.id
                      WHERE cnf.gifts_this_week IS NULL AND cs.raw_json IS NOT NULL",
-                )?;
-                let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                rows.collect::<Result<Vec<_>, _>>()?
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        for (snapshot_id, raw_json) in pending {
+            let parsed: serde_json::Value = match serde_json::from_str(&raw_json) {
+                Ok(v) => v,
+                Err(_) => continue,
             };
-            for (snapshot_id, raw_json) in pending {
-                let parsed: serde_json::Value = match serde_json::from_str(&raw_json) {
-                    Ok(v) => v,
-                    Err(_) => continue,
-                };
-                let npcs = match parsed.get("NPCs").and_then(|v| v.as_object()) {
-                    Some(npcs) => npcs,
+            let npcs = match parsed.get("NPCs").and_then(|v| v.as_object()) {
+                Some(npcs) => npcs,
+                None => continue,
+            };
+            for (npc_key, npc) in npcs {
+                let gifts = match npc.get("GiftsThisWeek").and_then(|v| v.as_i64()) {
+                    Some(g) => g,
                     None => continue,
                 };
-                for (npc_key, npc) in npcs {
-                    let gifts = match npc.get("GiftsThisWeek").and_then(|v| v.as_i64()) {
-                        Some(g) => g,
-                        None => continue,
-                    };
-                    conn.execute(
-                        "UPDATE character_npc_favor SET gifts_this_week = ?1
+                conn.execute(
+                    "UPDATE character_npc_favor SET gifts_this_week = ?1
                          WHERE snapshot_id = ?2 AND npc_key = ?3 AND gifts_this_week IS NULL",
-                        rusqlite::params![gifts, snapshot_id, npc_key],
-                    )?;
-                }
+                    rusqlite::params![gifts, snapshot_id, npc_key],
+                )?;
             }
         }
+    }
     Ok(())
 }
 
@@ -1661,10 +1662,7 @@ fn migration_v94_kill_loot_receipt_identity(conn: &Connection) -> Result<()> {
     if !has_loot {
         return Ok(());
     }
-    conn.execute(
-        "ALTER TABLE enemy_kill_loot ADD COLUMN receipt_ts TEXT",
-        [],
-    )?;
+    conn.execute("ALTER TABLE enemy_kill_loot ADD COLUMN receipt_ts TEXT", [])?;
     let has_ledger: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
@@ -2217,7 +2215,10 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
                 |r| r.get(0),
             )?;
         if !has_snapshot_rarity {
-            conn.execute("ALTER TABLE character_snapshot_items ADD COLUMN rarity TEXT", [])?;
+            conn.execute(
+                "ALTER TABLE character_snapshot_items ADD COLUMN rarity TEXT",
+                [],
+            )?;
         }
     }
 
@@ -2256,7 +2257,10 @@ fn migration_v105_storage_item_rarity(conn: &Connection) -> Result<()> {
                     Some(id) => id,
                     None => continue,
                 };
-                let vault = item.get("StorageVault").and_then(|v| v.as_str()).unwrap_or("");
+                let vault = item
+                    .get("StorageVault")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let key = (type_id, vault.to_string());
                 let ordinal = ordinals.entry(key).or_insert(0);
                 let offset = *ordinal;
@@ -2416,7 +2420,14 @@ fn migration_v106_npc_favor_details_replay(conn: &Connection) -> Result<()> {
                         vendor_reset_time = COALESCE(vendor_reset_time, ?3),
                         player_notes = COALESCE(player_notes, ?4)
                   WHERE snapshot_id = ?5 AND npc_key = ?6",
-                rusqlite::params![favor, councils, vendor_reset, player_notes, snapshot_id, npc_key],
+                rusqlite::params![
+                    favor,
+                    councils,
+                    vendor_reset,
+                    player_notes,
+                    snapshot_id,
+                    npc_key
+                ],
             )?;
         }
     }
@@ -5694,7 +5705,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(kept, "2026-10-17T02:49:52+00:00", "file-offset row survives");
+        assert_eq!(
+            kept, "2026-10-17T02:49:52+00:00",
+            "file-offset row survives"
+        );
     }
     #[test]
     fn run_migrations_is_idempotent_and_atomic() {
@@ -5732,7 +5746,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(anchor, "2026-10-26 12:00:00", "T separator normalized to space");
+        assert_eq!(
+            anchor, "2026-10-26 12:00:00",
+            "T separator normalized to space"
+        );
         // Idempotent: already-normalized rows untouched, re-run is a no-op.
         migration_v80_currency_anchor_space_format(&c).unwrap();
         let anchor2: String = c
@@ -5783,7 +5800,11 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!((aug, dye), (Some(true), Some(2)), "v81 must replay raw_json keys into new columns");
+        assert_eq!(
+            (aug, dye),
+            (Some(true), Some(2)),
+            "v81 must replay raw_json keys into new columns"
+        );
     }
     #[test]
     fn v81_ordinal_survives_valueless_middle_entry() {
@@ -5825,7 +5846,11 @@ mod tests {
                 .collect::<Result<_, _>>()
                 .unwrap()
         };
-        assert_eq!(rows, vec![(Some(true), None), (None, None), (None, Some(7))], "Nth entry fills Nth row across valueless gaps");
+        assert_eq!(
+            rows,
+            vec![(Some(true), None), (None, None), (None, Some(7))],
+            "Nth entry fills Nth row across valueless gaps"
+        );
     }
 
     #[test]
@@ -5835,7 +5860,9 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
-            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(head, 108, "migration chain head");
         c.execute_batch(
@@ -5851,10 +5878,16 @@ mod tests {
         )
         .unwrap();
         migration_v82_purge_placeholder_characters(&c).unwrap();
-        for table in ["game_state_currencies", "game_state_inventory", "game_state_skills"] {
+        for table in [
+            "game_state_currencies",
+            "game_state_inventory",
+            "game_state_skills",
+        ] {
             let orphan: i64 = c
                 .query_row(
-                    &format!("SELECT COUNT(*) FROM {table} WHERE TRIM(character_name) IN ('', '???')"),
+                    &format!(
+                        "SELECT COUNT(*) FROM {table} WHERE TRIM(character_name) IN ('', '???')"
+                    ),
                     [],
                     |r| r.get(0),
                 )
@@ -5890,7 +5923,9 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
-            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(head, 108, "migration chain head");
         c.execute_batch(
@@ -5941,7 +5976,11 @@ mod tests {
         // is already gone.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        for name in ["vendor_prices", "idx_vendor_prices_item", "idx_vendor_prices_npc"] {
+        for name in [
+            "vendor_prices",
+            "idx_vendor_prices_item",
+            "idx_vendor_prices_npc",
+        ] {
             let n: i64 = c
                 .query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1",
@@ -6066,7 +6105,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(owner.as_deref(), Some("Deradon"), "hire row gains its owner");
+        assert_eq!(
+            owner.as_deref(),
+            Some("Deradon"),
+            "hire row gains its owner"
+        );
         let kept: Option<String> = c
             .query_row(
                 "SELECT owner FROM stall_events
@@ -6075,7 +6118,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(kept.as_deref(), Some("MrBonq"), "mismatched hire owner repaired to player");
+        assert_eq!(
+            kept.as_deref(),
+            Some("MrBonq"),
+            "mismatched hire owner repaired to player"
+        );
         let bought: Option<String> = c
             .query_row(
                 "SELECT owner FROM stall_events WHERE action = 'bought'",
@@ -6248,7 +6295,10 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT COUNT(*) FROM stall_events", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 8, "2+1 overlap keeps fullest count 2; same-file repeats + sales + distinct lines stay");
+        assert_eq!(
+            n, 8,
+            "2+1 overlap keeps fullest count 2; same-file repeats + sales + distinct lines stay"
+        );
         let kild: Vec<(i64, i64)> = c
             .prepare(
                 "SELECT entry_index, ignored FROM stall_events
@@ -6260,7 +6310,11 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert_eq!(kild, vec![(6, 0), (7, 0)], "fullest count kept newest-first, no mute carry");
+        assert_eq!(
+            kild,
+            vec![(6, 0), (7, 0)],
+            "fullest count kept newest-first, no mute carry"
+        );
         // Identical same-minute sales are ambiguous multiplicity: retained,
         // never collapsed (deleting one understates Revenue irreversibly).
         let sales: i64 = c
@@ -6380,7 +6434,10 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT COUNT(*) FROM stall_events", [], |r| r.get(0))
             .expect("count");
-        assert_eq!(n, 8, "multi-row call collapses to keep_n, 1+1 overlap stays, repeats + sales stay");
+        assert_eq!(
+            n, 8,
+            "multi-row call collapses to keep_n, 1+1 overlap stays, repeats + sales stay"
+        );
         // 1+1 overlap (each call holds one row): no call proves multiplicity,
         // so the pair stays — fail-closed residual, recount-fixable.
         let kild: i64 = c
@@ -6416,7 +6473,11 @@ mod tests {
             .expect("map")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect");
-        assert_eq!(twine, vec![13, 15], "collided latest call keeps count at two");
+        assert_eq!(
+            twine,
+            vec![13, 15],
+            "collided latest call keeps count at two"
+        );
         // Re-run deletes nothing.
         migration_v90_collapse_stall_same_batch_dupes(&c).unwrap();
         let n2: i64 = c
@@ -6489,11 +6550,9 @@ mod tests {
             assert_eq!(count, 1, "{table} keeps only the Real row");
         }
         let kept: String = c
-            .query_row(
-                "SELECT item_name FROM character_snapshot_items",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT item_name FROM character_snapshot_items", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(kept, "Kept", "surviving child belongs to the Real parent");
     }
@@ -6524,7 +6583,9 @@ mod tests {
             .unwrap();
         assert!(events);
         let zeroed: f64 = c
-            .query_row("SELECT cumulative_delta FROM game_state_favor", [], |r| r.get(0))
+            .query_row("SELECT cumulative_delta FROM game_state_favor", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(zeroed, 0.0);
     }
@@ -6620,7 +6681,10 @@ mod tests {
         let n: i64 = c
             .query_row("SELECT COUNT(*) FROM chat_messages", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 5, "each dupe group collapses to one row; distinct rows stay");
+        assert_eq!(
+            n, 5,
+            "each dupe group collapses to one row; distinct rows stay"
+        );
         // The hardened key holds going forward: re-inserting the same
         // sender-less line is a no-op.
         let dupes = c
@@ -6682,8 +6746,16 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(ts("Salad").as_deref(), Some("2026-11-17 12:01:00"), "earliest in-window receipt wins");
-        assert_eq!(ts("Bone").as_deref(), Some("2026-11-17 12:00:00"), "receipt-less row pins to the kill time");
+        assert_eq!(
+            ts("Salad").as_deref(),
+            Some("2026-11-17 12:01:00"),
+            "earliest in-window receipt wins"
+        );
+        assert_eq!(
+            ts("Bone").as_deref(),
+            Some("2026-11-17 12:00:00"),
+            "receipt-less row pins to the kill time"
+        );
         let indexed: bool = c
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_kill_loot_receipt')",
@@ -6716,11 +6788,26 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(gone("table", "chat_log_files"), "legacy chat file tracking must go");
-        assert!(gone("index", "idx_chat_log_files_date"), "orphan chat index must go");
-        assert!(gone("table", "survey_data_imports"), "never-built import tracking must go");
-        assert!(!gone("table", "log_file_positions"), "replacement file tracking must stay");
-        assert!(!gone("table", "event_log"), "event_log (get_recent_events reads it) must stay");
+        assert!(
+            gone("table", "chat_log_files"),
+            "legacy chat file tracking must go"
+        );
+        assert!(
+            gone("index", "idx_chat_log_files_date"),
+            "orphan chat index must go"
+        );
+        assert!(
+            gone("table", "survey_data_imports"),
+            "never-built import tracking must go"
+        );
+        assert!(
+            !gone("table", "log_file_positions"),
+            "replacement file tracking must stay"
+        );
+        assert!(
+            !gone("table", "event_log"),
+            "event_log (get_recent_events reads it) must stay"
+        );
         // Idempotent: second run is a no-op.
         migration_v95_drop_dead_schema(&c).unwrap();
         // Pre-v27 shape (session table with import_id still present) must
@@ -6731,7 +6818,10 @@ mod tests {
         )
         .unwrap();
         migration_v95_drop_dead_schema(&c).unwrap();
-        assert!(!gone("table", "survey_session_stats"), "v27-owned table must be left alone");
+        assert!(
+            !gone("table", "survey_session_stats"),
+            "v27-owned table must be left alone"
+        );
     }
 
     #[test]
@@ -6757,15 +6847,23 @@ mod tests {
                 "SELECT type, \"notnull\" = 0 FROM pragma_table_info('item_transactions')
                    WHERE name = 'source_line_id'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?))
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(coltype, "TEXT", "source_line_id must land TEXT (file:offset)");
+        assert_eq!(
+            coltype, "TEXT",
+            "source_line_id must land TEXT (file:offset)"
+        );
         assert!(nullable, "source_line_id must land nullable");
         let legacy: Option<String> = c
-            .query_row("SELECT source_line_id FROM item_transactions", [], |r| r.get(0))
+            .query_row("SELECT source_line_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
             .unwrap();
-        assert_eq!(legacy, None, "pre-identity rows stay NULL (legacy collapse)");
+        assert_eq!(
+            legacy, None,
+            "pre-identity rows stay NULL (legacy collapse)"
+        );
         c.execute(
             "INSERT INTO item_transactions (timestamp, item_name, quantity, source_line_id)
              VALUES ('2026-11-17 12:01:00', 'Salad', 2, 'Chat.log:42')",
@@ -6811,15 +6909,21 @@ mod tests {
                 "SELECT type, \"notnull\" = 0 FROM pragma_table_info('favor_events')
                    WHERE name = 'source_line_id'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?))
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(coltype, "TEXT", "source_line_id must land TEXT (file:offset)");
+        assert_eq!(
+            coltype, "TEXT",
+            "source_line_id must land TEXT (file:offset)"
+        );
         assert!(nullable, "source_line_id must land nullable");
         let legacy: Option<String> = c
             .query_row("SELECT source_line_id FROM favor_events", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(legacy, None, "pre-identity rows stay NULL (legacy collapse)");
+        assert_eq!(
+            legacy, None,
+            "pre-identity rows stay NULL (legacy collapse)"
+        );
         // Legacy NULL replay collapses under the COALESCE key ...
         c.execute(
             "INSERT OR IGNORE INTO favor_events
@@ -6886,7 +6990,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(first_before, "Barley", "T-row floats above the later space row");
+        assert_eq!(
+            first_before, "Barley",
+            "T-row floats above the later space row"
+        );
         migration_v98_timestamp_space_contract(&c).unwrap();
         let wop: String = c
             .query_row(
@@ -6896,8 +7003,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            wop,
-            "2026-05-02 03:59:25|2026-04-13 22:01:42",
+            wop, "2026-05-02 03:59:25|2026-04-13 22:01:42",
             "T-family collapses to contract seconds, space rows byte-identical"
         );
         let garden: Vec<(String, String, Option<String>)> = c
@@ -6912,8 +7018,16 @@ mod tests {
         assert_eq!(
             garden,
             vec![
-                ("Carrot".to_string(), "2026-11-17 16:47:31".to_string(), None),
-                ("Barley".to_string(), "2026-11-17 12:00:00".to_string(), Some("2026-11-17 22:59:31".to_string())),
+                (
+                    "Carrot".to_string(),
+                    "2026-11-17 16:47:31".to_string(),
+                    None
+                ),
+                (
+                    "Barley".to_string(),
+                    "2026-11-17 12:00:00".to_string(),
+                    Some("2026-11-17 22:59:31".to_string())
+                ),
             ],
             "post-migration history orders chronologically; NULL bounds survive"
         );
@@ -6968,14 +7082,26 @@ mod tests {
             .unwrap()
         };
         assert!(gone("table", "enemy_kill_loot"), "link table must go");
-        assert!(gone("index", "idx_kill_loot_kill"), "kill-side link index dies with the table");
-        assert!(gone("index", "idx_kill_loot_receipt"), "v94 receipt index dies with the table");
+        assert!(
+            gone("index", "idx_kill_loot_kill"),
+            "kill-side link index dies with the table"
+        );
+        assert!(
+            gone("index", "idx_kill_loot_receipt"),
+            "v94 receipt index dies with the table"
+        );
         assert!(!gone("table", "enemy_kills"), "kills table must stay");
         assert!(!gone("table", "item_transactions"), "ledger must stay");
-        assert!(!gone("index", "idx_item_tx_kill_join"), "covering join index must land");
+        assert!(
+            !gone("index", "idx_item_tx_kill_join"),
+            "covering join index must land"
+        );
         // Idempotent: a second run is a no-op.
         migration_v99_drop_kill_loot_link_table(&c).unwrap();
-        assert!(gone("table", "enemy_kill_loot"), "second run must stay dropped");
+        assert!(
+            gone("table", "enemy_kill_loot"),
+            "second run must stay dropped"
+        );
         // Absent tables (minimal fixtures) stay no-ops.
         let bare = Connection::open_in_memory().unwrap();
         migration_v99_drop_kill_loot_link_table(&bare).unwrap();
@@ -7066,8 +7192,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            key_cols,
-            "character_name,server_name,skill_id,awarded_at,xp,level",
+            key_cols, "character_name,server_name,skill_id,awarded_at,xp,level",
             "ledger identity must be the full award key"
         );
         let pk: String = c
@@ -7078,7 +7203,9 @@ mod tests {
             )
             .unwrap();
         assert!(
-            pk.contains("PRIMARY KEY (character_name, server_name, skill_id, awarded_at, xp, level)"),
+            pk.contains(
+                "PRIMARY KEY (character_name, server_name, skill_id, awarded_at, xp, level)"
+            ),
             "identity key must be the primary key, got: {pk}"
         );
         // ... and the anchor column lands nullable TEXT with normalized backfill.
@@ -7087,10 +7214,13 @@ mod tests {
                 "SELECT type, \"notnull\" = 0 FROM pragma_table_info('game_state_skills')
                    WHERE name = 'xp_snapshot_at'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?))
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(coltype, "TEXT", "anchor must land TEXT (space-format stamp)");
+        assert_eq!(
+            coltype, "TEXT",
+            "anchor must land TEXT (space-format stamp)"
+        );
         assert!(nullable, "anchor must land nullable");
         let anchors: Vec<(String, String)> = c
             .prepare("SELECT skill_name, xp_snapshot_at FROM game_state_skills ORDER BY skill_id")
@@ -7139,7 +7269,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(kept, "2026-11-17 12:00:00", "second run must keep the anchor");
+        assert_eq!(
+            kept, "2026-11-17 12:00:00",
+            "second run must keep the anchor"
+        );
         // Absent skills table (minimal fixtures) still creates the ledger.
         let bare = Connection::open_in_memory().unwrap();
         migration_v101_xp_award_ledger(&bare).unwrap();
@@ -7199,7 +7332,10 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(gone("table", "garden_almanac_history"), "history table must go");
+        assert!(
+            gone("table", "garden_almanac_history"),
+            "history table must go"
+        );
         assert!(
             gone("index", "idx_garden_almanac_history_char_server"),
             "char index dies with the table"
@@ -7215,7 +7351,10 @@ mod tests {
         assert_eq!(kept, "Barley", "snapshot rows must survive the drop");
         // Idempotent: a second run is a no-op.
         migration_v102_drop_garden_almanac_history(&c).unwrap();
-        assert!(gone("table", "garden_almanac_history"), "second run must stay dropped");
+        assert!(
+            gone("table", "garden_almanac_history"),
+            "second run must stay dropped"
+        );
         // Absent table (minimal fixtures) stays a no-op.
         let bare = Connection::open_in_memory().unwrap();
         migration_v102_drop_garden_almanac_history(&bare).unwrap();
@@ -7307,11 +7446,26 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("Alice".into(), "Dreva".into(), "Gift".into(), Some("Epic".into())),
-                ("Alice".into(), "Dreva".into(), "Manual".into(), Some("Legendary".into())),
+                (
+                    "Alice".into(),
+                    "Dreva".into(),
+                    "Gift".into(),
+                    Some("Epic".into())
+                ),
+                (
+                    "Alice".into(),
+                    "Dreva".into(),
+                    "Manual".into(),
+                    Some("Legendary".into())
+                ),
                 ("Alice".into(), "Dreva".into(), "NoMatch".into(), None),
                 ("Alice".into(), "Dreva".into(), "NoRarity".into(), None),
-                ("Alice".into(), "Dreva".into(), "NullTypeGift".into(), Some("Epic".into())),
+                (
+                    "Alice".into(),
+                    "Dreva".into(),
+                    "NullTypeGift".into(),
+                    Some("Epic".into())
+                ),
                 ("Alice".into(), "Other".into(), "Gift".into(), None),
                 ("Bob".into(), "Dreva".into(), "Gift".into(), None),
             ],
@@ -7339,7 +7493,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(manual.as_deref(), Some("ManualOverride"), "existing values survive");
+        assert_eq!(
+            manual.as_deref(),
+            Some("ManualOverride"),
+            "existing values survive"
+        );
         let fresh: Option<String> = c
             .query_row(
                 "SELECT rarity FROM game_state_storage
@@ -7348,7 +7506,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(fresh.as_deref(), Some("Epic"), "new NULL rows still backfill");
+        assert_eq!(
+            fresh.as_deref(),
+            Some("Epic"),
+            "new NULL rows still backfill"
+        );
 
         // Absent tables (minimal fixtures) stay no-ops.
         let bare = Connection::open_in_memory().unwrap();
@@ -7411,7 +7573,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(coltype, "TEXT", "legacy snapshot tables gain nullable rarity");
+        assert_eq!(
+            coltype, "TEXT",
+            "legacy snapshot tables gain nullable rarity"
+        );
 
         // The newly added column is readable by the backfill.
         c.execute(
@@ -7427,7 +7592,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(rarity.as_deref(), Some("Epic"), "backfill reads the added column");
+        assert_eq!(
+            rarity.as_deref(),
+            Some("Epic"),
+            "backfill reads the added column"
+        );
 
         // Snapshots without any storage table still gain the column.
         let bare = Connection::open_in_memory().unwrap();
@@ -7739,4 +7908,3 @@ mod tests {
         run_migrations(&c, None).unwrap();
     }
 }
-

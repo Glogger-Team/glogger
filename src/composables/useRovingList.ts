@@ -23,13 +23,20 @@ export function useRovingList(opts: {
     const keys = opts.keys();
     const selected = opts.selectedKey();
     // No (or stale) selection still leaves exactly one tab stop: the first row.
-    const active = selected !== null && keys.includes(selected) ? selected : keys[0];
+    const active =
+      selected !== null && keys.includes(selected) ? selected : keys[0];
     return active === key ? 0 : -1;
   }
 
   function onKeydown(event: KeyboardEvent) {
     const { key } = event;
-    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+    if (
+      key !== "ArrowDown" &&
+      key !== "ArrowUp" &&
+      key !== "Home" &&
+      key !== "End"
+    )
+      return;
     const keys = opts.keys();
     if (keys.length === 0) return;
     event.preventDefault();
@@ -44,7 +51,10 @@ export function useRovingList(opts: {
             : Math.max(0, current - 1);
     opts.onSelect(keys[next]);
     nextTick(() => {
-      const rows = opts.containerRef.value?.querySelectorAll<HTMLElement>("[data-roving-row]");
+      const rows =
+        opts.containerRef.value?.querySelectorAll<HTMLElement>(
+          "[data-roving-row]",
+        );
       rows?.item(next)?.focus();
     });
   }

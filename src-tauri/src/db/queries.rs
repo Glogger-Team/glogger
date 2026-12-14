@@ -1,5 +1,5 @@
 use super::{DbRead, WriteConn};
-use rusqlite::{params, OptionalExtension, Result};
+use rusqlite::{OptionalExtension, Result, params};
 
 /// Player data query functions
 pub mod player_data {

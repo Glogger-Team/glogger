@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { useSettingsStore } from "./settingsStore";
 import type { EntityType } from "../composables/useEntityNavigation";
@@ -21,8 +21,7 @@ export const useReferenceShelfStore = defineStore("referenceShelf", () => {
     initialized = true;
     const settingsStore = useSettingsStore();
     const saved = settingsStore.settings.viewPreferences[PREFS_KEY] as
-      | { pins?: PinnedEntity[]; collapsed?: boolean }
-      | undefined;
+      { pins?: PinnedEntity[]; collapsed?: boolean } | undefined;
     if (saved?.pins) pins.value = saved.pins;
     if (saved?.collapsed !== undefined) collapsed.value = saved.collapsed;
   }
@@ -73,5 +72,20 @@ export const useReferenceShelfStore = defineStore("referenceShelf", () => {
     persist();
   }
 
-  return { pins, collapsed, load, isPinned, pin, unpin, togglePin, toggleCollapsed };
+  return {
+    pins,
+    collapsed,
+    load,
+    isPinned,
+    pin,
+    unpin,
+    togglePin,
+    toggleCollapsed,
+  };
 });
+
+if (import.meta.hot) {
+  import.meta.hot.accept(
+    acceptHMRUpdate(useReferenceShelfStore, import.meta.hot),
+  );
+}

@@ -313,10 +313,10 @@ impl DebugCaptureState {
         });
 
         if let Some(parent) = out_path.parent()
-            && !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("Failed to create output dir: {e}"))?;
-            }
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed to create output dir: {e}"))?;
+        }
         let out_file = fs::File::create(&out_path)
             .map_err(|e| format!("Failed to create output file: {e}"))?;
         let writer = BufWriter::new(out_file);
@@ -393,7 +393,10 @@ impl DebugCaptureState {
                     FilterMode::ChatOnly if source != "chat" => return None,
                     _ => {}
                 }
-                if matches!(mode, FilterMode::Normal) && source == "player" && is_noise_line(&content) {
+                if matches!(mode, FilterMode::Normal)
+                    && source == "player"
+                    && is_noise_line(&content)
+                {
                     return None;
                 }
 
@@ -525,8 +528,12 @@ pub fn snapshot_game_state(
             truncated_sections.push(format!("{key}({table})"));
         }
     }
-    let (_, active_truncated) =
-        query_table_as_json(&conn, "game_state_active_skills", &char_filter, &server_filter)?;
+    let (_, active_truncated) = query_table_as_json(
+        &conn,
+        "game_state_active_skills",
+        &char_filter,
+        &server_filter,
+    )?;
     if active_truncated {
         truncated_sections.push("game_state_active_skills".to_string());
     }
@@ -849,8 +856,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<DebugCaptureResult>()
         .register::<ReplayLootEvent>()
         .register::<CaptureReplayResult>()
-        .register::<ReplayKillEvent>()
-        ;
+        .register::<ReplayKillEvent>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -875,8 +881,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

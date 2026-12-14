@@ -2,7 +2,7 @@ use super::{DbRead, WriteConn};
 /// Database commands for chat message operations
 use crate::chat_parser::ChatMessage;
 use crate::settings::{ConditionMatch, WatchCondition, WatchRule};
-use rusqlite::{params, OptionalExtension, Result};
+use rusqlite::{OptionalExtension, Result, params};
 
 /// Insert a batch of chat messages into the database.
 /// Messages on excluded channels are silently skipped — they must never be stored.
@@ -21,9 +21,10 @@ pub fn insert_chat_messages(
     for msg in messages {
         // Never store messages from excluded channels
         if let Some(channel) = &msg.channel
-            && excluded_channels.iter().any(|c| c == channel) {
-                continue;
-            }
+            && excluded_channels.iter().any(|c| c == channel)
+        {
+            continue;
+        }
 
         // Insert the message - use INSERT OR IGNORE to handle duplicates gracefully
         let rows_affected = tx.execute(
@@ -262,9 +263,9 @@ fn build_chat_where(filter: &ChatMessageFilter) -> (Vec<String>, Vec<Box<dyn rus
     // only them. Static patterns: no params, prepare-gate safe.
     match filter.json_scope {
         Some(JsonScope::Only) => conditions.push("cm.channel LIKE 'JSON:%'".to_string()),
-        Some(JsonScope::Exclude) => conditions.push(
-            "(cm.channel IS NULL OR cm.channel NOT LIKE 'JSON:%')".to_string(),
-        ),
+        Some(JsonScope::Exclude) => {
+            conditions.push("(cm.channel IS NULL OR cm.channel NOT LIKE 'JSON:%')".to_string())
+        }
         None => {}
     }
     if let Some(start_time) = &filter.start_time {
@@ -731,20 +732,21 @@ pub fn get_watch_rule_messages<C: DbRead + ?Sized>(
 
     // Channel filter
     if let Some(ref channels) = rule.channels
-        && !channels.is_empty() {
-            let placeholders: Vec<String> = channels
-                .iter()
-                .map(|_| {
-                    let p = format!("?{}", param_idx);
-                    param_idx += 1;
-                    p
-                })
-                .collect();
-            conditions.push(format!("cm.channel IN ({})", placeholders.join(", ")));
-            for ch in channels {
-                param_values.push(ch.clone());
-            }
+        && !channels.is_empty()
+    {
+        let placeholders: Vec<String> = channels
+            .iter()
+            .map(|_| {
+                let p = format!("?{}", param_idx);
+                param_idx += 1;
+                p
+            })
+            .collect();
+        conditions.push(format!("cm.channel IN ({})", placeholders.join(", ")));
+        for ch in channels {
+            param_values.push(ch.clone());
         }
+    }
 
     // Build watch conditions
     let mut watch_conditions: Vec<String> = Vec::new();
@@ -1118,7 +1120,10 @@ mod tests {
         let rows = get_chat_messages(&*conn, &exclude).unwrap();
         // NULL and empty channels survive the exclusion: only JSON: goes.
         assert_eq!(rows.len(), 3);
-        assert!(rows.iter().all(|r| r.channel.as_deref() != Some("JSON:Tip")));
+        assert!(
+            rows.iter()
+                .all(|r| r.channel.as_deref() != Some("JSON:Tip"))
+        );
 
         let rows = get_chat_messages(&*conn, &ChatMessageFilter::default()).unwrap();
         assert_eq!(rows.len(), 4);
@@ -1294,13 +1299,7 @@ mod tests {
             "Alice",
             "gorgon one",
         );
-        msg_with(
-            &conn,
-            "2026-07-01 10:01:00",
-            "General",
-            "Bob",
-            "gorgon two",
-        );
+        msg_with(&conn, "2026-07-01 10:01:00", "General", "Bob", "gorgon two");
         msg_with(
             &conn,
             "2026-07-01 10:02:00",
@@ -1553,8 +1552,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ChatMessageRow>()
         .register::<ChatItemLinkRow>()
         .register::<ChatDayRow>()
-        .register::<ChatStats>()
-        ;
+        .register::<ChatStats>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -1571,16 +1569,12 @@ mod specta_bindings_tests {
     #[test]
     fn test_chat_db_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../src/types/chatDb.specta.ts",
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/types/chatDb.specta.ts",);
         if std::env::var("OVERWRITE_BINDINGS").is_ok() {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

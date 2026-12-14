@@ -144,8 +144,12 @@ impl ArenaTracker {
         // case-insensitively (narration capitalizes mid-sentence, e.g.
         // "Leo Wins!" vs "wins!").
         let line_lower = text.to_lowercase();
-        let has_win = WIN_MARKERS.iter().any(|m| line_lower.contains(&m.to_lowercase()));
-        let has_loss = LOSS_MARKERS.iter().any(|m| line_lower.contains(&m.to_lowercase()));
+        let has_win = WIN_MARKERS
+            .iter()
+            .any(|m| line_lower.contains(&m.to_lowercase()));
+        let has_loss = LOSS_MARKERS
+            .iter()
+            .any(|m| line_lower.contains(&m.to_lowercase()));
         let names_a = contains_word(text, &a);
         let names_b = contains_word(text, &b);
 
@@ -161,7 +165,7 @@ impl ArenaTracker {
         } else if has_loss && !has_win {
             match (names_a, names_b) {
                 (true, false) => b.clone(), // a lost → b won
-                (false, true) => a.clone(),  // b lost → a won
+                (false, true) => a.clone(), // b lost → a won
                 _ => return None,
             }
         } else {
@@ -358,12 +362,14 @@ mod tests {
             TS,
         );
         // Neither a win nor a loss marker → no resolution.
-        assert!(t
-            .observe(CH, KZ, "Neither fighter is defeated yet!", TS)
-            .is_none());
-        assert!(t
-            .observe(CH, KZ, "The end approaches! Who will stand victorious?", TS)
-            .is_none());
+        assert!(
+            t.observe(CH, KZ, "Neither fighter is defeated yet!", TS)
+                .is_none()
+        );
+        assert!(
+            t.observe(CH, KZ, "The end approaches! Who will stand victorious?", TS)
+                .is_none()
+        );
         // A real result still resolves afterward.
         let m = t.observe(CH, KZ, "Vizlark wins!", TS).unwrap();
         assert_eq!(m.winner, "Vizlark");
@@ -372,9 +378,10 @@ mod tests {
     #[test]
     fn ignores_non_kuzavek_and_other_channels() {
         let mut t = ArenaTracker::new();
-        assert!(t
-            .observe(Some("Global"), Some("SomePlayer"), "Otis wins!", TS)
-            .is_none());
+        assert!(
+            t.observe(Some("Global"), Some("SomePlayer"), "Otis wins!", TS)
+                .is_none()
+        );
         assert!(t.observe(CH, Some("OtherNpc"), "Otis wins!", TS).is_none());
     }
 
@@ -472,9 +479,10 @@ mod tests {
             TS,
         );
         t.observe(CH, KZ, "And on the near side is Dura The Destroyer!", TS);
-        assert!(t
-            .observe(CH, KZ, "Neither fighter is defeated yet!", TS)
-            .is_none());
+        assert!(
+            t.observe(CH, KZ, "Neither fighter is defeated yet!", TS)
+                .is_none()
+        );
         let m = t.observe(CH, KZ, "Dura has lost!", TS).unwrap();
         assert_eq!(m.fighter_a, "Leo");
         assert_eq!(m.fighter_b, "Dura");
@@ -484,8 +492,7 @@ mod tests {
     #[test]
     fn collapsed_roster_names_stay_distinct() {
         // Run-collapse must not merge any two roster names into one.
-        let mut collapsed: Vec<String> =
-            SEED_ROSTER.iter().map(|n| collapse_runs(n)).collect();
+        let mut collapsed: Vec<String> = SEED_ROSTER.iter().map(|n| collapse_runs(n)).collect();
         collapsed.sort();
         collapsed.dedup();
         assert_eq!(collapsed.len(), SEED_ROSTER.len());
@@ -516,5 +523,4 @@ mod tests {
         .unwrap();
         assert_eq!(m.fought_at, TS);
     }
-
 }

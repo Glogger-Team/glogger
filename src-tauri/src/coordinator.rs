@@ -1,9 +1,9 @@
 use crate::cdn_commands::GameDataState;
 use crate::chat_status_dispatch::{self, DispatchIdentity, DispatchState};
 use crate::chat_status_parser::ChatStatusEvent;
+use crate::db::DbPool;
 use crate::db::chat_commands::insert_chat_messages;
 use crate::db::queries::log_positions;
-use crate::db::DbPool;
 use crate::debug_capture::{self, DebugCaptureResult, DebugCaptureState, DebugCaptureStatus};
 use crate::game_state::GameStateManager;
 use crate::log_watchers::{ChatLogWatcher, LogEvent, LogFileWatcher, PlayerLogWatcher};
@@ -97,7 +97,6 @@ fn report_kind_for_path(path: &str) -> Option<ReportKind> {
         None
     }
 }
-
 
 /// A survey gain whose live attribute+tag unit rolled back mid-batch,
 /// staged for one bounded retry at batch end (TODO 53). The retry re-runs
@@ -327,10 +326,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     /// Get current coordinator status
     pub fn get_status(&self) -> CoordinatorStatus {
         CoordinatorStatus {
-            player_log_active: self
-                .player_watcher
-                .as_ref()
-                .is_some_and(|w| w.is_active()),
+            player_log_active: self.player_watcher.as_ref().is_some_and(|w| w.is_active()),
             chat_log_active: self.chat_watcher.as_ref().is_some_and(|w| w.is_active()),
             active_character: self
                 .player_watcher
@@ -420,7 +416,6 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         );
     }
 
-
     /// Read access to the DB pool. Feature commands need this to issue
     /// queries without going through the GameStateManager.
     pub fn db_pool(&self) -> &DbPool {
@@ -436,13 +431,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
     /// Start player log tailing
     pub fn start_player_log_tailing(&mut self) -> Result<(), String> {
-
         // Already tailing? No-op.
-        if self
-            .player_watcher
-            .as_ref()
-            .is_some_and(|w| w.is_active())
-        {
+        if self.player_watcher.as_ref().is_some_and(|w| w.is_active()) {
             return Ok(());
         }
 
@@ -465,33 +455,37 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // the game restarted and created a fresh Player.log
         if position > 0
             && let Ok(meta) = std::fs::metadata(&player_log_path)
-                && meta.len() < position {
-                    startup_log!("Player.log was rotated (size {} < saved position {}), starting from beginning",
-                        meta.len(), position);
-                    // Persist the reset NOW: update_position's monotonic MAX
-                    // guard would keep the stale larger cursor forever, so
-                    // every subsequent launch would re-detect the rotation,
-                    // re-parse Player.log from 0, and re-insert non-idempotent
-                    // catch-up rows (corpse_extracts, item_transactions)
-                    // until the new file outgrows the stale offset. The
-                    // watcher built below is fresh (position_reset = false),
-                    // so no later save cycle can force this cursor down —
-                    // this is the only site that can persist the reset.
-                    let wconn = self
-                        .db_pool
-                        .get_write()
-                        .map_err(|e| format!("Database error: {}", e))?;
-                    log_positions::force_position(
-                        &wconn,
-                        player_log_path.to_str().unwrap_or(""),
-                        "player",
-                        0,
-                        saved_character.as_deref(),
-                        None,
-                    )
-                    .map_err(|e| format!("Failed to force-save rotated position: {}", e))?;
-                    position = 0;
-                }
+            && meta.len() < position
+        {
+            startup_log!(
+                "Player.log was rotated (size {} < saved position {}), starting from beginning",
+                meta.len(),
+                position
+            );
+            // Persist the reset NOW: update_position's monotonic MAX
+            // guard would keep the stale larger cursor forever, so
+            // every subsequent launch would re-detect the rotation,
+            // re-parse Player.log from 0, and re-insert non-idempotent
+            // catch-up rows (corpse_extracts, item_transactions)
+            // until the new file outgrows the stale offset. The
+            // watcher built below is fresh (position_reset = false),
+            // so no later save cycle can force this cursor down —
+            // this is the only site that can persist the reset.
+            let wconn = self
+                .db_pool
+                .get_write()
+                .map_err(|e| format!("Database error: {}", e))?;
+            log_positions::force_position(
+                &wconn,
+                player_log_path.to_str().unwrap_or(""),
+                "player",
+                0,
+                saved_character.as_deref(),
+                None,
+            )
+            .map_err(|e| format!("Failed to force-save rotated position: {}", e))?;
+            position = 0;
+        }
 
         // Re-seed game state from settings — the setup wizard may have set
         // the active character+server after the coordinator was created.
@@ -544,8 +538,6 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         Ok(())
     }
 
-
-
     /// Stop player log tailing
     pub fn stop_player_log_tailing(&mut self) -> Result<(), String> {
         if let Some(mut watcher) = self.player_watcher.take() {
@@ -594,7 +586,6 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
     /// Start chat log tailing
     pub fn start_chat_log_tailing(&mut self, chat_log_path: PathBuf) -> Result<(), String> {
-
         // Already tailing the same file? No-op. A pending switch to this
         // same file is satisfied by the no-op — clear it.
         let should_switch = match &self.chat_watcher {
@@ -670,9 +661,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
         // Set player name if known
         if let Some(pw) = &self.player_watcher
-            && let Some(name) = pw.get_active_character() {
-                watcher.set_player_name(name.to_string());
-            }
+            && let Some(name) = pw.get_active_character()
+        {
+            watcher.set_player_name(name.to_string());
+        }
 
         // Start watching
         watcher.start()?;
@@ -747,12 +739,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     /// way; a skip is loud on stderr. A different batch (file or start
     /// offset) resets the count.
     fn note_chat_batch_failure(&mut self, batch_start: u64) {
-        let key: Option<(String, u64)> = self.chat_watcher.as_ref().map(|w| {
-            (
-                w.get_file_path().to_string_lossy().to_string(),
-                batch_start,
-            )
-        });
+        let key: Option<(String, u64)> = self
+            .chat_watcher
+            .as_ref()
+            .map(|w| (w.get_file_path().to_string_lossy().to_string(), batch_start));
         let key = match key {
             Some(key) => key,
             None => return,
@@ -903,13 +893,13 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     .as_ref()
                     .and_then(|w| w.get_active_character())
                     .map(str::to_string)
-                {
-                    startup_log!(
-                        "Player.log catch-up saw no login line; re-arming from the log's saved position: '{}'",
-                        name
-                    );
-                    self.adopt_player_log_session(&name, false);
-                }
+            {
+                startup_log!(
+                    "Player.log catch-up saw no login line; re-arming from the log's saved position: '{}'",
+                    name
+                );
+                self.adopt_player_log_session(&name, false);
+            }
 
             // The log's newest session is who is playing now: make the durable
             // selection agree with the ingest identity — character *and* server,
@@ -1008,8 +998,24 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         };
 
         if let Some(watcher) = &mut self.player_watcher
-            && let Some(path) = self.settings.get_player_log_path() {
-                log_positions::update_position(
+            && let Some(path) = self.settings.get_player_log_path()
+        {
+            log_positions::update_position(
+                &conn,
+                path.to_str().unwrap_or(""),
+                "player",
+                watcher.get_position(),
+                watcher.get_active_character(),
+                None,
+            )
+            .ok();
+            if watcher.position_was_reset() {
+                // Truncation/rotation this cycle: the monotonic MAX guard
+                // would keep the stale larger offset — force the cursor
+                // down. Clear the flag ONLY after the force succeeds:
+                // a discarded failure would leave the stale cursor in
+                // place with no later poll retrying the reset.
+                if log_positions::force_position(
                     &conn,
                     path.to_str().unwrap_or(""),
                     "player",
@@ -1017,31 +1023,16 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     watcher.get_active_character(),
                     None,
                 )
-                .ok();
-                if watcher.position_was_reset() {
-                    // Truncation/rotation this cycle: the monotonic MAX guard
-                    // would keep the stale larger offset — force the cursor
-                    // down. Clear the flag ONLY after the force succeeds:
-                    // a discarded failure would leave the stale cursor in
-                    // place with no later poll retrying the reset.
-                    if log_positions::force_position(
-                        &conn,
-                        path.to_str().unwrap_or(""),
-                        "player",
-                        watcher.get_position(),
-                        watcher.get_active_character(),
-                        None,
-                    )
-                    .is_ok()
-                    {
-                        watcher.clear_position_reset();
-                    } else {
-                        eprintln!(
-                            "[coordinator] Failed to persist rotation reset for Player.log; will retry next cycle"
-                        );
-                    }
+                .is_ok()
+                {
+                    watcher.clear_position_reset();
+                } else {
+                    eprintln!(
+                        "[coordinator] Failed to persist rotation reset for Player.log; will retry next cycle"
+                    );
                 }
             }
+        }
 
         if let Some(watcher) = &mut self.chat_watcher {
             let file_path_str = watcher.get_file_path().to_string_lossy().to_string();
@@ -1089,7 +1080,6 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         for event in events {
             match event {
                 LogEvent::CharacterLogin { character_name, .. } => {
-
                     startup_log!("Character detected from Player.log: {}", character_name);
 
                     // Live identity changes are the chat log's job: its
@@ -1165,9 +1155,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // failure so the next poll retries it (the player
                     // rewind below replays this same trigger line, and the
                     // no-op same-file arm clears a satisfied stash).
-                    if let Err(e) =
-                        self.start_chat_log_tailing(PathBuf::from(&path))
-                    {
+                    if let Err(e) = self.start_chat_log_tailing(PathBuf::from(&path)) {
                         if self.pending_chat_switch.is_none() {
                             self.pending_chat_switch = Some(PathBuf::from(&path));
                         }
@@ -1180,9 +1168,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     if let (Some(character), Some(server)) = (
                         self.game_state.get_active_character(),
                         self.game_state.get_active_server(),
-                    )
-                        && let Ok(conn) = self.db_pool.get_write() {
-                            conn.execute(
+                    ) && let Ok(conn) = self.db_pool.get_write()
+                    {
+                        conn.execute(
                                 "INSERT INTO game_state_area (character_name, server_name, area_name, last_confirmed_at)
                                  VALUES (?1, ?2, ?3, datetime('now'))
                                  ON CONFLICT(character_name, server_name) DO UPDATE SET
@@ -1190,8 +1178,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                     last_confirmed_at = excluded.last_confirmed_at",
                                 rusqlite::params![character, server, area],
                             ).ok();
-                            domains_batch.push("area");
-                        }
+                        domains_batch.push("area");
+                    }
                     self.app_handle.emit("area-transition", &area).ok();
                 }
                 _ => {
@@ -1203,7 +1191,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         if !domains_batch.is_empty() {
             domains_batch.sort_unstable();
             domains_batch.dedup();
-            self.app_handle.emit("game-state-updated", &domains_batch).ok();
+            self.app_handle
+                .emit("game-state-updated", &domains_batch)
+                .ok();
         }
 
         Ok(())
@@ -1224,17 +1214,16 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // rather than the pre-batch session. Batches without markers never
         // mutate mid-batch, so this equals the live fallback below and
         // resume-from-offset behavior is unchanged.
-        let preceding_identity: Option<DispatchIdentity> =
-            match (
-                self.game_state.get_active_character(),
-                self.game_state.get_active_server(),
-            ) {
-                (Some(c), Some(s)) => Some(DispatchIdentity {
-                    character: c.to_string(),
-                    server: s.to_string(),
-                }),
-                _ => None,
-            };
+        let preceding_identity: Option<DispatchIdentity> = match (
+            self.game_state.get_active_character(),
+            self.game_state.get_active_server(),
+        ) {
+            (Some(c), Some(s)) => Some(DispatchIdentity {
+                character: c.to_string(),
+                server: s.to_string(),
+            }),
+            _ => None,
+        };
         // Whether a session signal (login, server, logout) already moved or
         // cleared the active pair mid-batch. Leading lines consult the
         // pre-batch pair; everything after the first marker resolves live.
@@ -1337,8 +1326,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // never move) and distinct per line even when two lines
                     // are byte-identical (they share one raw row under
                     // INSERT OR IGNORE, so a rowid could not separate them).
-                    let source_line_id: Option<String> =
-                        Some(format!("{log_file}:{offset}"));
+                    let source_line_id: Option<String> = Some(format!("{log_file}:{offset}"));
 
                     // Catch-up vs live identity: the tag is the login session
                     // that produced the line; only when the file was resumed
@@ -1430,16 +1418,15 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // carry authoritative quantities, so there are no
                     // Player.log-era placeholders left to patch.)
                     for (item_name, quantity) in std::mem::take(&mut outcome.staged_gains) {
-                        let (internal_name, item_type_id): (Option<String>, Option<i64>) =
-                            self.game_data
-                                .try_read()
-                                .ok()
-                                .and_then(|gd| {
-                                    gd.resolve_item(&item_name).map(|info| {
-                                        (info.internal_name.clone(), Some(info.id as i64))
-                                    })
-                                })
-                                .unwrap_or((None, None));
+                        let (internal_name, item_type_id): (Option<String>, Option<i64>) = self
+                            .game_data
+                            .try_read()
+                            .ok()
+                            .and_then(|gd| {
+                                gd.resolve_item(&item_name)
+                                    .map(|info| (info.internal_name.clone(), Some(info.id as i64)))
+                            })
+                            .unwrap_or((None, None));
                         let ts_utc = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
                         // (3) Survey, live loot gains only: attribute the
                         // just-written ledger row, then tag it — mirrors the
@@ -1462,9 +1449,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                             // too — the retry below checks out fresh.
                             if is_loot && let Some(id) = identity.as_ref() {
                                 match self.db_pool.get_write() {
-                                    Ok(conn) => match self
-                                        .survey_aggregator
-                                        .attribute_and_tag_chat_gain(
+                                    Ok(conn) => {
+                                        match self.survey_aggregator.attribute_and_tag_chat_gain(
                                             &conn,
                                             &id.character,
                                             &id.server,
@@ -1473,28 +1459,29 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                             &ts_utc,
                                             Some(item_name.as_str()),
                                         ) {
-                                        Ok(_) => {}
-                                        // A failed unit must not abort the
-                                        // whole batch via `?`: the rollback
-                                        // already undid the bump, so stage
-                                        // the inputs for the batch-end retry
-                                        // and move on so the remaining gains
-                                        // still process.
-                                        Err(e) => {
-                                            eprintln!(
-                                                "[coordinator] survey attr/tag failed ({e}); staged for batch-end retry"
-                                            );
-                                            stage_survey_tag_retry(
-                                                &mut survey_tag_retries,
-                                                &id.character,
-                                                &id.server,
-                                                internal_name.as_deref(),
-                                                &item_name,
-                                                quantity,
-                                                &ts_utc,
-                                            );
+                                            Ok(_) => {}
+                                            // A failed unit must not abort the
+                                            // whole batch via `?`: the rollback
+                                            // already undid the bump, so stage
+                                            // the inputs for the batch-end retry
+                                            // and move on so the remaining gains
+                                            // still process.
+                                            Err(e) => {
+                                                eprintln!(
+                                                    "[coordinator] survey attr/tag failed ({e}); staged for batch-end retry"
+                                                );
+                                                stage_survey_tag_retry(
+                                                    &mut survey_tag_retries,
+                                                    &id.character,
+                                                    &id.server,
+                                                    internal_name.as_deref(),
+                                                    &item_name,
+                                                    quantity,
+                                                    &ts_utc,
+                                                );
+                                            }
                                         }
-                                    },
+                                    }
                                     Err(e) => {
                                         eprintln!(
                                             "[coordinator] survey attr skipped, pool checkout failed ({e}); staged for batch-end retry"
@@ -1578,7 +1565,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     }
 
                     for t in std::mem::take(&mut outcome.unknown_json) {
-                        eprintln!("[coordinator] Unobserved JSON chat line of type: {t} (raw row kept)");
+                        eprintln!(
+                            "[coordinator] Unobserved JSON chat line of type: {t} (raw row kept)"
+                        );
                     }
 
                     // VIP JSON books: the upsert already ran in shared dispatch
@@ -1618,9 +1607,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         {
                             self.ingest_hoplology_report(&at, &body, character, server);
                         }
-                        if book_type == "SkillReport"
-                            && body.contains("Primary Bind Location:")
-                        {
+                        if book_type == "SkillReport" && body.contains("Primary Bind Location:") {
                             self.ingest_teleportation_binds(&at, &body, character, server);
                         }
                         if title == "Gardening Almanac" {
@@ -1651,7 +1638,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                 match crate::db::game_state_commands::import_harvest_almanac(
                                     &conn, character, server, &body, &at,
                                 ) {
-                                    Ok(n) if n > 0 => outcome.domains.push("harvest_almanac".into()),
+                                    Ok(n) if n > 0 => {
+                                        outcome.domains.push("harvest_almanac".into())
+                                    }
                                     Ok(_) => {}
                                     Err(e) => {
                                         eprintln!(
@@ -1666,7 +1655,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         }
                     }
                     if !outcome.domains.is_empty() {
-                        self.app_handle.emit("game-state-updated", &outcome.domains).ok();
+                        self.app_handle
+                            .emit("game-state-updated", &outcome.domains)
+                            .ok();
                     }
                     // No `messages.push` here: the raw rows were inserted
                     // before the drain ran (D5-47 raw-first); the converted
@@ -1714,7 +1705,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Emit to frontend
                     self.app_handle.emit("server-detected", &server_name).ok();
                 }
-                LogEvent::CharacterLogin { character_name, server_name, timestamp, .. } => {
+                LogEvent::CharacterLogin {
+                    character_name,
+                    server_name,
+                    timestamp,
+                    ..
+                } => {
                     // Chat log also detects character login — update active character
                     // and emit so player_watcher can stay in sync
                     self.app_handle
@@ -1726,9 +1722,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // hold the previous session (shared PC) or a stale boot
                     // value. Persisting that guess poisons every future
                     // session_server_for lookup for this character.
-                    let login_server = server_name.clone().or_else(|| {
-                        self.settings.get().active_server_name.clone()
-                    });
+                    let login_server = server_name
+                        .clone()
+                        .or_else(|| self.settings.get().active_server_name.clone());
                     // Auto-register character with login server
                     if let Ok(conn) = self.db_pool.get_write() {
                         conn.execute(
@@ -1750,8 +1746,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     let server = login_server.unwrap_or_else(|| "Unknown".to_string());
                     self.settings.update(settings).ok();
 
-                    self.game_state
-                        .set_active_character(&character_name, &server, &self.db_pool, Some(&timestamp.format("%Y-%m-%d %H:%M:%S").to_string()));
+                    self.game_state.set_active_character(
+                        &character_name,
+                        &server,
+                        &self.db_pool,
+                        Some(&timestamp.format("%Y-%m-%d %H:%M:%S").to_string()),
+                    );
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
@@ -1784,17 +1784,15 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             match self.db_pool.get_write() {
                 Ok(conn) => {
                     for pending in std::mem::take(&mut survey_tag_retries) {
-                        if let Err(e) =
-                            self.survey_aggregator.attribute_and_tag_chat_gain(
-                                &conn,
-                                &pending.character,
-                                &pending.server,
-                                pending.internal_name.as_deref(),
-                                pending.quantity,
-                                &pending.ts_utc,
-                                Some(pending.item_name.as_str()),
-                            )
-                        {
+                        if let Err(e) = self.survey_aggregator.attribute_and_tag_chat_gain(
+                            &conn,
+                            &pending.character,
+                            &pending.server,
+                            pending.internal_name.as_deref(),
+                            pending.quantity,
+                            &pending.ts_utc,
+                            Some(pending.item_name.as_str()),
+                        ) {
                             eprintln!(
                                 "[coordinator] survey batch-end retry failed for {} x{} ({}): {e}",
                                 pending.item_name, pending.quantity, pending.ts_utc
@@ -1902,7 +1900,14 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     /// `at` is the book's own observation time (same naive shape the
     /// teleport-bind arm parses); an unparsable stamp degrades to
     /// fill-empty-only like the bind writer.
-    fn ingest_report_stats(&self, at: &str, book_type: &str, content: &str, character: &str, server: &str) {
+    fn ingest_report_stats(
+        &self,
+        at: &str,
+        book_type: &str,
+        content: &str,
+        character: &str,
+        server: &str,
+    ) {
         // The book's own observation time is the freshness signal: a stale
         // replay must not clobber newer stats (unparsable `at` degrades to
         // untimestamped, which only fills an empty table).
@@ -1957,7 +1962,13 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     ///
     /// Content format (escaped newlines):
     ///   "Equipment Studied:\n\n  CrudBurst's Hammer of Thumping\n  Thentree Harness\n"
-    fn ingest_hoplology_report(&self, _timestamp: &str, content: &str, character: &str, server: &str) {
+    fn ingest_hoplology_report(
+        &self,
+        _timestamp: &str,
+        content: &str,
+        character: &str,
+        server: &str,
+    ) {
         // Live ProcessBook content carries escaped newlines; the file path
         // carries real ones. Normalize once here so the line splitter sees
         // real line breaks on both paths (historically the live path split
@@ -2969,7 +2980,7 @@ fn chat_session_servers(dir: &std::path::Path) -> std::collections::HashMap<Stri
 
 #[cfg(test)]
 mod report_kind_tests {
-    use super::{report_kind_for_path, ReportKind};
+    use super::{ReportKind, report_kind_for_path};
 
     #[test]
     fn report_kind_classifies_character_path() {
@@ -3003,14 +3014,16 @@ mod report_kind_tests {
     fn report_kind_rejects_matching_name_outside_reports() {
         // Same file name the game would write, but not under Reports/:
         // never auto-import it.
-        assert!(report_kind_for_path(
-            "C:/Users/TestUser/Downloads/Character_TestPlayer_Dreva.json"
-        )
-        .is_none());
-        assert!(report_kind_for_path(
-            "C:/Users/TestUser/Downloads/TestPlayer_Dreva_items_2026-10-25-19-29-53Z.json"
-        )
-        .is_none());
+        assert!(
+            report_kind_for_path("C:/Users/TestUser/Downloads/Character_TestPlayer_Dreva.json")
+                .is_none()
+        );
+        assert!(
+            report_kind_for_path(
+                "C:/Users/TestUser/Downloads/TestPlayer_Dreva_items_2026-10-25-19-29-53Z.json"
+            )
+            .is_none()
+        );
         assert!(report_kind_for_path("Character_TestPlayer_Dreva.json").is_none());
     }
 
@@ -3046,9 +3059,9 @@ mod report_kind_tests {
 #[cfg(test)]
 mod session_identity_tests {
     use super::{
-        apply_chat_logout_identity, apply_catch_up_login, chat_session_servers,
-        resolve_chat_drain_identity, session_server_for, DispatchIdentity, SessionServerLookup,
-        SessionServerSource,
+        DispatchIdentity, SessionServerLookup, SessionServerSource, apply_catch_up_login,
+        apply_chat_logout_identity, chat_session_servers, resolve_chat_drain_identity,
+        session_server_for,
     };
     use crate::db::DbPool;
     use crate::game_state::GameStateManager;
@@ -3187,11 +3200,15 @@ mod session_identity_tests {
             ),
             (
                 "Chat-26-03-22.log",
-                &["26-03-22 18:12:49\t**************************************** Logged In As TestPlayer. Server Dreva. Timezone Offset -07:00:00."],
+                &[
+                    "26-03-22 18:12:49\t**************************************** Logged In As TestPlayer. Server Dreva. Timezone Offset -07:00:00.",
+                ],
             ),
             (
                 "notes.txt",
-                &["26-03-25 09:00:00\t**************************************** Logged In As TestPlayer. Server NotALog. Timezone Offset -07:00:00."],
+                &[
+                    "26-03-25 09:00:00\t**************************************** Logged In As TestPlayer. Server NotALog. Timezone Offset -07:00:00.",
+                ],
             ),
         ]);
 
@@ -3238,12 +3255,15 @@ mod session_identity_tests {
             apply_catch_up_login(&mut gs, &pool, &map, "TestPlayer", true),
             SessionServerSource::InUse
         );
-        pool.get_write().unwrap().execute(
-            "INSERT INTO game_state_skills
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO game_state_skills
              (character_name, server_name, skill_id, skill_name, level, last_confirmed_at)
              VALUES ('TestPlayer', 'Dreva', 1001, 'Combat', 7, '2026-10-15 07:00:01')",
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
 
         // The alt has no `user_characters` row: without the chat tier it borrows
         // the selected character's server (`Dreva`) and replaces its rows.
@@ -3251,12 +3271,15 @@ mod session_identity_tests {
             apply_catch_up_login(&mut gs, &pool, &map, "OtherAlt", true),
             SessionServerSource::ChatLog
         );
-        pool.get_write().unwrap().execute(
-            "INSERT INTO game_state_skills
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO game_state_skills
              (character_name, server_name, skill_id, skill_name, level, last_confirmed_at)
              VALUES ('OtherAlt', 'OtherAltServer', 1001, 'Combat', 99, '2026-10-15 07:05:01')",
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
 
         let level = |character: &str, server: &str| -> Option<i64> {
             pool.get()
@@ -3376,7 +3399,11 @@ mod session_identity_tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(remaining, vec!["snapshot".to_string()], "snapshot survives adopt");
+        assert_eq!(
+            remaining,
+            vec!["snapshot".to_string()],
+            "snapshot survives adopt"
+        );
 
         drop(pool);
         let _ = std::fs::remove_file(&db_path);
@@ -3435,19 +3462,25 @@ mod session_identity_tests {
         use crate::chat_parser::ChatSessionTag;
 
         let key = |id: Option<DispatchIdentity>| id.map(|i| (i.character, i.server));
-        let pair_of = |gs: &GameStateManager| match (gs.get_active_character(), gs.get_active_server()) {
-            (Some(c), Some(s)) => Some(DispatchIdentity {
-                character: c.to_string(),
-                server: s.to_string(),
-            }),
-            _ => None,
-        };
+        let pair_of =
+            |gs: &GameStateManager| match (gs.get_active_character(), gs.get_active_server()) {
+                (Some(c), Some(s)) => Some(DispatchIdentity {
+                    character: c.to_string(),
+                    server: s.to_string(),
+                }),
+                _ => None,
+            };
 
         let mut gs = game_state("Zenith", "Dreva");
         let preceding = pair_of(&gs);
         // Leading untagged line, ahead of any marker: the pre-batch pair.
         assert_eq!(
-            key(resolve_chat_drain_identity(None, false, preceding.as_ref(), preceding.clone())),
+            key(resolve_chat_drain_identity(
+                None,
+                false,
+                preceding.as_ref(),
+                preceding.clone()
+            )),
             Some(("Zenith".to_string(), "Dreva".to_string()))
         );
         // A tagged line carries its own session even after mutation.
@@ -3456,7 +3489,12 @@ mod session_identity_tests {
             server_name: "Legacy".to_string(),
         };
         assert_eq!(
-            key(resolve_chat_drain_identity(Some(&alt), true, preceding.as_ref(), None)),
+            key(resolve_chat_drain_identity(
+                Some(&alt),
+                true,
+                preceding.as_ref(),
+                None
+            )),
             Some(("AltB".to_string(), "Legacy".to_string()))
         );
 
@@ -3468,7 +3506,15 @@ mod session_identity_tests {
         // — live is now `None`, so the line resolves to `None` (drop).
         let live = pair_of(&gs);
         assert!(live.is_none());
-        assert_eq!(key(resolve_chat_drain_identity(None, true, preceding.as_ref(), live)), None);
+        assert_eq!(
+            key(resolve_chat_drain_identity(
+                None,
+                true,
+                preceding.as_ref(),
+                live
+            )),
+            None
+        );
 
         // A foreign logout never wipes the live identity.
         let mut gs2 = game_state("Zenith", "Dreva");
@@ -3512,12 +3558,18 @@ mod bind_freshness_tests {
     #[test]
     fn untimestamped_source_only_fills_empty_table() {
         assert!(bind_capture_is_fresh(None, None));
-        assert!(!bind_capture_is_fresh(Some("2026-11-18T12:10:00+00:00"), None));
+        assert!(!bind_capture_is_fresh(
+            Some("2026-11-18T12:10:00+00:00"),
+            None
+        ));
     }
 
     #[test]
     fn unparseable_stored_stamp_never_blocks() {
-        assert!(bind_capture_is_fresh(Some("not-a-timestamp"), dt("2026-11-18 12:00:00")));
+        assert!(bind_capture_is_fresh(
+            Some("not-a-timestamp"),
+            dt("2026-11-18 12:00:00")
+        ));
     }
 }
 
@@ -3545,27 +3597,31 @@ mod book_content_recency_tests {
     #[test]
     fn older_book_after_newer_is_noop() {
         let conn = setup();
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "newer body",
-            "2026-11-18T12:10:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "newer body",
+                "2026-11-18T12:10:00+00:00",
+            )
+            .unwrap()
+        );
         // An older capture over a newer row: no write, content and stamp kept.
-        assert!(!upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "older body",
-            "2026-11-18T12:00:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            !upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "older body",
+                "2026-11-18T12:00:00+00:00",
+            )
+            .unwrap()
+        );
         assert_eq!(
             read_book(&conn),
             (
@@ -3578,28 +3634,32 @@ mod book_content_recency_tests {
     #[test]
     fn identical_reread_writes_nothing_and_keeps_stamp() {
         let conn = setup();
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "same body",
-            "2026-11-18T12:10:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "same body",
+                "2026-11-18T12:10:00+00:00",
+            )
+            .unwrap()
+        );
         // Identical content re-observed later: no write, stamp stays at the
         // first observation instead of advancing.
-        assert!(!upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "same body",
-            "2026-11-18T12:20:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            !upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "same body",
+                "2026-11-18T12:20:00+00:00",
+            )
+            .unwrap()
+        );
         assert_eq!(
             read_book(&conn),
             (
@@ -3614,26 +3674,30 @@ mod book_content_recency_tests {
         // Same retry-eligibility rule as the garden importer: an equal
         // capture with different content still replaces.
         let conn = setup();
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "first body",
-            "2026-11-18T12:10:00+00:00",
-        )
-        .unwrap());
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "second body",
-            "2026-11-18T12:10:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "first body",
+                "2026-11-18T12:10:00+00:00",
+            )
+            .unwrap()
+        );
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "second body",
+                "2026-11-18T12:10:00+00:00",
+            )
+            .unwrap()
+        );
         assert_eq!(read_book(&conn).0, "second body".to_string());
     }
 
@@ -3642,26 +3706,30 @@ mod book_content_recency_tests {
         // Twin arrival order, forward direction: older first, then newer —
         // the newer body lands with the newer stamp.
         let conn = setup();
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "older body",
-            "2026-11-18T12:00:00+00:00",
-        )
-        .unwrap());
-        assert!(upsert_book_content(
-            &conn,
-            "T",
-            "Dreva",
-            "PlayerAge",
-            "PlayerAge_261118_121000",
-            "newer body",
-            "2026-11-18T12:10:00+00:00",
-        )
-        .unwrap());
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "older body",
+                "2026-11-18T12:00:00+00:00",
+            )
+            .unwrap()
+        );
+        assert!(
+            upsert_book_content(
+                &conn,
+                "T",
+                "Dreva",
+                "PlayerAge",
+                "PlayerAge_261118_121000",
+                "newer body",
+                "2026-11-18T12:10:00+00:00",
+            )
+            .unwrap()
+        );
         assert_eq!(
             read_book(&conn),
             (
@@ -3776,8 +3844,7 @@ mod retryable_switch_tests {
     fn row_count(pool: &DbPool, table: &str) -> i64 {
         let sql = format!("SELECT COUNT(*) FROM {table}");
         let conn = pool.get().expect("read conn");
-        conn.query_row(&sql, [], |row| row.get(0))
-            .expect("count")
+        conn.query_row(&sql, [], |row| row.get(0)).expect("count")
     }
 
     /// Coordinator under the mock runtime: `tauri::test::mock_app` is
@@ -3919,7 +3986,10 @@ mod retryable_switch_tests {
             )
             .expect("inject trigger");
         }
-        assert!(coord.poll().is_err(), "poll must surface the insert failure");
+        assert!(
+            coord.poll().is_err(),
+            "poll must surface the insert failure"
+        );
         assert_eq!(coord.chat_batch_retries, 1);
         assert!(
             coord.last_unknown_skill.is_some(),
@@ -4154,8 +4224,7 @@ mod retryable_player_drain_tests {
     fn row_count(pool: &DbPool, table: &str) -> i64 {
         let sql = format!("SELECT COUNT(*) FROM {table}");
         let conn = pool.get().expect("read conn");
-        conn.query_row(&sql, [], |row| row.get(0))
-            .expect("count")
+        conn.query_row(&sql, [], |row| row.get(0)).expect("count")
     }
 
     /// Coordinator under the mock runtime (same headless-safe shape as the
@@ -4307,7 +4376,11 @@ mod retryable_player_drain_tests {
                 assert_eq!(player_position(&coord), 0, "attempt {i} rewinds");
             }
         }
-        assert_eq!(player_position(&coord), player_end, "cap overflow skips ahead");
+        assert_eq!(
+            player_position(&coord),
+            player_end,
+            "cap overflow skips ahead"
+        );
         assert_eq!(coord.player_batch_retries, 0, "skip resets the count");
         assert_eq!(
             row_count(&pool, "chat_messages"),
@@ -4367,7 +4440,10 @@ mod retryable_player_drain_tests {
         let mut coord = coordinator(pool.clone(), &dir, &app);
         attach_player(&mut coord, player);
 
-        assert!(coord.poll().is_err(), "missing chat file must fail the switch");
+        assert!(
+            coord.poll().is_err(),
+            "missing chat file must fail the switch"
+        );
         assert_eq!(
             coord.pending_chat_switch,
             Some(missing.clone()),
@@ -4419,7 +4495,11 @@ mod retryable_player_drain_tests {
                 );
             }
         }
-        assert_eq!(player_position(&coord), player_end, "cap overflow skips ahead");
+        assert_eq!(
+            player_position(&coord),
+            player_end,
+            "cap overflow skips ahead"
+        );
         assert_eq!(coord.player_batch_retries, 0, "skip resets the count");
         assert!(
             coord.pending_chat_switch.is_none(),
@@ -4554,9 +4634,7 @@ mod retryable_player_drain_tests {
 // Regenerate with `OVERWRITE_BINDINGS=1 cargo test coordinator_specta`.
 #[cfg(test)]
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
-    let types = specta::Types::default()
-        .register::<CoordinatorStatus>()
-        ;
+    let types = specta::Types::default().register::<CoordinatorStatus>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -4581,8 +4659,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

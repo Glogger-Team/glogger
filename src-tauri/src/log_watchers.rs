@@ -1,4 +1,7 @@
-use crate::chat_parser::{line_starts_tagged_message, parse_chat_line, parse_chat_lines_tagged, parse_chat_login_line, ChatMessage};
+use crate::chat_parser::{
+    ChatMessage, line_starts_tagged_message, parse_chat_line, parse_chat_lines_tagged,
+    parse_chat_login_line,
+};
 use chrono::NaiveDateTime;
 /// Log file watching infrastructure
 ///
@@ -290,20 +293,21 @@ fn match_character_login(line: &str, watcher: &mut PlayerLogWatcher) -> Option<L
     }
 
     if let Some(start) = line.find("Logged in as character [")
-        && let Some(end) = line[start..].find(']') {
-            let name_start = start + "Logged in as character [".len();
-            let name_end = start + end;
-            let character_name = line[name_start..name_end].to_string();
+        && let Some(end) = line[start..].find(']')
+    {
+        let name_start = start + "Logged in as character [".len();
+        let name_end = start + end;
+        let character_name = line[name_start..name_end].to_string();
 
-            watcher.active_character = Some(character_name.clone());
+        watcher.active_character = Some(character_name.clone());
 
-            return Some(LogEvent::CharacterLogin {
-                character_name,
-                timestamp: chrono::Utc::now().naive_utc(),
-                area: None,
-                server_name: None,
-            });
-        }
+        return Some(LogEvent::CharacterLogin {
+            character_name,
+            timestamp: chrono::Utc::now().naive_utc(),
+            area: None,
+            server_name: None,
+        });
+    }
     None
 }
 
@@ -676,7 +680,10 @@ impl LogFileWatcher for ChatLogWatcher {
         if line_starts.len() != lines.len() {
             eprintln!(
                 "[chat-poll] line offset mirror drift in {:?} @{}: {} byte segments vs {} str lines; offsets fall back to batch start",
-                self.file_path, batch_start, line_starts.len(), lines.len()
+                self.file_path,
+                batch_start,
+                line_starts.len(),
+                lines.len()
             );
         }
         debug_assert_eq!(
@@ -740,7 +747,11 @@ impl LogFileWatcher for ChatLogWatcher {
         if tagged_dropped > 0 || tagged_surplus > 0 {
             eprintln!(
                 "[chat-poll] tagged mirror drift in {:?} @{}: {} predicate hits dropped, {} surplus stream items over {} lines",
-                self.file_path, batch_start, tagged_dropped, tagged_surplus, lines.len()
+                self.file_path,
+                batch_start,
+                tagged_dropped,
+                tagged_surplus,
+                lines.len()
             );
         }
         debug_assert_eq!(
@@ -870,7 +881,12 @@ mod tests {
 
         // Second event: CharacterLogin carries the marker's own server so the
         // handler never persists ambient (possibly stale) active_server.
-        if let LogEvent::CharacterLogin { character_name, server_name, .. } = &events[1] {
+        if let LogEvent::CharacterLogin {
+            character_name,
+            server_name,
+            ..
+        } = &events[1]
+        {
             assert_eq!(character_name, "TestCharacter");
             assert_eq!(server_name.as_deref(), Some("Dreva"));
         } else {
@@ -1111,7 +1127,11 @@ mod tests {
                     let head: String = msg.message.chars().take(20).collect();
                     format!("msg[{}]:{head}", tag(t))
                 }
-                LogEvent::ServerDetected { character_name, server_name, .. } => {
+                LogEvent::ServerDetected {
+                    character_name,
+                    server_name,
+                    ..
+                } => {
                     format!("server:{character_name}/{server_name}")
                 }
                 LogEvent::CharacterLogin { character_name, .. } => {

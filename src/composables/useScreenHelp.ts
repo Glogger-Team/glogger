@@ -14,7 +14,10 @@ function isInputElement(target: EventTarget | null): boolean {
  * visited views mounted behind v-show, so hidden panes must not consume
  * shortcuts either.
  */
-export function useScreenHelp(container: Ref<HTMLElement | null>, enabled: () => boolean) {
+export function useScreenHelp(
+  container: Ref<HTMLElement | null>,
+  enabled: () => boolean,
+) {
   const isOpen = ref(false);
 
   function close() {
@@ -26,7 +29,12 @@ export function useScreenHelp(container: Ref<HTMLElement | null>, enabled: () =>
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if (!enabled() || !container.value || container.value.getClientRects().length === 0) return;
+    if (
+      !enabled() ||
+      !container.value ||
+      container.value.getClientRects().length === 0
+    )
+      return;
 
     if (
       event.key === "F1" &&

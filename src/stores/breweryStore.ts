@@ -86,7 +86,10 @@ export const useBreweryStore = defineStore("brewery", () => {
    * ingredients). Recipes without variable slots are omitted (nothing to explore).
    */
   const comboStatsByRecipe = computed(() => {
-    const map = new Map<number, { discovered: number; total: number; remaining: number }>();
+    const map = new Map<
+      number,
+      { discovered: number; total: number; remaining: number }
+    >();
     for (const r of recipes.value) {
       const slots = r.variable_slots;
       if (!slots || slots.length === 0) continue;
@@ -158,7 +161,11 @@ export const useBreweryStore = defineStore("brewery", () => {
     const q = searchQuery.value.toLowerCase().trim();
     const catFilter = categoryFilter.value;
 
-    const groups: { category: BrewingCategory; label: string; recipes: BrewingRecipe[] }[] = [];
+    const groups: {
+      category: BrewingCategory;
+      label: string;
+      recipes: BrewingRecipe[];
+    }[] = [];
 
     for (const cat of CATEGORY_ORDER) {
       if (catFilter !== "all" && catFilter !== cat) continue;
@@ -168,7 +175,7 @@ export const useBreweryStore = defineStore("brewery", () => {
         catRecipes = catRecipes.filter(
           (r) =>
             r.name.toLowerCase().includes(q) ||
-            (r.internal_name?.toLowerCase().includes(q) ?? false)
+            (r.internal_name?.toLowerCase().includes(q) ?? false),
         );
       }
 
@@ -186,21 +193,26 @@ export const useBreweryStore = defineStore("brewery", () => {
   /** The currently selected recipe */
   const selectedRecipe = computed(() => {
     if (selectedRecipeId.value === null) return null;
-    return recipes.value.find((r) => r.recipe_id === selectedRecipeId.value) ?? null;
+    return (
+      recipes.value.find((r) => r.recipe_id === selectedRecipeId.value) ?? null
+    );
   });
 
   /** Total recipe count after filtering */
   const filteredCount = computed(() => {
     return filteredRecipesByCategory.value.reduce(
       (sum, group) => sum + group.recipes.length,
-      0
+      0,
     );
   });
 
   // ── Effect search computed ──────────────────────────────────────────────
 
   /** Get resolved power info for a discovery */
-  function getPowerInfo(power: string, tier: number): TsysPowerInfo | undefined {
+  function getPowerInfo(
+    power: string,
+    tier: number,
+  ): TsysPowerInfo | undefined {
     return powerInfoMap.value.get(`${power}:${tier}`);
   }
 
@@ -211,16 +223,19 @@ export const useBreweryStore = defineStore("brewery", () => {
   const effectEntries = computed(() => {
     // Group discoveries by power name (not power:tier, since same power
     // at different tiers is the same "effect" just different strength)
-    const byPower = new Map<string, {
-      power: string;
-      effectLabel: string | null;
-      raceRestriction: string | null;
-      discoveryCount: number;
-      descriptions: string[]; // resolved human-readable effect descriptions
-      skill: string | null;
-      prefix: string | null;
-      suffix: string | null;
-    }>();
+    const byPower = new Map<
+      string,
+      {
+        power: string;
+        effectLabel: string | null;
+        raceRestriction: string | null;
+        discoveryCount: number;
+        descriptions: string[]; // resolved human-readable effect descriptions
+        skill: string | null;
+        prefix: string | null;
+        suffix: string | null;
+      }
+    >();
 
     for (const d of discoveries.value) {
       const info = getPowerInfo(d.power, d.power_tier);
@@ -263,7 +278,12 @@ export const useBreweryStore = defineStore("brewery", () => {
       const power = e.power.toLowerCase();
       const descs = e.descriptions.join(" ").toLowerCase();
       const skill = e.skill?.toLowerCase() ?? "";
-      return label.includes(q) || power.includes(q) || descs.includes(q) || skill.includes(q);
+      return (
+        label.includes(q) ||
+        power.includes(q) ||
+        descs.includes(q) ||
+        skill.includes(q)
+      );
     });
   });
 
@@ -298,10 +318,9 @@ export const useBreweryStore = defineStore("brewery", () => {
 
   async function loadDiscoveries(character: string) {
     try {
-      const rows = await invoke<BrewingDiscovery[]>(
-        "get_brewing_discoveries",
-        { character }
-      );
+      const rows = await invoke<BrewingDiscovery[]>("get_brewing_discoveries", {
+        character,
+      });
       // Rapid character switch: a newer load is in flight (or done). Drop the
       // stale rows instead of flashing another character's discoveries.
       const settingsStore = useSettingsStore();
@@ -330,7 +349,7 @@ export const useBreweryStore = defineStore("brewery", () => {
     try {
       const result = await invoke<Record<string, TsysPowerInfo>>(
         "get_tsys_power_info_batch",
-        { powers: needed }
+        { powers: needed },
       );
       const newMap = new Map(powerInfoMap.value);
       for (const [key, info] of Object.entries(result)) {
@@ -342,13 +361,15 @@ export const useBreweryStore = defineStore("brewery", () => {
     }
   }
 
-  async function scanAllSnapshots(character: string): Promise<BrewingScanResult | null> {
+  async function scanAllSnapshots(
+    character: string,
+  ): Promise<BrewingScanResult | null> {
     if (scanning.value) return null;
     scanning.value = true;
     try {
       const result = await invoke<BrewingScanResult>(
         "scan_all_snapshots_for_brewing",
-        { character }
+        { character },
       );
       await loadDiscoveries(character);
       return result;
@@ -361,7 +382,9 @@ export const useBreweryStore = defineStore("brewery", () => {
     }
   }
 
-  async function importCsv(character: string): Promise<BrewingScanResult | null> {
+  async function importCsv(
+    character: string,
+  ): Promise<BrewingScanResult | null> {
     if (scanning.value) return null;
 
     const settingsStore = useSettingsStore();
@@ -377,7 +400,7 @@ export const useBreweryStore = defineStore("brewery", () => {
     try {
       const result = await invoke<BrewingScanResult>(
         "import_brewing_discoveries_csv",
-        { filePath, character }
+        { filePath, character },
       );
       await loadDiscoveries(character);
       return result;
@@ -394,15 +417,18 @@ export const useBreweryStore = defineStore("brewery", () => {
     character: string,
     recipeId: number,
     ingredientIds: number[],
-    effectLabel?: string
+    effectLabel?: string,
   ): Promise<BrewingDiscovery | null> {
     try {
-      const disc = await invoke<BrewingDiscovery>("add_brewing_discovery_manual", {
-        character,
-        recipeId,
-        ingredientIds,
-        effectLabel: effectLabel || null,
-      });
+      const disc = await invoke<BrewingDiscovery>(
+        "add_brewing_discovery_manual",
+        {
+          character,
+          recipeId,
+          ingredientIds,
+          effectLabel: effectLabel || null,
+        },
+      );
       // Add to local state (or replace if it already existed via ON CONFLICT)
       const idx = discoveries.value.findIndex((d) => d.id === disc.id);
       if (idx >= 0) {
@@ -455,11 +481,13 @@ export const useBreweryStore = defineStore("brewery", () => {
     try {
       const result = await invoke<BrewingScanResult>(
         "scan_all_snapshots_for_brewing",
-        { character }
+        { character },
       );
       if (result.new_discoveries > 0) {
         await loadDiscoveries(character);
-        console.log(`Brewery: auto-scan found ${result.new_discoveries} new discoveries`);
+        console.log(
+          `Brewery: auto-scan found ${result.new_discoveries} new discoveries`,
+        );
       }
     } catch (e) {
       console.warn("Brewery auto-scan failed:", e);

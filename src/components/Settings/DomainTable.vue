@@ -12,40 +12,41 @@
         :hoverable="true"
         :sticky-header="true"
         compact
-        empty-text="No data" />
+        empty-text="No data"
+      />
     </div>
   </AccordionSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import AccordionSection from "../Shared/AccordionSection.vue"
-import DataTable, { type ColumnDef } from '../Shared/DataTable.vue'
+import { computed } from "vue";
+import AccordionSection from "../Shared/AccordionSection.vue";
+import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 
 const props = defineProps<{
-  title: string
-  count: number
-  columns: string[]
-  rows: Record<string, any>[]
-}>()
+  title: string;
+  count: number;
+  columns: string[];
+  rows: Record<string, any>[];
+}>();
 
 function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return '-'
-  if (typeof value === 'boolean') return value ? 'true' : 'false'
-  return String(value)
+  if (value === null || value === undefined) return "-";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
 }
 
 const columnDefs = computed<ColumnDef[]>(() =>
-  props.columns.map(col => ({ key: col, label: col }))
-)
+  props.columns.map((col) => ({ key: col, label: col })),
+);
 
 const formattedRows = computed(() =>
-  props.rows.map(row => {
-    const formatted: Record<string, unknown> = {}
+  props.rows.map((row) => {
+    const formatted: Record<string, unknown> = {};
     for (const col of props.columns) {
-      formatted[col] = formatCell(row[col])
+      formatted[col] = formatCell(row[col]);
     }
-    return formatted
-  })
-)
+    return formatted;
+  }),
+);
 </script>

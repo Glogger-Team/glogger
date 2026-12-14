@@ -63,10 +63,11 @@ static COLLECTED_RE: Lazy<Regex> = Lazy::new(|| {
 
 /// `Deradon paid 5000 Councils to hire a stall for 24 hours`
 static HIRED_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?P<player>.+?) paid (?P<total>\d+) Councils to hire a stall for (?P<hours>\d+) hours?")
-        .unwrap()
+    Regex::new(
+        r"^(?P<player>.+?) paid (?P<total>\d+) Councils to hire a stall for (?P<hours>\d+) hours?",
+    )
+    .unwrap()
 });
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShopLogEntry {
@@ -291,7 +292,6 @@ fn parse_entry(entry_index: i64, timestamp: &str, message: &str) -> ShopLogEntry
         return entry;
     }
 
-
     entry
 }
 
@@ -496,10 +496,14 @@ mod tests {
     #[test]
     fn test_hired_counts_as_owner_hint() {
         // Hire-only book still identifies the owner — no items needed.
-        let log = parse_shop_log("x", "Mon Apr 13 09:00 - Deradon paid 5000 Councils to hire a stall for 24 hours", "t", 2026);
+        let log = parse_shop_log(
+            "x",
+            "Mon Apr 13 09:00 - Deradon paid 5000 Councils to hire a stall for 24 hours",
+            "t",
+            2026,
+        );
         assert_eq!(log.owner.as_deref(), Some("Deradon"));
     }
-
 
     #[test]
     fn test_parse_unknown_falls_through() {
@@ -536,8 +540,7 @@ Mon Apr 13 09:00 - Deradon added Quality Reins to shop";
     fn test_parse_shop_log_with_escaped_newlines() {
         // ProcessBook hands us literal `\n` pairs, not real newlines.
         // Content is newest-first as the game delivers it.
-        let content =
-            "Tue Apr 14 10:30 - MrBonq bought Nice Saddle at a cost of 4000 per 1 = 4000\\n\\nMon Apr 13 09:00 - Deradon added Nice Saddle to shop";
+        let content = "Tue Apr 14 10:30 - MrBonq bought Nice Saddle at a cost of 4000 per 1 = 4000\\n\\nMon Apr 13 09:00 - Deradon added Nice Saddle to shop";
         let log = parse_shop_log("Today's Shop Logs", content, "2026-04-14 11:00:00", 2026);
         assert_eq!(log.entries.len(), 2);
         assert_eq!(log.entries[0].action, "added");

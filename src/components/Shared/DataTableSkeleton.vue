@@ -1,38 +1,47 @@
 <template>
   <div class="w-full animate-pulse">
     <!-- Header row -->
-    <div v-if="showHeader" class="flex gap-4 border-b border-border-default pb-2 mb-2">
+    <div
+      v-if="showHeader"
+      class="flex gap-4 border-b border-border-default pb-2 mb-2"
+    >
       <div
         v-for="col in columns"
         :key="`header-${col}`"
         class="h-4 rounded bg-surface-elevated flex-1"
-        :class="headerWidthClass(col)" />
+        :class="headerWidthClass(col)"
+      />
     </div>
 
     <!-- Data rows -->
     <div
       v-for="row in rows"
       :key="`row-${row}`"
-      class="flex gap-4 py-2 border-b border-border-default/40">
+      class="flex gap-4 py-2 border-b border-border-default/40"
+    >
       <div
         v-for="col in columns"
         :key="`cell-${row}-${col}`"
         class="h-3 rounded bg-surface-elevated flex-1"
-        :class="cellWidthClass(row, col)" />
+        :class="cellWidthClass(row, col)"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{
-  columns?: number;
-  rows?: number;
-  showHeader?: boolean;
-}>(), {
-  columns: 4,
-  rows: 5,
-  showHeader: true,
-});
+withDefaults(
+  defineProps<{
+    columns?: number;
+    rows?: number;
+    showHeader?: boolean;
+  }>(),
+  {
+    columns: 4,
+    rows: 5,
+    showHeader: true,
+  },
+);
 
 /** Header cells use wider bars (70-90% of their flex space). */
 function headerWidthClass(col: number): string {
@@ -51,6 +60,6 @@ function cellWidthClass(row: number, col: number): string {
     "max-w-[75%]",
     "max-w-[50%]",
   ];
-  return widths[((row * 3 + col * 7) % widths.length)];
+  return widths[(row * 3 + col * 7) % widths.length];
 }
 </script>

@@ -9,12 +9,13 @@
             type="checkbox"
             v-model="devMode"
             @change="saveDevMode"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Enable Developer Mode</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Reveals beta features, experimental tools, and additional debugging information
-          throughout the app. Off by default.
+          Reveals beta features, experimental tools, and additional debugging
+          information throughout the app. Off by default.
         </p>
       </div>
     </div>
@@ -28,12 +29,14 @@
             type="checkbox"
             v-model="showRawJson"
             @change="saveShowRawJson"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Show Raw JSON in Data Browser</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Displays the raw JSON data at the bottom of each entity's detail view in the
-          Data Browser. Useful for debugging or exploring the full data structure.
+          Displays the raw JSON data at the bottom of each entity's detail view
+          in the Data Browser. Useful for debugging or exploring the full data
+          structure.
         </p>
       </div>
 
@@ -43,27 +46,33 @@
             type="checkbox"
             v-model="showUnobtainable"
             @change="saveShowUnobtainable"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Show Unobtainable Items</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Include items and abilities tagged as unobtainable (Lint_NotObtainable,
-          Lint_NotLearnable) in search results, data browsers, and the build planner.
-          These are typically developer/test entries that cannot be acquired in-game.
+          Include items and abilities tagged as unobtainable
+          (Lint_NotObtainable, Lint_NotLearnable) in search results, data
+          browsers, and the build planner. These are typically developer/test
+          entries that cannot be acquired in-game.
         </p>
       </div>
 
       <div class="mb-4">
-        <label class="text-sm text-text-secondary mb-1 block">History size</label>
+        <label class="text-sm text-text-secondary mb-1 block"
+          >History size</label
+        >
         <input
           type="number"
           v-model.number="historyMax"
           @change="saveHistoryMax"
           min="5"
           max="200"
-          class="bg-surface-elevated border border-border-default rounded px-3 py-1.5 text-sm text-text-primary w-24" />
+          class="bg-surface-elevated border border-border-default rounded px-3 py-1.5 text-sm text-text-primary w-24"
+        />
         <p class="mt-1 text-text-muted text-xs">
-          Maximum number of recently viewed entries to keep in the Data Browser history (5–200).
+          Maximum number of recently viewed entries to keep in the Data Browser
+          history (5–200).
         </p>
       </div>
     </div>
@@ -77,75 +86,92 @@
             type="checkbox"
             v-model="autoWatchReports"
             @change="saveReportWatchSettings"
-            class="size-5 cursor-pointer" />
+            class="size-5 cursor-pointer"
+          />
           <span>Auto-ingest new character reports</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
-          Automatically imports new character exports. Reports are detected instantly via chat log
-          when the game announces a save. Polling acts as a fallback for exports that happened
-          while the app was closed.
+          Automatically imports new character exports. Reports are detected
+          instantly via chat log when the game announces a save. Polling acts as
+          a fallback for exports that happened while the app was closed.
         </p>
       </div>
 
       <div v-if="autoWatchReports" class="mb-4">
-        <label class="text-sm text-text-secondary mb-1 block">Check interval (seconds)</label>
+        <label class="text-sm text-text-secondary mb-1 block"
+          >Check interval (seconds)</label
+        >
         <input
           type="number"
           v-model.number="reportWatchInterval"
           @change="saveReportWatchSettings"
           min="5"
           max="300"
-          class="bg-surface-elevated border border-border-default rounded px-3 py-1.5 text-sm text-text-primary w-24" />
+          class="bg-surface-elevated border border-border-default rounded px-3 py-1.5 text-sm text-text-primary w-24"
+        />
         <p class="mt-1 text-text-muted text-xs">
-          Fallback polling interval (5–300 seconds). Chat detection handles instant imports while playing.
+          Fallback polling interval (5–300 seconds). Chat detection handles
+          instant imports while playing.
         </p>
       </div>
     </div>
 
     <template v-if="devMode">
-    <div class="settings-section">
-      <h3 class="panel-label">Chat-Log Replay</h3>
+      <div class="settings-section">
+        <h3 class="panel-label">Chat-Log Replay</h3>
 
-      <p class="mb-3 text-xs text-text-muted leading-relaxed">
-        Re-parse a Chat.log and re-emit its chat events for debugging. This
-        previews parsing only — it never writes to the database, so it is
-        not a backfill. Identity comes from the log's own login lines.
-      </p>
+        <p class="mb-3 text-xs text-text-muted leading-relaxed">
+          Re-parse a Chat.log and re-emit its chat events for debugging. This
+          previews parsing only — it never writes to the database, so it is not
+          a backfill. Identity comes from the log's own login lines.
+        </p>
 
-      <div class="flex gap-2 mb-3">
-        <div class="flex-1">
-          <label class="text-xs text-text-secondary mb-1 block">Chat.log</label>
-          <button
-            @click="pickChatLogForReplay"
-            :disabled="replaying"
-            class="btn btn-secondary text-xs w-full truncate">
-            {{ replayChatPath ? replayChatPath.split(/[\\/]/).pop() : "Select Chat.log..." }}
-          </button>
-        </div>
-      </div>
-
-      <button
-        @click="startReplay"
-        :disabled="replaying || !replayChatPath"
-        class="btn btn-primary mb-3">
-        {{ replaying ? "Replaying..." : "Start Replay" }}
-      </button>
-
-      <div v-if="replayProgress" class="mb-2 text-xs text-text-secondary">
-        <div v-if="replayProgress.phase === 'processing'" class="mb-1">
-          <div class="bg-surface-elevated rounded-full h-2 overflow-hidden">
-            <div
-              class="bg-accent-primary h-full transition-all duration-200"
-              :style="{ width: `${Math.round((replayProgress.current / replayProgress.total) * 100)}%` }">
-            </div>
+        <div class="flex gap-2 mb-3">
+          <div class="flex-1">
+            <label class="text-xs text-text-secondary mb-1 block"
+              >Chat.log</label
+            >
+            <button
+              @click="pickChatLogForReplay"
+              :disabled="replaying"
+              class="btn btn-secondary text-xs w-full truncate"
+            >
+              {{
+                replayChatPath
+                  ? replayChatPath.split(/[\\/]/).pop()
+                  : "Select Chat.log..."
+              }}
+            </button>
           </div>
         </div>
-        {{ replayProgress.detail }}
-      </div>
 
-      <div v-if="replayResultText" class="success-box">{{ replayResultText }}</div>
-      <div v-if="replayError" class="error-box">{{ replayError }}</div>
-    </div>
+        <button
+          @click="startReplay"
+          :disabled="replaying || !replayChatPath"
+          class="btn btn-primary mb-3"
+        >
+          {{ replaying ? "Replaying..." : "Start Replay" }}
+        </button>
+
+        <div v-if="replayProgress" class="mb-2 text-xs text-text-secondary">
+          <div v-if="replayProgress.phase === 'processing'" class="mb-1">
+            <div class="bg-surface-elevated rounded-full h-2 overflow-hidden">
+              <div
+                class="bg-accent-primary h-full transition-all duration-200"
+                :style="{
+                  width: `${Math.round((replayProgress.current / replayProgress.total) * 100)}%`,
+                }"
+              ></div>
+            </div>
+          </div>
+          {{ replayProgress.detail }}
+        </div>
+
+        <div v-if="replayResultText" class="success-box">
+          {{ replayResultText }}
+        </div>
+        <div v-if="replayError" class="error-box">{{ replayError }}</div>
+      </div>
     </template>
   </div>
 </template>
@@ -187,7 +213,9 @@ function saveHistoryMax() {
 }
 
 function saveShowUnobtainable() {
-  settingsStore.updateSettings({ showUnobtainableItems: showUnobtainable.value });
+  settingsStore.updateSettings({
+    showUnobtainableItems: showUnobtainable.value,
+  });
 }
 
 function saveDevMode() {
@@ -196,7 +224,9 @@ function saveDevMode() {
 
 // Report watching
 const autoWatchReports = ref(settingsStore.settings.autoWatchReports);
-const reportWatchInterval = ref(settingsStore.settings.reportWatchIntervalSeconds);
+const reportWatchInterval = ref(
+  settingsStore.settings.reportWatchIntervalSeconds,
+);
 
 function saveReportWatchSettings() {
   const interval = Math.max(5, Math.min(300, reportWatchInterval.value));
@@ -232,7 +262,9 @@ let unlistenProgress: UnlistenFn | null = null;
 async function pickChatLogForReplay() {
   const selected = await open({
     multiple: false,
-    defaultPath: (settingsStore.settings.gameDataPath ? settingsStore.settings.gameDataPath + "/ChatLogs" : undefined),
+    defaultPath: settingsStore.settings.gameDataPath
+      ? settingsStore.settings.gameDataPath + "/ChatLogs"
+      : undefined,
     filters: [{ name: "Log Files", extensions: ["log", "txt"] }],
   });
   if (selected) {
@@ -249,9 +281,12 @@ async function startReplay() {
   replayError.value = null;
 
   // Listen for progress events
-  unlistenProgress = await listen<ReplayProgressEvent>("replay-progress", (event) => {
-    replayProgress.value = event.payload;
-  });
+  unlistenProgress = await listen<ReplayProgressEvent>(
+    "replay-progress",
+    (event) => {
+      replayProgress.value = event.payload;
+    },
+  );
 
   try {
     const result = await invoke<{

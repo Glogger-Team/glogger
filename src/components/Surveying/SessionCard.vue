@@ -15,9 +15,7 @@
       >
         Active
       </span>
-      <span v-else class="text-[10px] text-text-dim shrink-0">
-        ended
-      </span>
+      <span v-else class="text-[10px] text-text-dim shrink-0"> ended </span>
     </div>
 
     <!-- Zones -->
@@ -32,9 +30,13 @@
     </div>
 
     <!-- Stats row: surveys, profit/hr, date, duration -->
-    <div class="flex items-center gap-3 text-[10px] text-text-secondary tabular-nums">
+    <div
+      class="flex items-center gap-3 text-[10px] text-text-secondary tabular-nums"
+    >
       <span>
-        <span class="text-text-primary font-semibold">{{ row.total_uses }}</span>
+        <span class="text-text-primary font-semibold">{{
+          row.total_uses
+        }}</span>
         surveys
       </span>
       <span
@@ -60,44 +62,53 @@
 // Compact session card for the unified left panel. Shows key metrics
 // at a glance; clicking selects the session for detail view in the
 // center + right panels.
-import { computed } from 'vue'
-import type { HistoricalSessionRow } from '../../stores/surveyTrackerStore'
-import { formatDateTimeShort, formatDuration } from '../../composables/useTimestamp'
-import { formatGold } from '../../composables/useRecipeCost'
-import { liveEnrichedRows, liveRevenue } from '../../composables/useLiveValuation'
-import AreaInline from '../Shared/Area/AreaInline.vue'
+import { computed } from "vue";
+import type { HistoricalSessionRow } from "../../stores/surveyTrackerStore";
+import {
+  formatDateTimeShort,
+  formatDuration,
+} from "../../composables/useTimestamp";
+import { formatGold } from "../../composables/useRecipeCost";
+import {
+  liveEnrichedRows,
+  liveRevenue,
+} from "../../composables/useLiveValuation";
+import AreaInline from "../Shared/Area/AreaInline.vue";
 
 const props = defineProps<{
-  row: HistoricalSessionRow
-  isActive: boolean
-  isSelected: boolean
-}>()
+  row: HistoricalSessionRow;
+  isActive: boolean;
+  isSelected: boolean;
+}>();
 
 defineEmits<{
-  select: []
-}>()
+  select: [];
+}>();
 
-const displayName = computed(() =>
-  props.row.session.name ?? `Session #${props.row.session.id}`,
-)
+const displayName = computed(
+  () => props.row.session.name ?? `Session #${props.row.session.id}`,
+);
 
-const effectiveStart = computed(() =>
-  props.row.session.user_started_at ?? props.row.session.started_at,
-)
+const effectiveStart = computed(
+  () => props.row.session.user_started_at ?? props.row.session.started_at,
+);
 
 const cardClass = computed(() => {
-  if (props.isSelected) return 'border-accent-gold/60 bg-accent-gold/10'
-  if (props.isActive) return 'border-accent-green/40 bg-accent-green/5 hover:bg-accent-green/10'
-  return 'border-border-default bg-surface-card hover:bg-surface-elevated'
-})
+  if (props.isSelected) return "border-accent-gold/60 bg-accent-gold/10";
+  if (props.isActive)
+    return "border-accent-green/40 bg-accent-green/5 hover:bg-accent-green/10";
+  return "border-border-default bg-surface-card hover:bg-surface-elevated";
+});
 
 // Reactive profit via live market data.
-const enrichedRows = computed(() => liveEnrichedRows(props.row.loot_summary))
-const revenue = computed(() => liveRevenue(enrichedRows.value))
-const profitValue = computed(() => revenue.value - props.row.economics.cost_total)
+const enrichedRows = computed(() => liveEnrichedRows(props.row.loot_summary));
+const revenue = computed(() => liveRevenue(enrichedRows.value));
+const profitValue = computed(
+  () => revenue.value - props.row.economics.cost_total,
+);
 const profitPerHour = computed(() => {
-  const secs = props.row.duration_seconds
-  if (!secs || secs < 60) return 0
-  return (profitValue.value / secs) * 3600
-})
+  const secs = props.row.duration_seconds;
+  if (!secs || secs < 60) return 0;
+  return (profitValue.value / secs) * 3600;
+});
 </script>

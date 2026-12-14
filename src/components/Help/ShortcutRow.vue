@@ -1,26 +1,28 @@
 <template>
-  <div class="flex items-center gap-4 px-3 py-2 rounded-lg hover:bg-surface-base/50 transition-colors group">
+  <div
+    class="flex items-center gap-4 px-3 py-2 rounded-lg hover:bg-surface-base/50 transition-colors group"
+  >
     <span class="shrink-0 min-w-28 flex items-center gap-1">
-      <kbd
-        v-for="(key, i) in keyParts"
-        :key="i"
-        class="kbd-key">
+      <kbd v-for="(key, i) in keyParts" :key="i" class="kbd-key">
         {{ key }}
       </kbd>
     </span>
-    <span class="text-sm text-text-muted group-hover:text-text-secondary transition-colors">{{ description }}</span>
+    <span
+      class="text-sm text-text-muted group-hover:text-text-secondary transition-colors"
+      >{{ description }}</span
+    >
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed } from "vue";
 
 const props = defineProps<{
-  keys: string
-  description: string
-}>()
+  keys: string;
+  description: string;
+}>();
 
-const keyParts = computed(() => props.keys.split('+').map(k => k.trim()))
+const keyParts = computed(() => props.keys.split("+").map((k) => k.trim()));
 </script>
 
 <style scoped>
@@ -44,7 +46,7 @@ const keyParts = computed(() => props.keys.split('+').map(k => k.trim()))
 }
 
 .kbd-key + .kbd-key::before {
-  content: '+';
+  content: "+";
   position: absolute;
   margin-left: -0.6rem;
   color: var(--color-text-dim);

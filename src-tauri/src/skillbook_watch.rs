@@ -57,7 +57,10 @@ pub fn books_for_skill(data: &GameData, skill_name: &str) -> Vec<SkillbookInfo> 
         .resolve_skill(skill_name)
         .map(|s| s.internal_name.clone())
         .unwrap_or_else(|| skill_name.to_string());
-    data.skillbooks_by_skill.get(&key).cloned().unwrap_or_default()
+    data.skillbooks_by_skill
+        .get(&key)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Merge per-skill book lists, deduping by `item_id` (one book teaches one
@@ -133,7 +136,10 @@ pub fn apply_skill_block_list(
 
 /// Drop books the player dismissed (persisted dismissal list, display names,
 /// case-insensitive — same keying as `owned_names`).
-pub fn apply_dismissals(books: Vec<SkillbookInfo>, dismissed_names: &[String]) -> Vec<SkillbookInfo> {
+pub fn apply_dismissals(
+    books: Vec<SkillbookInfo>,
+    dismissed_names: &[String],
+) -> Vec<SkillbookInfo> {
     if dismissed_names.is_empty() {
         return books;
     }
@@ -321,7 +327,8 @@ mod tests {
             },
         );
         data.skill_name_index.insert("Sword".to_string(), 11);
-        data.skill_internal_name_index.insert("SwordInternal".to_string(), 11);
+        data.skill_internal_name_index
+            .insert("SwordInternal".to_string(), 11);
         data.skillbooks_by_skill.insert(
             "SwordInternal".to_string(),
             vec![SkillbookInfo {
@@ -376,8 +383,7 @@ mod tests {
 
     #[test]
     fn filter_known_match_is_case_insensitive() {
-        let learnable =
-            filter_learnable_books(fixture_books(), &["ABILITY_200".to_string()], &[]);
+        let learnable = filter_learnable_books(fixture_books(), &["ABILITY_200".to_string()], &[]);
         let names: Vec<&str> = learnable.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, vec!["Unarmed Basics", "Sword Basics"]);
     }
@@ -402,7 +408,10 @@ mod tests {
             ));
         }
         let names: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, vec!["Skillbook: Unarmed Basics", "Skillbook: Sword Advanced"]);
+        assert_eq!(
+            names,
+            vec!["Skillbook: Unarmed Basics", "Skillbook: Sword Advanced"]
+        );
     }
 
     #[test]
@@ -411,7 +420,11 @@ mod tests {
         let silent = build_auto_skillbook_rules(&books, &[], false, 9000);
         assert!(silent.iter().all(|r| !r.notify.sound));
         let audible = build_auto_skillbook_rules(&books, &[], true, 9000);
-        assert!(audible.iter().all(|r| r.notify.sound && r.notify.toast && r.notify.highlight));
+        assert!(
+            audible
+                .iter()
+                .all(|r| r.notify.sound && r.notify.toast && r.notify.highlight)
+        );
     }
 
     #[test]
@@ -545,12 +558,19 @@ mod tests {
         assert!(suggest_with(&data, &args).is_empty());
         assert_eq!(args.existing, vec![manual_condition]);
         // Every generated rule carries the session marker, never a manual shape.
-        assert!(first.iter().all(|r| r.source.as_deref() == Some(AUTO_SKILLBOOK_SOURCE)));
+        assert!(
+            first
+                .iter()
+                .all(|r| r.source.as_deref() == Some(AUTO_SKILLBOOK_SOURCE))
+        );
     }
 
     #[test]
     fn backstop_parses_prefix_and_covers_item_conditions() {
-        assert_eq!(auto_hit_book_name("Skillbook: Sword Basics"), Some("Sword Basics"));
+        assert_eq!(
+            auto_hit_book_name("Skillbook: Sword Basics"),
+            Some("Sword Basics")
+        );
         assert_eq!(auto_hit_book_name("Manual"), None);
         let item_rule = WatchRule {
             id: 1,
@@ -559,7 +579,11 @@ mod tests {
             channels: None,
             match_mode: ConditionMatch::Any,
             conditions: vec![WatchCondition::ContainsItemLink("sword basics".to_string())],
-            notify: WatchNotifyConfig { sound: false, toast: true, highlight: true },
+            notify: WatchNotifyConfig {
+                sound: false,
+                toast: true,
+                highlight: true,
+            },
             source: None,
         };
         let text_rule = WatchRule {
@@ -569,7 +593,11 @@ mod tests {
             channels: None,
             match_mode: ConditionMatch::Any,
             conditions: vec![WatchCondition::ContainsText("SWORD".to_string())],
-            notify: WatchNotifyConfig { sound: false, toast: true, highlight: true },
+            notify: WatchNotifyConfig {
+                sound: false,
+                toast: true,
+                highlight: true,
+            },
             source: None,
         };
         let sender_rule = WatchRule {
@@ -579,14 +607,30 @@ mod tests {
             channels: None,
             match_mode: ConditionMatch::Any,
             conditions: vec![WatchCondition::FromSender("TraderJoe".to_string())],
-            notify: WatchNotifyConfig { sound: false, toast: true, highlight: true },
+            notify: WatchNotifyConfig {
+                sound: false,
+                toast: true,
+                highlight: true,
+            },
             source: None,
         };
         // Item/text coverage suppresses; sender scope never covers a book.
-        assert!(manual_covers_book(std::slice::from_ref(&item_rule), "Sword Basics"));
-        assert!(manual_covers_book(std::slice::from_ref(&text_rule), "Sword Basics"));
-        assert!(!manual_covers_book(std::slice::from_ref(&sender_rule), "Sword Basics"));
-        assert!(!manual_covers_book(&[item_rule, text_rule, sender_rule], "Unarmed Basics"));
+        assert!(manual_covers_book(
+            std::slice::from_ref(&item_rule),
+            "Sword Basics"
+        ));
+        assert!(manual_covers_book(
+            std::slice::from_ref(&text_rule),
+            "Sword Basics"
+        ));
+        assert!(!manual_covers_book(
+            std::slice::from_ref(&sender_rule),
+            "Sword Basics"
+        ));
+        assert!(!manual_covers_book(
+            &[item_rule, text_rule, sender_rule],
+            "Unarmed Basics"
+        ));
     }
 
     #[test]
@@ -598,7 +642,11 @@ mod tests {
             channels: None,
             match_mode: ConditionMatch::Any,
             conditions: vec![WatchCondition::ContainsItemLink("Sword Basics".to_string())],
-            notify: WatchNotifyConfig { sound: false, toast: true, highlight: true },
+            notify: WatchNotifyConfig {
+                sound: false,
+                toast: true,
+                highlight: true,
+            },
             source: None,
         };
         // Enabled manual twin suppresses the auto rule (no double-fire).

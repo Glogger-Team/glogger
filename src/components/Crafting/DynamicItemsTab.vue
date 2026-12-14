@@ -1,7 +1,13 @@
 <template>
   <PaneLayout
     screen-key="crafting-dynamic-items"
-    :left-pane="{ title: 'Item Slots', defaultWidth: 240, minWidth: 180, maxWidth: 400 }">
+    :left-pane="{
+      title: 'Item Slots',
+      defaultWidth: 240,
+      minWidth: 180,
+      maxWidth: 400,
+    }"
+  >
     <template #left>
       <div class="flex flex-col gap-1 px-2 pb-2">
         <SkeletonLoader v-if="loading" variant="text" :lines="6" />
@@ -10,17 +16,23 @@
           v-for="kw in keywords"
           :key="kw.keyword"
           class="flex items-center justify-between px-2 py-1.5 rounded text-xs text-left cursor-pointer border-none w-full"
-          :class="selectedKeyword === kw.keyword
-            ? 'bg-accent-gold/15 text-accent-gold border border-accent-gold/30'
-            : 'bg-transparent text-text-secondary hover:bg-surface-base border border-transparent'"
-          @click="selectKeyword(kw.keyword)">
+          :class="
+            selectedKeyword === kw.keyword
+              ? 'bg-accent-gold/15 text-accent-gold border border-accent-gold/30'
+              : 'bg-transparent text-text-secondary hover:bg-surface-base border border-transparent'
+          "
+          @click="selectKeyword(kw.keyword)"
+        >
           <span class="truncate">{{ kw.description }}</span>
           <span class="text-text-muted font-mono shrink-0 ml-2 text-[0.65rem]">
             {{ getEnabledCount(kw.keyword) }}/{{ getItemCount(kw.keyword) }}
           </span>
         </button>
 
-        <div v-if="!loading && keywords.length === 0" class="text-text-dim text-xs italic px-1">
+        <div
+          v-if="!loading && keywords.length === 0"
+          class="text-text-dim text-xs italic px-1"
+        >
           No dynamic ingredient slots found.
         </div>
       </div>
@@ -32,13 +44,15 @@
         v-if="!loading && !selectedKeyword"
         variant="panel"
         primary="Select an item slot"
-        secondary="Choose a dynamic ingredient slot from the list to configure which items are allowed." />
+        secondary="Choose a dynamic ingredient slot from the list to configure which items are allowed."
+      />
 
       <EmptyState
         v-else-if="!loading && keywords.length === 0"
         variant="panel"
         primary="No dynamic slots"
-        secondary="No recipes with wildcard ingredient slots were found in the game data." />
+        secondary="No recipes with wildcard ingredient slots were found in the game data."
+      />
 
       <template v-else-if="selectedKeyword">
         <!-- Header -->
@@ -48,19 +62,17 @@
               {{ selectedDescription }}
             </h3>
             <div class="text-text-muted text-[0.65rem] mt-0.5">
-              Keyword: <span class="font-mono text-text-dim">{{ selectedKeyword }}</span>
-              — {{ enabledItems.length }} of {{ currentItems.length }} items enabled
+              Keyword:
+              <span class="font-mono text-text-dim">{{ selectedKeyword }}</span>
+              — {{ enabledItems.length }} of {{ currentItems.length }} items
+              enabled
             </div>
           </div>
           <div class="flex gap-2">
-            <button
-              class="btn-secondary text-xs py-1"
-              @click="enableAll">
+            <button class="btn-secondary text-xs py-1" @click="enableAll">
               Enable All
             </button>
-            <button
-              class="btn-secondary text-xs py-1"
-              @click="disableAll">
+            <button class="btn-secondary text-xs py-1" @click="disableAll">
               Disable All
             </button>
           </div>
@@ -71,24 +83,39 @@
           v-if="currentItems.length > 10"
           v-model="filterQuery"
           class="input w-full text-xs"
-          placeholder="Filter items..." />
+          placeholder="Filter items..."
+        />
 
         <!-- Item list -->
-        <div v-if="loadingItems" class="text-text-dim text-xs italic">Loading items...</div>
+        <div v-if="loadingItems" class="text-text-dim text-xs italic">
+          Loading items...
+        </div>
         <div v-else class="flex-1 min-h-0 overflow-y-auto">
           <div class="flex flex-col gap-0.5">
             <div
               v-for="item in filteredItems"
               :key="item.id"
               class="flex items-center gap-2 px-2 py-1 rounded text-xs"
-              :class="isEnabled(item.id) ? 'bg-surface-base/50' : 'bg-surface-dark/30 opacity-50'">
+              :class="
+                isEnabled(item.id)
+                  ? 'bg-surface-base/50'
+                  : 'bg-surface-dark/30 opacity-50'
+              "
+            >
               <button
                 class="w-4 h-4 rounded border flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                :class="isEnabled(item.id)
-                  ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
-                  : 'bg-surface-dark border-border-light text-transparent hover:border-text-muted'"
-                @click="toggleItem(item.id)">
-                <span v-if="isEnabled(item.id)" class="text-[0.6rem] leading-none">✓</span>
+                :class="
+                  isEnabled(item.id)
+                    ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+                    : 'bg-surface-dark border-border-light text-transparent hover:border-text-muted'
+                "
+                @click="toggleItem(item.id)"
+              >
+                <span
+                  v-if="isEnabled(item.id)"
+                  class="text-[0.6rem] leading-none"
+                  >✓</span
+                >
               </button>
               <ItemInline :reference="String(item.id)" />
             </div>
@@ -110,9 +137,9 @@ import EmptyState from "../Shared/EmptyState.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
 
 interface KeywordEntry {
-  keyword: string
-  description: string
-  item_count: number
+  keyword: string;
+  description: string;
+  item_count: number;
 }
 
 const gameData = useGameDataStore();
@@ -143,7 +170,9 @@ const enabledItems = computed(() => {
 const filteredItems = computed(() => {
   if (!filterQuery.value.trim()) return currentItems.value;
   const q = filterQuery.value.toLowerCase();
-  return currentItems.value.filter((item) => item.name.toLowerCase().includes(q));
+  return currentItems.value.filter((item) =>
+    item.name.toLowerCase().includes(q),
+  );
 });
 
 function isEnabled(itemId: number): boolean {
@@ -224,7 +253,10 @@ onMounted(async () => {
     // still lazy-load per selection in selectKeyword.
     for (const kw of result) {
       itemCountCache.value.set(kw.keyword, kw.item_count);
-      disabledCache.value.set(kw.keyword, craftingStore.getDynamicItemDisabledSet(kw.keyword));
+      disabledCache.value.set(
+        kw.keyword,
+        craftingStore.getDynamicItemDisabledSet(kw.keyword),
+      );
     }
   } catch (e) {
     console.error("[crafting] Failed to load ingredient keywords:", e);

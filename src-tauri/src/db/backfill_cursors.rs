@@ -4,8 +4,8 @@
 //! launches read only the tail, with a fixed lookback so a stateful per-file
 //! tracker (arena) still sees the intro lines before the new bytes. Inserts
 //! stay idempotent, so a crash between rows and cursor is replayed harmlessly.
-use rusqlite::{params, Connection};
 use super::DbRead;
+use rusqlite::{Connection, params};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -13,7 +13,6 @@ use std::path::Path;
 
 /// Bytes re-read before the cursor to seed a per-file tracker.
 const LOOKBACK_BYTES: u64 = 1024 * 1024;
-
 
 /// Stable, unique namespace for one backfill's cursor rows. Variants, keys,
 /// and `ALL` come from one table, so a duplicate key is a compile error and
@@ -233,11 +232,7 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
     // same one; rescan from 0 when it has a complete line (persisting a fresh
     // identity), otherwise the next launch retries.
     let identity_missing = saved.identity.as_deref().is_none_or(|s| s.is_empty());
-    let rotated = !identity_missing
-        && saved
-            .identity
-            .as_deref()
-            .is_some_and(|old| old != identity);
+    let rotated = !identity_missing && saved.identity.as_deref().is_some_and(|old| old != identity);
     let start = if identity_missing || rotated || size < saved.position {
         0
     } else {
@@ -279,7 +274,11 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
     // `new_position` always lands on a complete-line boundary.
     let usable_end = delta_offset + last_nl + 1;
     let new_position = start + (usable_end - delta_offset) as u64;
-    Ok(Some((buf[skip..usable_end].to_vec(), new_position, identity)))
+    Ok(Some((
+        buf[skip..usable_end].to_vec(),
+        new_position,
+        identity,
+    )))
 }
 
 #[cfg(test)]
@@ -312,9 +311,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Chat-26-12-06.log");
         std::fs::write(&path, "a\nb\n").unwrap();
-        let (bytes, pos, identity) = read_window(&path, &Cursor { position: 0, identity: None })
-            .unwrap()
-            .unwrap();
+        let (bytes, pos, identity) = read_window(
+            &path,
+            &Cursor {
+                position: 0,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(bytes, b"a\nb\n");
         assert_eq!(pos, 4);
         let cursor = Cursor {
@@ -473,9 +478,15 @@ mod tests {
         let created_supported = std::fs::metadata(&path)
             .and_then(|meta| meta.created())
             .is_ok();
-        let (_, position, identity) = read_window(&path, &Cursor { position: 0, identity: None })
-            .unwrap()
-            .unwrap();
+        let (_, position, identity) = read_window(
+            &path,
+            &Cursor {
+                position: 0,
+                identity: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
         if !created_supported {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -539,7 +550,6 @@ mod tests {
         assert!(!identity.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
-
 
     #[test]
     fn per_domain_apis_are_isolated() {

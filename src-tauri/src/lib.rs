@@ -38,16 +38,17 @@ mod watch_rules;
 mod zone_graph;
 
 use chrono::Local;
-use std::sync::{Arc, Mutex};
 use db::DbPool;
 use db::backfill_cursors::BackfillKind;
+use startup_profile::StartupTimer;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::RwLock;
-use startup_profile::StartupTimer;
 
 use cdn_commands::{
+    GameDataState,
     cdn_diff_file,
     cdn_diff_summary,
     check_cdn_version,
@@ -73,7 +74,6 @@ use cdn_commands::{
     get_all_tsys,
     get_brewing_ingredients,
     get_brewing_recipes,
-    get_mushroom_farming,
     get_cache_status,
     get_combat_skills,
     get_cp_recipes_for_slot,
@@ -88,12 +88,12 @@ use cdn_commands::{
     get_items_by_keyword,
     get_lorebook_categories,
     get_monsters_in_area,
+    get_mushroom_farming,
     get_npc_vendor_items,
     get_npcs_in_area,
     get_npcs_training_skill,
     // Cross-reference commands
     get_npcs_wanting_item,
-    plan_statehelm_gifts,
     get_quest_sources,
     get_quests_by_moon_phase,
     get_quests_for_npc,
@@ -106,8 +106,8 @@ use cdn_commands::{
     get_recipes_for_skills,
     get_recipes_producing_items,
     get_recipes_using_item,
-    get_skills_with_ability_counts,
     get_skillbooks_for_skill,
+    get_skills_with_ability_counts,
     get_storage_vault_metadata,
     get_storage_vault_zones,
     get_storage_vaults_in_area,
@@ -122,6 +122,7 @@ use cdn_commands::{
     get_vendors_for_item,
     get_xp_table_for_skill,
     init_game_data,
+    plan_statehelm_gifts,
     resolve_ability,
     resolve_area,
     resolve_effect_descs,
@@ -145,7 +146,6 @@ use cdn_commands::{
     search_quests,
     search_recipes,
     search_tsys,
-    GameDataState,
 };
 use chat_commands::{
     backfill_ability_history, count_chat_messages, delete_all_chat_messages,
@@ -154,11 +154,11 @@ use chat_commands::{
     scan_chat_logs, tail_chat_log,
 };
 use coordinator::{
-    debug_capture_discard, debug_capture_save, debug_capture_start, debug_capture_status,
-    debug_capture_stop, get_coordinator_status, poll_watchers, scan_player_log_for_poems,
-    spawn_polling_thread, start_background_polling, start_chat_tailing, start_player_tailing,
-    stop_background_polling, stop_chat_tailing, stop_player_tailing, DataIngestCoordinator,
-    PollingHandle,
+    DataIngestCoordinator, PollingHandle, debug_capture_discard, debug_capture_save,
+    debug_capture_start, debug_capture_status, debug_capture_stop, get_coordinator_status,
+    poll_watchers, scan_player_log_for_poems, spawn_polling_thread, start_background_polling,
+    start_chat_tailing, start_player_tailing, stop_background_polling, stop_chat_tailing,
+    stop_player_tailing,
 };
 use db::admin_commands::{
     backup_database, compact_database, force_rebuild_cdn_tables, get_database_stats,
@@ -177,9 +177,9 @@ use db::build_planner_commands::{
     export_build_preset, get_build_preset_abilities, get_build_preset_cp_recipes,
     get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
     get_equipped_gear_candidates, get_remembered_build_gear, import_build_preset,
-    remember_build_gear, set_build_preset_abilities,
-    set_build_preset_cp_recipes, set_build_preset_mods, set_build_preset_slot_item,
-    update_build_preset, update_build_preset_slot_props,
+    remember_build_gear, set_build_preset_abilities, set_build_preset_cp_recipes,
+    set_build_preset_mods, set_build_preset_slot_item, update_build_preset,
+    update_build_preset_slot_props,
 };
 use db::character_commands::{
     compare_snapshots, get_character_snapshots, get_characters, get_snapshot_active_quests,
@@ -199,14 +199,14 @@ use db::farming_commands::{
 };
 use db::game_state_commands::{
     add_manual_gift, get_attribute_extremes, get_character_report_stats, get_computed_stats,
-    get_council_history, get_currency_estimate, get_game_state_active_skills, get_game_state_attributes,
-    get_game_state_currencies, get_game_state_effects,
+    get_council_history, get_currency_estimate, get_game_state_active_skills,
+    get_game_state_attributes, get_game_state_currencies, get_game_state_effects,
     get_game_state_equipment, get_game_state_favor, get_game_state_inventory,
     get_game_state_recipes, get_game_state_skills, get_game_state_storage, get_game_state_vendor,
-    get_game_state_world, get_garden_almanac, get_gift_log,
-    get_harvest_almanac, get_item_ownership, get_player_milking_leaderboard,
-    get_pooping_stats, get_teleportation_binds, get_tracked_skills, remove_last_gift,
-    set_manual_vendor_gold, set_mushroom_circles, set_tracked_skills,
+    get_game_state_world, get_garden_almanac, get_gift_log, get_harvest_almanac,
+    get_item_ownership, get_player_milking_leaderboard, get_pooping_stats, get_teleportation_binds,
+    get_tracked_skills, remove_last_gift, set_manual_vendor_gold, set_mushroom_circles,
+    set_tracked_skills,
 };
 use db::gourmand_commands::{
     export_text_file, get_all_foods, get_gourmand_eaten_foods, import_gourmand_report,
@@ -230,8 +230,8 @@ use db::market_commands::{
 use db::player_commands::{
     add_market_price, add_sale, get_market_prices_for_item, get_recent_events, get_recent_sales,
 };
-use db::survey_commands::get_all_survey_types;
 use db::resuscitate_commands::get_character_resuscitations;
+use db::survey_commands::get_all_survey_types;
 use db::timeboxed_commands::{get_timeboxed_kills, get_timeboxed_loot, get_timeboxed_xp};
 use db::timer_commands::{delete_user_timer, get_user_timers, save_user_timer};
 use debug_capture::replay_capture_file;
@@ -239,8 +239,8 @@ use external_fetch::{fetch_github_releases, fetch_pg_news};
 use gst_manager::{gst_check_status, gst_download, gst_launch};
 use replay::replay_chat_log;
 use settings::{
-    get_default_game_data_path_command, get_default_player_log_path_command, get_server_list,
-    get_settings_file_path, load_settings, save_settings, SettingsManager,
+    SettingsManager, get_default_game_data_path_command, get_default_player_log_path_command,
+    get_server_list, get_settings_file_path, load_settings, save_settings,
 };
 use setup_commands::{
     complete_setup, delete_character, get_user_characters, import_all_inventory_for_server,
@@ -248,10 +248,12 @@ use setup_commands::{
     import_reports_for_server, rename_character, save_user_character, scan_reports_for_characters,
     set_active_character, validate_game_data_path,
 };
-use skillbook_watch::{get_ephemeral_auto_rules, set_ephemeral_auto_rules, suggest_auto_skillbook_rules};
+use skillbook_watch::{
+    get_ephemeral_auto_rules, set_ephemeral_auto_rules, suggest_auto_skillbook_rules,
+};
 use trip_router::{
-    get_quest_craftable_statuses, get_quest_turn_in_statuses, plan_quest_trip,
-    plan_trip, plan_turn_in_batch, plan_work_order_trip,
+    get_quest_craftable_statuses, get_quest_turn_in_statuses, plan_quest_trip, plan_trip,
+    plan_turn_in_batch, plan_work_order_trip,
 };
 use unified_search::unified_search;
 
@@ -281,7 +283,9 @@ impl Drop for ChainGuard {
     fn drop(&mut self) {
         if !self.0 {
             BACKFILLS_STARTED.store(false, Ordering::Release);
-            eprintln!("[backfill] chain aborted before completion; guard reset for a later manual invoke (no automatic retry)");
+            eprintln!(
+                "[backfill] chain aborted before completion; guard reset for a later manual invoke (no automatic retry)"
+            );
         }
     }
 }
@@ -325,80 +329,82 @@ fn spawn_startup_backfills(sm: Arc<SettingsManager>, dbp: DbPool, ah: AppHandle)
     // handles panics, and a normal end leaves the guard set.
     let spawned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         tauri::async_runtime::spawn(async move {
-        let mut guard = ChainGuard(false);
-        let _chain = StartupTimer::start("backfill chain (all steps)");
-        let mut failed = false;
-        for &kind in BackfillKind::ALL {
-            let label = match kind {
-                BackfillKind::CombatWisdom => "backfill: combat wisdom",
-                BackfillKind::Roulette => "backfill: roulette",
-                BackfillKind::Arena => "backfill: arena",
-                BackfillKind::WordsOfPower => "backfill: words of power",
-            };
-            let domain = kind.key().replace('-', "_");
-            let _t = StartupTimer::start(label);
-            match kind {
-                BackfillKind::CombatWisdom => finish_backfill_step(
-                    db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp),
-                    "Combat Wisdom backfill",
-                    domain,
-                    &ah,
-                    &mut failed,
-                ),
-                BackfillKind::Roulette => finish_backfill_step(
-                    db::roulette_commands::backfill_from_chat_logs(&sm, &dbp),
-                    "Roulette backfill",
-                    domain,
-                    &ah,
-                    &mut failed,
-                ),
-                BackfillKind::Arena => finish_backfill_step(
-                    db::arena_commands::backfill_from_chat_logs(&sm, &dbp),
-                    "Arena backfill",
-                    domain,
-                    &ah,
-                    &mut failed,
-                ),
-                BackfillKind::WordsOfPower => finish_backfill_step(
-                    db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp),
-                    "Words of Power backfill",
-                    domain,
-                    &ah,
-                    &mut failed,
-                ),
-            }
-        }
-        {
-            let _t = StartupTimer::start("backfill: poems");
-            match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah) {
-                Ok(n) => {
-                    startup_log!("Poem backfill: {} new poem(s)", n);
-                }
-                Err(e) => {
-                    eprintln!("Poem backfill failed: {e}");
-                    failed = true;
+            let mut guard = ChainGuard(false);
+            let _chain = StartupTimer::start("backfill chain (all steps)");
+            let mut failed = false;
+            for &kind in BackfillKind::ALL {
+                let label = match kind {
+                    BackfillKind::CombatWisdom => "backfill: combat wisdom",
+                    BackfillKind::Roulette => "backfill: roulette",
+                    BackfillKind::Arena => "backfill: arena",
+                    BackfillKind::WordsOfPower => "backfill: words of power",
+                };
+                let domain = kind.key().replace('-', "_");
+                let _t = StartupTimer::start(label);
+                match kind {
+                    BackfillKind::CombatWisdom => finish_backfill_step(
+                        db::combat_wisdom_commands::backfill_from_chat_logs(&sm, &dbp),
+                        "Combat Wisdom backfill",
+                        domain,
+                        &ah,
+                        &mut failed,
+                    ),
+                    BackfillKind::Roulette => finish_backfill_step(
+                        db::roulette_commands::backfill_from_chat_logs(&sm, &dbp),
+                        "Roulette backfill",
+                        domain,
+                        &ah,
+                        &mut failed,
+                    ),
+                    BackfillKind::Arena => finish_backfill_step(
+                        db::arena_commands::backfill_from_chat_logs(&sm, &dbp),
+                        "Arena backfill",
+                        domain,
+                        &ah,
+                        &mut failed,
+                    ),
+                    BackfillKind::WordsOfPower => finish_backfill_step(
+                        db::words_of_power_commands::backfill_used_words_from_chat_logs(&sm, &dbp),
+                        "Words of Power backfill",
+                        domain,
+                        &ah,
+                        &mut failed,
+                    ),
                 }
             }
-        }
-        {
-            let _t = StartupTimer::start("unlinked-gain sweep");
-            match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
-                Ok(0) => {}
-                Ok(n) => {
-                    startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
-                }
-                Err(e) => {
-                    eprintln!("Unlinked-gain sweep failed: {e}");
-                    failed = true;
+            {
+                let _t = StartupTimer::start("backfill: poems");
+                match db::poem_commands::backfill_from_player_logs_with_emit(&sm, &dbp, &ah) {
+                    Ok(n) => {
+                        startup_log!("Poem backfill: {} new poem(s)", n);
+                    }
+                    Err(e) => {
+                        eprintln!("Poem backfill failed: {e}");
+                        failed = true;
+                    }
                 }
             }
-        }
-        guard.0 = true;
-        ah.emit("startup-backfills-complete", !failed).ok();
-        if failed {
-            BACKFILLS_STARTED.store(false, Ordering::Release);
-            eprintln!("[backfill] chain ended with failures; guard reset for a later explicit invoke");
-        }
+            {
+                let _t = StartupTimer::start("unlinked-gain sweep");
+                match db::unknown_source_commands::sweep_unlinked_gains(&dbp) {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        startup_log!("Unlinked-gain sweep: {} row(s) purged", n);
+                    }
+                    Err(e) => {
+                        eprintln!("Unlinked-gain sweep failed: {e}");
+                        failed = true;
+                    }
+                }
+            }
+            guard.0 = true;
+            ah.emit("startup-backfills-complete", !failed).ok();
+            if failed {
+                BACKFILLS_STARTED.store(false, Ordering::Release);
+                eprintln!(
+                    "[backfill] chain ended with failures; guard reset for a later explicit invoke"
+                );
+            }
         });
     }));
     if spawned.is_err() {
@@ -490,10 +496,11 @@ fn seed_experimental_data(app_data_dir: &std::path::Path, current_version: &Opti
 
     // Remove old experimental data so we start clean
     if db_path.exists()
-        && let Err(e) = fs::remove_file(&db_path) {
-            startup_log!("Experimental seed: failed to remove old db: {}", e);
-            return;
-        }
+        && let Err(e) = fs::remove_file(&db_path)
+    {
+        startup_log!("Experimental seed: failed to remove old db: {}", e);
+        return;
+    }
     // Also drop the SQLite journal sidecars. A stale `-wal` beside a freshly
     // copied main file can make the next open recover a journal that does not
     // belong to the file. They may legitimately not exist.

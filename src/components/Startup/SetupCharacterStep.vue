@@ -14,13 +14,18 @@
           :key="`${char.character_name}-${char.server_name}`"
           @click="selectDiscovered(char)"
           class="w-full text-left px-4 py-3 rounded border transition-colors"
-          :class="isSelected(char.character_name, char.server_name)
-            ? 'border-accent-gold bg-accent-gold/10 text-text-primary'
-            : 'border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary'">
+          :class="
+            isSelected(char.character_name, char.server_name)
+              ? 'border-accent-gold bg-accent-gold/10 text-text-primary'
+              : 'border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary'
+          "
+        >
           <span class="font-bold">{{ char.character_name }}</span>
           <span class="text-text-muted ml-2">{{ char.server_name }}</span>
           <span class="text-text-dim text-xs ml-2">
-            ({{ char.report_count }} report{{ char.report_count !== 1 ? 's' : '' }})
+            ({{ char.report_count }} report{{
+              char.report_count !== 1 ? "s" : ""
+            }})
           </span>
         </button>
       </div>
@@ -29,17 +34,24 @@
     <!-- Manual entry -->
     <div class="mb-6">
       <h3 class="text-sm text-text-secondary mb-3">
-        {{ startupStore.discoveredCharacters.length > 0 ? 'Or enter manually' : 'Enter your character' }}
+        {{
+          startupStore.discoveredCharacters.length > 0
+            ? "Or enter manually"
+            : "Enter your character"
+        }}
       </h3>
       <div class="flex gap-2">
         <input
           v-model="manualName"
           placeholder="Character name"
           class="input flex-1"
-          @input="clearSelection" />
+          @input="clearSelection"
+        />
         <select v-model="manualServer" class="input" @change="clearSelection">
           <option value="" disabled>Server</option>
-          <option v-for="s in startupStore.serverList" :key="s" :value="s">{{ s }}</option>
+          <option v-for="s in startupStore.serverList" :key="s" :value="s">
+            {{ s }}
+          </option>
         </select>
       </div>
     </div>
@@ -50,7 +62,8 @@
         <input
           type="checkbox"
           v-model="autoLoadLast"
-          class="size-5 cursor-pointer" />
+          class="size-5 cursor-pointer"
+        />
         <div>
           <span class="text-sm">Auto-load last character on startup</span>
           <p class="text-text-muted text-xs mt-0.5">
@@ -71,7 +84,10 @@
 
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { useStartupStore, type DiscoveredCharacter } from "../../stores/startupStore";
+import {
+  useStartupStore,
+  type DiscoveredCharacter,
+} from "../../stores/startupStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 
 const startupStore = useStartupStore();
@@ -121,7 +137,9 @@ async function finish() {
   await startupStore.setActiveCharacter(charName, serverName);
 
   // Save auto-load preference
-  await settingsStore.updateSettings({ autoLoadLastCharacter: autoLoadLast.value });
+  await settingsStore.updateSettings({
+    autoLoadLastCharacter: autoLoadLast.value,
+  });
 
   // Complete setup — this triggers the full startup task sequence
   await startupStore.completeSetup();

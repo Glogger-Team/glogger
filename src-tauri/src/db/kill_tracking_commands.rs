@@ -418,8 +418,15 @@ pub fn record_enemy_kill(
             // chat pipeline (zero combat_skills references in
             // chat_status_dispatch.rs), so we never fabricate a value here.
             rusqlite::params![
-                enemy_name, enemy_entity_id, killing_ability, health_damage, armor_damage,
-                killed_at, character, server, zone
+                enemy_name,
+                enemy_entity_id,
+                killing_ability,
+                health_damage,
+                armor_damage,
+                killed_at,
+                character,
+                server,
+                zone
             ],
         )
         .map_err(|e| format!("Failed to record enemy kill: {e}"))?;
@@ -1454,11 +1461,7 @@ fn parse_csv_raw_events(content: &str) -> Result<Vec<ExportedEnemy>, String> {
             .ok()
             .or_else(|| t.parse::<f64>().ok().map(|f| f as i64))
             .unwrap_or(1);
-        if v <= 0 {
-            1
-        } else {
-            v
-        }
+        if v <= 0 { 1 } else { v }
     };
 
     use std::collections::{HashMap, HashSet};
@@ -1477,9 +1480,10 @@ fn parse_csv_raw_events(content: &str) -> Result<Vec<ExportedEnemy>, String> {
 
         // Restrict to loot events when an event-type column exists.
         if let Some(ei) = event_idx
-            && !rec.get(ei).unwrap_or("").to_lowercase().contains("loot") {
-                continue;
-            }
+            && !rec.get(ei).unwrap_or("").to_lowercase().contains("loot")
+        {
+            continue;
+        }
 
         let enemy = rec.get(enemy_idx).unwrap_or("").trim().to_string();
         let corpse = rec.get(corpse_idx).unwrap_or("").trim().to_string();
@@ -1632,9 +1636,10 @@ fn parse_csv_aggregated(content: &str) -> Result<Vec<ExportedEnemy>, String> {
         }
         let entry = map.get_mut(&key).unwrap();
         if let Some(k) = kills_idx.and_then(|ix| rec.get(ix)).and_then(parse_int)
-            && k > entry.0 {
-                entry.0 = k;
-            }
+            && k > entry.0
+        {
+            entry.0 = k;
+        }
         if let Some(ix) = item_idx {
             let item = rec.get(ix).unwrap_or("").trim().to_string();
             if !item.is_empty() {
@@ -2068,8 +2073,26 @@ mod tests {
         conn
     }
 
-    fn record_test_kill(conn: &Connection, character: &str, server: &str, entity: &str, ts: &str) -> Option<i64> {
-        record_enemy_kill(conn, character, server, "City Slime", entity, "Claw 9", 1822, 7, Some("Serbule"), ts).unwrap()
+    fn record_test_kill(
+        conn: &Connection,
+        character: &str,
+        server: &str,
+        entity: &str,
+        ts: &str,
+    ) -> Option<i64> {
+        record_enemy_kill(
+            conn,
+            character,
+            server,
+            "City Slime",
+            entity,
+            "Claw 9",
+            1822,
+            7,
+            Some("Serbule"),
+            ts,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2084,15 +2107,30 @@ mod tests {
             ("T", "Dreva", "43", ts),
             ("T", "Dreva", "42", "2026-11-17 12:00:01"),
         ] {
-            assert_ne!(record_test_kill(&conn, character, server, entity, timestamp).unwrap(), first);
+            assert_ne!(
+                record_test_kill(&conn, character, server, entity, timestamp).unwrap(),
+                first
+            );
         }
         let row: (String, String, i64, i64, Option<String>, Option<String>) = conn.query_row(
             "SELECT enemy_name, killing_ability, health_damage, armor_damage, zone, combat_skills FROM enemy_kills WHERE id = ?1",
             [first],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         ).unwrap();
-        assert_eq!(row, ("City Slime".into(), "Claw 9".into(), 1822, 7, Some("Serbule".into()), None));
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM enemy_kills", [], |r| r.get(0)).unwrap();
+        assert_eq!(
+            row,
+            (
+                "City Slime".into(),
+                "Claw 9".into(),
+                1822,
+                7,
+                Some("Serbule".into()),
+                None
+            )
+        );
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM enemy_kills", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 5);
     }
 
@@ -2100,16 +2138,33 @@ mod tests {
     fn boss_kill_times_scopes_by_identity_and_prefilters_boss_like() {
         let conn = setup();
         let kill = |name: &str, character: &str, server: &str, entity: &str, ts: &str, dmg: i64| {
-            record_enemy_kill(&conn, character, server, name, entity, "Claw 9", dmg, 0, None, ts).unwrap()
+            record_enemy_kill(
+                &conn, character, server, name, entity, "Claw 9", dmg, 0, None, ts,
+            )
+            .unwrap()
         };
         kill("Boss Vex", "T", "Dreva", "e1", "2026-11-17 12:00:00", 9000);
         kill("Boss Vex", "T", "Dreva", "e2", "2026-11-17 12:30:00", 9000);
         // Ordinary mob: high enough to be a real kill, nowhere near boss-like.
         kill("City Slime", "T", "Dreva", "e3", "2026-11-17 12:31:00", 500);
         // Prefix arm fires even at low damage.
-        kill("Elite Guard", "T", "Dreva", "e4", "2026-11-17 12:32:00", 100);
+        kill(
+            "Elite Guard",
+            "T",
+            "Dreva",
+            "e4",
+            "2026-11-17 12:32:00",
+            100,
+        );
         // Another character's boss must not leak into the scoped view.
-        kill("Boss Vex", "Other", "Dreva", "e5", "2026-11-17 12:33:00", 9000);
+        kill(
+            "Boss Vex",
+            "Other",
+            "Dreva",
+            "e5",
+            "2026-11-17 12:33:00",
+            9000,
+        );
         // Legacy row with NULL identity stays visible to every character.
         conn.execute(
             "INSERT INTO enemy_kills (enemy_name, enemy_entity_id, killing_ability, health_damage, armor_damage,
@@ -2135,7 +2190,11 @@ mod tests {
 
         let global = boss_kill_times(&conn, None, None).unwrap();
         assert_eq!(global.len(), 5);
-        assert!(global.iter().any(|r| r.enemy_name == "Boss Vex" && r.killed_at == "2026-11-17 12:33:00"));
+        assert!(
+            global
+                .iter()
+                .any(|r| r.enemy_name == "Boss Vex" && r.killed_at == "2026-11-17 12:33:00")
+        );
     }
 
     /// Mine-scope loot through the read-time join, sorted for determinism
@@ -2172,7 +2231,13 @@ mod tests {
             ("T", "Dreva", "42", "2026-11-17 12:30:00", "At limit"),
             ("T", "Dreva", "42", "2026-11-17 11:59:59", "Before"),
             ("T", "Dreva", "42", "2026-11-17 12:30:01", "Expired"),
-            ("Other", "Dreva", "42", "2026-11-17 12:01:00", "Other character"),
+            (
+                "Other",
+                "Dreva",
+                "42",
+                "2026-11-17 12:01:00",
+                "Other character",
+            ),
             ("T", "Other", "42", "2026-11-17 12:01:00", "Other server"),
             ("T", "Dreva", "43", "2026-11-17 12:01:00", "Other entity"),
         ] {
@@ -2181,7 +2246,10 @@ mod tests {
         // Inclusive both ends, identity-scoped: only the two in-window rows.
         assert_eq!(
             loot_rows(&conn),
-            vec![("At limit".to_string(), 2, 1), ("Immediate".to_string(), 2, 1)]
+            vec![
+                ("At limit".to_string(), 2, 1),
+                ("Immediate".to_string(), 2, 1)
+            ]
         );
         // Re-query is idempotent: no heal runs, nothing accumulates.
         assert_eq!(loot_rows(&conn), loot_rows(&conn));
@@ -2193,7 +2261,11 @@ mod tests {
         record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:00:00").unwrap();
         let latest = record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:10:00").unwrap();
         // More recent rows belonging to another identity/entity must not win.
-        for (character, server, entity) in [("Other", "Dreva", "42"), ("T", "Other", "42"), ("T", "Dreva", "43")] {
+        for (character, server, entity) in [
+            ("Other", "Dreva", "42"),
+            ("T", "Other", "42"),
+            ("T", "Dreva", "43"),
+        ] {
             record_test_kill(&conn, character, server, entity, "2026-11-17 12:11:00").unwrap();
         }
         insert_test_receipt(&conn, "T", "Dreva", "42", "2026-11-17 12:12:00", "Salad");
@@ -2202,7 +2274,10 @@ mod tests {
         assert_eq!(loot_rows(&conn), vec![("Salad".to_string(), 2, 1)]);
         // Attributed to the newest matching kill, not the older one.
         assert_eq!(
-            attributed_qty(&conn).iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            attributed_qty(&conn)
+                .iter()
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>(),
             vec![latest]
         );
     }
@@ -2244,7 +2319,9 @@ mod tests {
         ledger_row(&conn, 2, "Chat.log:11");
         ledger_row(&conn, 3, "Chat.log:12");
         assert_eq!(loot_rows(&conn), vec![("Salad".to_string(), 5, 1)]);
-        let ledger: i64 = conn.query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0)).unwrap();
+        let ledger: i64 = conn
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(ledger, 2, "two genuine receipts keep two ledger rows");
         // Identical-qty residual fixed: two ledger rows, both summed.
         let conn = setup();
@@ -2258,7 +2335,14 @@ mod tests {
         );
     }
 
-    fn insert_test_receipt(conn: &Connection, character: &str, server: &str, entity: &str, ts: &str, item: &str) {
+    fn insert_test_receipt(
+        conn: &Connection,
+        character: &str,
+        server: &str,
+        entity: &str,
+        ts: &str,
+        item: &str,
+    ) {
         conn.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_entity_id)
              VALUES (?1, ?2, ?3, ?4, 2, 'inventory', 'chat_status', ?5)",
@@ -2300,8 +2384,14 @@ mod tests {
             "receipt in both windows belongs to the newer kill, never the older"
         );
         // Full rescan replay of both kills changes nothing.
-        assert_eq!(record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:00:00"), None);
-        assert_eq!(record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:10:00"), None);
+        assert_eq!(
+            record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:00:00"),
+            None
+        );
+        assert_eq!(
+            record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:10:00"),
+            None
+        );
         assert_eq!(attributed_qty(&conn), vec![(newer, 2)]);
         assert!(older != newer, "sanity: two distinct kill rows");
     }
@@ -2423,8 +2513,10 @@ mod tests {
                  GROUP BY k.killed_at, it.item_name ORDER BY k.killed_at, it.item_name"
             ))
             .unwrap()
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
-                .collect::<Result<_, _>>().unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
         }
         let expected = vec![
             ("2026-11-17 12:00:00".to_string(), "Apple".to_string(), 2),
@@ -2437,8 +2529,14 @@ mod tests {
         insert_test_receipt(&a, "T", "Dreva", "42", "2026-11-17 12:05:00", "Apple");
         record_test_kill(&a, "T", "Dreva", "42", "2026-11-17 12:10:00").unwrap();
         insert_test_receipt(&a, "T", "Dreva", "42", "2026-11-17 12:12:00", "Salad");
-        assert_eq!(record_test_kill(&a, "T", "Dreva", "42", "2026-11-17 12:00:00"), None);
-        assert_eq!(record_test_kill(&a, "T", "Dreva", "42", "2026-11-17 12:10:00"), None);
+        assert_eq!(
+            record_test_kill(&a, "T", "Dreva", "42", "2026-11-17 12:00:00"),
+            None
+        );
+        assert_eq!(
+            record_test_kill(&a, "T", "Dreva", "42", "2026-11-17 12:10:00"),
+            None
+        );
         // Order B: newest-first scan — receipts land before their kill lines,
         // then the same rescan replay. No backlink exists to attach them;
         // the join matches them anyway.
@@ -2447,10 +2545,20 @@ mod tests {
         record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:10:00").unwrap();
         insert_test_receipt(&b, "T", "Dreva", "42", "2026-11-17 12:05:00", "Apple");
         record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:00:00").unwrap();
-        assert_eq!(record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:00:00"), None);
-        assert_eq!(record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:10:00"), None);
+        assert_eq!(
+            record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:00:00"),
+            None
+        );
+        assert_eq!(
+            record_test_kill(&b, "T", "Dreva", "42", "2026-11-17 12:10:00"),
+            None
+        );
         assert_eq!(history(&a), expected);
-        assert_eq!(history(&b), expected, "scan order must not change the history");
+        assert_eq!(
+            history(&b),
+            expected,
+            "scan order must not change the history"
+        );
     }
 
     #[test]
@@ -2470,7 +2578,12 @@ mod tests {
                  VALUES (?1, ?2, ?3, 'Rat', 'Bite', 1)",
                 rusqlite::params![character, server, died_at],
             ).unwrap();
-            assert_eq!(mine_total_kills(&conn, "City Slime", &ZoneFilter::All, &LoadoutFilter::All).unwrap(), expected, "death for {character}/{server} at {died_at}");
+            assert_eq!(
+                mine_total_kills(&conn, "City Slime", &ZoneFilter::All, &LoadoutFilter::All)
+                    .unwrap(),
+                expected,
+                "death for {character}/{server} at {died_at}"
+            );
         }
     }
 
@@ -2556,11 +2669,19 @@ mod tests {
         let conn = setup();
         lootless_kill(&conn, "43", "21:45:00");
         die(&conn, "2026-04-13 21:47:00");
-        assert_eq!(total(&conn), 0, "evening mixed-family death in window must veto");
+        assert_eq!(
+            total(&conn),
+            0,
+            "evening mixed-family death in window must veto"
+        );
         let conn = setup();
         lootless_kill(&conn, "43", "21:45:00");
         die(&conn, "2026-04-13 22:16:00");
-        assert_eq!(total(&conn), 1, "evening death past the window must not veto");
+        assert_eq!(
+            total(&conn),
+            1,
+            "evening death past the window must not veto"
+        );
 
         // T-family death against a space kill: `datetime()` normalizes the T
         // onto the contract, so the in-window death vetoes (the old raw
@@ -2575,7 +2696,11 @@ mod tests {
         let conn = setup();
         lootless_kill(&conn, "44", "2026-11-17 12:00:00");
         die(&conn, "12:00:01");
-        assert_eq!(total(&conn), 1, "dateless death must never veto a dated kill");
+        assert_eq!(
+            total(&conn),
+            1,
+            "dateless death must never veto a dated kill"
+        );
 
         // Loot proves the corpse was reached: a looted dated kill with an
         // in-window death still counts.
@@ -2618,7 +2743,11 @@ mod tests {
         let conn = setup();
         kill(&conn, "42", "19:29:10");
         die(&conn, "2026-04-13 19:29:35");
-        assert_eq!(total(&conn), 0, "lootless time-only kill in window must veto");
+        assert_eq!(
+            total(&conn),
+            0,
+            "lootless time-only kill in window must veto"
+        );
 
         // THE FIX, live order (kill first, English-first): a dated receipt in
         // the time-of-day loot window proves the corpse was reached.
@@ -2642,7 +2771,11 @@ mod tests {
         kill(&conn, "42", "19:29:10");
         receive(&conn, "42", "2026-04-13T19:29:40+00:00");
         die(&conn, "2026-04-13 19:29:35");
-        assert_eq!(total(&conn), 1, "T-family loot must protect a time-only kill");
+        assert_eq!(
+            total(&conn),
+            1,
+            "T-family loot must protect a time-only kill"
+        );
 
         // Time-only receipt (legacy pair): matched before via the shared
         // lexicographic shape and still matches — preservation pin.
@@ -3076,7 +3209,11 @@ mod tests {
         let id = record_test_kill(&conn, "T", "Dreva", "42", "2026-05-02T03:59:25.322+00:00")
             .expect("first insert lands");
         let stored: String = conn
-            .query_row("SELECT killed_at FROM enemy_kills WHERE id = ?1", [id], |r| r.get(0))
+            .query_row(
+                "SELECT killed_at FROM enemy_kills WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(stored, "2026-05-02 03:59:25");
         // Rescans dedup no matter which family they arrive in — the key is
@@ -3196,7 +3333,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        eprintln!("smoke denominators: link={denom_link} join={denom_join} took={:?}", t_denom.elapsed());
+        eprintln!(
+            "smoke denominators: link={denom_link} join={denom_join} took={:?}",
+            t_denom.elapsed()
+        );
         // B1 twin exposure: duplicate ledger groups (same second, key,
         // entity) inside a space kill window, and the extra qty the join now
         // counts. Link rows for those groups collapsed them to one row each.
@@ -3274,13 +3414,17 @@ mod tests {
         let t_sample = std::time::Instant::now();
         for (enemy, zone) in &sample {
             let zf = ZoneFilter::from_stored(zone.clone());
-            let kills =
-                mine_total_kills(&after, enemy, &zf, &LoadoutFilter::All).unwrap();
-            let loot =
-                mine_loot_rows(&after, enemy, &zf, &LoadoutFilter::All).unwrap();
-            eprintln!("smoke sample: {enemy} zone={zone:?} kills={kills} items={}", loot.len());
+            let kills = mine_total_kills(&after, enemy, &zf, &LoadoutFilter::All).unwrap();
+            let loot = mine_loot_rows(&after, enemy, &zf, &LoadoutFilter::All).unwrap();
+            eprintln!(
+                "smoke sample: {enemy} zone={zone:?} kills={kills} items={}",
+                loot.len()
+            );
         }
-        eprintln!("smoke sample: 20-enemy reader exercise took {:?}", t_sample.elapsed());
+        eprintln!(
+            "smoke sample: 20-enemy reader exercise took {:?}",
+            t_sample.elapsed()
+        );
         // Drop-source reader shape (3c arm), guaranteed to fire: top three
         // attributed items from the census above.
         let mut top: Vec<(&String, &i64)> = after_sum.iter().collect();
@@ -3299,7 +3443,10 @@ mod tests {
                 .unwrap()
                 .map(|r| r.unwrap())
                 .collect();
-            assert!(!sources.is_empty(), "drop-source shape finds no source for {item}");
+            assert!(
+                !sources.is_empty(),
+                "drop-source shape finds no source for {item}"
+            );
             eprintln!("smoke drop-source: {item} sources={}", sources.len());
         }
         let plan: Vec<String> = after
@@ -3331,7 +3478,13 @@ mod tests {
         keys.dedup();
         let mut deltas: Vec<(&String, i64, i64)> = keys
             .into_iter()
-            .map(|k| (k, before_sum.get(k).copied().unwrap_or(0), after_sum.get(k).copied().unwrap_or(0)))
+            .map(|k| {
+                (
+                    k,
+                    before_sum.get(k).copied().unwrap_or(0),
+                    after_sum.get(k).copied().unwrap_or(0),
+                )
+            })
             .collect();
         deltas.sort_by_key(|(_, b, a)| (b - a).abs());
         deltas.reverse();
@@ -3365,8 +3518,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ImportedSource>()
         .register::<ExtractDetail>()
         .register::<EnemyHarvestStat>()
-        .register::<EnemyHarvestStats>()
-        ;
+        .register::<EnemyHarvestStats>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -3391,8 +3543,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

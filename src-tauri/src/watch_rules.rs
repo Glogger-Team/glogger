@@ -64,7 +64,8 @@ pub fn evaluate_rules(message: &ChatMessage, rules: &[WatchRule]) -> Vec<WatchRu
                 sender: message.sender.clone(),
                 message: message.message.clone(),
                 timestamp: message.timestamp.to_string(),
-                auto_generated: rule.source.as_deref() == Some(crate::skillbook_watch::AUTO_SKILLBOOK_SOURCE),
+                auto_generated: rule.source.as_deref()
+                    == Some(crate::skillbook_watch::AUTO_SKILLBOOK_SOURCE),
             });
         }
     }

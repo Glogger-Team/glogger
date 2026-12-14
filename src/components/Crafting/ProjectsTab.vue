@@ -1,8 +1,14 @@
 <template>
   <PaneLayout
     screen-key="crafting-projects"
-    :left-pane="{ title: 'Projects', defaultWidth: 220, minWidth: 180, maxWidth: 350 }"
-    :right-pane="rightPaneConfig">
+    :left-pane="{
+      title: 'Projects',
+      defaultWidth: 220,
+      minWidth: 180,
+      maxWidth: 350,
+    }"
+    :right-pane="rightPaneConfig"
+  >
     <template #left>
       <ProjectSidebar />
     </template>
@@ -29,7 +35,8 @@
       @toggle-intermediate="toggleIntermediateGlobal"
       @set-all-intermediates="setAllIntermediates"
       @update-customer-provides="onCustomerProvidesChange"
-      @update-buffer="onBufferChange" />
+      @update-buffer="onBufferChange"
+    />
 
     <template v-if="!store.activeGroupName" #right>
       <ProjectRecipePanel
@@ -47,7 +54,8 @@
         @toggle-pricing="pricingMode = !pricingMode"
         @update-fee="onFeeChange"
         @save-defaults="onSaveDefaults"
-        @reset-defaults="onResetDefaults" />
+        @reset-defaults="onResetDefaults"
+      />
     </template>
   </PaneLayout>
 </template>
@@ -63,7 +71,12 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useMarketStore } from "../../stores/marketStore";
 import { useViewPrefs } from "../../composables/useViewPrefs";
 import { usePriceCalculator } from "../../composables/usePriceCalculator";
-import type { FlattenedMaterial, IntermediateCraft, MaterialNeed, FeeConfig } from "../../types/crafting";
+import type {
+  FlattenedMaterial,
+  IntermediateCraft,
+  MaterialNeed,
+  FeeConfig,
+} from "../../types/crafting";
 import { DEFAULT_FEE_CONFIG } from "../../types/crafting";
 import ProjectSidebar from "./ProjectSidebar.vue";
 import ProjectRecipePanel from "./ProjectRecipePanel.vue";
@@ -81,7 +94,10 @@ const { prefs: defaultFeePrefs, update: updateDefaultFeePrefs } = useViewPrefs(
 
 const { prefs: selectionPrefs, update: updateSelectionPrefs } = useViewPrefs(
   "crafting-projects-selection",
-  { lastProjectId: null as number | null, lastGroupName: null as string | null },
+  {
+    lastProjectId: null as number | null,
+    lastGroupName: null as string | null,
+  },
 );
 
 // Consume-chance safety buffer (%) — persisted via view-prefs and pushed into the
@@ -105,7 +121,12 @@ function onBufferChange(pct: number) {
 
 const rightPaneConfig = computed(() => {
   if (store.activeGroupName) return undefined;
-  return { title: 'Configuration', defaultWidth: 420, minWidth: 320, maxWidth: 700 };
+  return {
+    title: "Configuration",
+    defaultWidth: 420,
+    minWidth: 320,
+    maxWidth: 700,
+  };
 });
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -117,8 +138,12 @@ const checkingAvailability = ref(false);
 const materialNeeds = ref<MaterialNeed[]>([]);
 
 const intermediateStockMap = ref(new Map<number, number>());
-const stockTargets = ref(new Map<number, { effectiveQty: number; currentStock: number }>());
-const groupEntries = ref<import("../../types/crafting").CraftingProjectEntry[]>([]);
+const stockTargets = ref(
+  new Map<number, { effectiveQty: number; currentStock: number }>(),
+);
+const groupEntries = ref<import("../../types/crafting").CraftingProjectEntry[]>(
+  [],
+);
 const intermediateExpansions = ref(new Map<string, boolean>());
 
 const groupProjectNames = computed(() => {
@@ -143,7 +168,10 @@ const pricingMode = ref(false);
 const localFeeConfig = ref<FeeConfig>({ ...DEFAULT_FEE_CONFIG });
 const localCustomerProvides = ref<Record<string, number>>({});
 const materialPrices = ref(
-  new Map<string, { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }>(),
+  new Map<
+    string,
+    { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }
+  >(),
 );
 
 const totalCrafts = computed(() => {
@@ -166,47 +194,57 @@ const pricingCalculation = computed(() => {
 
 // ── Watchers ──────────────────────────────────────────────────────────────────
 
-watch(() => store.activeProject, (project) => {
-  const map = new Map<string, boolean>();
-  if (project) {
-    for (const entry of project.entries) {
-      for (const itemId of entry.expanded_ingredient_ids) {
-        map.set(`${entry.id}:${itemId}`, true);
+watch(
+  () => store.activeProject,
+  (project) => {
+    const map = new Map<string, boolean>();
+    if (project) {
+      for (const entry of project.entries) {
+        for (const itemId of entry.expanded_ingredient_ids) {
+          map.set(`${entry.id}:${itemId}`, true);
+        }
       }
+      // Load pricing data from project
+      localFeeConfig.value = { ...project.fee_config };
+      localCustomerProvides.value = { ...project.customer_provides };
+      // Auto-enable pricing mode if project has pricing data configured
+      const hasFeeConfig =
+        project.fee_config.per_craft_fee > 0 ||
+        project.fee_config.material_pct > 0 ||
+        project.fee_config.flat_fee > 0;
+      const hasCustomerProvides =
+        Object.keys(project.customer_provides).length > 0;
+      pricingMode.value = hasFeeConfig || hasCustomerProvides;
+    } else {
+      localFeeConfig.value = { ...DEFAULT_FEE_CONFIG };
+      localCustomerProvides.value = {};
+      pricingMode.value = false;
     }
-    // Load pricing data from project
-    localFeeConfig.value = { ...project.fee_config };
-    localCustomerProvides.value = { ...project.customer_provides };
-    // Auto-enable pricing mode if project has pricing data configured
-    const hasFeeConfig = project.fee_config.per_craft_fee > 0
-      || project.fee_config.material_pct > 0
-      || project.fee_config.flat_fee > 0;
-    const hasCustomerProvides = Object.keys(project.customer_provides).length > 0;
-    pricingMode.value = hasFeeConfig || hasCustomerProvides;
-  } else {
-    localFeeConfig.value = { ...DEFAULT_FEE_CONFIG };
-    localCustomerProvides.value = {};
+    intermediateExpansions.value = map;
+
+    if (project && project.entries.length > 0) {
+      resolveProject();
+    } else {
+      projectMaterials.value = new Map();
+      projectIntermediates.value = [];
+      materialNeeds.value = [];
+      materialPrices.value = new Map();
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => store.activeGroupName,
+  async (groupName) => {
+    if (!groupName) return;
+    intermediateExpansions.value = new Map();
+    stockTargets.value = new Map();
     pricingMode.value = false;
-  }
-  intermediateExpansions.value = map;
-
-  if (project && project.entries.length > 0) {
-    resolveProject();
-  } else {
-    projectMaterials.value = new Map();
-    projectIntermediates.value = [];
-    materialNeeds.value = [];
-    materialPrices.value = new Map();
-  }
-}, { immediate: true });
-
-watch(() => store.activeGroupName, async (groupName) => {
-  if (!groupName) return;
-  intermediateExpansions.value = new Map();
-  stockTargets.value = new Map();
-  pricingMode.value = false;
-  await resolveGroup(groupName);
-}, { immediate: false });
+    await resolveGroup(groupName);
+  },
+  { immediate: false },
+);
 
 // Character switch: project rows are global, but every resolved number —
 // materials, needs, intermediate stock, stock targets — is read for the
@@ -227,22 +265,34 @@ watch(
     checkingAvailability.value = false;
     onResolve();
   },
-)
+);
 
 // Persist selection so it survives navigation
-watch(() => store.activeProject, (project) => {
-  if (project) updateSelectionPrefs({ lastProjectId: project.id, lastGroupName: null });
-});
-watch(() => store.activeGroupName, (groupName) => {
-  if (groupName) updateSelectionPrefs({ lastProjectId: null, lastGroupName: groupName });
-});
+watch(
+  () => store.activeProject,
+  (project) => {
+    if (project)
+      updateSelectionPrefs({ lastProjectId: project.id, lastGroupName: null });
+  },
+);
+watch(
+  () => store.activeGroupName,
+  (groupName) => {
+    if (groupName)
+      updateSelectionPrefs({ lastProjectId: null, lastGroupName: groupName });
+  },
+);
 
 // Restore last selection on mount
 onMounted(async () => {
   if (store.activeProject || store.activeGroupName) return;
   const { lastProjectId, lastGroupName } = selectionPrefs.value;
   if (lastProjectId != null) {
-    try { await store.loadProject(lastProjectId); } catch { /* project may have been deleted */ }
+    try {
+      await store.loadProject(lastProjectId);
+    } catch {
+      /* project may have been deleted */
+    }
   } else if (lastGroupName) {
     store.selectGroup(lastGroupName);
   }
@@ -266,7 +316,10 @@ async function duplicateProject() {
 
 async function deleteProject() {
   if (!store.activeProject) return;
-  const ok = await confirm(`Delete project "${store.activeProject.name}"?`, { title: "Delete Project", kind: "warning" });
+  const ok = await confirm(`Delete project "${store.activeProject.name}"?`, {
+    title: "Delete Project",
+    kind: "warning",
+  });
   if (!ok) return;
   await store.deleteProject(store.activeProject.id);
   projectMaterials.value = new Map();
@@ -277,13 +330,26 @@ async function deleteProject() {
 async function updateEntryQty(entryId: number, qty: number) {
   if (!qty || qty < 1) return;
   const entry = store.activeProject?.entries.find((e) => e.id === entryId);
-  await store.updateEntry(entryId, qty, entry?.expanded_ingredient_ids ?? [], entry?.target_stock);
+  await store.updateEntry(
+    entryId,
+    qty,
+    entry?.expanded_ingredient_ids ?? [],
+    entry?.target_stock,
+  );
 }
 
-async function updateEntryTargetStock(entryId: number, targetStock: number | null) {
+async function updateEntryTargetStock(
+  entryId: number,
+  targetStock: number | null,
+) {
   const entry = store.activeProject?.entries.find((e) => e.id === entryId);
   if (!entry) return;
-  await store.updateEntry(entryId, entry.quantity, entry.expanded_ingredient_ids, targetStock);
+  await store.updateEntry(
+    entryId,
+    entry.quantity,
+    entry.expanded_ingredient_ids,
+    targetStock,
+  );
   if (projectMaterials.value.size > 0 || targetStock !== null) {
     resolveProject();
   }
@@ -302,7 +368,9 @@ function getExpandedIdsForEntry(entryId: number): number[] {
 }
 
 /** Persist expansion state for all entries in one IPC call (no project reload). */
-async function saveExpansionsToDB(entries: import("../../types/crafting").CraftingProjectEntry[]) {
+async function saveExpansionsToDB(
+  entries: import("../../types/crafting").CraftingProjectEntry[],
+) {
   const batchEntries = entries.map((entry) => ({
     id: entry.id,
     expanded_ingredient_ids: getExpandedIdsForEntry(entry.id),
@@ -394,7 +462,10 @@ function onCustomerProvidesChange(key: string, quantity: number) {
     const { [key]: _, ...rest } = localCustomerProvides.value;
     localCustomerProvides.value = rest;
   } else {
-    localCustomerProvides.value = { ...localCustomerProvides.value, [key]: quantity };
+    localCustomerProvides.value = {
+      ...localCustomerProvides.value,
+      [key]: quantity,
+    };
   }
   savePricingDebounced();
 }
@@ -410,11 +481,22 @@ function onResetDefaults() {
 
 // ── Material price resolution (for pricing mode) ─────────────────────────────
 
-async function resolvePrices(materials: Map<string, FlattenedMaterial>, gen: number) {
-  const prices = new Map<string, { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }>();
+async function resolvePrices(
+  materials: Map<string, FlattenedMaterial>,
+  gen: number,
+) {
+  const prices = new Map<
+    string,
+    { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }
+  >();
 
-  const itemIds = [...materials.values()].filter((m) => m.item_id !== null).map((m) => m.item_id!);
-  const items = itemIds.length > 0 ? await gameData.resolveItemsBatch(itemIds.map(String)) : {};
+  const itemIds = [...materials.values()]
+    .filter((m) => m.item_id !== null)
+    .map((m) => m.item_id!);
+  const items =
+    itemIds.length > 0
+      ? await gameData.resolveItemsBatch(itemIds.map(String))
+      : {};
 
   if (gen !== resolveGeneration) return;
 
@@ -430,8 +512,10 @@ async function resolvePrices(materials: Map<string, FlattenedMaterial>, gen: num
     const vendorPrice = item?.value ? item.value * 2 : null;
 
     const candidates: { price: number; source: "market" | "vendor" }[] = [];
-    if (marketPrice !== null) candidates.push({ price: marketPrice, source: "market" });
-    if (vendorPrice !== null) candidates.push({ price: vendorPrice, source: "vendor" });
+    if (marketPrice !== null)
+      candidates.push({ price: marketPrice, source: "market" });
+    if (vendorPrice !== null)
+      candidates.push({ price: vendorPrice, source: "vendor" });
 
     if (candidates.length > 0) {
       const best = candidates.reduce((a, b) => (a.price <= b.price ? a : b));
@@ -467,8 +551,14 @@ async function resolveGroup(groupName: string) {
       if (gen !== resolveGeneration) return;
       fullProjects.push({
         ...raw,
-        fee_config: typeof raw.fee_config === 'string' ? JSON.parse(raw.fee_config) : raw.fee_config,
-        customer_provides: typeof raw.customer_provides === 'string' ? JSON.parse(raw.customer_provides) : raw.customer_provides,
+        fee_config:
+          typeof raw.fee_config === "string"
+            ? JSON.parse(raw.fee_config)
+            : raw.fee_config,
+        customer_provides:
+          typeof raw.customer_provides === "string"
+            ? JSON.parse(raw.customer_provides)
+            : raw.customer_provides,
       });
     }
 
@@ -501,7 +591,9 @@ async function resolveGroup(groupName: string) {
 
     let intermediateStock: Map<number, number> | undefined;
     if (expandItemIds.size > 0) {
-      const originalStock = await store.queryItemStock(Array.from(expandItemIds));
+      const originalStock = await store.queryItemStock(
+        Array.from(expandItemIds),
+      );
       if (gen !== resolveGeneration) return;
       intermediateStockMap.value = originalStock;
       // Pass a mutable copy — the resolver consumes stock as entries are resolved
@@ -535,7 +627,9 @@ async function resolveGroup(groupName: string) {
         intermediateStock,
       );
 
-      const entryIntermediates = store.collectIntermediates(resolved.ingredients);
+      const entryIntermediates = store.collectIntermediates(
+        resolved.ingredients,
+      );
       for (const inter of entryIntermediates) {
         const existing = intermediateMap.get(inter.item_id);
         if (existing) {
@@ -558,7 +652,8 @@ async function resolveGroup(groupName: string) {
       }
     }
 
-    if (gen !== resolveGeneration || store.activeGroupName !== groupName) return;
+    if (gen !== resolveGeneration || store.activeGroupName !== groupName)
+      return;
 
     projectMaterials.value = combinedMaterials;
     projectIntermediates.value = Array.from(intermediateMap.values());
@@ -586,7 +681,9 @@ async function resolveProject() {
   projectIntermediates.value = [];
 
   try {
-    const targets = await store.resolveStockTargets(store.activeProject.entries);
+    const targets = await store.resolveStockTargets(
+      store.activeProject.entries,
+    );
     if (gen !== resolveGeneration) return;
     stockTargets.value = targets;
 
@@ -603,7 +700,9 @@ async function resolveProject() {
 
     let intermediateStock: Map<number, number> | undefined;
     if (expandItemIds.size > 0) {
-      const originalStock = await store.queryItemStock(Array.from(expandItemIds));
+      const originalStock = await store.queryItemStock(
+        Array.from(expandItemIds),
+      );
       if (gen !== resolveGeneration) return;
       intermediateStockMap.value = originalStock;
       // Pass a mutable copy — the resolver consumes stock as entries are resolved
@@ -616,7 +715,10 @@ async function resolveProject() {
     // Memoize recipe lookups by name — a project can hold many entries of the
     // same recipe (e.g. one per brewing combo), and re-resolving each over IPC
     // is the main cost for large projects.
-    const recipeByName = new Map<string, Awaited<ReturnType<typeof gameData.resolveRecipe>>>();
+    const recipeByName = new Map<
+      string,
+      Awaited<ReturnType<typeof gameData.resolveRecipe>>
+    >();
     const getRecipe = async (name: string) => {
       if (recipeByName.has(name)) return recipeByName.get(name)!;
       const r = await gameData.resolveRecipe(name);
@@ -651,7 +753,9 @@ async function resolveProject() {
           intermediateStock,
         );
 
-        const entryIntermediates = store.collectIntermediates(resolved.ingredients);
+        const entryIntermediates = store.collectIntermediates(
+          resolved.ingredients,
+        );
         for (const inter of entryIntermediates) {
           const existing = intermediateMap.get(inter.item_id);
           if (existing) {
@@ -673,11 +777,15 @@ async function resolveProject() {
           }
         }
       } catch (entryErr) {
-        console.warn(`[crafting] Failed to resolve project entry "${entry.recipe_name}":`, entryErr);
+        console.warn(
+          `[crafting] Failed to resolve project entry "${entry.recipe_name}":`,
+          entryErr,
+        );
       }
     }
 
-    if (gen !== resolveGeneration || store.activeProject?.id !== projectId) return;
+    if (gen !== resolveGeneration || store.activeProject?.id !== projectId)
+      return;
 
     projectMaterials.value = combinedMaterials;
     projectIntermediates.value = Array.from(intermediateMap.values());
@@ -690,7 +798,9 @@ async function resolveProject() {
     }
   } catch (e) {
     console.error("[crafting] Project resolve failed:", e);
-    invoke("log_startup", { message: `[DIAG] resolveProject FAILED: ${e instanceof Error ? e.message : String(e)}` }).catch(() => {});
+    invoke("log_startup", {
+      message: `[DIAG] resolveProject FAILED: ${e instanceof Error ? e.message : String(e)}`,
+    }).catch(() => {});
   } finally {
     if (gen === resolveGeneration) {
       resolvingAll.value = false;

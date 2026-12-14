@@ -1,5 +1,5 @@
 use super::DbPool;
-use crate::settings::{resolve_item_value, SettingsManager};
+use crate::settings::{SettingsManager, resolve_item_value};
 use serde::Serialize;
 /// Tauri commands for aggregate views across all characters on a server.
 use std::sync::Arc;
@@ -436,7 +436,19 @@ pub fn get_aggregate_vendor(
 
     let mut vendors: std::collections::BTreeMap<String, Vec<CharacterVendorBreakdown>> =
         std::collections::BTreeMap::new();
-    for (npc_key, character_name, gold_available, gold_max, timer_start, live_confirmed_at, favor_tier, snapshot_spent, snapshot_vendor_reset, snapshot_timestamp) in rows {
+    for (
+        npc_key,
+        character_name,
+        gold_available,
+        gold_max,
+        timer_start,
+        live_confirmed_at,
+        favor_tier,
+        snapshot_spent,
+        snapshot_vendor_reset,
+        snapshot_timestamp,
+    ) in rows
+    {
         vendors
             .entry(npc_key)
             .or_default()
@@ -480,8 +492,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<AggregateSkillSummary>()
         .register::<CharacterSkillEntry>()
         .register::<AggregateVendorEntry>()
-        .register::<CharacterVendorBreakdown>()
-        ;
+        .register::<CharacterVendorBreakdown>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -506,8 +517,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

@@ -9,7 +9,11 @@
   >
     <span
       class="inline-flex items-center gap-0.5 cursor-pointer hover:underline text-entity-npc font-medium"
-      :class="bordered ? 'bg-entity-npc/5 border border-entity-npc/20 rounded px-1 py-0.5' : ''"
+      :class="
+        bordered
+          ? 'bg-entity-npc/5 border border-entity-npc/20 rounded px-1 py-0.5'
+          : ''
+      "
       @click="handleClick"
     >
       <span>{{ resolvedNpc?.name ?? reference }}</span>
@@ -28,13 +32,16 @@ import type { NpcInfo } from "../../../types/gameData";
 import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import NpcTooltip from "./NpcTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  reference: string;
-  npc?: NpcInfo;
-  bordered?: boolean;
-}>(), {
-  bordered: false,
-});
+const props = withDefaults(
+  defineProps<{
+    reference: string;
+    npc?: NpcInfo;
+    bordered?: boolean;
+  }>(),
+  {
+    bordered: false,
+  },
+);
 
 const gameData = useGameDataStore();
 const { navigateToEntity } = useEntityNavigation();
@@ -46,6 +53,9 @@ const resolvedNpc = computed<NpcInfo | null>(() => {
 });
 
 function handleClick() {
-  navigateToEntity({ type: "npc", id: resolvedNpc.value?.key ?? props.reference });
+  navigateToEntity({
+    type: "npc",
+    id: resolvedNpc.value?.key ?? props.reference,
+  });
 }
 </script>

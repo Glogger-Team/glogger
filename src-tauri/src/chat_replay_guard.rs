@@ -16,12 +16,12 @@ mod tests {
     use crate::arena_parser::ArenaTracker;
     use crate::cdn_commands::GameDataState;
     use crate::chat_combat_parser::ChatCombatEvent;
-    use crate::chat_parser::{parse_chat_line, parse_chat_login_line, ChatMessage};
+    use crate::chat_parser::{ChatMessage, parse_chat_line, parse_chat_login_line};
     use crate::chat_status_dispatch::{
-        dispatch_chat_message, DispatchCtx, DispatchIdentity, DispatchState,
+        DispatchCtx, DispatchIdentity, DispatchState, dispatch_chat_message,
     };
     use crate::chat_status_parser::ChatStatusEvent;
-    use crate::db::{init_pool, DbPool};
+    use crate::db::{DbPool, init_pool};
     use std::collections::HashMap;
 
     const HERO: (&str, &str) = ("GuardHero", "Dreva");
@@ -44,7 +44,9 @@ mod tests {
     }
 
     fn game_data() -> GameDataState {
-        std::sync::Arc::new(tauri::async_runtime::RwLock::new(crate::game_data::GameData::empty()))
+        std::sync::Arc::new(tauri::async_runtime::RwLock::new(
+            crate::game_data::GameData::empty(),
+        ))
     }
 
     fn seed_skill(gd: &GameDataState, name: &str, sid: u32) {
@@ -99,10 +101,14 @@ mod tests {
                 });
                 continue;
             }
-            let msg = parse_chat_line(line)
-                .unwrap_or_else(|| panic!("fixture line must parse: {line}"));
+            let msg =
+                parse_chat_line(line).unwrap_or_else(|| panic!("fixture line must parse: {line}"));
             let local_ts = line.split('\t').next().unwrap_or("").to_string();
-            out.push(SessionLine { local_ts, msg, identity: identity.clone() });
+            out.push(SessionLine {
+                local_ts,
+                msg,
+                identity: identity.clone(),
+            });
         }
         assert!(!out.is_empty(), "fixture parsed zero dispatch lines");
         out
@@ -160,7 +166,11 @@ mod tests {
                 None,
                 &mut st,
             );
-            if line.identity.as_ref().is_some_and(|id| id.character == HERO.0) {
+            if line
+                .identity
+                .as_ref()
+                .is_some_and(|id| id.character == HERO.0)
+            {
                 totals.staged_pushes += outcome.staged_gains.len();
                 totals.staged_qty += outcome.staged_gains.iter().map(|(_, q)| *q).sum::<u32>();
             } else {
@@ -267,11 +277,7 @@ mod tests {
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         assert_eq!(qty, expected, "hero per-item tallies");
-        assert_eq!(
-            qty.values().sum::<i64>(),
-            38,
-            "hero total gained quantity"
-        );
+        assert_eq!(qty.values().sum::<i64>(), 38, "hero total gained quantity");
         // Both twin orders collapse to one stamped row.
         for twin in ["Toxic Sludge", "Serpentine"] {
             let conn = pool.get_write().unwrap();
@@ -291,25 +297,45 @@ mod tests {
         assert_eq!(first.staged_pushes, 11, "exactly-once staging");
         assert_eq!(first.staged_qty, 38, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
-        assert_eq!(currency_delta(&pool, HERO.0, HERO.1), Some(16), "councils net");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(16),
+            "councils net"
+        );
         assert_eq!(skill_level_xp(&pool, "Sword"), (5, 192), "Sword level-up");
-        assert_eq!(skill_level_xp(&pool, "Endurance"), (3, 600), "Endurance awards");
+        assert_eq!(
+            skill_level_xp(&pool, "Endurance"),
+            (3, 600),
+            "Endurance awards"
+        );
         // English XP lines emit live events but persist nothing.
         assert_eq!((first.xp_events, first.xp_sum), (2, 102));
         assert_eq!(first.levelups, 1);
         // Cross-session bleed: the alt session wrote exactly its own gain,
         // and its anchor-less councils line accrued nowhere.
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
-        assert_eq!(currency_delta(&pool, ALT.0, ALT.1), None, "alt has no wallet row");
+        assert_eq!(
+            currency_delta(&pool, ALT.0, ALT.1),
+            None,
+            "alt has no wallet row"
+        );
 
         // Pass 2: full rescan over the same lines converges — nothing new.
         let second = dispatch_pass(&pool, &gd, &lines, true, false);
         assert_eq!(second.staged_pushes, 0, "rescan stages nothing");
         assert_eq!(second.alt_staged, 0, "rescan stages nothing for alt");
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
-        assert_eq!(currency_delta(&pool, HERO.0, HERO.1), Some(16), "wallet stable");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(16),
+            "wallet stable"
+        );
         assert_eq!(skill_level_xp(&pool, "Sword"), (5, 192), "Sword stable");
-        assert_eq!(skill_level_xp(&pool, "Endurance"), (3, 600), "Endurance stable");
+        assert_eq!(
+            skill_level_xp(&pool, "Endurance"),
+            (3, 600),
+            "Endurance stable"
+        );
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
 
         drop(pool);

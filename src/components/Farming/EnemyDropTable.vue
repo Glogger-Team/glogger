@@ -1,23 +1,41 @@
 <template>
   <div class="flex flex-col gap-1.5">
     <div v-if="loading" class="text-xs text-text-dim italic">Loading…</div>
-    <div v-else-if="stats === null || stats.loot.length === 0" class="text-xs text-text-dim italic">
+    <div
+      v-else-if="stats === null || stats.loot.length === 0"
+      class="text-xs text-text-dim italic"
+    >
       No loot data for this scope.
     </div>
     <template v-else>
-      <div v-for="row in stats.loot" :key="row.item_name" class="flex flex-col gap-0.5">
+      <div
+        v-for="row in stats.loot"
+        :key="row.item_name"
+        class="flex flex-col gap-0.5"
+      >
         <div class="flex items-center justify-between text-xs">
           <ItemInline :reference="row.item_name" />
           <span class="text-text-dim shrink-0">
-            <span class="text-value-positive font-mono font-bold">x{{ row.total_quantity }}</span>
-            <span class="text-[0.6rem]"> · {{ row.times_dropped }}/{{ stats!.total_kills }} kills</span>
+            <span class="text-value-positive font-mono font-bold"
+              >x{{ row.total_quantity }}</span
+            >
+            <span class="text-[0.6rem]">
+              · {{ row.times_dropped }}/{{ stats!.total_kills }} kills</span
+            >
           </span>
         </div>
-        <div class="relative h-3 rounded bg-black/40 border border-border-default overflow-hidden">
+        <div
+          class="relative h-3 rounded bg-black/40 border border-border-default overflow-hidden"
+        >
           <div
             class="absolute inset-y-0 left-0 bg-[#3a5a3a] transition-[width] duration-300"
-            :style="{ width: `${Math.min(100, Math.max(2, row.drop_rate * 100))}%` }" />
-          <div class="relative z-10 flex items-center px-1.5 h-full text-[0.6rem] font-mono text-text-secondary">
+            :style="{
+              width: `${Math.min(100, Math.max(2, row.drop_rate * 100))}%`,
+            }"
+          />
+          <div
+            class="relative z-10 flex items-center px-1.5 h-full text-[0.6rem] font-mono text-text-secondary"
+          >
             {{ fmtPct(row.drop_rate) }} drop rate
           </div>
         </div>
@@ -67,5 +85,14 @@ function fmtPct(rate: number): string {
   return pct >= 10 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`;
 }
 
-watch([() => props.enemyName, () => props.scope, () => props.zone, () => props.combatSkills], load, { immediate: true });
+watch(
+  [
+    () => props.enemyName,
+    () => props.scope,
+    () => props.zone,
+    () => props.combatSkills,
+  ],
+  load,
+  { immediate: true },
+);
 </script>

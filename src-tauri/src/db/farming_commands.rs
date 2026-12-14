@@ -259,7 +259,12 @@ pub fn get_farming_sessions(
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
     let limit = limit.unwrap_or(50) as i64;
-    get_farming_sessions_impl(&conn, limit, character_name.as_deref(), server_name.as_deref())
+    get_farming_sessions_impl(
+        &conn,
+        limit,
+        character_name.as_deref(),
+        server_name.as_deref(),
+    )
 }
 
 /// Core read logic, separated from Tauri managed state so it can be unit-tested
@@ -288,25 +293,28 @@ fn get_farming_sessions_impl<C: DbRead + ?Sized>(
         .map_err(|e| format!("Failed to prepare query: {e}"))?;
 
     let session_rows = stmt
-        .query_map(rusqlite::params![character_name, server_name, limit], |row| {
-            Ok(HistoricalFarmingSession {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                notes: row.get(2)?,
-                start_time: row.get(3)?,
-                end_time: row.get(4)?,
-                elapsed_seconds: row.get(5)?,
-                total_paused_seconds: row.get(6)?,
-                vendor_gold: row.get(7)?,
-                created_at: row.get(8)?,
-                character_name: row.get(9)?,
-                server_name: row.get(10)?,
-                skills: Vec::new(),
-                items: Vec::new(),
-                favors: Vec::new(),
-                kills: Vec::new(),
-            })
-        })
+        .query_map(
+            rusqlite::params![character_name, server_name, limit],
+            |row| {
+                Ok(HistoricalFarmingSession {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    notes: row.get(2)?,
+                    start_time: row.get(3)?,
+                    end_time: row.get(4)?,
+                    elapsed_seconds: row.get(5)?,
+                    total_paused_seconds: row.get(6)?,
+                    vendor_gold: row.get(7)?,
+                    created_at: row.get(8)?,
+                    character_name: row.get(9)?,
+                    server_name: row.get(10)?,
+                    skills: Vec::new(),
+                    items: Vec::new(),
+                    favors: Vec::new(),
+                    kills: Vec::new(),
+                })
+            },
+        )
         .map_err(|e| format!("Query failed: {e}"))?;
 
     let mut sessions: Vec<HistoricalFarmingSession> = Vec::new();
@@ -576,8 +584,8 @@ mod tests {
     #[test]
     fn save_with_character_is_attributed() {
         let conn = setup();
-        let id = save_farming_session_impl(&conn, &input_for_character("Alice", "TestServer"))
-            .unwrap();
+        let id =
+            save_farming_session_impl(&conn, &input_for_character("Alice", "TestServer")).unwrap();
         let sessions = get_farming_sessions_impl(&conn, 50, None, None).unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, id);
@@ -596,13 +604,16 @@ mod tests {
         let unfiltered = get_farming_sessions_impl(&conn, 50, None, None).unwrap();
         assert_eq!(unfiltered.len(), 2, "no filter returns every row");
 
-        let alice = get_farming_sessions_impl(&conn, 50, Some("Alice"), Some("TestServer"))
-            .unwrap();
-        assert_eq!(alice.len(), 1, "legacy NULL row visible under any character");
+        let alice =
+            get_farming_sessions_impl(&conn, 50, Some("Alice"), Some("TestServer")).unwrap();
+        assert_eq!(
+            alice.len(),
+            1,
+            "legacy NULL row visible under any character"
+        );
         assert_eq!(alice[0].character_name, None);
 
-        let bob =
-            get_farming_sessions_impl(&conn, 50, Some("Bob"), Some("TestServer")).unwrap();
+        let bob = get_farming_sessions_impl(&conn, 50, Some("Bob"), Some("TestServer")).unwrap();
         assert_eq!(bob.len(), 2, "own rows plus legacy NULL rows");
     }
 }
@@ -625,8 +636,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<FarmingItemRecord>()
         .register::<FarmingFavorRecord>()
         .register::<FarmingKillRecord>()
-        .register::<HistoricalFarmingSession>()
-        ;
+        .register::<HistoricalFarmingSession>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 
@@ -651,8 +661,7 @@ mod specta_bindings_tests {
             std::fs::write(path, &fresh).expect("bindings write failed");
             return;
         }
-        let checked_in =
-            std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",

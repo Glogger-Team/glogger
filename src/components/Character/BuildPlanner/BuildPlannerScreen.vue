@@ -5,14 +5,19 @@
     </div>
 
     <!-- No preset selected -->
-    <div v-if="!store.activePreset" class="flex flex-col items-center justify-center h-full gap-3">
+    <div
+      v-if="!store.activePreset"
+      class="flex flex-col items-center justify-center h-full gap-3"
+    >
       <EmptyState
         primary="No build selected"
-        secondary="Create a new build or select an existing one above." />
+        secondary="Create a new build or select an existing one above."
+      />
       <button
         v-if="store.presets.length === 0"
         class="px-3 py-1.5 text-sm bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30"
-        @click="showCreate = true">
+        @click="showCreate = true"
+      >
         + New Build
       </button>
     </div>
@@ -22,7 +27,13 @@
       v-else
       screen-key="build-planner"
       :left-pane="{ title: 'Equipment', fixedWidth: 280 }"
-      :right-pane="{ title: 'Build Summary', defaultWidth: 550, minWidth: 300, maxWidth: 900 }">
+      :right-pane="{
+        title: 'Build Summary',
+        defaultWidth: 550,
+        minWidth: 300,
+        maxWidth: 900,
+      }"
+    >
       <template #left>
         <PaperDollLayout />
       </template>
@@ -44,50 +55,51 @@
       placeholder="Build name"
       confirm-label="Create"
       @update:show="showCreate = $event"
-      @confirm="handleCreate" />
+      @confirm="handleCreate"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { useBuildPlannerStore } from '../../../stores/buildPlannerStore'
-import { useSettingsStore } from '../../../stores/settingsStore'
-import EmptyState from '../../Shared/EmptyState.vue'
-import ModalDialog from '../../Shared/ModalDialog.vue'
-import PaneLayout from '../../Shared/PaneLayout.vue'
-import PaperDollLayout from './PaperDollLayout.vue'
-import SlotDetailPanel from './SlotDetailPanel.vue'
-import BuildCompleteness from './BuildCompleteness.vue'
-import BuildSummary from './BuildSummary.vue'
-import GlobalModSearch from './GlobalModSearch.vue'
+import { onMounted, ref, watch } from "vue";
+import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { useSettingsStore } from "../../../stores/settingsStore";
+import EmptyState from "../../Shared/EmptyState.vue";
+import ModalDialog from "../../Shared/ModalDialog.vue";
+import PaneLayout from "../../Shared/PaneLayout.vue";
+import PaperDollLayout from "./PaperDollLayout.vue";
+import SlotDetailPanel from "./SlotDetailPanel.vue";
+import BuildCompleteness from "./BuildCompleteness.vue";
+import BuildSummary from "./BuildSummary.vue";
+import GlobalModSearch from "./GlobalModSearch.vue";
 
-const store = useBuildPlannerStore()
-const settings = useSettingsStore()
-const showCreate = ref(false)
+const store = useBuildPlannerStore();
+const settings = useSettingsStore();
+const showCreate = ref(false);
 
 async function handleCreate(name: string) {
-  if (!name) return
-  await store.createPreset(name)
+  if (!name) return;
+  await store.createPreset(name);
 }
 
 async function reloadForCharacter() {
-  store.clearForCharacter()
-  await Promise.all([
-    store.loadCombatSkills(),
-    store.loadPresets(),
-  ])
+  store.clearForCharacter();
+  await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
   // Auto-select the first preset if available
   if (!store.activePreset && store.presets.length > 0) {
-    await store.selectPreset(store.presets[0])
+    await store.selectPreset(store.presets[0]);
   }
 }
 
-onMounted(reloadForCharacter)
+onMounted(reloadForCharacter);
 
 watch(
-  [() => settings.settings.activeCharacterName, () => settings.settings.activeServerName],
+  [
+    () => settings.settings.activeCharacterName,
+    () => settings.settings.activeServerName,
+  ],
   () => {
-    void reloadForCharacter()
+    void reloadForCharacter();
   },
-)
+);
 </script>

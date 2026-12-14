@@ -5,8 +5,11 @@
       <img
         src="/glogger.png"
         alt="glogger"
-        class="size-20 rounded-2xl mb-4 ring-2 ring-accent-gold/30 shadow-lg" />
-      <h2 class="m-0 text-accent-gold text-2xl tracking-wide font-semibold">{{ appName }}</h2>
+        class="size-20 rounded-2xl mb-4 ring-2 ring-accent-gold/30 shadow-lg"
+      />
+      <h2 class="m-0 text-accent-gold text-2xl tracking-wide font-semibold">
+        {{ appName }}
+      </h2>
       <p class="m-0 mt-2 text-text-secondary text-sm">
         By <span class="text-text-primary font-medium">Zenith</span> of Dreva
       </p>
@@ -15,11 +18,14 @@
       </p>
       <p class="m-0 mt-0.5 text-text-dim text-xs">
         Maintained by the
-        <a href="https://github.com/Glogger-Team">Glogger Team</a> &middot; originally by Daniel Auchenpaugh, built on the
+        <a href="https://github.com/Glogger-Team">Glogger Team</a> &middot;
+        originally by Daniel Auchenpaugh, built on the
         <a href="https://github.com/crisp-oddio/glogger-oddio">oddio fork</a>
       </p>
 
-      <span class="inline-block mt-3 px-3 py-1 rounded-full bg-surface-dark border border-border-default text-text-muted text-xs font-mono">
+      <span
+        class="inline-block mt-3 px-3 py-1 rounded-full bg-surface-dark border border-border-default text-text-muted text-xs font-mono"
+      >
         v{{ appVersion }}
       </span>
 
@@ -33,14 +39,17 @@
 
       <button
         @click="openLink('https://buymeacoffee.com/danielout')"
-        class="btn btn-primary mt-5 px-5 py-2">
+        class="btn btn-primary mt-5 px-5 py-2"
+      >
         Buy Me a Coffee
       </button>
     </div>
 
     <!-- Special Thanks -->
     <div class="card p-5">
-      <h3 class="text-text-primary mt-0 mb-4 text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+      <h3
+        class="text-text-primary mt-0 mb-4 text-sm font-bold uppercase tracking-wider flex items-center gap-2"
+      >
         <span class="text-accent-gold">&#9830;</span>
         Special Thanks
       </h3>
@@ -48,19 +57,23 @@
         <div
           v-for="person in thanks"
           :key="person.name"
-          class="flex gap-3 px-3 py-2.5 rounded-lg hover:bg-surface-base/50 transition-colors">
-          <div class="shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full bg-accent-gold/60" />
+          class="flex gap-3 px-3 py-2.5 rounded-lg hover:bg-surface-base/50 transition-colors"
+        >
+          <div
+            class="shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full bg-accent-gold/60"
+          />
           <div>
             <span class="text-text-primary text-sm font-medium">{{
               person.name
             }}</span>
-            <span v-if="person.location" class="text-text-dim text-xs ml-1.5"
-              >{{ person.location }}</span
-            >
+            <span v-if="person.location" class="text-text-dim text-xs ml-1.5">{{
+              person.location
+            }}</span>
             <p
               class="m-0 mt-0.5 text-text-muted text-xs leading-relaxed"
               v-html="person.reason"
-              @click="handleReasonClick"></p>
+              @click="handleReasonClick"
+            ></p>
           </div>
         </div>
       </div>
@@ -68,7 +81,9 @@
 
     <!-- Built With -->
     <div class="card p-5">
-      <h3 class="text-text-primary mt-0 mb-4 text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+      <h3
+        class="text-text-primary mt-0 mb-4 text-sm font-bold uppercase tracking-wider flex items-center gap-2"
+      >
         <span class="text-accent-gold">&#9881;</span>
         Built With
       </h3>
@@ -76,7 +91,8 @@
         <span
           v-for="tech in techStack"
           :key="tech"
-          class="px-3 py-1.5 rounded-lg bg-surface-dark border border-border-default text-text-secondary text-xs font-medium">
+          class="px-3 py-1.5 rounded-lg bg-surface-dark border border-border-default text-text-secondary text-xs font-medium"
+        >
           {{ tech }}
         </span>
       </div>

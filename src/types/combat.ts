@@ -1,4 +1,4 @@
-export type CombatLogKind = 'kill' | 'death' | 'level' | 'wisdom';
+export type CombatLogKind = "kill" | "death" | "level" | "wisdom";
 
 export interface CombatLogEntry {
   timestamp: string;

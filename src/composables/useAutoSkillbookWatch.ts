@@ -48,10 +48,15 @@ export function useAutoSkillbookWatch() {
     futureSkills: [],
   });
 
-  const characterName = computed(() => settingsStore.settings.activeCharacterName);
+  const characterName = computed(
+    () => settingsStore.settings.activeCharacterName,
+  );
   const serverName = computed(() => settingsStore.settings.activeServerName);
 
-  function requireIdentity(): { characterName: string; serverName: string } | null {
+  function requireIdentity(): {
+    characterName: string;
+    serverName: string;
+  } | null {
     const character = characterName.value;
     const server = serverName.value;
     if (!character || !server) return null;
@@ -62,7 +67,10 @@ export function useAutoSkillbookWatch() {
   async function loadTrainedSkills(): Promise<string[]> {
     const identity = requireIdentity();
     if (!identity) return [];
-    const skills = await invoke<GameStateSkill[]>("get_game_state_skills", identity);
+    const skills = await invoke<GameStateSkill[]>(
+      "get_game_state_skills",
+      identity,
+    );
     return skills.map((s) => s.skill_name);
   }
 
@@ -70,17 +78,23 @@ export function useAutoSkillbookWatch() {
   async function loadKnownAbilities(): Promise<string[]> {
     const identity = requireIdentity();
     if (!identity) return [];
-    const snapshots = await invoke<CharacterSnapshotSummary[]>("get_character_snapshots", {
-      characterName: identity.characterName,
-      serverName: identity.serverName,
-    });
+    const snapshots = await invoke<CharacterSnapshotSummary[]>(
+      "get_character_snapshots",
+      {
+        characterName: identity.characterName,
+        serverName: identity.serverName,
+      },
+    );
     if (snapshots.length === 0) return [];
     // get_character_snapshots returns timestamp DESC, so index 0 is the
     // latest — never max id (a never-before-seen older report can insert
     // with a fresh id and outrank the true latest).
-    const abilities = await invoke<SnapshotSkillAbility[]>("get_snapshot_skill_abilities", {
-      snapshotId: snapshots[0].id,
-    });
+    const abilities = await invoke<SnapshotSkillAbility[]>(
+      "get_snapshot_skill_abilities",
+      {
+        snapshotId: snapshots[0].id,
+      },
+    );
     return abilities.map((a) => a.ability_key);
   }
 
@@ -121,7 +135,9 @@ export function useAutoSkillbookWatch() {
     ]);
     // Dedupe against ENABLED persisted (manual) rules: same book never double-fires.
     // Disabled rules fire nothing, so they must not suppress the auto twin either.
-    const existingNames = s.watchRules.filter((r) => r.enabled).flatMap((r) => r.conditions.map((c) => c.value));
+    const existingNames = s.watchRules
+      .filter((r) => r.enabled)
+      .flatMap((r) => r.conditions.map((c) => c.value));
     return invoke<WatchRule[]>("suggest_auto_skillbook_rules", {
       skills,
       blockedSkills: s.autoSkillbookBlockedSkills,
@@ -142,7 +158,9 @@ export function useAutoSkillbookWatch() {
 
   async function refreshEphemeral(): Promise<void> {
     try {
-      ephemeralRules.value = await invoke<WatchRule[]>("get_ephemeral_auto_rules");
+      ephemeralRules.value = await invoke<WatchRule[]>(
+        "get_ephemeral_auto_rules",
+      );
     } catch (e) {
       console.error("[auto-watch] Failed to read session set:", e);
     }
@@ -216,8 +234,12 @@ export function useAutoSkillbookWatch() {
 
   // ── Persisted controls (the only persisted pieces besides manual rules)
 
-  const autoWatchEnabled = computed(() => settingsStore.settings.autoSkillbookWatchEnabled);
-  const autoSoundEnabled = computed(() => settingsStore.settings.autoSkillbookSoundEnabled ?? false);
+  const autoWatchEnabled = computed(
+    () => settingsStore.settings.autoSkillbookWatchEnabled,
+  );
+  const autoSoundEnabled = computed(
+    () => settingsStore.settings.autoSkillbookSoundEnabled ?? false,
+  );
 
   async function setAutoWatchEnabled(on: boolean): Promise<void> {
     await settingsStore.updateSettings({ autoSkillbookWatchEnabled: on });
@@ -227,27 +249,34 @@ export function useAutoSkillbookWatch() {
     await settingsStore.updateSettings({ autoSkillbookSoundEnabled: on });
   }
 
-  const blockedSkills = computed(() => settingsStore.settings.autoSkillbookBlockedSkills);
+  const blockedSkills = computed(
+    () => settingsStore.settings.autoSkillbookBlockedSkills,
+  );
 
   async function setBlockedSkills(skills: string[]): Promise<void> {
     await settingsStore.updateSettings({ autoSkillbookBlockedSkills: skills });
   }
 
-  const dismissals = computed(() => settingsStore.settings.autoSkillbookDismissals);
+  const dismissals = computed(
+    () => settingsStore.settings.autoSkillbookDismissals,
+  );
 
   async function dismissBook(name: string): Promise<void> {
     const needle = name.toLowerCase();
     const cur = settingsStore.settings.autoSkillbookDismissals;
     if (cur.some((n) => n.toLowerCase() === needle)) return;
-    await settingsStore.updateSettings({ autoSkillbookDismissals: [...cur, name] });
+    await settingsStore.updateSettings({
+      autoSkillbookDismissals: [...cur, name],
+    });
   }
 
   async function undismissBook(name: string): Promise<void> {
     const needle = name.toLowerCase();
     await settingsStore.updateSettings({
-      autoSkillbookDismissals: settingsStore.settings.autoSkillbookDismissals.filter(
-        (n) => n.toLowerCase() !== needle,
-      ),
+      autoSkillbookDismissals:
+        settingsStore.settings.autoSkillbookDismissals.filter(
+          (n) => n.toLowerCase() !== needle,
+        ),
     });
   }
 

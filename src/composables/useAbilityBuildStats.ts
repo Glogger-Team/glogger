@@ -12,7 +12,11 @@ import { ref, effectScope, watch } from "vue";
 import { useBuildPlannerStore } from "../stores/buildPlannerStore";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { slotLabel } from "./useBuildModEffects";
-import type { AbilityBuildStats, AbilityItemRef, AbilityModRef } from "../types/abilityStats";
+import type {
+  AbilityBuildStats,
+  AbilityItemRef,
+  AbilityModRef,
+} from "../types/abilityStats";
 
 const cache = ref<Record<number, AbilityBuildStats | null>>({});
 const inFlight = new Set<number>();
@@ -43,9 +47,10 @@ export function useAbilityBuildStats() {
 
   /** The build's equipped (default) combat skills, used to gate skill-conditional mods. */
   function equippedSkills(): string[] {
-    return [store.activePreset?.skill_primary, store.activePreset?.skill_secondary].filter(
-      (s): s is string => !!s,
-    );
+    return [
+      store.activePreset?.skill_primary,
+      store.activePreset?.skill_secondary,
+    ].filter((s): s is string => !!s);
   }
 
   async function load(abilityId: number) {
@@ -70,7 +75,9 @@ export function useAbilityBuildStats() {
    * Reactive accessor: returns the cached stats for an ability, kicking off a fetch on
    * first access. Returns `undefined` until loaded, `null` if the ability has no stats.
    */
-  function statsForAbility(abilityId: number): AbilityBuildStats | null | undefined {
+  function statsForAbility(
+    abilityId: number,
+  ): AbilityBuildStats | null | undefined {
     if (!(abilityId in cache.value) && !inFlight.has(abilityId)) {
       void load(abilityId);
     }

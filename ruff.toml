@@ -1,0 +1,5 @@
+# Ruff defaults, pinned explicitly. Presence also satisfies OpenCode's
+# formatter built-in requirement (ruff command + config), so agent edits
+# to scripts/*.py are formatted in-app. Behavior matches the previous
+# no-config defaults; lint:ruff remains the gate.
+line-length = 88

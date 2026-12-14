@@ -9,21 +9,26 @@
         v-model="searchQuery"
         class="input"
         placeholder="Search recipes..."
-        @input="debouncedSearch" />
+        @input="debouncedSearch"
+      />
 
       <!-- Results list -->
       <ul
         v-if="searchResults.length > 0 && !selectedRecipe"
-        class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated rounded">
+        class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated rounded"
+      >
         <li
           v-for="recipe in searchResults"
           :key="recipe.id"
           class="flex items-baseline gap-2 px-3 py-1.5 cursor-pointer border-b border-surface-dark text-xs hover:bg-surface-row-hover"
-          @click="selectRecipe(recipe)">
+          @click="selectRecipe(recipe)"
+        >
           <span class="text-text-muted text-[0.72rem] min-w-12 shrink-0">
-            [{{ recipe.skill ?? '?' }} {{ recipe.skill_level_req ?? 0 }}]
+            [{{ recipe.skill ?? "?" }} {{ recipe.skill_level_req ?? 0 }}]
           </span>
-          <span class="text-text-primary/75 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+          <span
+            class="text-text-primary/75 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
+          >
             {{ recipe.name }}
           </span>
         </li>
@@ -33,25 +38,45 @@
       <div v-if="selectedRecipe" class="flex flex-col gap-3">
         <div class="bg-surface-elevated rounded p-3 border border-border-light">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-accent-gold font-semibold text-sm">{{ selectedRecipe.name }}</span>
+            <span class="text-accent-gold font-semibold text-sm">{{
+              selectedRecipe.name
+            }}</span>
             <button
               class="text-text-muted text-xs cursor-pointer bg-transparent border-none hover:text-text-primary"
-              @click="clearSelection">
+              @click="clearSelection"
+            >
               clear
             </button>
           </div>
           <div class="text-text-dim text-xs space-y-0.5">
             <div v-if="selectedRecipe.skill">
-              Skill: <span class="text-text-secondary">{{ selectedRecipe.skill }}</span>
-              <span v-if="selectedRecipe.skill_level_req"> (Lv {{ selectedRecipe.skill_level_req }})</span>
+              Skill:
+              <span class="text-text-secondary">{{
+                selectedRecipe.skill
+              }}</span>
+              <span v-if="selectedRecipe.skill_level_req">
+                (Lv {{ selectedRecipe.skill_level_req }})</span
+              >
             </div>
             <div v-if="selectedRecipe.reward_skill_xp">
-              XP: <span class="text-text-secondary">{{ selectedRecipe.reward_skill_xp }}</span>
-              <span v-if="selectedRecipe.reward_skill_xp_first_time" class="text-accent-gold">
+              XP:
+              <span class="text-text-secondary">{{
+                selectedRecipe.reward_skill_xp
+              }}</span>
+              <span
+                v-if="selectedRecipe.reward_skill_xp_first_time"
+                class="text-accent-gold"
+              >
                 ({{ selectedRecipe.reward_skill_xp_first_time }} first time)
               </span>
             </div>
-            <div v-if="selectedRecipe.reward_skill && selectedRecipe.reward_skill !== selectedRecipe.skill" class="text-yellow-400/80">
+            <div
+              v-if="
+                selectedRecipe.reward_skill &&
+                selectedRecipe.reward_skill !== selectedRecipe.skill
+              "
+              class="text-yellow-400/80"
+            >
               XP goes to: {{ selectedRecipe.reward_skill }}
             </div>
           </div>
@@ -66,7 +91,8 @@
               type="number"
               min="1"
               class="input w-24 text-center"
-              @change="onCraftCountChange" />
+              @change="onCraftCountChange"
+            />
           </div>
           <div class="flex items-center gap-2">
             <label class="text-text-dim text-xs w-20">Output qty:</label>
@@ -75,36 +101,57 @@
               type="number"
               min="1"
               class="input w-24 text-center"
-              @change="onDesiredOutputChange" />
-            <span v-if="outputPerCraft > 1" class="text-text-muted text-xs">({{ outputPerCraft }}/craft)</span>
+              @change="onDesiredOutputChange"
+            />
+            <span v-if="outputPerCraft > 1" class="text-text-muted text-xs"
+              >({{ outputPerCraft }}/craft)</span
+            >
           </div>
         </div>
 
         <!-- Options -->
-        <label class="flex items-center gap-2 text-text-dim text-xs cursor-pointer">
+        <label
+          class="flex items-center gap-2 text-text-dim text-xs cursor-pointer"
+        >
           <input
             v-model="expandIntermediates"
             type="checkbox"
-            class="accent-accent-gold" />
+            class="accent-accent-gold"
+          />
           Expand intermediate ingredients
         </label>
 
         <button
           class="btn-primary text-xs py-1.5"
           :disabled="resolving"
-          @click="resolve">
-          {{ resolving ? 'Calculating...' : 'Calculate' }}
+          @click="resolve"
+        >
+          {{ resolving ? "Calculating..." : "Calculate" }}
         </button>
       </div>
 
       <!-- Empty state -->
-      <EmptyState v-if="!selectedRecipe && searchResults.length === 0 && searchQuery" variant="compact" :primary="`No recipes found for &quot;${searchQuery}&quot;`" />
-      <EmptyState v-if="!selectedRecipe && !searchQuery" variant="compact" primary="Search for a recipe" secondary="Calculate ingredient requirements for any recipe." />
+      <EmptyState
+        v-if="!selectedRecipe && searchResults.length === 0 && searchQuery"
+        variant="compact"
+        :primary="`No recipes found for &quot;${searchQuery}&quot;`"
+      />
+      <EmptyState
+        v-if="!selectedRecipe && !searchQuery"
+        variant="compact"
+        primary="Search for a recipe"
+        secondary="Calculate ingredient requirements for any recipe."
+      />
     </div>
 
     <!-- Right panel: results -->
-    <div class="flex-1 overflow-y-auto border border-surface-elevated rounded p-4">
-      <div v-if="!resolved" class="flex items-center justify-center h-full text-border-default italic">
+    <div
+      class="flex-1 overflow-y-auto border border-surface-elevated rounded p-4"
+    >
+      <div
+        v-if="!resolved"
+        class="flex items-center justify-center h-full text-border-default italic"
+      >
         Select a recipe and click Calculate
       </div>
 
@@ -113,25 +160,42 @@
         <div class="flex gap-6 items-baseline text-sm">
           <div>
             <span class="text-text-dim">Crafts:</span>
-            <span class="text-text-primary font-semibold ml-1">{{ resolved.craft_count }}x</span>
+            <span class="text-text-primary font-semibold ml-1"
+              >{{ resolved.craft_count }}x</span
+            >
           </div>
           <div>
             <span class="text-text-dim">Output:</span>
-            <span class="text-text-primary font-semibold ml-1">{{ resolved.desired_quantity }}</span>
+            <span class="text-text-primary font-semibold ml-1">{{
+              resolved.desired_quantity
+            }}</span>
           </div>
           <div v-if="resolved.total_xp">
             <span class="text-text-dim">Total XP:</span>
-            <span class="text-accent-gold font-semibold ml-1">{{ resolved.total_xp.toLocaleString() }}</span>
-            <span v-if="resolved.reward_skill" class="text-text-muted text-xs ml-1">({{ resolved.reward_skill }})</span>
+            <span class="text-accent-gold font-semibold ml-1">{{
+              resolved.total_xp.toLocaleString()
+            }}</span>
+            <span
+              v-if="resolved.reward_skill"
+              class="text-text-muted text-xs ml-1"
+              >({{ resolved.reward_skill }})</span
+            >
           </div>
           <div v-if="resolved.estimated_cost">
             <span class="text-text-dim">Est. cost:</span>
-            <span class="text-accent-red font-semibold ml-1">{{ resolved.estimated_cost.toLocaleString() }}g</span>
+            <span class="text-accent-red font-semibold ml-1"
+              >{{ resolved.estimated_cost.toLocaleString() }}g</span
+            >
           </div>
           <div v-for="cc in resolved.currency_costs" :key="cc.currency">
             <span class="text-text-dim">{{ currencyLabel(cc.currency) }}:</span>
-            <span class="text-accent-gold font-semibold ml-1 tabular-nums">{{ cc.total.toLocaleString() }}</span>
-            <span v-if="resolved.craft_count > 1" class="text-text-muted text-xs ml-1">
+            <span class="text-accent-gold font-semibold ml-1 tabular-nums">{{
+              cc.total.toLocaleString()
+            }}</span>
+            <span
+              v-if="resolved.craft_count > 1"
+              class="text-text-muted text-xs ml-1"
+            >
               ({{ cc.per_craft.toLocaleString() }}/craft)
             </span>
           </div>
@@ -140,8 +204,10 @@
         <!-- Probabilistic warning -->
         <div
           v-if="hasProbabilisticOutput"
-          class="bg-yellow-900/20 border border-yellow-600/30 rounded px-3 py-2 text-xs text-yellow-300/80">
-          This recipe has a probabilistic output. Craft count is calculated based on expected rates — actual results may vary.
+          class="bg-yellow-900/20 border border-yellow-600/30 rounded px-3 py-2 text-xs text-yellow-300/80"
+        >
+          This recipe has a probabilistic output. Craft count is calculated
+          based on expected rates — actual results may vary.
         </div>
 
         <!-- Ingredient tree -->
@@ -151,7 +217,8 @@
             v-for="ing in resolved.ingredients"
             :key="ing.item_id ?? ing.item_name"
             :ingredient="ing"
-            :depth="0" />
+            :depth="0"
+          />
         </div>
 
         <!-- Action buttons -->
@@ -159,13 +226,15 @@
           <button
             class="btn-secondary text-xs py-1.5"
             :disabled="checkingAvailability"
-            @click="checkAvailability">
-            {{ checkingAvailability ? 'Checking...' : 'Check Inventory' }}
+            @click="checkAvailability"
+          >
+            {{ checkingAvailability ? "Checking..." : "Check Inventory" }}
           </button>
           <button
             v-if="selectedRecipe && !craftingStore.tracker?.active"
             class="btn-secondary text-xs py-1.5"
-            @click="startTracking">
+            @click="startTracking"
+          >
             Track Crafting
           </button>
         </div>
@@ -174,7 +243,10 @@
         <LiveCraftingPanel />
 
         <!-- Material availability -->
-        <MaterialSummary v-if="materialNeeds.length > 0" :needs="materialNeeds" />
+        <MaterialSummary
+          v-if="materialNeeds.length > 0"
+          :needs="materialNeeds"
+        />
 
         <!-- Pickup list -->
         <PickupList v-if="materialNeeds.length > 0" :needs="materialNeeds" />
@@ -225,7 +297,7 @@ const outputPerCraft = computed(() => {
 const hasProbabilisticOutput = computed(() => {
   if (!selectedRecipe.value) return false;
   return selectedRecipe.value.result_items.some(
-    (r) => r.percent_chance !== null && r.percent_chance < 100
+    (r) => r.percent_chance !== null && r.percent_chance < 100,
   );
 });
 
@@ -333,6 +405,9 @@ async function checkAvailability() {
 
 async function startTracking() {
   if (!selectedRecipe.value) return;
-  await craftingStore.startQuickCalcTracking(selectedRecipe.value, desiredOutput.value);
+  await craftingStore.startQuickCalcTracking(
+    selectedRecipe.value,
+    desiredOutput.value,
+  );
 }
 </script>

@@ -8,7 +8,11 @@
   >
     <span
       class="inline-flex items-center gap-0.5 cursor-pointer hover:underline text-entity-quest font-medium"
-      :class="bordered ? 'bg-entity-quest/5 border border-entity-quest/20 rounded px-1 py-0.5' : ''"
+      :class="
+        bordered
+          ? 'bg-entity-quest/5 border border-entity-quest/20 rounded px-1 py-0.5'
+          : ''
+      "
       @click="handleClick"
     >
       <span>{{ displayName }}</span>
@@ -27,20 +31,23 @@ import type { QuestInfo } from "../../../types/gameData";
 import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import QuestTooltip from "./QuestTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  reference: string;
-  bordered?: boolean;
-}>(), {
-  bordered: false,
-});
+const props = withDefaults(
+  defineProps<{
+    reference: string;
+    bordered?: boolean;
+  }>(),
+  {
+    bordered: false,
+  },
+);
 
 const store = useGameDataStore();
 const { navigateToEntity } = useEntityNavigation();
 
 const questData = ref<QuestInfo | null>(null);
 
-const displayName = computed(() =>
-  questData.value?.raw.Name ?? props.reference
+const displayName = computed(
+  () => questData.value?.raw.Name ?? props.reference,
 );
 
 async function loadData() {
@@ -54,12 +61,18 @@ async function loadData() {
 
 onMounted(loadData);
 
-watch(() => props.reference, () => {
-  questData.value = null;
-  loadData();
-});
+watch(
+  () => props.reference,
+  () => {
+    questData.value = null;
+    loadData();
+  },
+);
 
 function handleClick() {
-  navigateToEntity({ type: "quest", id: questData.value?.internal_name ?? props.reference });
+  navigateToEntity({
+    type: "quest",
+    id: questData.value?.internal_name ?? props.reference,
+  });
 }
 </script>
