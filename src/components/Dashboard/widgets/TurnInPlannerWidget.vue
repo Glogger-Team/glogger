@@ -32,18 +32,20 @@
         <option :value="false">Ready</option>
         <option :value="true">May craft</option>
       </select>
-      <button
-        v-for="s in scopes"
-        :key="s.key"
-        class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-        :class="turnInScope === s.key
-          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
-          : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
-        :aria-pressed="turnInScope === s.key"
-        :title="s.title"
-        @click="turnInScope = s.key">
-        {{ s.label }}
-      </button>
+      <div class="flex items-center gap-1" role="group" aria-label="Turn-in scope">
+        <button
+          v-for="s in scopes"
+          :key="s.key"
+          class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+          :class="turnInScope === s.key
+            ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+            : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'"
+          :aria-pressed="turnInScope === s.key"
+          :title="s.title"
+          @click="turnInScope = s.key">
+          {{ s.label }}
+        </button>
+      </div>
     </div>
     <div v-if="includeProduction" class="text-[0.6rem] text-text-dim">
       May craft plans any routable item; craft/gather stops are added at plan time. The recipe/skill/ingredient check is display-only and does not prove multi-step production.

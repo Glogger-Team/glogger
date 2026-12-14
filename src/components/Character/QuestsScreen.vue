@@ -86,7 +86,7 @@
         class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="font-medium text-text-primary">Turn-in planner</span>
-          <div class="flex rounded overflow-hidden border border-border-light">
+          <div class="flex rounded overflow-hidden border border-border-light" role="group" aria-label="Turn-in mode">
             <button
               :aria-pressed="!batchProduction"
               class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
@@ -180,11 +180,15 @@
             Cooldown state unavailable — completion timestamps are gated on Character-export
             records. Durations below are static CDN reuse times, not live cooldowns.
           </div>
-          <div class="overflow-y-auto flex-1 border border-surface-elevated">
-            <div
+          <div class="overflow-y-auto flex-1 border border-surface-elevated" ref="repeatablesRef" @keydown="onRepeatablesKeydown">
+            <button
               v-for="q in repeatableList"
               :key="q.internal_name"
-              class="flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs hover:bg-surface-row-hover"
+              type="button"
+              data-roving-row
+              :tabindex="repeatableTabindex(q.internal_name)"
+              :aria-current="selectedQuestKey === q.internal_name ? 'true' : undefined"
+              class="w-full flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs text-left hover:bg-surface-row-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
               :class="{
                 'bg-surface-card border-l-2 border-l-accent-gold': selectedQuestKey === q.internal_name,
               }"
@@ -200,7 +204,7 @@
                 class="text-[0.65rem] px-1.5 py-0.5 rounded border shrink-0 bg-purple-400/15 border-purple-400/30 text-purple-300">
                 {{ formatReuseTime(q) }}
               </span>
-            </div>
+            </button>
             <div v-if="repeatableList.length === 0" class="text-text-dim text-xs italic p-4 text-center">
               No repeatable quests found in game data.
             </div>
@@ -264,6 +268,7 @@ import { loadTravelConfig } from '../../composables/useTravelConfig'
 import { loadTurnInCandidates, keysForMode, planTurnInBatch as invokeTurnInBatch } from '../../composables/useTurnInBatch'
 import type { TurnInCandidate } from '../../composables/useTurnInBatch'
 import { resolveZoneKey } from '../../composables/useZoneKeys'
+import { useRovingList } from '../../composables/useRovingList'
 import { getQuestDisplayName, formatReuseTime, parseWorkOrderBoard } from '../../utils/questDisplay'
 
 import RouteStepsPanel from '../Shared/RouteStepsPanel.vue'
@@ -603,6 +608,14 @@ const repeatableList = computed<QuestInfo[]>(() => {
   const out = gameData.allQuestsCache.filter(q => !q.raw?.WorkOrderSkill && isRepeatable(q))
   out.sort((a, b) => getQuestDisplayName(a).localeCompare(getQuestDisplayName(b)))
   return out
+})
+
+const repeatablesRef = ref<HTMLElement | null>(null)
+const { onKeydown: onRepeatablesKeydown, rowTabindex: repeatableTabindex } = useRovingList({
+  containerRef: repeatablesRef,
+  keys: () => repeatableList.value.map(q => q.internal_name),
+  selectedKey: () => selectedQuestKey.value,
+  onSelect: key => selectQuest(key),
 })
 
 const tabs = computed(() => [

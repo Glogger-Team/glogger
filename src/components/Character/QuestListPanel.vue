@@ -32,25 +32,31 @@
     </div>
 
     <!-- Quest list -->
-    <div class="overflow-y-auto flex-1 border border-surface-elevated">
+    <div ref="listRef" class="overflow-y-auto flex-1 border border-surface-elevated" @keydown="onListKeydown">
       <template v-for="group in groupedQuests" :key="group.label">
-        <div
+        <button
           v-if="group.label"
-          class="sticky top-0 z-10 bg-surface-base px-2 py-1 text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-elevated cursor-pointer flex items-center gap-1"
+          type="button"
+          :aria-expanded="!collapsedGroups.has(collapseKey(group.label))"
+          class="w-full sticky top-0 z-10 bg-surface-base px-2 py-1 text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-elevated cursor-pointer flex items-center gap-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
           @click="toggleGroup(collapseKey(group.label))">
           <span class="text-[0.6rem]">{{ collapsedGroups.has(collapseKey(group.label)) ? '\u25B6' : '\u25BC' }}</span>
           {{ group.label }} ({{ group.quests.length }})
-        </div>
+        </button>
 
         <template v-if="!group.label || !collapsedGroups.has(collapseKey(group.label))">
-          <div
+          <button
             v-for="row in group.quests"
             :key="row.key"
-            class="flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs hover:bg-surface-row-hover"
+            type="button"
+            data-roving-row
+            :tabindex="rowTabindex(row.key)"
+            :aria-current="selectedQuestKey === row.key ? 'true' : undefined"
+            class="w-full flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs text-left hover:bg-surface-row-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
             :class="{
               'bg-surface-card border-l-2 border-l-accent-gold': selectedQuestKey === row.key,
             }"
-            @click="$emit('select', row.key)">
+            @click="emit('select', row.key)">
             <span class="flex-1 text-text-primary/75 truncate">{{ row.display_name }}</span>
 
             <!-- Level badge -->
@@ -79,7 +85,7 @@
               :class="categoryBadge(row.category)">
               {{ categoryLabel(row.category) }}
             </span>
-          </div>
+          </button>
         </template>
       </template>
 
@@ -95,6 +101,7 @@ import { ref, computed } from 'vue'
 import type { QuestInfo } from '../../types/gameData'
 import type { GameStateSkill, GameStateFavor } from '../../types/gameState'
 import { getQuestDisplayName, getQuestLevel, getQuestArea, extractNpcDisplayFromFavorPath, parseWorkOrderBoard } from '../../utils/questDisplay'
+import { useRovingList } from '../../composables/useRovingList'
 
 interface QuestRow {
   key: string
@@ -122,7 +129,7 @@ const props = defineProps<{
   readyKeys?: Set<string>
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   select: [questKey: string]
 }>()
 
@@ -316,4 +323,18 @@ const groupedQuests = computed<QuestGroup[]>(() => {
 })
 
 const totalVisible = computed(() => filteredRows.value.length)
+
+const listRef = ref<HTMLElement | null>(null)
+/** Rows in DOM order (collapsed groups excluded) - the roving-index space. */
+const flatRows = computed(() =>
+  groupedQuests.value.flatMap(g =>
+    g.label && collapsedGroups.value.has(collapseKey(g.label)) ? [] : g.quests,
+  ),
+)
+const { onKeydown: onListKeydown, rowTabindex } = useRovingList({
+  containerRef: listRef,
+  keys: () => flatRows.value.map(r => r.key),
+  selectedKey: () => props.selectedQuestKey,
+  onSelect: key => emit('select', key),
+})
 </script>

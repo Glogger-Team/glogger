@@ -36,6 +36,19 @@ See any tabbed screen for a minimal example — e.g., [CraftingView.vue](../../s
 
 ---
 
+## useRovingList
+
+**File:** [src/composables/useRovingList.ts](../../src/composables/useRovingList.ts)
+
+Roving-tabindex keyboard navigation for one vertical list. The keydown handler binds to the list container, not `window` - use it on always-mounted screens (glogger keeps views alive with `v-show`), where `useKeyboard`'s window listener would keep moving a hidden screen's selection. Rows opt in with `data-roving-row`, in DOM order matching `keys()`; exactly one row is the tab stop (the selected row, or the first when nothing is selected).
+
+- `containerRef`: ref to the list container element
+- `keys()`: ordered row keys matching the DOM
+- `selectedKey()`: the current selection
+- `onSelect(key)`: called on ArrowUp / ArrowDown / Home / End
+
+---
+
 ## useToast
 
 **File:** [src/composables/useToast.ts](../../src/composables/useToast.ts)
@@ -59,7 +72,7 @@ Persists per-screen UI preferences (sort order, filter values, collapsed pane st
 
 ### API
 
-```
+```text
 useViewPrefs<T>(screenKey: string, defaults: T) → { prefs: Ref<T>, update(partial: Partial<T>) }
 ```
 
