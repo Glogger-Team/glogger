@@ -88,11 +88,30 @@ pub struct TravelConfig {
 
 // ── Output types ────────────────────────────────────────────────────────────
 
+/// A grouped production need summarized from a batch plan's Craft/Gather stops.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionLine {
+    /// `Craft` or `Gather`.
+    pub action: RouteAction,
+    pub item_name: String,
+    /// Summed units across every objective that needs this item.
+    pub quantity: u32,
+    /// Crafting station, when a Craft line knows one.
+    pub station: Option<String>,
+    /// Quest names that need this line, deduped in first-seen order.
+    pub quests: Vec<String>,
+}
+
 /// A planned trip with ordered steps.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct PlannedRoute {
     pub steps: Vec<RouteStep>,
     pub total_hops: u32,
+    /// Production needs behind the Craft/Gather stops. Populated by the
+    /// turn-in batch planner only; every other route command returns empty.
+    #[serde(default)]
+    pub production: Vec<ProductionLine>,
 }
 
 /// A single step in a planned route.
@@ -241,6 +260,7 @@ pub fn plan_route(
         return Ok(PlannedRoute {
             steps: Vec::new(),
             total_hops: 0,
+            production: Vec::new(),
         });
     }
 
@@ -420,7 +440,11 @@ pub fn plan_route(
         }
     }
 
-    Ok(PlannedRoute { steps, total_hops })
+    Ok(PlannedRoute {
+        steps,
+        total_hops,
+        production: Vec::new(),
+    })
 }
 
 /// One work order's stops: its owned-objective pickups, then its turn-in.
@@ -484,7 +508,11 @@ fn plan_work_order_route(
             total_hops += route.total_hops;
         }
     }
-    Ok(PlannedRoute { steps, total_hops })
+    Ok(PlannedRoute {
+        steps,
+        total_hops,
+        production: Vec::new(),
+    })
 }
 
 fn purpose_to_action(purpose: StopPurpose) -> RouteAction {
@@ -666,6 +694,20 @@ pub struct QuestTurnInStatus {
     pub turn_in_objective: Option<String>,
     /// CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable.
     pub turn_in_zone: Option<String>,
+}
+
+/// Why a quest's missing item objectives are (or are not) covered by one known
+/// recipe. Only `Craftable` means the one-recipe hint passed; the other values
+/// say what blocked it so the UI can explain instead of just dimming a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CraftableStatus {
+    Craftable,
+    NotRoutable,
+    NoItemObjective,
+    NoRecipe,
+    SkillTooLow,
+    MissingIngredients,
 }
 
 /// Turn-in board NPC display name → overworld CDN area key.
@@ -1220,15 +1262,19 @@ fn turn_in_zone(game_data: &GameData, npc_name: &str) -> Option<String> {
 
 /// Append pickups for covered objectives and Craft/Gather stops for the rest.
 /// Shared by work orders and the mixed batch planner so both produce the same
-/// stop shape for the same coverage.
+/// stop shape for the same coverage. Returns the production lines behind the
+/// Craft/Gather stops so the batch planner can summarize them; `include_gather`
+/// false keeps the turn-ins but drops no-recipe Gather stops and lines.
 fn append_objective_stops(
     game_data: &GameData,
     plan: &QuestPlan,
     zone: &str,
     skill: &str,
     quest_name: &str,
+    include_gather: bool,
     stops: &mut Vec<RouteStop>,
-) {
+) -> Vec<ProductionLine> {
+    let mut production = Vec::new();
     for coverage in &plan.objectives {
         let label = &coverage.item.display_name;
         let required = coverage.status.required;
@@ -1247,9 +1293,11 @@ fn append_objective_stops(
         }
         let internal = coverage.item.raw_name.as_str();
         if has_producing_recipe(game_data, internal) {
-            let mut details =
-                format!("Craft {required}x {label} (total) ({skill}) for '{quest_name}'");
-            if let Some(station) = station_for_item(game_data, internal) {
+            let station = station_for_item(game_data, internal);
+            let mut details = format!(
+                "Craft (recipe known) {required}x {label} (total) ({skill}) for '{quest_name}'"
+            );
+            if let Some(station) = &station {
                 details.push_str(&format!(" [needs {station}]"));
             }
             stops.push(RouteStop {
@@ -1257,14 +1305,54 @@ fn append_objective_stops(
                 purpose: StopPurpose::Craft,
                 details,
             });
-        } else {
+            production.push(ProductionLine {
+                action: RouteAction::Craft,
+                item_name: label.clone(),
+                quantity: required,
+                station,
+                quests: vec![quest_name.to_string()],
+            });
+        } else if include_gather {
             stops.push(RouteStop {
                 zone: zone.to_string(),
                 purpose: StopPurpose::Gather,
-                details: format!("Gather {required}x {label} (total) ({skill}) for '{quest_name}'"),
+                details: format!(
+                    "Gather (no known recipe) {required}x {label} (total) ({skill}) for '{quest_name}'"
+                ),
+            });
+            production.push(ProductionLine {
+                action: RouteAction::Gather,
+                item_name: label.clone(),
+                quantity: required,
+                station: None,
+                quests: vec![quest_name.to_string()],
             });
         }
     }
+    production
+}
+
+/// Fold per-objective production lines into one line per action + item +
+/// station, summing quantities and deduping quest names in first-seen order.
+fn merge_production_lines(lines: Vec<ProductionLine>) -> Vec<ProductionLine> {
+    let mut out: Vec<ProductionLine> = Vec::new();
+    for line in lines {
+        if let Some(existing) = out.iter_mut().find(|existing| {
+            existing.action == line.action
+                && existing.item_name == line.item_name
+                && existing.station == line.station
+        }) {
+            existing.quantity = existing.quantity.saturating_add(line.quantity);
+            for quest in line.quests {
+                if !existing.quests.contains(&quest) {
+                    existing.quests.push(quest);
+                }
+            }
+        } else {
+            out.push(line);
+        }
+    }
+    out
 }
 
 /// Work-order stops against a single shared stock pool: covered units become
@@ -1315,7 +1403,7 @@ pub fn build_work_order_stops(
             .iter()
             .map(|c| format!("{}x {}", c.status.required, c.item.display_name))
             .collect();
-        append_objective_stops(game_data, &plan, &zone, skill, quest_name, &mut stops);
+        append_objective_stops(game_data, &plan, &zone, skill, quest_name, true, &mut stops);
         stops.push(RouteStop {
             zone,
             purpose: StopPurpose::TurnIn,
@@ -1475,9 +1563,11 @@ fn build_turn_in_batch_stops(
     orders: &[WorkOrderTripItem],
     owned_stock: &[OwnedItemStock],
     include_production: bool,
-) -> Result<Vec<RouteStop>, String> {
+    include_gather: bool,
+) -> Result<(Vec<RouteStop>, Vec<ProductionLine>), String> {
     let mut pool = stock_pool(game_data, owned_stock);
     let mut stops = Vec::new();
+    let mut production = Vec::new();
 
     for key in quest_keys {
         let quest = game_data
@@ -1506,7 +1596,15 @@ fn build_turn_in_batch_stops(
                 missing.join(", ")
             ));
         }
-        append_objective_stops(game_data, &plan, &zone, "Quest", name, &mut stops);
+        production.extend(append_objective_stops(
+            game_data,
+            &plan,
+            &zone,
+            "Quest",
+            name,
+            include_gather,
+            &mut stops,
+        ));
         stops.push(RouteStop {
             zone,
             purpose: StopPurpose::TurnIn,
@@ -1565,7 +1663,15 @@ fn build_turn_in_batch_stops(
                 missing.join(", ")
             ));
         }
-        append_objective_stops(game_data, &plan, &zone, skill, name, &mut stops);
+        production.extend(append_objective_stops(
+            game_data,
+            &plan,
+            &zone,
+            skill,
+            name,
+            include_gather,
+            &mut stops,
+        ));
         let summary: Vec<String> = plan
             .objectives
             .iter()
@@ -1577,13 +1683,14 @@ fn build_turn_in_batch_stops(
             details: format!("Turn in {} (total) to {npc} - '{name}'", summary.join(", ")),
         });
     }
-    Ok(stops)
+    Ok((stops, merge_production_lines(production)))
 }
 
 /// Plan one trip covering several quests and work orders. Each item is a leg
 /// whose pickups and production precede its turn-in; stock is claimed once
 /// across the whole batch.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn plan_turn_in_batch(
     game_data: State<'_, GameDataState>,
     quest_keys: Vec<String>,
@@ -1592,8 +1699,10 @@ pub async fn plan_turn_in_batch(
     start_zone: String,
     travel_config: Option<TravelConfig>,
     include_production: bool,
+    include_gather: Option<bool>,
 ) -> Result<PlannedRoute, String> {
-    let stops = {
+    let include_gather = include_gather.unwrap_or(true);
+    let (stops, production) = {
         let data = game_data.read().await;
         build_turn_in_batch_stops(
             &data,
@@ -1601,12 +1710,15 @@ pub async fn plan_turn_in_batch(
             &work_orders,
             &owned_stock,
             include_production,
+            include_gather,
         )?
     };
     let config = travel_config.unwrap_or_default();
     let graph = graph_for_config(&config);
     let config = resolve_travel_config(&graph, config);
-    plan_turn_in_batch_route(&graph, &start_zone, stops, &config)
+    let mut route = plan_turn_in_batch_route(&graph, &start_zone, stops, &config)?;
+    route.production = production;
+    Ok(route)
 }
 
 /// Two phases for the whole batch: every pickup/production stop, then every
@@ -1641,7 +1753,11 @@ fn plan_turn_in_batch_route(
         steps.extend(route.steps);
         total_hops += route.total_hops;
     }
-    Ok(PlannedRoute { steps, total_hops })
+    Ok(PlannedRoute {
+        steps,
+        total_hops,
+        production: Vec::new(),
+    })
 }
 
 /// Canonical ID first; case-insensitive raw-name fallback only when either
@@ -1661,7 +1777,7 @@ fn ingredient_matches_stack(
 
 /// Best-effort craftability hint: one producing recipe, its skill requirement
 /// and scaled ingredient quantities against owned stock. It does not prove a
-/// multi-step production chain and does not gate "May craft" planning.
+/// multi-step production chain and does not gate production planning.
 #[tauri::command]
 pub async fn get_quest_craftable_statuses(
     game_data: State<'_, GameDataState>,
@@ -1669,18 +1785,38 @@ pub async fn get_quest_craftable_statuses(
     owned_stock: Vec<OwnedItemStock>,
     skills: std::collections::HashMap<String, f32>,
     quantity_overrides: std::collections::HashMap<String, u32>,
-) -> Result<std::collections::HashMap<String, bool>, String> {
-    fn recipe_usable(
+) -> Result<std::collections::HashMap<String, CraftableStatus>, String> {
+    let data = game_data.read().await;
+    Ok(craftable_statuses(
+        &data,
+        &quest_keys,
+        &owned_stock,
+        &skills,
+        &quantity_overrides,
+    ))
+}
+
+fn craftable_statuses(
+    data: &GameData,
+    quest_keys: &[String],
+    owned_stock: &[OwnedItemStock],
+    skills: &std::collections::HashMap<String, f32>,
+    quantity_overrides: &std::collections::HashMap<String, u32>,
+) -> std::collections::HashMap<String, CraftableStatus> {
+    fn recipe_check(
         data: &GameData,
         item_id: Option<u32>,
         skills: &std::collections::HashMap<String, f32>,
         pool: &mut [StockStack],
         missing: u32,
-    ) -> bool {
-        let Some(item_id) = item_id else { return false };
-        let Some(producers) = data.recipes_producing_item.get(&item_id) else {
-            return false;
+    ) -> CraftableStatus {
+        let Some(item_id) = item_id else {
+            return CraftableStatus::NoRecipe;
         };
+        let Some(producers) = data.recipes_producing_item.get(&item_id) else {
+            return CraftableStatus::NoRecipe;
+        };
+        let mut reason = CraftableStatus::NoRecipe;
         for recipe_id in producers {
             let Some(recipe) = data.recipes.get(recipe_id) else {
                 continue;
@@ -1696,6 +1832,9 @@ pub async fn get_quest_craftable_statuses(
                 })
                 .unwrap_or(0.0);
             if recipe.skill_level_req.unwrap_or(0.0) > level {
+                if reason == CraftableStatus::NoRecipe {
+                    reason = CraftableStatus::SkillTooLow;
+                }
                 continue;
             }
             let per_craft = recipe
@@ -1733,14 +1872,14 @@ pub async fn get_quest_craftable_statuses(
             }
             if ok {
                 pool.clone_from_slice(&trial);
-                return true;
+                return CraftableStatus::Craftable;
             }
+            reason = CraftableStatus::MissingIngredients;
         }
-        false
+        reason
     }
 
-    let data = game_data.read().await;
-    let mut pool = stock_pool(&data, &owned_stock);
+    let mut pool = stock_pool(data, owned_stock);
     let mut result = std::collections::HashMap::new();
     for key in quest_keys {
         let Some(quest) = data.resolve_quest(key.as_str()) else {
@@ -1752,29 +1891,38 @@ pub async fn get_quest_craftable_statuses(
         } else {
             talk_to_npc(raw).or_else(|| deliver_to_npc(raw))
         };
-        let routable = npc.and_then(|n| turn_in_zone(&data, &n)).is_some();
+        let routable = npc.and_then(|n| turn_in_zone(data, &n)).is_some();
         let mut trial = pool.clone();
         let required_override = quantity_overrides.get(key.as_str()).copied().unwrap_or(0);
-        let plan = quest_plan_committed(&data, raw, &mut trial, required_override, true);
-        let mut can = routable && !plan.objectives.is_empty();
-        for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
-            if !recipe_usable(
-                &data,
-                coverage.item.item_id,
-                &skills,
-                &mut trial,
-                coverage.status.required,
-            ) {
-                can = false;
-                break;
+        let plan = quest_plan_committed(data, raw, &mut trial, required_override, true);
+        let mut status = if !routable {
+            CraftableStatus::NotRoutable
+        } else if plan.objectives.is_empty() {
+            CraftableStatus::NoItemObjective
+        } else {
+            CraftableStatus::Craftable
+        };
+        if status == CraftableStatus::Craftable {
+            for coverage in plan.objectives.iter().filter(|o| o.status.missing > 0) {
+                let check = recipe_check(
+                    data,
+                    coverage.item.item_id,
+                    skills,
+                    &mut trial,
+                    coverage.status.required,
+                );
+                if check != CraftableStatus::Craftable {
+                    status = check;
+                    break;
+                }
             }
         }
-        if can {
+        if status == CraftableStatus::Craftable {
             pool = trial;
         }
-        result.insert(key.clone(), can);
+        result.insert(key.clone(), status);
     }
-    Ok(result)
+    result
 }
 
 #[cfg(test)]
@@ -2946,7 +3094,11 @@ mod tests {
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].zone, "AreaSerbule");
         assert_eq!(stops[0].purpose, StopPurpose::Craft);
-        assert!(stops[0].details.contains("Craft 4x Plain Widget (total)"));
+        assert!(
+            stops[0]
+                .details
+                .contains("Craft (recipe known) 4x Plain Widget (total)")
+        );
         assert!(!stops[0].details.contains("[needs"));
         assert_eq!(stops[1].purpose, StopPurpose::TurnIn);
     }
@@ -2989,7 +3141,7 @@ mod tests {
         assert!(stops.iter().all(|s| s.purpose != StopPurpose::Craft));
         assert_eq!(
             stops[0].details,
-            "Gather 10x Enchanted Mistletoe (total) (Unknown) for 'Enchanted Mistletoe'"
+            "Gather (no known recipe) 10x Enchanted Mistletoe (total) (Unknown) for 'Enchanted Mistletoe'"
         );
     }
 
@@ -3153,12 +3305,13 @@ mod tests {
     #[test]
     fn test_batch_work_order_turn_in_includes_item_summary() {
         let data = fixture_game_data();
-        let stops = build_turn_in_batch_stops(
+        let (stops, _) = build_turn_in_batch_stops(
             &data,
             &[],
             &[wo_item("quest_wo_fitz", 10)],
             &[stock("Shoddy Test Stool", 10, None)],
             false,
+            true,
         )
         .unwrap();
         let turn_in = stops
@@ -3461,11 +3614,12 @@ mod tests {
     #[test]
     fn test_batch_turn_in_plans_both_orders_with_sufficient_stock() {
         let data = fixture_game_data();
-        let stops = build_turn_in_batch_stops(
+        let (stops, _) = build_turn_in_batch_stops(
             &data,
             &[],
             &[wo_item("quest_wo_fitz", 10), wo_item("quest_wo_fitz", 10)],
             &[stock("Shoddy Test Stool", 20, Some("NPC_Fitz"))],
+            true,
             true,
         )
         .unwrap();
@@ -3488,9 +3642,15 @@ mod tests {
     #[test]
     fn test_batch_ready_only_rejects_unready_orders() {
         let data = fixture_game_data();
-        let err =
-            build_turn_in_batch_stops(&data, &[], &[wo_item("quest_wo_fitz", 10)], &[], false)
-                .unwrap_err();
+        let err = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_fitz", 10)],
+            &[],
+            false,
+            true,
+        )
+        .unwrap_err();
         assert!(err.contains("not turn-in-ready"));
     }
 
@@ -3519,6 +3679,114 @@ mod tests {
             &resolved_other
         ));
     }
+
+    #[test]
+    fn test_batch_production_summary_and_gather_exclusion() {
+        let data = fixture_game_data();
+        let (stops, production) =
+            build_turn_in_batch_stops(&data, &[], &[wo_item("quest_wo_fitz", 10)], &[], true, true)
+                .unwrap();
+        assert!(stops.iter().any(|s| s.purpose == StopPurpose::Craft));
+        assert!(stops.iter().any(|s| s.purpose == StopPurpose::TurnIn));
+        assert_eq!(production.len(), 1);
+        assert_eq!(production[0].action, RouteAction::Craft);
+        assert_eq!(production[0].item_name, "Shoddy Test Stool");
+        assert_eq!(production[0].quantity, 10);
+        assert_eq!(
+            production[0].quests,
+            vec!["Test Meditation Stools".to_string()]
+        );
+
+        // No producer: Gather, unless gather stops are excluded.
+        let (stops, production) = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_mistletoe", 10)],
+            &[],
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(stops.iter().any(|s| s.purpose == StopPurpose::Gather));
+        assert_eq!(production[0].action, RouteAction::Gather);
+        let (stops, production) = build_turn_in_batch_stops(
+            &data,
+            &[],
+            &[wo_item("quest_wo_mistletoe", 10)],
+            &[],
+            true,
+            false,
+        )
+        .unwrap();
+        assert!(stops.iter().all(|s| s.purpose != StopPurpose::Gather));
+        assert!(stops.iter().any(|s| s.purpose == StopPurpose::TurnIn));
+        assert!(production.is_empty());
+    }
+
+    #[test]
+    fn test_craftable_status_reports_reason() {
+        let mut data = fixture_game_data();
+        let no_skills = std::collections::HashMap::new();
+        let no_overrides = std::collections::HashMap::new();
+        // TestStool: recipe with no skill requirement and no ingredients.
+        let craftable = craftable_statuses(
+            &data,
+            &["quest_wo_fitz".to_string()],
+            &[],
+            &no_skills,
+            &no_overrides,
+        );
+        assert_eq!(craftable["quest_wo_fitz"], CraftableStatus::Craftable);
+        // Enchanted Mistletoe has no producing recipe.
+        let no_recipe = craftable_statuses(
+            &data,
+            &["quest_wo_mistletoe".to_string()],
+            &[],
+            &no_skills,
+            &no_overrides,
+        );
+        assert_eq!(no_recipe["quest_wo_mistletoe"], CraftableStatus::NoRecipe);
+
+        // Skill requirement above the player's level.
+        let recipe = data.recipes.get_mut(&7001).unwrap();
+        recipe.skill = Some("Carpentry".to_string());
+        recipe.skill_level_req = Some(5.0);
+        let mut skills = std::collections::HashMap::new();
+        skills.insert("Carpentry".to_string(), 1.0);
+        let too_low = craftable_statuses(
+            &data,
+            &["quest_wo_fitz".to_string()],
+            &[],
+            &skills,
+            &no_overrides,
+        );
+        assert_eq!(too_low["quest_wo_fitz"], CraftableStatus::SkillTooLow);
+
+        // Skill high enough, but an ingredient is missing.
+        skills.insert("Carpentry".to_string(), 10.0);
+        data.recipes
+            .get_mut(&7001)
+            .unwrap()
+            .ingredients
+            .push(crate::game_data::RecipeIngredient {
+                item_id: Some(4242),
+                item_keys: vec!["MissingIngredient".to_string()],
+                description: None,
+                stack_size: 2.0,
+                chance_to_consume: None,
+            });
+        let missing = craftable_statuses(
+            &data,
+            &["quest_wo_fitz".to_string()],
+            &[],
+            &skills,
+            &no_overrides,
+        );
+        assert_eq!(
+            missing["quest_wo_fitz"],
+            CraftableStatus::MissingIngredients
+        );
+    }
 }
 
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
@@ -3539,6 +3807,8 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<QuestTurnInStatus>()
         .register::<QuestPickup>()
         .register::<PlannedRoute>()
+        .register::<ProductionLine>()
+        .register::<CraftableStatus>()
         .register::<RouteStep>()
         .register::<RouteAction>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)

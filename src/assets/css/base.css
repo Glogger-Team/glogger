@@ -38,10 +38,10 @@
     font-family: inherit;
   }
 
-  /* Minimum usable app size. Below this the body scrollbars engage instead of
+  /* Minimum usable app height. Narrower widths reflow (the menu bar wraps and
+     panes stack); below this height the body scrollbars engage instead of
      clipping content off-screen. */
   #app {
-    min-width: 900px;
     min-height: 600px;
   }
 

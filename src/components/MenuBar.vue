@@ -2,10 +2,10 @@
   <div class="fixed top-0 left-0 right-0 z-50">
     <!-- Primary nav row -->
     <div
-      class="grid grid-cols-[auto_1fr_auto] items-center px-4 py-2 bg-surface-base border-b border-border-default"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 xl:px-4 py-2 bg-surface-base border-b border-border-default"
     >
       <!-- Left: Identity block + Data Browser -->
-      <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2 xl:gap-4 min-w-0">
         <div class="flex flex-col leading-tight">
           <div class="flex items-center gap-2">
             <component
@@ -55,7 +55,7 @@
         </div>
         <div class="border-l border-border-default h-8" />
         <button
-          class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
+          class="px-1.5 xl:px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-xs xl:text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
           :class="{
             'bg-surface-elevated! text-accent-gold!': dataBrowserStore.isOpen,
           }"
@@ -67,11 +67,13 @@
       </div>
 
       <!-- Center: Navigation links -->
-      <div class="flex justify-center gap-1">
+      <div
+        class="flex flex-1 min-w-0 flex-wrap justify-center gap-0.5 xl:gap-1"
+      >
         <button
           v-for="item in navItems"
           :key="item.view"
-          class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
+          class="px-1.5 xl:px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-xs xl:text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
           :class="{
             'bg-surface-elevated! text-accent-gold!': currentView === item.view,
           }"
@@ -82,9 +84,9 @@
       </div>
 
       <!-- Right: Search, Settings, Help -->
-      <div class="flex items-center justify-end gap-1">
+      <div class="flex items-center justify-end gap-0.5 xl:gap-1 shrink-0">
         <button
-          class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-sm rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary font-mono flex items-center gap-1.5"
+          class="px-1.5 xl:px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xs xl:text-sm rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary font-mono flex items-center gap-1.5"
           :class="{
             'bg-surface-elevated! text-accent-gold!': currentView === 'search',
           }"
@@ -93,12 +95,12 @@
         >
           Search
           <kbd
-            class="text-[10px] text-text-muted bg-surface-elevated border border-border-default rounded px-1 py-0.5 leading-none"
+            class="hidden xl:inline-block text-[10px] text-text-muted bg-surface-elevated border border-border-default rounded px-1 py-0.5 leading-none"
             >Ctrl+F</kbd
           >
         </button>
         <button
-          class="px-3 py-1.5 bg-transparent border-none cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated"
+          class="px-1.5 xl:px-3 py-1.5 bg-transparent border-none cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated"
           :class="
             isAllTailing
               ? 'text-accent-gold hover:text-accent-gold-bright'
@@ -110,7 +112,7 @@
           📡
         </button>
         <button
-          class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
+          class="px-1.5 xl:px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
           :class="{
             'bg-surface-elevated! text-accent-gold!':
               currentView === 'settings',
@@ -121,7 +123,7 @@
           ⚙
         </button>
         <button
-          class="relative px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
+          class="relative px-1.5 xl:px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
           :class="{ 'bg-surface-elevated! text-accent-gold!': helpOpen }"
           @click="emit('toggleHelp')"
           :title="
@@ -144,11 +146,11 @@
       class="overflow-hidden bg-surface-base border-b border-border-default transition-all duration-250 ease-out"
       :class="currentTabs.length ? 'subtab-open' : 'subtab-closed'"
     >
-      <div class="flex justify-center gap-1 px-4 py-1.5">
+      <div class="flex flex-wrap justify-center gap-1 px-2 xl:px-4 py-1.5">
         <button
           v-for="tab in currentTabs"
           :key="tab.id"
-          class="px-3 py-1 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-xs rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
+          class="px-2 xl:px-3 py-1 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-xs rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
           :class="{
             'text-accent-gold! bg-surface-elevated!':
               activeSubTabs[currentView] === tab.id,
@@ -420,8 +422,10 @@ defineExpose({
 </script>
 
 <style scoped>
+/* The row wraps on narrow windows, so the open cap must fit several rows -
+   it is an animation ceiling, not a layout height (12rem ~= 5 rows). */
 .subtab-open {
-  max-height: 3rem;
+  max-height: 12rem;
   opacity: 1;
 }
 

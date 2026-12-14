@@ -8,67 +8,20 @@
       the matching snapshot in Character, or switch the active character in
       Settings.
     </div>
-    <div class="flex items-center gap-1">
-      <span class="text-xs text-text-secondary shrink-0">From</span>
-      <select
-        v-model="startZone"
-        aria-label="Turn-in start zone"
-        class="flex-1 min-w-0 px-2 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-      >
-        <option v-for="z in ZONES" :key="z.key" :value="z.key">
-          {{ z.name }}
-        </option>
-        <option
-          v-if="startZone && !ZONES.some((z) => z.key === startZone)"
-          :value="startZone"
-        >
-          {{ zoneName(startZone) || startZone }}
-        </option>
-      </select>
-      <button
-        class="px-2 py-1 rounded text-xs bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-        title="Use current zone"
-        @click="useCurrentZone"
-      >
-        Current
-      </button>
-    </div>
-
-    <div class="flex items-center gap-1">
-      <span class="text-xs text-text-secondary shrink-0">Turn in</span>
-      <select
-        v-model="includeProduction"
-        aria-label="Turn-in mode"
-        class="px-1 py-1 rounded bg-surface-elevated border border-border-light text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-      >
-        <option :value="false">Ready</option>
-        <option :value="true">May craft</option>
-      </select>
-      <button
-        v-for="s in scopes"
-        :key="s.key"
-        class="px-1.5 py-1 rounded text-xs border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-        :class="
-          turnInScope === s.key
-            ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
-            : 'bg-surface-elevated border-border-light text-text-secondary hover:text-text-primary'
-        "
-        :aria-pressed="turnInScope === s.key"
-        :title="s.title"
-        @click="turnInScope = s.key"
-      >
-        {{ s.label }}
-      </button>
-    </div>
-    <div v-if="includeProduction" class="text-[0.6rem] text-text-dim">
-      May craft plans any routable item; craft/gather stops are added at plan
-      time. The recipe/skill/ingredient check is display-only and does not prove
-      multi-step production.
-    </div>
+    <TurnInPlannerControls
+      :start-zone="plannerPrefs.startZone"
+      :mode="turnInMode"
+      :exclude-gather="plannerPrefs.excludeGather"
+      :scope="plannerPrefs.scope"
+      @update:start-zone="updatePlannerPrefs({ startZone: $event })"
+      @update:mode="updatePlannerPrefs({ mode: $event })"
+      @update:exclude-gather="updatePlannerPrefs({ excludeGather: $event })"
+      @update:scope="updatePlannerPrefs({ scope: $event })"
+    />
 
     <button
       class="w-full px-2 py-1.5 rounded text-xs font-medium bg-surface-elevated border border-border-light text-text-secondary hover:text-text-primary cursor-pointer transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-      :disabled="!startZone || planning || snapshotIdentityMismatch"
+      :disabled="planning || snapshotIdentityMismatch"
       @click="planTurnIns"
     >
       {{ planning ? "Planning..." : `Plan ${scopeLabel} turn-ins` }}
@@ -92,19 +45,18 @@ import { useGameStateStore } from "../../../stores/gameStateStore";
 import { useGameDataStore } from "../../../stores/gameDataStore";
 import { useCharacterStore } from "../../../stores/characterStore";
 import { useCraftingStore } from "../../../stores/craftingStore";
-import {
-  ZONES,
-  zoneName,
-  resolveZoneKey,
-} from "../../../composables/useZoneKeys";
+import { resolveZoneKey } from "../../../composables/useZoneKeys";
 import { loadTravelConfig } from "../../../composables/useTravelConfig";
 import {
   loadTurnInCandidates,
   keysForMode,
   planTurnInBatch,
 } from "../../../composables/useTurnInBatch";
+import type { TurnInMode } from "../../../composables/useTurnInBatch";
+import { useTurnInPlannerPrefs } from "../../../composables/useTurnInPlannerPrefs";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import RouteStepsPanel from "../../Shared/RouteStepsPanel.vue";
+import TurnInPlannerControls from "../../Shared/TurnInPlannerControls.vue";
 import type { PlannedRoute } from "../../../types/tripRouter.specta";
 
 const gameState = useGameStateStore();
@@ -121,25 +73,9 @@ const snapshotIdentityMismatch = computed(() => {
   );
 });
 
-type TurnInScope = "quests" | "orders" | "both";
-
-const scopes: { key: TurnInScope; label: string; title: string }[] = [
-  {
-    key: "quests",
-    label: "Quests",
-    title: "Plan ordinary quest turn-ins only",
-  },
-  { key: "orders", label: "Orders", title: "Plan work-order turn-ins only" },
-  {
-    key: "both",
-    label: "Both",
-    title: "Plan ordinary quests and work orders together",
-  },
-];
-
-const startZone = ref(ZONES[1].key);
-const includeProduction = ref(false);
-const turnInScope = ref<TurnInScope>("both");
+const { prefs: plannerPrefs, update: updatePlannerPrefs } =
+  useTurnInPlannerPrefs();
+const turnInMode = computed<TurnInMode>(() => plannerPrefs.value.mode);
 const planning = ref(false);
 const error = ref("");
 const craftableError = ref("");
@@ -153,9 +89,10 @@ const skillLevelsForRouter = computed(() => {
 });
 watch(
   [
-    startZone,
-    includeProduction,
-    turnInScope,
+    () => plannerPrefs.value.startZone,
+    () => plannerPrefs.value.mode,
+    () => plannerPrefs.value.scope,
+    () => plannerPrefs.value.excludeGather,
     snapshotIdentityMismatch,
     () => characterStore.selectedSnapshot?.id,
     () => skillLevelsForRouter.value,
@@ -185,29 +122,32 @@ onUnmounted(() =>
 );
 
 const scopeLabel = computed(
-  () => scopes.find((s) => s.key === turnInScope.value)?.label ?? "Both",
+  () =>
+    ({ quests: "Quests", orders: "Work orders", both: "Both" })[
+      plannerPrefs.value.scope
+    ],
 );
 
-function useCurrentZone() {
+function currentStartZone(): string {
   const areaName = gameState.world.area?.area_name;
-  if (!areaName) return;
-  const key = resolveZoneKey(areaName);
-  if (key) startZone.value = key;
+  return (
+    plannerPrefs.value.startZone ||
+    (areaName && resolveZoneKey(areaName)) ||
+    "AreaSerbule"
+  );
 }
 
-onMounted(useCurrentZone);
-
 async function planTurnIns() {
-  if (!startZone.value || snapshotIdentityMismatch.value) return;
+  if (snapshotIdentityMismatch.value) return;
   const seq = ++planSeq;
-  const mode = includeProduction.value;
-  const zone = startZone.value;
+  const mode = turnInMode.value;
+  const zone = currentStartZone();
   planning.value = true;
   error.value = "";
   craftableError.value = "";
   route.value = null;
   try {
-    const scope = turnInScope.value;
+    const scope = plannerPrefs.value.scope;
     const allQuests = characterStore.activeQuests
       .filter((q) => q.category === "active")
       .map((q) => q.quest_key);
@@ -232,15 +172,13 @@ async function planTurnIns() {
           ?.Name ?? key,
     });
     if (seq === planSeq) craftableError.value = selection.craftableError ?? "";
-    const wanted = keysForMode(
-      selection.candidates,
-      mode ? "craftable" : "ready",
-    );
+    const wanted = keysForMode(selection.candidates, mode);
     if (wanted.length === 0) {
       if (seq === planSeq) {
-        error.value = mode
-          ? `No routable ${scopeName} to plan.`
-          : `No ${scopeName} are turn-in-ready.`;
+        error.value =
+          mode === "ready"
+            ? `No ${scopeName} are turn-in-ready.`
+            : `No routable ${scopeName} to plan.`;
       }
       return;
     }
@@ -250,7 +188,8 @@ async function planTurnIns() {
       ownedStock: gameState.ownedItemStock,
       startZone: zone,
       travelConfig: await loadTravelConfig(),
-      includeProduction: mode,
+      includeProduction: mode !== "ready",
+      includeGather: !plannerPrefs.value.excludeGather,
     });
     if (seq === planSeq) route.value = planned;
   } catch (e) {

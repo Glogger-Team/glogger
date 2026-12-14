@@ -21,7 +21,7 @@
           :key="tab.key"
           :title="
             tab.key === 'turn_ins'
-              ? `Count follows ${batchProduction ? 'May craft' : 'Ready'} mode; filter affects rows only`
+              ? 'Count follows the selected mode; the filter affects rows only'
               : undefined
           "
           :class="[
@@ -60,7 +60,7 @@
             activeTab === 'repeatables') &&
           completedKeys.length === 0
         "
-        class="text-[0.7rem] text-text-dim italic px-2 py-1 border border-surface-elevated rounded bg-surface-base"
+        class="text-[0.7rem] text-text-secondary italic px-2 py-1 border border-surface-elevated rounded bg-surface-base"
       >
         No completed-quest data in this export. Completed quests are only
         recorded by newer game clients — re-export this character in-game (<span
@@ -100,153 +100,168 @@
           activeTab !== 'turn_ins' &&
           readyQuestNames.length
         "
-        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base"
+        class="text-xs text-text-secondary px-2 py-1 border border-surface-elevated rounded bg-surface-base flex flex-wrap items-center gap-x-2 gap-y-1"
       >
-        Turn-in-ready:
+        <span>Turn-in-ready:</span>
         <span
-          v-for="q in readyQuestNames"
+          v-for="q in visibleReadyQuestNames"
           :key="q.key"
-          class="text-text-secondary mr-2"
+          class="text-text-secondary"
           >{{ q.name }}</span
         >
+        <button
+          v-if="readyQuestNames.length > visibleReadyQuestNames.length"
+          type="button"
+          class="text-accent-gold cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+          @click="selectTab('turn_ins')"
+        >
+          +{{ readyQuestNames.length - visibleReadyQuestNames.length }} more
+        </button>
       </div>
       <!-- Multi-item turn-in planner -->
       <div
         v-if="!snapshotIdentityMismatch && activeTab === 'turn_ins'"
         class="flex flex-col gap-2 text-sm px-3 py-2 border border-surface-elevated rounded bg-surface-base flex-1 min-h-0"
       >
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-medium text-text-primary">Turn-in planner</span>
-          <div class="flex rounded overflow-hidden border border-border-light">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-medium text-text-primary">Turn-in planner</span>
+            <span class="text-xs text-text-secondary">
+              {{ planableVisible }} planable ·
+              {{ filteredCandidates.length }} shown
+            </span>
+          </div>
+          <TurnInPlannerControls
+            :start-zone="plannerPrefs.startZone"
+            :mode="turnInMode"
+            :mode-counts="modeCounts"
+            :exclude-gather="plannerPrefs.excludeGather"
+            :scope="plannerPrefs.scope"
+            @update:start-zone="updatePlannerPrefs({ startZone: $event })"
+            @update:mode="updatePlannerPrefs({ mode: $event })"
+            @update:exclude-gather="
+              updatePlannerPrefs({ excludeGather: $event })
+            "
+            @update:scope="updatePlannerPrefs({ scope: $event })"
+          />
+          <div class="flex items-center gap-1 flex-wrap">
+            <input
+              v-model="batchFilter"
+              aria-label="Filter turn-in candidates by name"
+              placeholder="Filter by name"
+              class="flex-1 min-w-40 px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            />
             <button
-              :aria-pressed="!batchProduction"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="
-                batchProduction
-                  ? 'bg-surface-base text-text-secondary'
-                  : 'bg-accent-gold/20 text-accent-gold'
-              "
-              @click="batchProduction = false"
+              class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :disabled="planableVisible === 0"
+              title="Selects every planable row in the filtered list"
+              @click="selectAllShown"
             >
-              Ready
+              Select all planable
             </button>
             <button
-              :aria-pressed="batchProduction"
-              class="px-2 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-              :class="
-                batchProduction
-                  ? 'bg-accent-gold/20 text-accent-gold'
-                  : 'bg-surface-base text-text-secondary'
-              "
-              @click="batchProduction = true"
+              class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              @click="clearBatchSelection"
             >
-              May craft
+              Clear
+            </button>
+            <button
+              class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+              :disabled="plannedSelection.length === 0 || batchPlanning"
+              @click="planBatchTurnIns"
+            >
+              {{
+                batchPlanning
+                  ? "Planning..."
+                  : `Plan ${plannedSelection.length} turn-ins`
+              }}
             </button>
           </div>
-          <span class="text-xs text-text-dim"
-            >tab count follows mode; inline counts follow the filter</span
-          >
-          <input
-            v-model="batchFilter"
-            aria-label="Filter turn-in candidates by name"
-            placeholder="Filter by name"
-            class="px-2 py-0.5 bg-surface-dark border border-border-light rounded text-text-primary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-          />
-          <button
-            class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            @click="selectAllReady"
-          >
-            {{ batchProduction ? "Select may craft" : "Select ready" }}
-          </button>
-          <button
-            class="px-2 py-0.5 rounded border border-border-light text-text-secondary cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            @click="clearBatchSelection"
-          >
-            Clear
-          </button>
-          <button
-            class="px-2 py-0.5 rounded border border-accent-gold/40 text-accent-gold cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            :disabled="batchSelection.length === 0 || batchPlanning"
-            @click="planBatchTurnIns"
-          >
-            {{
-              batchPlanning
-                ? "Planning..."
-                : `Plan ${batchSelection.length} turn-ins`
-            }}
-          </button>
         </div>
-        <div class="text-text-secondary">
-          {{ batchGroups.ready.length }} ready ·
-          {{ batchGroups.canMake.length }} recipe hints ·
-          {{ batchGroups.needs.length }} need items ·
-          {{ batchGroups.blocked.length }} not routable
-          <span v-if="batchProduction"
-            >May craft plans any routable item; the backend adds Craft/Gather
-            stops. The one-recipe hint is display-only and does not prove
-            multi-step production.</span
-          >
+        <div class="text-xs text-text-secondary">
+          {{ plannerCaption }}
         </div>
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
+        <div v-if="selectionNotice" class="text-xs text-accent-warning">
+          {{ selectionNotice }}
+        </div>
+        <div
+          class="grid grid-cols-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1 gap-3 flex-1 min-h-0"
+        >
           <div class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-1">
             <div
-              v-for="group in [
-                {
-                  title: 'Ready',
-                  rows: batchGroups.ready,
-                  tone: 'text-green-300',
-                },
-                {
-                  title: 'Recipe hints',
-                  rows: batchGroups.canMake,
-                  tone: 'text-accent-gold',
-                },
-                {
-                  title: 'Need items',
-                  rows: batchGroups.needs,
-                  tone: 'text-text-secondary',
-                },
-                {
-                  title: 'Not routable',
-                  rows: batchGroups.blocked,
-                  tone: 'text-text-secondary',
-                },
-              ]"
+              v-if="filteredCandidates.length === 0"
+              class="text-text-secondary text-xs italic px-1 py-2"
+            >
+              {{
+                batchFilter
+                  ? `No routable candidates match "${batchFilter}".`
+                  : "No routable quests or work orders to plan."
+              }}
+            </div>
+            <div
+              v-for="group in batchGroupRows"
               :key="group.title"
               class="flex flex-col gap-0.5"
             >
-              <div :class="group.tone">
-                {{ group.title }} ({{ group.rows.length }})
+              <div class="flex items-start gap-2 flex-wrap">
+                <div :class="group.tone">
+                  {{ group.title }} ({{ group.rows.length }})
+                </div>
+                <span class="text-[0.65rem] text-text-secondary">{{
+                  group.hint
+                }}</span>
               </div>
-              <label
+              <div
                 v-for="c in group.rows"
                 :key="c.key"
-                class="flex items-start gap-1 cursor-pointer text-text-secondary"
-                :class="{
-                  'opacity-50 cursor-not-allowed':
-                    !c.routable || (!batchProduction && !c.ready),
-                }"
+                class="flex items-start gap-1 text-text-secondary"
+                :class="{ 'opacity-50': !candidateSelectable(c) }"
               >
-                <input
-                  v-model="batchSelection"
-                  type="checkbox"
-                  :disabled="!c.routable || (!batchProduction && !c.ready)"
-                  :value="c.key"
-                  class="accent-accent-gold mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-                />
-                <span class="flex flex-col">
+                <label
+                  :for="`turn-in-${c.key}`"
+                  class="flex items-center justify-center w-6 h-6 shrink-0 cursor-pointer"
+                >
+                  <input
+                    :id="`turn-in-${c.key}`"
+                    v-model="batchSelection"
+                    type="checkbox"
+                    :aria-label="c.name"
+                    :disabled="!candidateSelectable(c)"
+                    :value="c.key"
+                    class="accent-accent-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="flex flex-col text-left min-w-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                  :class="{ 'text-accent-gold': selectedBatchKey === c.key }"
+                  @click="
+                    selectedBatchKey = c.key;
+                    detailOpen = true;
+                  "
+                >
                   <span class="truncate">{{ c.name }}</span>
-                  <span v-if="c.note" class="text-xs text-text-secondary">{{
-                    c.note
-                  }}</span>
+                  <span
+                    v-if="c.note"
+                    class="text-xs text-text-secondary line-clamp-2"
+                    :title="c.note"
+                    >{{ c.note }}</span
+                  >
                   <span
                     v-if="c.missing.length"
                     class="text-xs text-text-secondary"
                   >
                     {{ c.missing.join(", ") }}
                   </span>
-                </span>
-              </label>
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="notRoutableCount"
+              class="text-[0.65rem] text-text-secondary italic px-1"
+            >
+              {{ notRoutableCount }} not routable (no item objective or turn-in
+              zone) hidden
             </div>
           </div>
           <div
@@ -267,6 +282,35 @@
           </div>
         </div>
         <div v-if="batchError" class="text-text-error">{{ batchError }}</div>
+        <div
+          v-if="detailOpen && selectedBatchQuest"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-8"
+          @click.self="detailOpen = false"
+        >
+          <div
+            ref="detailDialogRef"
+            tabindex="-1"
+            class="w-full max-w-3xl max-h-[80vh] flex flex-col gap-2 p-3 rounded border border-border-default bg-surface-base shadow-xl outline-none"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-text-primary">Quest detail</span>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded border border-border-light text-xs text-text-secondary cursor-pointer hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                @click="detailOpen = false"
+              >
+                Close
+              </button>
+            </div>
+            <QuestDetailPanel
+              :quest="selectedBatchQuest"
+              :skills-by-name="gameState.skillsByName"
+              :favor-by-npc="gameState.favorByNpc"
+              :turn-in-status="selectedBatchStatus"
+              :plan-action="false"
+            />
+          </div>
+        </div>
       </div>
       <!-- Uncompleted work orders backlog (its own layout) -->
       <WorkOrdersTodoPanel
@@ -282,17 +326,27 @@
       >
         <div class="w-80 shrink-0 flex flex-col min-h-0 gap-2">
           <div
-            class="text-[0.7rem] text-text-dim italic px-2 py-1 border border-surface-elevated rounded bg-surface-base"
+            class="text-[0.7rem] text-text-secondary italic px-2 py-1 border border-surface-elevated rounded bg-surface-base"
           >
             Cooldown state unavailable — completion timestamps are gated on
             Character-export records. Durations below are static CDN reuse
             times, not live cooldowns.
           </div>
-          <div class="overflow-y-auto flex-1 border border-surface-elevated">
-            <div
+          <div
+            class="overflow-y-auto flex-1 border border-surface-elevated"
+            ref="repeatablesRef"
+            @keydown="onRepeatablesKeydown"
+          >
+            <button
               v-for="q in repeatableList"
               :key="q.internal_name"
-              class="flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs hover:bg-surface-row-hover"
+              type="button"
+              data-roving-row
+              :tabindex="repeatableTabindex(q.internal_name)"
+              :aria-current="
+                selectedQuestKey === q.internal_name ? 'true' : undefined
+              "
+              class="w-full flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs text-left hover:bg-surface-row-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
               :class="{
                 'bg-surface-card border-l-2 border-l-accent-gold':
                   selectedQuestKey === q.internal_name,
@@ -314,10 +368,10 @@
               >
                 {{ formatReuseTime(q) }}
               </span>
-            </div>
+            </button>
             <div
               v-if="repeatableList.length === 0"
-              class="text-text-dim text-xs italic p-4 text-center"
+              class="text-text-secondary text-xs italic p-4 text-center"
             >
               No repeatable quests found in game data.
             </div>
@@ -369,7 +423,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useCharacterStore } from "../../stores/characterStore";
 import { useGameDataStore } from "../../stores/gameDataStore";
@@ -392,8 +446,15 @@ import {
   keysForMode,
   planTurnInBatch as invokeTurnInBatch,
 } from "../../composables/useTurnInBatch";
-import type { TurnInCandidate } from "../../composables/useTurnInBatch";
+import type {
+  TurnInCandidate,
+  TurnInMode,
+} from "../../composables/useTurnInBatch";
 import { resolveZoneKey } from "../../composables/useZoneKeys";
+import { useRovingList } from "../../composables/useRovingList";
+import { useOverlayEscape } from "../../composables/useOverlayEscape";
+import { useTurnInPlannerPrefs } from "../../composables/useTurnInPlannerPrefs";
+import TurnInPlannerControls from "../Shared/TurnInPlannerControls.vue";
 import {
   getQuestDisplayName,
   formatReuseTime,
@@ -540,27 +601,52 @@ const workOrderTodos = computed<WorkOrderTodo[]>(() => {
 // share the status command and batch planner; work orders route through the
 // same Turn-in planner surfaces.
 const turnInStatuses = ref<QuestTurnInStatus[]>([]);
-const batchProduction = ref(false);
+const { prefs: plannerPrefs, update: updatePlannerPrefs } =
+  useTurnInPlannerPrefs();
+const turnInMode = computed<TurnInMode>(() => plannerPrefs.value.mode);
 const batchSelection = ref<string[]>([]);
+const selectionNotice = ref("");
 const batchPlanning = ref(false);
 const batchError = ref("");
 const batchRoute = ref<PlannedRoute | null>(null);
 const batchFilter = ref("");
 const batchCandidates = ref<TurnInCandidate[]>([]);
-const craftableError = ref("");
-watch(batchProduction, () => {
-  planSeq++;
-  const wanted = new Set(
-    keysForMode(
-      batchCandidates.value,
-      batchProduction.value ? "craftable" : "ready",
-    ),
-  );
-  batchSelection.value = batchSelection.value.filter((k) => wanted.has(k));
-  batchRoute.value = null;
-  batchError.value = "";
-  batchPlanning.value = false;
+const selectedBatchKey = ref<string | null>(null);
+const detailOpen = ref(false);
+const detailDialogRef = ref<HTMLElement | null>(null);
+// Window-level Esc (shared overlay stack), not a dialog-local keydown: focus
+// can leave the dialog and Esc must still close the topmost overlay.
+useOverlayEscape(
+  () => detailOpen.value,
+  () => {
+    detailOpen.value = false;
+  },
+);
+watch(detailOpen, (open) => {
+  if (open) void nextTick(() => detailDialogRef.value?.focus());
 });
+const craftableError = ref("");
+watch(
+  [
+    turnInMode,
+    () => plannerPrefs.value.scope,
+    () => plannerPrefs.value.excludeGather,
+  ],
+  () => {
+    planSeq++;
+    const wanted = new Set(
+      keysForMode(scopedCandidates.value, turnInMode.value),
+    );
+    const removed = batchSelection.value.filter((k) => !wanted.has(k)).length;
+    batchSelection.value = batchSelection.value.filter((k) => wanted.has(k));
+    selectionNotice.value = removed
+      ? `${removed} selection${removed === 1 ? "" : "s"} removed (not planable in this mode)`
+      : "";
+    batchRoute.value = null;
+    batchError.value = "";
+    batchPlanning.value = false;
+  },
+);
 
 const snapshotIdentityMismatch = computed(() => {
   const snapshot = characterStore.selectedSnapshot;
@@ -651,6 +737,7 @@ watch(
       turnInStatuses.value = [];
       readinessError.value = "";
       craftableError.value = "";
+      selectionNotice.value = "";
       batchSelection.value = [];
       return;
     }
@@ -670,12 +757,17 @@ watch(
         readinessError.value = "";
         craftableError.value = selection.craftableError ?? "";
         batchCandidates.value = selection.candidates;
+        if (
+          selectedBatchKey.value &&
+          !selection.candidates.some((c) => c.key === selectedBatchKey.value)
+        ) {
+          selectedBatchKey.value = null;
+          detailOpen.value = false;
+        }
         const wanted = new Set(
-          keysForMode(
-            selection.candidates,
-            batchProduction.value ? "craftable" : "ready",
-          ),
+          keysForMode(selection.candidates, turnInMode.value),
         );
+        selectionNotice.value = "";
         batchSelection.value = batchSelection.value.filter((k) =>
           wanted.has(k),
         );
@@ -686,6 +778,7 @@ watch(
         readinessError.value = String(e);
         craftableError.value = "";
         batchCandidates.value = [];
+        selectionNotice.value = "";
         batchSelection.value = [];
       }
     }
@@ -696,56 +789,164 @@ watch(
 const statusByKey = computed(
   () => new Map(turnInStatuses.value.map((s) => [s.questKey, s])),
 );
+const selectedBatchQuest = computed(() =>
+  selectedBatchKey.value
+    ? (questByName.value.get(selectedBatchKey.value) ?? null)
+    : null,
+);
+const selectedBatchStatus = computed(() =>
+  selectedBatchKey.value
+    ? (statusByKey.value.get(selectedBatchKey.value) ?? null)
+    : null,
+);
+
+/** Candidates after the shared quest/order scope, before the name filter. */
+const scopedCandidates = computed(() => {
+  const scope = plannerPrefs.value.scope;
+  if (scope === "both") return batchCandidates.value;
+  return batchCandidates.value.filter((c) =>
+    scope === "orders" ? c.isWorkOrder : !c.isWorkOrder,
+  );
+});
+/** Candidates with nowhere to turn in - hidden from the list, counted under it. */
+const notRoutableCount = computed(
+  () => scopedCandidates.value.filter((c) => !c.routable).length,
+);
+const filteredCandidates = computed(() => {
+  const filter = batchFilter.value.trim().toLowerCase();
+  return scopedCandidates.value.filter(
+    (c) => c.routable && (!filter || c.name.toLowerCase().includes(filter)),
+  );
+});
 
 const batchGroups = computed(() => {
-  const filter = batchFilter.value.trim().toLowerCase();
-  const list = batchCandidates.value.filter(
-    (c) => !filter || c.name.toLowerCase().includes(filter),
-  );
+  const list = filteredCandidates.value;
+  const notCraftable = list.filter((c) => c.routable && !c.canMake);
   return {
     ready: list.filter((c) => c.ready),
     canMake: list.filter((c) => c.routable && c.canMake && !c.ready),
-    needs: list.filter((c) => c.routable && !c.canMake),
-    blocked: list.filter((c) => !c.routable),
+    skillTooLow: notCraftable.filter((c) => c.craftReason === "skill_too_low"),
+    missingIngredients: notCraftable.filter(
+      (c) => c.craftReason === "missing_ingredients",
+    ),
+    hintUnavailable: notCraftable.filter((c) => c.craftReason === null),
+    noRecipe: notCraftable.filter(
+      (c) =>
+        c.craftReason !== "skill_too_low" &&
+        c.craftReason !== "missing_ingredients" &&
+        c.craftReason !== null,
+    ),
   };
 });
 
-function selectAllReady() {
-  const list = batchProduction.value
-    ? [
-        ...batchGroups.value.ready,
-        ...batchGroups.value.canMake,
-        ...batchGroups.value.needs,
-      ]
-    : batchGroups.value.ready;
-  batchSelection.value = list.map((c) => c.key);
+interface TurnInGroup {
+  title: string;
+  rows: TurnInCandidate[];
+  tone: string;
+  hint: string;
 }
 
+const batchGroupRows = computed<TurnInGroup[]>(() =>
+  [
+    {
+      title: "Ready",
+      rows: batchGroups.value.ready,
+      tone: "text-green-300",
+      hint: "items + location known",
+    },
+    {
+      title: "Recipe hint",
+      rows: batchGroups.value.canMake,
+      tone: "text-accent-gold",
+      hint: "one recipe checked; planning does not gate on it",
+    },
+    {
+      title: "Skill too low",
+      rows: batchGroups.value.skillTooLow,
+      tone: "text-accent-gold",
+      hint: "a recipe exists, your level is short",
+    },
+    {
+      title: "Missing ingredients",
+      rows: batchGroups.value.missingIngredients,
+      tone: "text-accent-gold",
+      hint: "recipe known, ingredients short",
+    },
+    {
+      title: "Hint unavailable",
+      rows: batchGroups.value.hintUnavailable,
+      tone: "text-text-secondary",
+      hint: "craftability lookup failed; recipe unknown",
+    },
+    {
+      title: "No recipe",
+      rows: batchGroups.value.noRecipe,
+      tone: "text-text-secondary",
+      hint: "only a gather stop can be planned",
+    },
+  ].filter((group) => group.rows.length > 0),
+);
+
+const planableVisible = computed(
+  () => keysForMode(filteredCandidates.value, turnInMode.value).length,
+);
+
+const modeCounts = computed<Record<TurnInMode, number>>(() => ({
+  ready: keysForMode(scopedCandidates.value, "ready").length,
+  recipe: keysForMode(scopedCandidates.value, "recipe").length,
+  anything: keysForMode(scopedCandidates.value, "anything").length,
+}));
+
+/** One selection predicate for rows, select-all-shown and the plan count. */
+function candidateSelectable(c: TurnInCandidate): boolean {
+  return keysForMode([c], turnInMode.value).length > 0;
+}
+
+function selectAllShown() {
+  selectionNotice.value = "";
+  const wanted = new Set(
+    keysForMode(filteredCandidates.value, turnInMode.value),
+  );
+  batchSelection.value = filteredCandidates.value
+    .filter((c) => wanted.has(c.key))
+    .map((c) => c.key);
+}
+
+const plannedSelection = computed(() => {
+  const wanted = new Set(keysForMode(scopedCandidates.value, turnInMode.value));
+  return batchSelection.value.filter((k) => wanted.has(k));
+});
+
+const plannerCaption = computed(() => {
+  switch (turnInMode.value) {
+    case "ready":
+      return "Ready = items owned + turn-in location known. Other objectives are not verified.";
+    case "recipe":
+      return "Adds quests whose missing items have a known recipe; the hint checks skill and ingredients, but planning does not gate on it.";
+    default:
+      return "Adds every quest with a turn-in location, even without a known recipe; craft or gather stops are planned for missing items.";
+  }
+});
+
 function clearBatchSelection() {
+  selectionNotice.value = "";
   batchSelection.value = [];
 }
 
 async function planBatchTurnIns() {
-  if (batchSelection.value.length === 0) return;
+  if (plannedSelection.value.length === 0) return;
   const seq = ++planSeq;
-  const mode = batchProduction.value;
+  const includeProd = turnInMode.value !== "ready";
   batchPlanning.value = true;
   batchError.value = "";
   batchRoute.value = null;
   try {
-    const wanted = new Set(
-      keysForMode(batchCandidates.value, mode ? "craftable" : "ready").filter(
-        (k) => batchSelection.value.includes(k),
-      ),
-    );
-    if (wanted.size === 0) {
-      batchError.value =
-        "Select quests or work orders that are still routable in this mode.";
-      batchPlanning.value = false;
-      return;
-    }
+    const wanted = new Set(plannedSelection.value);
     const areaName = gameState.world.area?.area_name;
-    const startZone = (areaName && resolveZoneKey(areaName)) || "AreaSerbule";
+    const startZone =
+      plannerPrefs.value.startZone ||
+      (areaName && resolveZoneKey(areaName)) ||
+      "AreaSerbule";
     const route = await invokeTurnInBatch({
       wantedKeys: [...wanted],
       workOrders: readinessWorkOrders.value
@@ -754,7 +955,8 @@ async function planBatchTurnIns() {
       ownedStock: gameState.ownedItemStock,
       startZone,
       travelConfig: await loadTravelConfig(),
-      includeProduction: mode,
+      includeProduction: includeProd,
+      includeGather: !plannerPrefs.value.excludeGather,
     });
     if (seq === planSeq) batchRoute.value = route;
   } catch (e) {
@@ -784,6 +986,10 @@ const readyQuestNames = computed(() => {
       name: names.get(s.questKey) ?? s.questKey,
     }));
 });
+const READY_BANNER_LIMIT = 6;
+const visibleReadyQuestNames = computed(() =>
+  readyQuestNames.value.slice(0, READY_BANNER_LIMIT),
+);
 
 // ── Per-tab quest lists ────────────────────────────────────────────────────────
 const activeQuestList = computed(() => activeKeys.value.map(toQuestInfo));
@@ -822,6 +1028,15 @@ const repeatableList = computed<QuestInfo[]>(() => {
   return out;
 });
 
+const repeatablesRef = ref<HTMLElement | null>(null);
+const { onKeydown: onRepeatablesKeydown, rowTabindex: repeatableTabindex } =
+  useRovingList({
+    containerRef: repeatablesRef,
+    keys: () => repeatableList.value.map((q) => q.internal_name),
+    selectedKey: () => selectedQuestKey.value,
+    onSelect: (key) => selectQuest(key),
+  });
+
 const tabs = computed(() => [
   {
     key: "active" as const,
@@ -831,10 +1046,7 @@ const tabs = computed(() => [
   {
     key: "turn_ins" as const,
     label: "Turn-in planner",
-    count: keysForMode(
-      batchCandidates.value,
-      batchProduction.value ? "craftable" : "ready",
-    ).length,
+    count: keysForMode(scopedCandidates.value, turnInMode.value).length,
   },
   {
     key: "work_orders" as const,
@@ -971,6 +1183,7 @@ async function planTurnInTrip() {
           startZone,
           travelConfig,
           includeProduction: false,
+          includeGather: true,
         })
       : await invoke<PlannedRoute>("plan_quest_trip", {
           questKey: key,

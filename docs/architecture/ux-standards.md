@@ -45,6 +45,8 @@ Implemented in the `useKeyboard` composable (`src/composables/useKeyboard.ts`). 
 
 glogger is a desktop application targeting desktop monitors (1920×1080 and above). All layout decisions should maximize use of the available screen real estate. Do not design as if this were a mobile or narrow-viewport web app.
 
+Dense toolbars wrap in labelled groups; the menu bar wraps and its measured height offsets the content, and the Turn-in planner stacks its panes instead of clipping.
+
 **Horizontal space principles:**
 
 - **Use the full width.** Tables, grids, and data-heavy views should spread across the available width rather than centering in a narrow column. Avoid `max-w-*` constraints on data layouts unless there's a specific readability reason.
