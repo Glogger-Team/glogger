@@ -13,6 +13,7 @@ python = "latest"
 yamllint = "latest"
 pre-commit = "latest"
 markdownlint-cli2 = "latest"
+rust = "latest"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
