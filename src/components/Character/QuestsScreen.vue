@@ -598,7 +598,7 @@ const modeCounts = computed<Record<TurnInMode, number>>(() => ({
   anything: keysForMode(batchCandidates.value, 'anything').length,
 }))
 
-/** One selection predicate for rows, select-visible and group toggles. */
+/** One selection predicate for rows, select-all-shown and the plan count. */
 function candidateSelectable(c: TurnInCandidate): boolean {
   return keysForMode([c], turnInMode.value).length > 0
 }
