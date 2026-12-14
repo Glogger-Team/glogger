@@ -1,5 +1,7 @@
 <template>
-  <div class="bg-surface-dark border border-surface-card p-2 text-xs flex flex-col gap-1">
+  <div
+    class="bg-surface-dark border border-surface-card p-2 text-xs flex flex-col gap-1"
+  >
     <!-- Core stats -->
     <div v-if="stats.damage != null" class="flex gap-2">
       <span class="text-text-muted min-w-24">Damage:</span>
@@ -30,7 +32,8 @@
           <span
             v-for="attr in getAttrArray(key)"
             :key="attr"
-            class="text-[0.65rem] px-1 py-0.5 bg-surface-card border border-border-subtle text-text-secondary font-mono">
+            class="text-[0.65rem] px-1 py-0.5 bg-surface-card border border-border-subtle text-text-secondary font-mono"
+          >
             {{ attr }}
           </span>
         </div>
@@ -40,37 +43,41 @@
     <!-- Extra fields -->
     <div v-if="hasExtra" class="mt-1 border-t border-surface-card pt-1">
       <span class="text-text-dim text-[0.65rem]">Other:</span>
-      <pre class="text-[0.65rem] text-text-muted mt-0.5 m-0 whitespace-pre-wrap">{{ JSON.stringify(stats.extra, null, 2) }}</pre>
+      <pre
+        class="text-[0.65rem] text-text-muted mt-0.5 m-0 whitespace-pre-wrap"
+        >{{ JSON.stringify(stats.extra, null, 2) }}</pre>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { CombatStats } from '../../types/gameData/abilities'
+import { computed } from "vue";
+import type { CombatStats } from "../../types/gameData/abilities";
 
 const props = defineProps<{
-  stats: CombatStats
-}>()
+  stats: CombatStats;
+}>();
 
 const attributeLabels: Record<string, string> = {
-  attributes_that_delta_damage: 'Delta Damage',
-  attributes_that_mod_base_damage: 'Mod Base Damage',
-  attributes_that_mod_damage: 'Mod Damage',
-  attributes_that_mod_crit_damage: 'Mod Crit Damage',
-  attributes_that_delta_power_cost: 'Delta Power Cost',
-  attributes_that_mod_power_cost: 'Mod Power Cost',
-  attributes_that_delta_rage: 'Delta Rage',
-  attributes_that_mod_rage: 'Mod Rage',
-  attributes_that_delta_taunt: 'Delta Taunt',
-  attributes_that_mod_taunt: 'Mod Taunt',
-}
+  attributes_that_delta_damage: "Delta Damage",
+  attributes_that_mod_base_damage: "Mod Base Damage",
+  attributes_that_mod_damage: "Mod Damage",
+  attributes_that_mod_crit_damage: "Mod Crit Damage",
+  attributes_that_delta_power_cost: "Delta Power Cost",
+  attributes_that_mod_power_cost: "Mod Power Cost",
+  attributes_that_delta_rage: "Delta Rage",
+  attributes_that_mod_rage: "Mod Rage",
+  attributes_that_delta_taunt: "Delta Taunt",
+  attributes_that_mod_taunt: "Mod Taunt",
+};
 
 function getAttrArray(key: string): string[] {
-  return (props.stats as unknown as Record<string, unknown>)[key] as string[] ?? []
+  return (
+    ((props.stats as unknown as Record<string, unknown>)[key] as string[]) ?? []
+  );
 }
 
 const hasExtra = computed(() => {
-  return props.stats.extra && Object.keys(props.stats.extra).length > 0
-})
+  return props.stats.extra && Object.keys(props.stats.extra).length > 0;
+});
 </script>

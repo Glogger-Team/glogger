@@ -13,7 +13,9 @@ const CURRENCY_LABELS: Record<string, string> = {
 };
 
 export function currencyLabel(currency: string): string {
-  return CURRENCY_LABELS[currency] ?? currency.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  return (
+    CURRENCY_LABELS[currency] ?? currency.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+  );
 }
 
 /** Format a single currency cost, e.g. "650 Combat Wisdom". */
@@ -22,7 +24,9 @@ export function formatRecipeCost(cost: RecipeCost): string {
 }
 
 /** Format a whole cost list, e.g. "650 Combat Wisdom · 2 Guild Credits". */
-export function formatRecipeCosts(costs: RecipeCost[] | undefined | null): string {
+export function formatRecipeCosts(
+  costs: RecipeCost[] | undefined | null,
+): string {
   if (!costs?.length) return "";
   return costs.map(formatRecipeCost).join(" · ");
 }

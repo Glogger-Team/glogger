@@ -4,7 +4,9 @@
     <div class="flex items-center justify-between text-xs px-2">
       <div class="flex items-center gap-4 text-text-muted">
         <span>
-          <span class="text-text-primary font-semibold">{{ store.historical.length }}</span>
+          <span class="text-text-primary font-semibold">{{
+            store.historical.length
+          }}</span>
           sessions
         </span>
         <span>
@@ -12,7 +14,9 @@
           surveys
         </span>
         <span>
-          <span class="text-accent-gold font-semibold">{{ totalLoot.toLocaleString() }}</span>
+          <span class="text-accent-gold font-semibold">{{
+            totalLoot.toLocaleString()
+          }}</span>
           items
         </span>
         <span>
@@ -69,29 +73,43 @@
                 {{ row.session.start_trigger }}
               </span>
             </div>
-            <div class="flex items-center gap-4 text-xs whitespace-nowrap tabular-nums">
+            <div
+              class="flex items-center gap-4 text-xs whitespace-nowrap tabular-nums"
+            >
               <span>
                 <span class="text-text-muted">surveys:</span>
-                <span class="text-text-primary font-semibold ml-1">{{ row.total_uses }}</span>
+                <span class="text-text-primary font-semibold ml-1">{{
+                  row.total_uses
+                }}</span>
               </span>
               <span>
                 <span class="text-text-muted">loot:</span>
-                <span class="text-accent-gold font-semibold ml-1">{{ row.total_loot_qty }}</span>
+                <span class="text-accent-gold font-semibold ml-1">{{
+                  row.total_loot_qty
+                }}</span>
               </span>
               <span>
                 <span class="text-text-muted">profit:</span>
                 <span
                   class="font-semibold ml-1"
-                  :class="rowProfit(row) >= 0 ? 'text-accent-green' : 'text-accent-red'"
+                  :class="
+                    rowProfit(row) >= 0
+                      ? 'text-accent-green'
+                      : 'text-accent-red'
+                  "
                 >
                   {{ formatGold(rowProfit(row)) }}
                 </span>
               </span>
               <span class="text-text-muted">
-                {{ row.duration_seconds !== null ? formatDuration(row.duration_seconds) : '—' }}
+                {{
+                  row.duration_seconds !== null
+                    ? formatDuration(row.duration_seconds)
+                    : "—"
+                }}
               </span>
               <span class="text-text-dim text-xs w-3 text-center">
-                {{ expandedId === row.session.id ? '▾' : '▸' }}
+                {{ expandedId === row.session.id ? "▾" : "▸" }}
               </span>
             </div>
           </button>
@@ -120,7 +138,9 @@
 
             <!-- Notes editor -->
             <div>
-              <div class="text-[10px] uppercase tracking-wider text-text-secondary font-semibold mb-1">
+              <div
+                class="text-[10px] uppercase tracking-wider text-text-secondary font-semibold mb-1"
+              >
                 Notes
               </div>
               <textarea
@@ -136,7 +156,10 @@
             <div class="flex justify-end">
               <button
                 class="text-xs px-2.5 py-1 rounded border border-accent-red/50 text-accent-red hover:bg-accent-red/10 transition-colors"
-                @click="pendingDeleteId = row.session.id; showDeleteConfirm = true"
+                @click="
+                  pendingDeleteId = row.session.id;
+                  showDeleteConfirm = true;
+                "
               >
                 Delete session
               </button>
@@ -164,81 +187,87 @@
 // SessionSummary drill-in that matches the active-session layout. Reads
 // the `survey_tracker_historical_sessions` + `_session_detail` + notes +
 // delete commands from the Phase 5 aggregator.
-import { ref, computed, onMounted } from 'vue'
-import { useSurveyTrackerStore, type HistoricalSessionRow } from '../../stores/surveyTrackerStore'
-import { formatTimeFull, formatDuration } from '../../composables/useTimestamp'
-import { formatGold } from '../../composables/useRecipeCost'
-import { liveEnrichedRows, liveProfit as computeLiveProfit } from '../../composables/useLiveValuation'
-import ModalDialog from '../Shared/ModalDialog.vue'
-import SessionSummary from './SessionSummary.vue'
+import { ref, computed, onMounted } from "vue";
+import {
+  useSurveyTrackerStore,
+  type HistoricalSessionRow,
+} from "../../stores/surveyTrackerStore";
+import { formatTimeFull, formatDuration } from "../../composables/useTimestamp";
+import { formatGold } from "../../composables/useRecipeCost";
+import {
+  liveEnrichedRows,
+  liveProfit as computeLiveProfit,
+} from "../../composables/useLiveValuation";
+import ModalDialog from "../Shared/ModalDialog.vue";
+import SessionSummary from "./SessionSummary.vue";
 
-const store = useSurveyTrackerStore()
+const store = useSurveyTrackerStore();
 
 // One session expanded at a time — keeps the UI compact and detail loads
 // lazy (only fetched when a row is opened).
-const expandedId = ref<number | null>(null)
-const loadedDetailId = ref<number | null>(null)
-const notesDraft = ref('')
+const expandedId = ref<number | null>(null);
+const loadedDetailId = ref<number | null>(null);
+const notesDraft = ref("");
 
 const totalUses = computed(() =>
   store.historical.reduce((sum, r) => sum + r.total_uses, 0),
-)
+);
 const totalLoot = computed(() =>
   store.historical.reduce((sum, r) => sum + r.total_loot_qty, 0),
-)
+);
 
 /** Reactively compute profit for a single row using live market data. */
 function rowProfit(row: HistoricalSessionRow): number {
-  const enriched = liveEnrichedRows(row.loot_summary)
-  return computeLiveProfit(enriched, row.economics.cost_total)
+  const enriched = liveEnrichedRows(row.loot_summary);
+  return computeLiveProfit(enriched, row.economics.cost_total);
 }
 
 const totalProfit = computed(() =>
   store.historical.reduce((sum, r) => sum + rowProfit(r), 0),
-)
+);
 
 onMounted(async () => {
-  await store.refreshHistorical()
-})
+  await store.refreshHistorical();
+});
 
 async function toggleExpanded(id: number) {
   if (expandedId.value === id) {
-    expandedId.value = null
-    return
+    expandedId.value = null;
+    return;
   }
-  expandedId.value = id
-  const row = store.historical.find(r => r.session.id === id)
-  notesDraft.value = row?.session.notes ?? ''
-  loadedDetailId.value = null
-  store.clearOpenDetail()
+  expandedId.value = id;
+  const row = store.historical.find((r) => r.session.id === id);
+  notesDraft.value = row?.session.notes ?? "";
+  loadedDetailId.value = null;
+  store.clearOpenDetail();
 }
 
 async function loadDetail(id: number) {
-  await store.loadSessionDetail(id)
-  loadedDetailId.value = id
+  await store.loadSessionDetail(id);
+  loadedDetailId.value = id;
 }
 
 async function saveNotes(id: number) {
   // Only PUT if the draft differs from what's persisted.
-  const row = store.historical.find(r => r.session.id === id)
-  const current = row?.session.notes ?? ''
+  const row = store.historical.find((r) => r.session.id === id);
+  const current = row?.session.notes ?? "";
   if (notesDraft.value !== current) {
-    await store.updateSessionNotes(id, notesDraft.value)
+    await store.updateSessionNotes(id, notesDraft.value);
   }
 }
 
-const showDeleteConfirm = ref(false)
-const pendingDeleteId = ref<number | null>(null)
+const showDeleteConfirm = ref(false);
+const pendingDeleteId = ref<number | null>(null);
 
 async function handleDeleteConfirmed() {
-  const id = pendingDeleteId.value
-  if (id === null) return
-  pendingDeleteId.value = null
-  const ok = await store.deleteSession(id)
+  const id = pendingDeleteId.value;
+  if (id === null) return;
+  pendingDeleteId.value = null;
+  const ok = await store.deleteSession(id);
   if (ok && expandedId.value === id) {
-    expandedId.value = null
-    loadedDetailId.value = null
-    notesDraft.value = ''
+    expandedId.value = null;
+    loadedDetailId.value = null;
+    notesDraft.value = "";
   }
 }
 </script>

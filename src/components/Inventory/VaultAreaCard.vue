@@ -1,7 +1,11 @@
 <template>
   <button
     class="bg-bg-secondary border rounded p-3 text-left cursor-pointer transition-all hover:bg-bg-tertiary"
-    :class="selected ? 'border-accent-gold/50 bg-bg-tertiary' : 'border-border-primary'"
+    :class="
+      selected
+        ? 'border-accent-gold/50 bg-bg-tertiary'
+        : 'border-border-primary'
+    "
     @click="emit('select')"
   >
     <!-- Area name -->
@@ -29,11 +33,14 @@
           />
         </div>
         <span class="text-[10px] text-text-secondary whitespace-nowrap">
-          {{ totalUsed }} / {{ totalUnlocked ?? '?' }}
+          {{ totalUsed }} / {{ totalUnlocked ?? "?" }}
         </span>
       </div>
       <!-- Max possible note -->
-      <div v-if="totalUnlocked != null && totalUnlocked < totalMaxPossible" class="text-[10px] text-text-muted">
+      <div
+        v-if="totalUnlocked != null && totalUnlocked < totalMaxPossible"
+        class="text-[10px] text-text-muted"
+      >
         {{ totalMaxPossible }} max possible
       </div>
     </div>

@@ -8,10 +8,19 @@
   >
     <span
       class="inline-flex items-center gap-0.5 cursor-pointer hover:underline text-entity-skill font-medium"
-      :class="bordered ? 'bg-entity-skill/5 border border-entity-skill/20 rounded px-1 py-0.5' : ''"
+      :class="
+        bordered
+          ? 'bg-entity-skill/5 border border-entity-skill/20 rounded px-1 py-0.5'
+          : ''
+      "
       @click="handleClick"
     >
-      <GameIcon v-if="showIcon && skillData?.icon_id" :icon-id="skillData.icon_id" :alt="reference" size="inline" />
+      <GameIcon
+        v-if="showIcon && skillData?.icon_id"
+        :icon-id="skillData.icon_id"
+        :alt="reference"
+        size="inline"
+      />
       <span>{{ skillData?.name ?? reference }}</span>
     </span>
     <template #tooltip>
@@ -30,14 +39,17 @@ import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import GameIcon from "../GameIcon.vue";
 import SkillTooltip from "./SkillTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  reference: string;
-  showIcon?: boolean;
-  bordered?: boolean;
-}>(), {
-  showIcon: true,
-  bordered: false,
-});
+const props = withDefaults(
+  defineProps<{
+    reference: string;
+    showIcon?: boolean;
+    bordered?: boolean;
+  }>(),
+  {
+    showIcon: true,
+    bordered: false,
+  },
+);
 
 const store = useGameDataStore();
 const { navigateToEntity } = useEntityNavigation();
@@ -62,13 +74,19 @@ async function loadData() {
 
 onMounted(loadData);
 
-watch(() => props.reference, () => {
-  skillData.value = null;
-  iconSrc.value = null;
-  loadData();
-});
+watch(
+  () => props.reference,
+  () => {
+    skillData.value = null;
+    iconSrc.value = null;
+    loadData();
+  },
+);
 
 function handleClick() {
-  navigateToEntity({ type: "skill", id: skillData.value?.name ?? props.reference });
+  navigateToEntity({
+    type: "skill",
+    id: skillData.value?.name ?? props.reference,
+  });
 }
 </script>

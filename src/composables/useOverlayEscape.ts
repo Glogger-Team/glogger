@@ -15,7 +15,7 @@ type EscapeStack = { close: EscapeCloser }[];
 // closer can only linger while its overlay is open.)
 const STACK_KEY = "__gloggerOverlayEscapeStack";
 const stack: EscapeStack =
-  (globalThis as Record<string, unknown>)[STACK_KEY] as EscapeStack ?? [];
+  ((globalThis as Record<string, unknown>)[STACK_KEY] as EscapeStack) ?? [];
 (globalThis as Record<string, unknown>)[STACK_KEY] = stack;
 
 function onKeydown(event: KeyboardEvent): void {
@@ -63,7 +63,10 @@ export function isOverlayEscapeStackEmpty(): boolean {
 
 // Registers `close` while `isOpen()` is true; unregisters on close/unmount.
 // `close` must be stable for the component lifetime.
-export function useOverlayEscape(isOpen: () => boolean, close: EscapeCloser): void {
+export function useOverlayEscape(
+  isOpen: () => boolean,
+  close: EscapeCloser,
+): void {
   let unregister: (() => void) | null = null;
   const stop = watch(
     isOpen,

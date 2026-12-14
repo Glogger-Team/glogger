@@ -17,8 +17,15 @@
       {{ message.sender }}:
     </span>
     <span class="flex-1 break-words" :class="messageTextClass">
-      <template v-if="message.message && message.item_links && message.item_links.length > 0">
-        <MessageWithItemLinks :message="message.message" :item-links="message.item_links" />
+      <template
+        v-if="
+          message.message && message.item_links && message.item_links.length > 0
+        "
+      >
+        <MessageWithItemLinks
+          :message="message.message"
+          :item-links="message.item_links"
+        />
       </template>
       <template v-else-if="message.message">
         {{ message.message }}
@@ -31,47 +38,47 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { ChatMessage } from '../../types/database'
-import MessageWithItemLinks from './MessageWithItemLinks.vue'
-import { formatTimeFull } from '../../composables/useTimestamp'
+import { computed } from "vue";
+import type { ChatMessage } from "../../types/database";
+import MessageWithItemLinks from "./MessageWithItemLinks.vue";
+import { formatTimeFull } from "../../composables/useTimestamp";
 
 const props = defineProps<{
-  message: ChatMessage
-}>()
+  message: ChatMessage;
+}>();
 
 function formatTime(timestamp: string): string {
-  return formatTimeFull(timestamp)
+  return formatTimeFull(timestamp);
 }
 
 const messageClass = computed(() => {
   if (props.message.is_system) {
-    return 'opacity-75'
+    return "opacity-75";
   }
-  return ''
-})
+  return "";
+});
 
 const messageTextClass = computed(() => {
   if (props.message.is_system) {
-    return 'text-gray-300 italic'
+    return "text-gray-300 italic";
   }
-  return 'text-gray-100'
-})
+  return "text-gray-100";
+});
 
 const channelClass = computed(() => {
-  const channel = props.message.channel?.toLowerCase()
+  const channel = props.message.channel?.toLowerCase();
 
   const channelColors: Record<string, string> = {
-    'global': 'text-channel-global',
-    'trade': 'text-channel-trade',
-    'help': 'text-channel-help',
-    'guild': 'text-channel-guild',
-    'nearby': 'text-channel-nearby',
-    'status': 'text-channel-status',
-    'combat': 'text-channel-combat',
-    'lfg': 'text-channel-lfg',
-  }
+    global: "text-channel-global",
+    trade: "text-channel-trade",
+    help: "text-channel-help",
+    guild: "text-channel-guild",
+    nearby: "text-channel-nearby",
+    status: "text-channel-status",
+    combat: "text-channel-combat",
+    lfg: "text-channel-lfg",
+  };
 
-  return channelColors[channel || ''] || 'text-text-secondary'
-})
+  return channelColors[channel || ""] || "text-text-secondary";
+});
 </script>

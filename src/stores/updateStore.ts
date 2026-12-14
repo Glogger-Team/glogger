@@ -61,7 +61,7 @@ export const useUpdateStore = defineStore("update", () => {
           downloadedBytes.value += event.data.chunkLength;
           if (totalBytes.value > 0) {
             downloadProgress.value = Math.round(
-              (downloadedBytes.value / totalBytes.value) * 100
+              (downloadedBytes.value / totalBytes.value) * 100,
             );
           }
         } else if (event.event === "Finished") {
@@ -80,7 +80,7 @@ export const useUpdateStore = defineStore("update", () => {
   function startPolling() {
     // Guard against double-start (HMR re-execution + explicit startup call):
     // a second ticker would double-fire update checks.
-    if (intervalId) return
+    if (intervalId) return;
     // Check once shortly after startup (give the app a moment to settle)
     setTimeout(() => checkForUpdate(), 5000);
     intervalId = setInterval(() => checkForUpdate(), CHECK_INTERVAL_MS);
@@ -120,5 +120,5 @@ export const useUpdateStore = defineStore("update", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useUpdateStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useUpdateStore, import.meta.hot));
 }

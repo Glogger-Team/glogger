@@ -31,7 +31,9 @@ function isInputElement(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-function resolveArray(source: Ref<string[]> | ComputedRef<string[]> | string[]): string[] {
+function resolveArray(
+  source: Ref<string[]> | ComputedRef<string[]> | string[],
+): string[] {
   return Array.isArray(source) ? source : source.value;
 }
 
@@ -55,16 +57,23 @@ export function useKeyboard(options: KeyboardOptions) {
     // List navigation: Arrow Up/Down (always), W/S (only outside inputs), Enter to confirm
     // Runs before input suppression so arrow keys work while typing in search fields
     if (options.listNavigation) {
-      const { items, selectedIndex, onConfirm, scrollContainerRef } = options.listNavigation;
+      const { items, selectedIndex, onConfirm, scrollContainerRef } =
+        options.listNavigation;
       const count = items.value.length;
 
       if (count > 0) {
         let handled = false;
 
-        if (event.key === "ArrowUp" || (!inInput && event.key.toLowerCase() === "w")) {
+        if (
+          event.key === "ArrowUp" ||
+          (!inInput && event.key.toLowerCase() === "w")
+        ) {
           selectedIndex.value = Math.max(0, selectedIndex.value - 1);
           handled = true;
-        } else if (event.key === "ArrowDown" || (!inInput && event.key.toLowerCase() === "s")) {
+        } else if (
+          event.key === "ArrowDown" ||
+          (!inInput && event.key.toLowerCase() === "s")
+        ) {
           selectedIndex.value = Math.min(count - 1, selectedIndex.value + 1);
           handled = true;
         } else if (event.key === "Enter" && onConfirm) {
@@ -77,7 +86,8 @@ export function useKeyboard(options: KeyboardOptions) {
           // Scroll selected item into view
           if (scrollContainerRef?.value) {
             const children = scrollContainerRef.value.children;
-            const child = children[selectedIndex.value] as HTMLElement | undefined;
+            const child = children[selectedIndex.value] as
+              HTMLElement | undefined;
             child?.scrollIntoView({ block: "nearest" });
           }
           return;
@@ -95,11 +105,17 @@ export function useKeyboard(options: KeyboardOptions) {
       let handled = false;
 
       if (!event.metaKey && !event.ctrlKey) {
-        if ((event.shiftKey && event.key === "ArrowLeft") || event.key.toLowerCase() === "q") {
+        if (
+          (event.shiftKey && event.key === "ArrowLeft") ||
+          event.key.toLowerCase() === "q"
+        ) {
           const idx = tabs.indexOf(activeTab.value);
           activeTab.value = tabs[(idx - 1 + tabs.length) % tabs.length];
           handled = true;
-        } else if ((event.shiftKey && event.key === "ArrowRight") || event.key.toLowerCase() === "e") {
+        } else if (
+          (event.shiftKey && event.key === "ArrowRight") ||
+          event.key.toLowerCase() === "e"
+        ) {
           const idx = tabs.indexOf(activeTab.value);
           activeTab.value = tabs[(idx + 1) % tabs.length];
           handled = true;
@@ -121,7 +137,10 @@ export function useKeyboard(options: KeyboardOptions) {
         const idx = panes.indexOf(activePane.value);
         if (idx > 0) activePane.value = panes[idx - 1];
         handled = true;
-      } else if (event.key === "ArrowRight" || event.key.toLowerCase() === "d") {
+      } else if (
+        event.key === "ArrowRight" ||
+        event.key.toLowerCase() === "d"
+      ) {
         const idx = panes.indexOf(activePane.value);
         if (idx < panes.length - 1) activePane.value = panes[idx + 1];
         handled = true;

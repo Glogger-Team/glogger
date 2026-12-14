@@ -10,18 +10,18 @@
  * assigning results, so only the most recently STARTED request lands.
  */
 export function useChatRequestGuard() {
-  let generation = 0
+  let generation = 0;
 
   /** Start a request: bumps the token, returns its generation number. */
   function begin(): number {
-    generation += 1
-    return generation
+    generation += 1;
+    return generation;
   }
 
   /** True when no newer request has started since `gen` began. */
   function isCurrent(gen: number): boolean {
-    return gen === generation
+    return gen === generation;
   }
 
-  return { begin, isCurrent }
+  return { begin, isCurrent };
 }

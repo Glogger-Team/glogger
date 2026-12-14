@@ -4,7 +4,8 @@ import { useSettingsStore } from "./settingsStore";
 import type { EntityType } from "../composables/useEntityNavigation";
 
 /** Extends EntityType with browser-only types that don't support entity navigation */
-export type BrowserEntityType = EntityType | "effect" | "lorebook" | "title" | "treasure" | "achievement";
+export type BrowserEntityType =
+  EntityType | "effect" | "lorebook" | "title" | "treasure" | "achievement";
 
 export interface FavoriteEntry {
   type: BrowserEntityType;
@@ -200,5 +201,5 @@ export const useDataBrowserStore = defineStore("dataBrowser", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useDataBrowserStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useDataBrowserStore, import.meta.hot));
 }

@@ -1,7 +1,9 @@
 <template>
   <div class="fixed top-0 left-0 right-0 z-50">
     <!-- Primary nav row -->
-    <div class="grid grid-cols-[auto_1fr_auto] items-center px-4 py-2 bg-surface-base border-b border-border-default">
+    <div
+      class="grid grid-cols-[auto_1fr_auto] items-center px-4 py-2 bg-surface-base border-b border-border-default"
+    >
       <!-- Left: Identity block + Data Browser -->
       <div class="flex items-center gap-4">
         <div class="flex flex-col leading-tight">
@@ -9,21 +11,42 @@
             <component
               :is="settingsStore.settings.devModeEnabled ? 'button' : 'span'"
               class="text-accent-gold font-bold text-lg"
-              :class="settingsStore.settings.devModeEnabled ? 'cursor-pointer hover:text-accent-gold-bright bg-transparent border-none p-0 font-bold transition-colors' : ''"
-              :title="settingsStore.settings.devModeEnabled ? 'Open Dev Panel' : undefined"
+              :class="
+                settingsStore.settings.devModeEnabled
+                  ? 'cursor-pointer hover:text-accent-gold-bright bg-transparent border-none p-0 font-bold transition-colors'
+                  : ''
+              "
+              :title="
+                settingsStore.settings.devModeEnabled
+                  ? 'Open Dev Panel'
+                  : undefined
+              "
               @click="settingsStore.settings.devModeEnabled && openDevPanel()"
-            >glogger</component>
+              >glogger</component
+            >
             <div class="flex items-center gap-1.5">
               <span
                 class="w-2 h-2 rounded-full cursor-pointer"
-                :class="isPlayerLogTailing ? 'bg-status-active' : 'bg-status-inactive'"
-                :title="isPlayerLogTailing ? 'Player.log: tailing (click to stop)' : 'Player.log: not tailing (click to start)'"
+                :class="
+                  isPlayerLogTailing ? 'bg-status-active' : 'bg-status-inactive'
+                "
+                :title="
+                  isPlayerLogTailing
+                    ? 'Player.log: tailing (click to stop)'
+                    : 'Player.log: not tailing (click to start)'
+                "
                 @click="togglePlayerLog"
               />
               <span
                 class="w-2 h-2 rounded-full cursor-pointer"
-                :class="isChatLogTailing ? 'bg-status-active' : 'bg-status-inactive'"
-                :title="isChatLogTailing ? 'Chat log: tailing (click to stop)' : 'Chat log: not tailing (click to start)'"
+                :class="
+                  isChatLogTailing ? 'bg-status-active' : 'bg-status-inactive'
+                "
+                :title="
+                  isChatLogTailing
+                    ? 'Chat log: tailing (click to stop)'
+                    : 'Chat log: not tailing (click to start)'
+                "
                 @click="toggleChatLog"
               />
             </div>
@@ -33,9 +56,12 @@
         <div class="border-l border-border-default h-8" />
         <button
           class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
-          :class="{ 'bg-surface-elevated! text-accent-gold!': dataBrowserStore.isOpen }"
+          :class="{
+            'bg-surface-elevated! text-accent-gold!': dataBrowserStore.isOpen,
+          }"
           @click="dataBrowserStore.toggle()"
-          title="Data Browser (Ctrl+D)">
+          title="Data Browser (Ctrl+D)"
+        >
           Data Browser
         </button>
       </div>
@@ -46,8 +72,11 @@
           v-for="item in navItems"
           :key="item.view"
           class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-sm rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
-          :class="{ 'bg-surface-elevated! text-accent-gold!': currentView === item.view }"
-          @click="emit('navigate', item.view)">
+          :class="{
+            'bg-surface-elevated! text-accent-gold!': currentView === item.view,
+          }"
+          @click="emit('navigate', item.view)"
+        >
           {{ item.label }}
         </button>
       </div>
@@ -56,31 +85,51 @@
       <div class="flex items-center justify-end gap-1">
         <button
           class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-sm rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary font-mono flex items-center gap-1.5"
-          :class="{ 'bg-surface-elevated! text-accent-gold!': currentView === 'search' }"
+          :class="{
+            'bg-surface-elevated! text-accent-gold!': currentView === 'search',
+          }"
           @click="emit('navigate', 'search')"
-          title="Search (Ctrl+F for quick search)">
+          title="Search (Ctrl+F for quick search)"
+        >
           Search
-          <kbd class="text-[10px] text-text-muted bg-surface-elevated border border-border-default rounded px-1 py-0.5 leading-none">Ctrl+F</kbd>
+          <kbd
+            class="text-[10px] text-text-muted bg-surface-elevated border border-border-default rounded px-1 py-0.5 leading-none"
+            >Ctrl+F</kbd
+          >
         </button>
         <button
           class="px-3 py-1.5 bg-transparent border-none cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated"
-          :class="isAllTailing ? 'text-accent-gold hover:text-accent-gold-bright' : 'text-text-secondary hover:text-text-primary'"
+          :class="
+            isAllTailing
+              ? 'text-accent-gold hover:text-accent-gold-bright'
+              : 'text-text-secondary hover:text-text-primary'
+          "
           @click="toggleAllTailing"
-          :title="allTailingTooltip">
+          :title="allTailingTooltip"
+        >
           📡
         </button>
         <button
           class="px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
-          :class="{ 'bg-surface-elevated! text-accent-gold!': currentView === 'settings' }"
+          :class="{
+            'bg-surface-elevated! text-accent-gold!':
+              currentView === 'settings',
+          }"
           @click="emit('navigate', 'settings')"
-          title="Settings">
+          title="Settings"
+        >
           ⚙
         </button>
         <button
           class="relative px-3 py-1.5 bg-transparent border-none text-text-secondary cursor-pointer text-xl rounded transition-all leading-none hover:bg-surface-elevated hover:text-text-primary"
           :class="{ 'bg-surface-elevated! text-accent-gold!': helpOpen }"
           @click="emit('toggleHelp')"
-          :title="updateStore.updateAvailable ? `Update available: v${updateStore.latestVersion}` : 'Help'">
+          :title="
+            updateStore.updateAvailable
+              ? `Update available: v${updateStore.latestVersion}`
+              : 'Help'
+          "
+        >
           ?
           <span
             v-if="updateStore.updateAvailable"
@@ -100,8 +149,12 @@
           v-for="tab in currentTabs"
           :key="tab.id"
           class="px-3 py-1 bg-transparent border-none text-text-secondary cursor-pointer font-mono text-xs rounded transition-all hover:bg-surface-elevated hover:text-text-primary"
-          :class="{ 'text-accent-gold! bg-surface-elevated!': activeSubTabs[currentView] === tab.id }"
-          @click="selectSubTab(tab.id)">
+          :class="{
+            'text-accent-gold! bg-surface-elevated!':
+              activeSubTabs[currentView] === tab.id,
+          }"
+          @click="selectSubTab(tab.id)"
+        >
           {{ tab.label }}
         </button>
       </div>
@@ -126,7 +179,17 @@ const updateStore = useUpdateStore();
 const { openDevPanel } = useDevPanel();
 const toast = useToast();
 
-export type AppView = "dashboard" | "character" | "combat" | "inventory" | "crafting" | "economics" | "chat" | "data-browser" | "search" | "settings";
+export type AppView =
+  | "dashboard"
+  | "character"
+  | "combat"
+  | "inventory"
+  | "crafting"
+  | "economics"
+  | "chat"
+  | "data-browser"
+  | "search"
+  | "settings";
 
 interface SubTab {
   id: string;
@@ -220,11 +283,13 @@ async function toggleChatLog() {
 }
 
 // Master toggle: enable/disable live tailing of all available log files at once.
-const isAllTailing = computed(() => isPlayerLogTailing.value && isChatLogTailing.value);
+const isAllTailing = computed(
+  () => isPlayerLogTailing.value && isChatLogTailing.value,
+);
 const allTailingTooltip = computed(() =>
   isAllTailing.value
     ? "Live tailing: on (click to stop all log tailing)"
-    : "Live tailing: off (click to tail all log files)"
+    : "Live tailing: off (click to tail all log files)",
 );
 
 async function toggleAllTailing() {
@@ -254,7 +319,7 @@ async function toggleAllTailing() {
   // can't make Project Gorgon flush fresh data. Remind the user to do that step
   // so the newest events actually reach disk.
   toast.info(
-    "Live tailing on. For the freshest data, save a fresh log in-game (it can't be done from here) — new lines are picked up automatically."
+    "Live tailing on. For the freshest data, save a fresh log in-game (it can't be done from here) — new lines are picked up automatically.",
   );
 }
 
@@ -280,12 +345,17 @@ const emit = defineEmits<{
 }>();
 
 // Persist active sub-tab per view across navigation and app restarts
-const { prefs: subTabPrefs, update: updateSubTabPrefs } = useViewPrefs('menuBar.subTabs', {
-  ...defaultSubTabs,
-} as Record<string, string>);
+const { prefs: subTabPrefs, update: updateSubTabPrefs } = useViewPrefs(
+  "menuBar.subTabs",
+  {
+    ...defaultSubTabs,
+  } as Record<string, string>,
+);
 
 // Track active sub-tab per view — initialized from persisted prefs
-const activeSubTabs = reactive<Record<string, string>>({ ...subTabPrefs.value });
+const activeSubTabs = reactive<Record<string, string>>({
+  ...subTabPrefs.value,
+});
 
 const currentTabs = computed(() => viewTabs[props.currentView] ?? []);
 
@@ -308,17 +378,21 @@ function selectSubTab(tabId: string) {
 }
 
 // Emit current sub-tab whenever the view changes (so the child view gets the right tab).
-watch(() => props.currentView, (view) => {
-  const resolved = resolveSubTab(view, activeSubTabs[view]);
-  if (resolved !== activeSubTabs[view]) {
-    activeSubTabs[view] = resolved;
-    updateSubTabPrefs({ [view]: resolved });
-  }
-  emit("update:subTab", resolved);
-}, { immediate: true });
+watch(
+  () => props.currentView,
+  (view) => {
+    const resolved = resolveSubTab(view, activeSubTabs[view]);
+    if (resolved !== activeSubTabs[view]) {
+      activeSubTabs[view] = resolved;
+      updateSubTabPrefs({ [view]: resolved });
+    }
+    emit("update:subTab", resolved);
+  },
+  { immediate: true },
+);
 
 // Keyboard tab cycling for the sub-tab row
-const tabIds = computed(() => currentTabs.value.map(t => t.id));
+const tabIds = computed(() => currentTabs.value.map((t) => t.id));
 const activeTabRef = computed({
   get: () => activeSubTabs[props.currentView] ?? "",
   set: (val: string) => {

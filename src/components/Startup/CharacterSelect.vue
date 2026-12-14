@@ -1,5 +1,7 @@
 <template>
-  <div class="fixed inset-0 bg-surface-dark flex items-center justify-center p-8">
+  <div
+    class="fixed inset-0 bg-surface-dark flex items-center justify-center p-8"
+  >
     <div class="w-full max-w-md">
       <div class="mb-8 text-center">
         <h1 class="h1-brand">glogger</h1>
@@ -8,15 +10,21 @@
 
       <div class="card p-6">
         <!-- Existing characters -->
-        <div v-if="startupStore.userCharacters.length > 0" class="space-y-2 mb-6">
+        <div
+          v-if="startupStore.userCharacters.length > 0"
+          class="space-y-2 mb-6"
+        >
           <button
             v-for="char in startupStore.userCharacters"
             :key="char.id"
             @click="select(char.character_name, char.server_name)"
-            class="w-full text-left px-4 py-3 rounded border border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary transition-colors">
+            class="w-full text-left px-4 py-3 rounded border border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary transition-colors"
+          >
             <span class="font-bold">{{ char.character_name }}</span>
             <span class="text-text-muted ml-2">{{ char.server_name }}</span>
-            <span v-if="char.is_active" class="text-accent-green text-xs ml-2">(last used)</span>
+            <span v-if="char.is_active" class="text-accent-green text-xs ml-2"
+              >(last used)</span
+            >
           </button>
         </div>
 
@@ -30,15 +38,24 @@
             <input
               v-model="newName"
               placeholder="Character name"
-              class="input flex-1" />
+              class="input flex-1"
+            />
             <select v-model="newServer" class="input">
               <option value="" disabled>Server</option>
-              <option v-for="s in startupStore.serverList" :key="s" :value="s">{{ s }}</option>
+              <option v-for="s in startupStore.serverList" :key="s" :value="s">
+                {{ s }}
+              </option>
             </select>
           </div>
           <div class="flex gap-2 justify-end">
-            <button @click="showAdd = false" class="btn btn-secondary">Cancel</button>
-            <button @click="addAndSelect" :disabled="!newName.trim() || !newServer" class="btn btn-primary">
+            <button @click="showAdd = false" class="btn btn-secondary">
+              Cancel
+            </button>
+            <button
+              @click="addAndSelect"
+              :disabled="!newName.trim() || !newServer"
+              class="btn btn-primary"
+            >
               Add & Launch
             </button>
           </div>

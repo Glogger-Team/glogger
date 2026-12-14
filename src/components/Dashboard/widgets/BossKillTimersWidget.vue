@@ -8,17 +8,20 @@
         v-for="t in timers"
         :key="t.enemyName"
         class="flex items-center justify-between gap-2 px-1 py-0.5 rounded hover:bg-surface-elevated"
-        :title="title(t)">
+        :title="title(t)"
+      >
         <span class="truncate text-text-primary">{{ t.enemyName }}</span>
         <span
           class="shrink-0 tabular-nums text-xs font-mono"
-          :class="t.ready ? 'text-accent-green' : 'text-accent-gold'">
+          :class="t.ready ? 'text-accent-green' : 'text-accent-gold'"
+        >
           {{ t.label }}
         </span>
       </div>
     </div>
     <p class="text-[10px] text-text-dim/70 leading-tight mt-auto">
-      Boss/named inferred from kill fields (no log class signal); lockout is the shortest observed gap, capped at 24h, with a 24h default until observed.
+      Boss/named inferred from kill fields (no log class signal); lockout is the
+      shortest observed gap, capped at 24h, with a 24h default until observed.
     </p>
   </div>
 </template>
@@ -48,7 +51,8 @@ onUnmounted(() => {
 const WIKI_MAX_LOCKOUT_SECS = 24 * 3600;
 
 function cooldownSecs(minGap: number | null): number {
-  if (minGap != null && minGap > 0) return Math.min(minGap, WIKI_MAX_LOCKOUT_SECS);
+  if (minGap != null && minGap > 0)
+    return Math.min(minGap, WIKI_MAX_LOCKOUT_SECS);
   return WIKI_MAX_LOCKOUT_SECS;
 }
 

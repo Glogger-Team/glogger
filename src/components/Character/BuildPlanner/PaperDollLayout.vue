@@ -8,29 +8,34 @@
         placeholder="Select a build..."
         size="sm"
         class="w-full"
-        @update:model-value="onPresetChange" />
+        @update:model-value="onPresetChange"
+      />
       <div class="flex items-center gap-2">
         <button
           class="px-2 py-1 text-xs bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30 shrink-0"
-          @click="showCreate = true">
+          @click="showCreate = true"
+        >
           + New
         </button>
         <button
           v-if="store.activePreset"
           class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
-          @click="showRename = true">
+          @click="showRename = true"
+        >
           Rename
         </button>
         <button
           v-if="store.activePreset"
           class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
-          @click="showClone = true">
+          @click="showClone = true"
+        >
           Clone
         </button>
         <button
           v-if="store.activePreset"
           class="px-1.5 py-1 text-xs bg-red-900/20 border border-red-700/40 text-red-400 rounded cursor-pointer hover:bg-red-900/30 shrink-0"
-          @click="showDelete = true">
+          @click="showDelete = true"
+        >
           Del
         </button>
       </div>
@@ -41,12 +46,14 @@
       <button
         v-if="store.activePreset"
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover"
-        @click="handleExport">
+        @click="handleExport"
+      >
         Export
       </button>
       <button
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover"
-        @click="showImport = true">
+        @click="showImport = true"
+      >
         Import
       </button>
       <button
@@ -54,20 +61,35 @@
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover disabled:opacity-50 disabled:cursor-wait"
         :disabled="importingEquipped"
         title="Fill slots from your character's equipped gear (latest items report)"
-        @click="openImportEquipped">
-        {{ importingEquipped ? 'Loading…' : 'Import Equipped' }}
+        @click="openImportEquipped"
+      >
+        {{ importingEquipped ? "Loading…" : "Import Equipped" }}
       </button>
-      <span v-if="exportMessage" class="text-xs text-accent-gold">{{ exportMessage }}</span>
-      <span v-if="importError" class="text-xs text-red-400">{{ importError }}</span>
-      <span v-if="equipMessage" class="text-xs" :class="equipError ? 'text-red-400' : 'text-accent-gold'">{{ equipMessage }}</span>
+      <span v-if="exportMessage" class="text-xs text-accent-gold">{{
+        exportMessage
+      }}</span>
+      <span v-if="importError" class="text-xs text-red-400">{{
+        importError
+      }}</span>
+      <span
+        v-if="equipMessage"
+        class="text-xs"
+        :class="equipError ? 'text-red-400' : 'text-accent-gold'"
+        >{{ equipMessage }}</span
+      >
     </div>
 
     <!-- Set Defaults (collapsible) -->
     <div v-if="store.activePreset" class="shrink-0">
       <button
         class="flex items-center gap-1 text-[10px] font-semibold text-text-muted uppercase tracking-wider cursor-pointer hover:text-text-secondary w-full"
-        @click="showDefaults = !showDefaults">
-        <span class="transition-transform" :class="showDefaults ? 'rotate-90' : ''">&#9654;</span>
+        @click="showDefaults = !showDefaults"
+      >
+        <span
+          class="transition-transform"
+          :class="showDefaults ? 'rotate-90' : ''"
+          >&#9654;</span
+        >
         Set Defaults
       </button>
       <div v-if="showDefaults" class="flex flex-col gap-1.5 mt-1 pl-3">
@@ -78,7 +100,8 @@
             :model-value="store.activePreset.target_rarity"
             :options="rarityOptions"
             size="xs"
-            @update:model-value="onRarityChange" />
+            @update:model-value="onRarityChange"
+          />
           <label class="text-[10px] text-text-muted ml-1">Lv</label>
           <input
             type="number"
@@ -86,7 +109,8 @@
             min="1"
             max="125"
             class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary w-12 text-center"
-            @change="onLevelChange" />
+            @change="onLevelChange"
+          />
         </div>
         <!-- Default combat skills — applied to every slot unless overridden per-item -->
         <div class="flex items-center gap-2">
@@ -98,7 +122,8 @@
             searchable
             search-placeholder="Type a skill..."
             class="flex-1"
-            @update:model-value="onPrimarySkillChange" />
+            @update:model-value="onPrimarySkillChange"
+          />
         </div>
         <div class="flex items-center gap-2">
           <label class="text-[10px] text-text-muted">Skill 2</label>
@@ -109,7 +134,8 @@
             searchable
             search-placeholder="Type a skill..."
             class="flex-1"
-            @update:model-value="onSecondarySkillChange" />
+            @update:model-value="onSecondarySkillChange"
+          />
         </div>
       </div>
     </div>
@@ -118,14 +144,26 @@
     <div v-if="store.activePreset" class="shrink-0">
       <button
         class="flex items-center gap-1 text-[10px] font-semibold text-text-muted uppercase tracking-wider cursor-pointer hover:text-text-secondary w-full"
-        @click="showEquipment = !showEquipment">
-        <span class="transition-transform" :class="showEquipment ? 'rotate-90' : ''">&#9654;</span>
+        @click="showEquipment = !showEquipment"
+      >
+        <span
+          class="transition-transform"
+          :class="showEquipment ? 'rotate-90' : ''"
+          >&#9654;</span
+        >
         Equipment
       </button>
-      <div v-if="showEquipment" class="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-1.5 items-start mt-1">
+      <div
+        v-if="showEquipment"
+        class="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-1.5 items-start mt-1"
+      >
         <!-- Left column: Armor slots -->
         <div class="flex flex-col gap-1.5 items-center">
-          <PaperDollSlot v-for="slot in leftSlots" :key="slot.id" :slot="slot" />
+          <PaperDollSlot
+            v-for="slot in leftSlots"
+            :key="slot.id"
+            :slot="slot"
+          />
         </div>
 
         <!-- Center: Stats -->
@@ -133,7 +171,11 @@
 
         <!-- Right column: Non-armor slots -->
         <div class="flex flex-col gap-1.5 items-center">
-          <PaperDollSlot v-for="slot in rightSlots" :key="slot.id" :slot="slot" />
+          <PaperDollSlot
+            v-for="slot in rightSlots"
+            :key="slot.id"
+            :slot="slot"
+          />
         </div>
       </div>
     </div>
@@ -142,11 +184,17 @@
     <div
       v-if="store.activePreset"
       class="flex flex-col border-t border-border-default pt-2"
-      :class="showAbilities ? 'flex-1 min-h-0' : 'shrink-0'">
+      :class="showAbilities ? 'flex-1 min-h-0' : 'shrink-0'"
+    >
       <button
         class="flex items-center gap-1 text-[10px] font-semibold text-text-muted uppercase tracking-wider cursor-pointer hover:text-text-secondary w-full"
-        @click="showAbilities = !showAbilities">
-        <span class="transition-transform" :class="showAbilities ? 'rotate-90' : ''">&#9654;</span>
+        @click="showAbilities = !showAbilities"
+      >
+        <span
+          class="transition-transform"
+          :class="showAbilities ? 'rotate-90' : ''"
+          >&#9654;</span
+        >
         Abilities
       </button>
       <div v-if="showAbilities" class="flex-1 min-h-0 overflow-y-auto mt-1">
@@ -161,7 +209,8 @@
       placeholder="Build name"
       confirm-label="Create"
       @update:show="showCreate = $event"
-      @confirm="handleCreate" />
+      @confirm="handleCreate"
+    />
 
     <ModalDialog
       :show="showRename"
@@ -170,16 +219,20 @@
       :initial-value="store.activePreset?.name ?? ''"
       confirm-label="Rename"
       @update:show="showRename = $event"
-      @confirm="handleRename" />
+      @confirm="handleRename"
+    />
 
     <ModalDialog
       :show="showClone"
       title="Clone Build"
       placeholder="Name for the clone"
-      :initial-value="store.activePreset ? `${store.activePreset.name} (Copy)` : ''"
+      :initial-value="
+        store.activePreset ? `${store.activePreset.name} (Copy)` : ''
+      "
       confirm-label="Clone"
       @update:show="showClone = $event"
-      @confirm="handleClone" />
+      @confirm="handleClone"
+    />
 
     <ModalDialog
       :show="showImport"
@@ -187,14 +240,16 @@
       placeholder="Paste build code here..."
       confirm-label="Import"
       @update:show="showImport = $event"
-      @confirm="handleImport" />
+      @confirm="handleImport"
+    />
 
     <ImportEquippedDialog
       :show="showImportEquipped"
       :slots="equipCandidates"
       :remembered="equipRemembered"
       @update:show="showImportEquipped = $event"
-      @confirm="handleImportEquipped" />
+      @confirm="handleImportEquipped"
+    />
 
     <ModalDialog
       :show="showDelete"
@@ -204,188 +259,207 @@
       confirm-label="Delete"
       :danger="true"
       @update:show="showDelete = $event"
-      @confirm="handleDelete" />
+      @confirm="handleDelete"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { useBuildPlannerStore } from '../../../stores/buildPlannerStore'
-import { EQUIPMENT_SLOTS, RARITY_DEFS } from '../../../types/buildPlanner'
-import { useViewPrefs } from '../../../composables/useViewPrefs'
-import StyledSelect from '../../Shared/StyledSelect.vue'
-import ModalDialog from '../../Shared/ModalDialog.vue'
-import PaperDollSlot from './PaperDollSlot.vue'
-import PaperDollStats from './PaperDollStats.vue'
-import AbilityBarSummary from './AbilityBarSummary.vue'
-import ImportEquippedDialog from './ImportEquippedDialog.vue'
-import type { EquippedSlotCandidates, EquippedSelection } from '../../../types/buildPlanner'
+import { ref, computed, watch } from "vue";
+import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { EQUIPMENT_SLOTS, RARITY_DEFS } from "../../../types/buildPlanner";
+import { useViewPrefs } from "../../../composables/useViewPrefs";
+import StyledSelect from "../../Shared/StyledSelect.vue";
+import ModalDialog from "../../Shared/ModalDialog.vue";
+import PaperDollSlot from "./PaperDollSlot.vue";
+import PaperDollStats from "./PaperDollStats.vue";
+import AbilityBarSummary from "./AbilityBarSummary.vue";
+import ImportEquippedDialog from "./ImportEquippedDialog.vue";
+import type {
+  EquippedSlotCandidates,
+  EquippedSelection,
+} from "../../../types/buildPlanner";
 
-const store = useBuildPlannerStore()
+const store = useBuildPlannerStore();
 
 // Left column: armor slots (Head, Chest, Legs, Feet, Hands)
 const leftSlots = computed(() =>
-  EQUIPMENT_SLOTS.filter(s => s.group === 'armor')
-)
+  EQUIPMENT_SLOTS.filter((s) => s.group === "armor"),
+);
 
 // Right column: non-armor slots (MainHand, OffHand, Necklace, Ring, Belt)
 const rightSlots = computed(() =>
-  EQUIPMENT_SLOTS.filter(s => s.group !== 'armor')
-)
+  EQUIPMENT_SLOTS.filter((s) => s.group !== "armor"),
+);
 
 const presetOptions = computed(() =>
-  store.presets.map(p => ({ value: String(p.id), label: p.name }))
-)
+  store.presets.map((p) => ({ value: String(p.id), label: p.name })),
+);
 
-const rarityOptions = RARITY_DEFS.map(r => ({ value: r.id, label: r.label }))
+const rarityOptions = RARITY_DEFS.map((r) => ({ value: r.id, label: r.label }));
 
 // Default combat skills for the whole build. "None" clears the default; each
 // equipment slot still falls back to these unless it sets its own skill.
 const combatSkillOptions = computed(() => [
-  { value: '', label: 'None' },
+  { value: "", label: "None" },
   ...store.combatSkills
-    .map(s => ({ value: s.name, label: s.name }))
+    .map((s) => ({ value: s.name, label: s.name }))
     .sort((a, b) => a.label.localeCompare(b.label)),
-])
+]);
 
 // Collapsible section states, persisted per-install via view prefs so the
 // planner reopens with the same sections shown/hidden.
-const { prefs: sectionPrefs, update: updateSectionPrefs } = useViewPrefs('build-planner', {
-  showDefaults: false,
-  showEquipment: true,
-  showAbilities: true,
-})
-const showDefaults = ref(sectionPrefs.value.showDefaults)
-const showEquipment = ref(sectionPrefs.value.showEquipment)
-const showAbilities = ref(sectionPrefs.value.showAbilities)
+const { prefs: sectionPrefs, update: updateSectionPrefs } = useViewPrefs(
+  "build-planner",
+  {
+    showDefaults: false,
+    showEquipment: true,
+    showAbilities: true,
+  },
+);
+const showDefaults = ref(sectionPrefs.value.showDefaults);
+const showEquipment = ref(sectionPrefs.value.showEquipment);
+const showAbilities = ref(sectionPrefs.value.showAbilities);
 watch([showDefaults, showEquipment, showAbilities], ([d, e, a]) => {
-  updateSectionPrefs({ showDefaults: d, showEquipment: e, showAbilities: a })
-})
-const showCreate = ref(false)
-const showRename = ref(false)
-const showClone = ref(false)
-const showDelete = ref(false)
-const showImport = ref(false)
-const showImportEquipped = ref(false)
-const importingEquipped = ref(false)
-const equipCandidates = ref<EquippedSlotCandidates[]>([])
-const equipRemembered = ref<Record<string, number>>({})
-const exportMessage = ref('')
-const importError = ref('')
-const equipMessage = ref('')
-const equipError = ref(false)
+  updateSectionPrefs({ showDefaults: d, showEquipment: e, showAbilities: a });
+});
+const showCreate = ref(false);
+const showRename = ref(false);
+const showClone = ref(false);
+const showDelete = ref(false);
+const showImport = ref(false);
+const showImportEquipped = ref(false);
+const importingEquipped = ref(false);
+const equipCandidates = ref<EquippedSlotCandidates[]>([]);
+const equipRemembered = ref<Record<string, number>>({});
+const exportMessage = ref("");
+const importError = ref("");
+const equipMessage = ref("");
+const equipError = ref(false);
 
 function onPresetChange(val: string) {
-  const id = Number(val)
-  const preset = store.presets.find(p => p.id === id)
-  if (preset) store.selectPreset(preset)
+  const id = Number(val);
+  const preset = store.presets.find((p) => p.id === id);
+  if (preset) store.selectPreset(preset);
 }
 
 async function handleCreate(name: string) {
-  if (!name) return
-  await store.createPreset(name)
+  if (!name) return;
+  await store.createPreset(name);
 }
 
 async function handleRename(name: string) {
-  if (!name || name === store.activePreset?.name) return
-  await store.updatePreset({ name })
+  if (!name || name === store.activePreset?.name) return;
+  await store.updatePreset({ name });
 }
 
 async function handleClone(name: string) {
-  if (!name || !store.activePreset) return
-  await store.clonePreset(store.activePreset.id, name)
+  if (!name || !store.activePreset) return;
+  await store.clonePreset(store.activePreset.id, name);
 }
 
 async function handleExport() {
-  if (!store.activePreset) return
+  if (!store.activePreset) return;
   try {
-    const code = await store.exportPreset(store.activePreset.id)
-    await navigator.clipboard.writeText(code)
-    exportMessage.value = 'Copied to clipboard!'
-    setTimeout(() => { exportMessage.value = '' }, 3000)
+    const code = await store.exportPreset(store.activePreset.id);
+    await navigator.clipboard.writeText(code);
+    exportMessage.value = "Copied to clipboard!";
+    setTimeout(() => {
+      exportMessage.value = "";
+    }, 3000);
   } catch (e) {
-    exportMessage.value = `Export failed: ${e}`
-    setTimeout(() => { exportMessage.value = '' }, 5000)
+    exportMessage.value = `Export failed: ${e}`;
+    setTimeout(() => {
+      exportMessage.value = "";
+    }, 5000);
   }
 }
 
 async function handleImport(code: string) {
-  if (!code) return
-  importError.value = ''
+  if (!code) return;
+  importError.value = "";
   try {
-    await store.importPreset(code)
+    await store.importPreset(code);
   } catch (e) {
-    importError.value = `${e}`
-    setTimeout(() => { importError.value = '' }, 5000)
+    importError.value = `${e}`;
+    setTimeout(() => {
+      importError.value = "";
+    }, 5000);
   }
 }
 
 async function handleDelete() {
-  if (!store.activePreset) return
-  await store.deletePreset(store.activePreset.id)
+  if (!store.activePreset) return;
+  await store.deletePreset(store.activePreset.id);
 }
 
 async function openImportEquipped() {
-  if (!store.activePreset || importingEquipped.value) return
-  importingEquipped.value = true
-  equipMessage.value = ''
-  equipError.value = false
+  if (!store.activePreset || importingEquipped.value) return;
+  importingEquipped.value = true;
+  equipMessage.value = "";
+  equipError.value = false;
   try {
-    const result = await store.fetchEquippedCandidates()
-    if (result.reason === 'no-character') {
-      equipError.value = true
-      equipMessage.value = 'No active character selected.'
-    } else if (result.reason === 'no-gear') {
-      equipError.value = true
-      equipMessage.value = 'No equippable items found — import an items report first.'
+    const result = await store.fetchEquippedCandidates();
+    if (result.reason === "no-character") {
+      equipError.value = true;
+      equipMessage.value = "No active character selected.";
+    } else if (result.reason === "no-gear") {
+      equipError.value = true;
+      equipMessage.value =
+        "No equippable items found — import an items report first.";
     } else if (result.reason === null) {
-      equipCandidates.value = result.slots
-      equipRemembered.value = result.remembered
-      showImportEquipped.value = true
+      equipCandidates.value = result.slots;
+      equipRemembered.value = result.remembered;
+      showImportEquipped.value = true;
     }
   } catch (e) {
-    equipError.value = true
-    equipMessage.value = `Load failed: ${e}`
+    equipError.value = true;
+    equipMessage.value = `Load failed: ${e}`;
   } finally {
-    importingEquipped.value = false
-    if (equipError.value) setTimeout(() => { equipMessage.value = '' }, 5000)
+    importingEquipped.value = false;
+    if (equipError.value)
+      setTimeout(() => {
+        equipMessage.value = "";
+      }, 5000);
   }
 }
 
 async function handleImportEquipped(selections: EquippedSelection[]) {
-  equipMessage.value = ''
-  equipError.value = false
+  equipMessage.value = "";
+  equipError.value = false;
   try {
-    const count = await store.applyEquippedGear(selections)
-    equipMessage.value = `Imported ${count} slot${count === 1 ? '' : 's'}.`
+    const count = await store.applyEquippedGear(selections);
+    equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
   } catch (e) {
-    equipError.value = true
-    equipMessage.value = `Import failed: ${e}`
+    equipError.value = true;
+    equipMessage.value = `Import failed: ${e}`;
   } finally {
-    setTimeout(() => { equipMessage.value = '' }, 5000)
+    setTimeout(() => {
+      equipMessage.value = "";
+    }, 5000);
   }
 }
 
 async function onRarityChange(val: string) {
-  await store.updatePreset({ target_rarity: val })
-  await store.onBuildParamsChanged()
+  await store.updatePreset({ target_rarity: val });
+  await store.onBuildParamsChanged();
 }
 
 async function onPrimarySkillChange(val: string) {
-  await store.updatePreset({ skill_primary: val || null })
-  await store.onBuildParamsChanged()
+  await store.updatePreset({ skill_primary: val || null });
+  await store.onBuildParamsChanged();
 }
 
 async function onSecondarySkillChange(val: string) {
-  await store.updatePreset({ skill_secondary: val || null })
-  await store.onBuildParamsChanged()
+  await store.updatePreset({ skill_secondary: val || null });
+  await store.onBuildParamsChanged();
 }
 
 async function onLevelChange(e: Event) {
-  const val = Number((e.target as HTMLInputElement).value)
+  const val = Number((e.target as HTMLInputElement).value);
   if (val >= 1 && val <= 125) {
-    await store.updatePreset({ target_level: val })
-    await store.onBuildParamsChanged()
+    await store.updatePreset({ target_level: val });
+    await store.onBuildParamsChanged();
   }
 }
 </script>

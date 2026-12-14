@@ -1,9 +1,14 @@
 <template>
-  <div class="bg-surface-elevated border border-border-default rounded px-3 py-2">
+  <div
+    class="bg-surface-elevated border border-border-default rounded px-3 py-2"
+  >
     <div class="text-[10px] uppercase tracking-wider text-text-secondary">
       {{ label }}
     </div>
-    <div class="text-base text-text-primary font-semibold tabular-nums" :class="valueClass">
+    <div
+      class="text-base text-text-primary font-semibold tabular-nums"
+      :class="valueClass"
+    >
       {{ value }}
     </div>
     <div v-if="sub" class="text-[10px] text-text-dim tabular-nums">
@@ -17,20 +22,20 @@
 // StatCard in spacing/typography so the two feel consistent, and adds an
 // optional "accent" knob for values that should render in the app's
 // green/red tokens (e.g. profit numbers).
-import { computed } from 'vue'
+import { computed } from "vue";
 
 const props = defineProps<{
-  label: string
-  value: string | number
+  label: string;
+  value: string | number;
   /** Small hint below the value — e.g. "+500g/hr", "3 / 50 maps". */
-  sub?: string
+  sub?: string;
   /** Color the value — picks up the app's accent tokens. */
-  accent?: 'positive' | 'negative'
-}>()
+  accent?: "positive" | "negative";
+}>();
 
 const valueClass = computed(() => {
-  if (props.accent === 'positive') return 'text-accent-green'
-  if (props.accent === 'negative') return 'text-accent-red'
-  return ''
-})
+  if (props.accent === "positive") return "text-accent-green";
+  if (props.accent === "negative") return "text-accent-red";
+  return "";
+});
 </script>

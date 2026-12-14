@@ -27,7 +27,6 @@ export interface WatchAlert {
 
 const MAX_ALERTS = 50;
 
-
 /**
  * Play a short notification beep using the Web Audio API.
  * Creates an AudioContext lazily on first use (browsers require
@@ -100,7 +99,9 @@ export const useWatchwordAlertStore = defineStore("watchwordAlert", () => {
         receivedAt: Date.now(),
       },
       ...recentAlerts.value,
-    ].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, MAX_ALERTS);
+    ]
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, MAX_ALERTS);
 
     if (notify.sound) {
       playNotificationBeep();
@@ -115,7 +116,14 @@ export const useWatchwordAlertStore = defineStore("watchwordAlert", () => {
       toastStore.add(
         "info",
         `Watchword "${rule_name}" ${senderLabel}: ${truncated}`,
-        { action: { label: "Configure", view: "chat", subTab: "watchwords", innerTab: "config" } }
+        {
+          action: {
+            label: "Configure",
+            view: "chat",
+            subTab: "watchwords",
+            innerTab: "config",
+          },
+        },
       );
     }
   }
@@ -134,5 +142,7 @@ export const useWatchwordAlertStore = defineStore("watchwordAlert", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useWatchwordAlertStore, import.meta.hot));
+  import.meta.hot.accept(
+    acceptHMRUpdate(useWatchwordAlertStore, import.meta.hot),
+  );
 }

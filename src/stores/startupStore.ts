@@ -5,7 +5,10 @@ import { listen } from "@tauri-apps/api/event";
 import { useSettingsStore } from "./settingsStore";
 import { useGameDataStore } from "./gameDataStore";
 import { useGameStateStore, isReplayChatStatusEvent } from "./gameStateStore";
-import type { ChatStatusEvent, ReplayChatStatusEnvelope } from "./gameStateStore";
+import type {
+  ChatStatusEvent,
+  ReplayChatStatusEnvelope,
+} from "./gameStateStore";
 import { useCharacterStore } from "./characterStore";
 import { useCoordinatorStore } from "./coordinatorStore";
 import { useMarketStore } from "./marketStore";
@@ -85,10 +88,14 @@ export const useStartupStore = defineStore("startup", () => {
 
   const setupStepIndex = computed(() => {
     switch (phase.value) {
-      case "setup-path": return 0;
-      case "setup-watchers": return 1;
-      case "setup-character": return 2;
-      default: return -1;
+      case "setup-path":
+        return 0;
+      case "setup-watchers":
+        return 1;
+      case "setup-character":
+        return 2;
+      default:
+        return -1;
     }
   });
 
@@ -97,21 +104,26 @@ export const useStartupStore = defineStore("startup", () => {
 
     // Register startup detail listener early so we catch events from
     // the Rust CDN background task that starts during Tauri setup()
-    await listen<{ task: number; detail: string }>("startup-detail", (event) => {
-      const { task, detail } = event.payload;
-      const t = startupTasks.value[task];
-      if (t) {
-        // Only update if the task is currently running
-        if (t.status === "running") {
-          updateTask(task, "running", detail);
+    await listen<{ task: number; detail: string }>(
+      "startup-detail",
+      (event) => {
+        const { task, detail } = event.payload;
+        const t = startupTasks.value[task];
+        if (t) {
+          // Only update if the task is currently running
+          if (t.status === "running") {
+            updateTask(task, "running", detail);
+          }
+        } else {
+          // Task not created yet — buffer the detail so it shows when task starts
+          lastDetailByTask[task] = detail;
         }
-      } else {
-        // Task not created yet — buffer the detail so it shows when task starts
-        lastDetailByTask[task] = detail;
-      }
-    });
+      },
+    );
     await listen<boolean>("startup-backfills-complete", (event) => {
-      log(event.payload ? "Backfills complete" : "Backfills finished with errors");
+      log(
+        event.payload ? "Backfills complete" : "Backfills finished with errors",
+      );
     });
 
     // Load settings first
@@ -131,7 +143,9 @@ export const useStartupStore = defineStore("startup", () => {
       log("First-time setup — entering setup wizard");
       phase.value = "setup-path";
     } else if (settings.autoLoadLastCharacter && settings.activeCharacterName) {
-      log(`Auto-loading character: ${settings.activeCharacterName} on ${settings.activeServerName}`);
+      log(
+        `Auto-loading character: ${settings.activeCharacterName} on ${settings.activeServerName}`,
+      );
       phase.value = "loading";
       await runStartupTasks();
     } else {
@@ -142,7 +156,10 @@ export const useStartupStore = defineStore("startup", () => {
   }
 
   async function validatePath(path: string): Promise<GameDataPathValidation> {
-    const result = await invoke<GameDataPathValidation>("validate_game_data_path", { path });
+    const result = await invoke<GameDataPathValidation>(
+      "validate_game_data_path",
+      { path },
+    );
     pathValidation.value = result;
     return result;
   }
@@ -151,7 +168,7 @@ export const useStartupStore = defineStore("startup", () => {
     try {
       discoveredCharacters.value = await invoke<DiscoveredCharacter[]>(
         "scan_reports_for_characters",
-        { path }
+        { path },
       );
     } catch (e) {
       console.error("Failed to scan for characters:", e);
@@ -161,14 +178,20 @@ export const useStartupStore = defineStore("startup", () => {
 
   async function loadUserCharacters() {
     try {
-      userCharacters.value = await invoke<UserCharacter[]>("get_user_characters");
+      userCharacters.value = await invoke<UserCharacter[]>(
+        "get_user_characters",
+      );
     } catch (e) {
       console.error("Failed to load user characters:", e);
       userCharacters.value = [];
     }
   }
 
-  async function saveCharacter(characterName: string, serverName: string, source: string) {
+  async function saveCharacter(
+    characterName: string,
+    serverName: string,
+    source: string,
+  ) {
     await invoke("save_user_character", {
       characterName,
       serverName,
@@ -208,7 +231,11 @@ export const useStartupStore = defineStore("startup", () => {
 
   // ── Helpers for task progress ─────────────────────────────────────────
 
-  function updateTask(index: number, status: StartupTask["status"], detail?: string) {
+  function updateTask(
+    index: number,
+    status: StartupTask["status"],
+    detail?: string,
+  ) {
     if (startupTasks.value[index]) {
       startupTasks.value[index].status = status;
       // Clear detail when task completes/errors unless explicitly provided
@@ -229,7 +256,11 @@ export const useStartupStore = defineStore("startup", () => {
     const TASK_GAME_STATE = 3;
 
     startupTasks.value = [
-      { label: "Loading game data", status: "running", detail: lastDetailByTask[0] },
+      {
+        label: "Loading game data",
+        status: "running",
+        detail: lastDetailByTask[0],
+      },
       { label: "Catching up on logs", status: "pending" },
       { label: "Loading character data", status: "pending" },
       { label: "Preparing game state", status: "pending" },
@@ -256,10 +287,20 @@ export const useStartupStore = defineStore("startup", () => {
           const unwatch = watch(
             () => gameData.status,
             (s) => {
-              if (s === "ready") { unwatch(); resolve(); }
-              if (s === "error") { unwatch(); reject(new Error(gameData.errorMessage || "Failed to load game data")); }
+              if (s === "ready") {
+                unwatch();
+                resolve();
+              }
+              if (s === "error") {
+                unwatch();
+                reject(
+                  new Error(
+                    gameData.errorMessage || "Failed to load game data",
+                  ),
+                );
+              }
             },
-            { immediate: true }
+            { immediate: true },
           );
         });
       }
@@ -289,7 +330,11 @@ export const useStartupStore = defineStore("startup", () => {
       // include other characters' history (gameState handlers use the same guard).
       await listen("character-death", (event) => {
         if (!gameState.startupComplete) return;
-        const payload = event.payload as { timestamp: string; killer_name: string; killing_ability: string };
+        const payload = event.payload as {
+          timestamp: string;
+          killer_name: string;
+          killing_ability: string;
+        };
         deathStore.handleDeathEvent(event.payload as never);
         combatStore.handleDeathEvent(payload);
       });
@@ -299,22 +344,25 @@ export const useStartupStore = defineStore("startup", () => {
         combatStore.handleEnemyKilled(payload);
         farmingStore.handleEnemyKilled(payload);
       });
-      await listen<ChatStatusEvent | ReplayChatStatusEnvelope>("chat-status-event", (event) => {
-        // Replay preview re-emits on the live channel tagged `is_replay` — never
-        // accumulate into the live combat session. Unconditional, before the
-        // catch-up guard: replay runs after startup, when startupComplete is true.
-        if (isReplayChatStatusEvent(event.payload)) return;
-        if (!gameState.startupComplete) return;
-        const payload = event.payload as { kind: string };
-        if (
-          payload.kind === "XpGained" ||
-          payload.kind === "ProdigyXpGained" ||
-          payload.kind === "LevelUp" ||
-          payload.kind === "CombatWisdomEarned"
-        ) {
-          combatStore.handleChatStatus(payload as never);
-        }
-      });
+      await listen<ChatStatusEvent | ReplayChatStatusEnvelope>(
+        "chat-status-event",
+        (event) => {
+          // Replay preview re-emits on the live channel tagged `is_replay` — never
+          // accumulate into the live combat session. Unconditional, before the
+          // catch-up guard: replay runs after startup, when startupComplete is true.
+          if (isReplayChatStatusEvent(event.payload)) return;
+          if (!gameState.startupComplete) return;
+          const payload = event.payload as { kind: string };
+          if (
+            payload.kind === "XpGained" ||
+            payload.kind === "ProdigyXpGained" ||
+            payload.kind === "LevelUp" ||
+            payload.kind === "CombatWisdomEarned"
+          ) {
+            combatStore.handleChatStatus(payload as never);
+          }
+        },
+      );
       await listen("character-resuscitated", (event: any) => {
         resuscitateStore.handleResuscitateEvent(event.payload);
       });
@@ -324,10 +372,16 @@ export const useStartupStore = defineStore("startup", () => {
 
       // Start log watchers if enabled
       updateTask(TASK_LOG_CATCHUP, "running", "Starting log watchers...");
-      if (settingsStore.settings.autoTailPlayerLog && settingsStore.settings.gameDataPath) {
+      if (
+        settingsStore.settings.autoTailPlayerLog &&
+        settingsStore.settings.gameDataPath
+      ) {
         await coordinator.startPlayerTailing();
       }
-      if (settingsStore.settings.autoTailChat && settingsStore.settings.gameDataPath) {
+      if (
+        settingsStore.settings.autoTailChat &&
+        settingsStore.settings.gameDataPath
+      ) {
         await coordinator.startChatTailing();
       }
 
@@ -335,7 +389,7 @@ export const useStartupStore = defineStore("startup", () => {
       // This blocks until the catch-up is complete, so after this call
       // the active character and game state are fully resolved.
       updateTask(TASK_LOG_CATCHUP, "running", "Processing log history...");
-      await invoke('poll_watchers');
+      await invoke("poll_watchers");
 
       // Now start background polling on the Rust side for live updates
       updateTask(TASK_LOG_CATCHUP, "running", "Starting live polling...");
@@ -378,8 +432,8 @@ export const useStartupStore = defineStore("startup", () => {
       await gameState.loadAll();
       // Re-read inventory + storage so chat-corrected DB rows overwrite the
       // snapshot before live tailing begins (heals pre-fix `1`s).
-      await gameState.refreshDomain('inventory');
-      await gameState.refreshDomain('storage');
+      await gameState.refreshDomain("inventory");
+      await gameState.refreshDomain("storage");
       // Also load storage vault CDN metadata
       updateTask(TASK_GAME_STATE, "running", "Loading storage vaults...");
       await gameState.loadStorageVaults();
@@ -413,7 +467,6 @@ export const useStartupStore = defineStore("startup", () => {
     // triggers (character switch, controls, manual-rule edits). Never blocks
     // readiness — failures log inside the composable.
     useAutoSkillbookWatch().initAutoWatch();
-
 
     log("App is interactive");
     phase.value = "ready";
@@ -458,5 +511,5 @@ export const useStartupStore = defineStore("startup", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useStartupStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useStartupStore, import.meta.hot));
 }

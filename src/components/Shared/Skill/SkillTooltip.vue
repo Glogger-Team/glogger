@@ -4,14 +4,22 @@
       v-if="iconSrc"
       :src="iconSrc"
       :alt="skill.name"
-      class="w-8 h-8 object-contain bg-black/30 border border-border-light rounded shrink-0" />
+      class="w-8 h-8 object-contain bg-black/30 border border-border-light rounded shrink-0"
+    />
     <div class="flex-1">
-      <div class="font-bold text-entity-skill text-sm mb-0.5">{{ skill.name }}</div>
-      <div v-if="skill.xp_table" class="text-text-muted text-xs">XP Table: {{ skill.xp_table }}</div>
+      <div class="font-bold text-entity-skill text-sm mb-0.5">
+        {{ skill.name }}
+      </div>
+      <div v-if="skill.xp_table" class="text-text-muted text-xs">
+        XP Table: {{ skill.xp_table }}
+      </div>
     </div>
   </div>
 
-  <div v-if="skill.description" class="text-text-secondary text-xs leading-relaxed mb-2 italic">
+  <div
+    v-if="skill.description"
+    class="text-text-secondary text-xs leading-relaxed mb-2 italic"
+  >
     {{ skill.description }}
   </div>
 

@@ -18,52 +18,55 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useBuildPlannerStore } from '../../../stores/buildPlannerStore'
-import { EQUIPMENT_SLOTS, ABILITY_BARS } from '../../../types/buildPlanner'
+import { computed } from "vue";
+import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { EQUIPMENT_SLOTS, ABILITY_BARS } from "../../../types/buildPlanner";
 
-const store = useBuildPlannerStore()
+const store = useBuildPlannerStore();
 
-const totalSlots = EQUIPMENT_SLOTS.length
+const totalSlots = EQUIPMENT_SLOTS.length;
 
 const slotsConfigured = computed(() => {
-  let count = 0
+  let count = 0;
   for (const slot of EQUIPMENT_SLOTS) {
     // Fixed-effect slots (Racial) can't take mods — an assigned item counts.
     if (slot.noMods) {
-      if ((store.getSlotItem(slot.id)?.item_id ?? 0) !== 0) count++
-    } else if ((store.slotModCounts[slot.id] ?? 0) > 0 || store.slotHasAugment[slot.id]) {
-      count++
+      if ((store.getSlotItem(slot.id)?.item_id ?? 0) !== 0) count++;
+    } else if (
+      (store.slotModCounts[slot.id] ?? 0) > 0 ||
+      store.slotHasAugment[slot.id]
+    ) {
+      count++;
     }
   }
-  return count
-})
+  return count;
+});
 
 const totalMods = computed(() => {
-  let count = 0
+  let count = 0;
   for (const slot of EQUIPMENT_SLOTS) {
-    count += store.slotModCounts[slot.id] ?? 0
+    count += store.slotModCounts[slot.id] ?? 0;
   }
-  return count
-})
+  return count;
+});
 
 const totalModCapacity = computed(() => {
-  let count = 0
+  let count = 0;
   for (const slot of EQUIPMENT_SLOTS) {
-    count += store.getMaxModsForSlot(slot.id)
+    count += store.getMaxModsForSlot(slot.id);
   }
-  return count
-})
+  return count;
+});
 
-const totalBars = ABILITY_BARS.length
+const totalBars = ABILITY_BARS.length;
 
 const barsConfigured = computed(() => {
-  let count = 0
+  let count = 0;
   for (const bar of ABILITY_BARS) {
     if ((store.barAbilityCounts[bar.id] ?? 0) > 0) {
-      count++
+      count++;
     }
   }
-  return count
-})
+  return count;
+});
 </script>

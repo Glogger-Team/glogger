@@ -1,10 +1,5 @@
 export type BrewingCategory =
-  | "Beer"
-  | "BeerKeg"
-  | "Wine"
-  | "LiquorUnaged"
-  | "LiquorFinished"
-  | "Utility";
+  "Beer" | "BeerKeg" | "Wine" | "LiquorUnaged" | "LiquorFinished" | "Utility";
 
 export interface BrewItemEffect {
   tier: number;
@@ -134,7 +129,8 @@ const POOL_LABELS: Record<string, { label: string; description: string }> = {
   },
   Gathering: {
     label: "Gathering",
-    description: "Bonuses to foraging, lumberjack, mining, and other gathering skills",
+    description:
+      "Bonuses to foraging, lumberjack, mining, and other gathering skills",
   },
   SkillSpecificPowerCosts: {
     label: "Ability Costs",
@@ -154,7 +150,8 @@ const POOL_LABELS: Record<string, { label: string; description: string }> = {
   },
   DamageVsAnatomy: {
     label: "Damage vs Creatures",
-    description: "Bonus damage against specific creature types (orcs, undead, etc.)",
+    description:
+      "Bonus damage against specific creature types (orcs, undead, etc.)",
   },
   DirectDamageBoosts: {
     label: "Direct Damage",

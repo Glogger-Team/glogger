@@ -4,18 +4,21 @@
       <h3 class="m-0 text-text-primary">Debug Capture</h3>
       <span
         v-if="status?.active"
-        class="text-xs px-2 py-0.5 rounded bg-red-900/40 text-red-400 animate-pulse">
+        class="text-xs px-2 py-0.5 rounded bg-red-900/40 text-red-400 animate-pulse"
+      >
         RECORDING
       </span>
       <span
         v-else-if="status?.pending_save"
-        class="text-xs px-2 py-0.5 rounded bg-yellow-900/40 text-yellow-400">
+        class="text-xs px-2 py-0.5 rounded bg-yellow-900/40 text-yellow-400"
+      >
         READY TO SAVE
       </span>
     </div>
     <p class="text-text-muted text-xs">
       Capture raw Player.log and Chat.log lines along with game state snapshots
-      for debugging. Lines are streamed to a temp file so long captures are safe.
+      for debugging. Lines are streamed to a temp file so long captures are
+      safe.
     </p>
 
     <!-- Controls -->
@@ -27,11 +30,13 @@
         <button
           class="btn btn-primary text-xs"
           :disabled="starting"
-          @click="startCapture">
-          {{ starting ? 'Starting...' : 'Start Capture' }}
+          @click="startCapture"
+        >
+          {{ starting ? "Starting..." : "Start Capture" }}
         </button>
         <p class="text-text-muted text-xs">
-          Starts buffering all raw log lines to disk and takes a game state snapshot.
+          Starts buffering all raw log lines to disk and takes a game state
+          snapshot.
         </p>
       </div>
 
@@ -40,33 +45,46 @@
         <div class="grid grid-cols-3 gap-3 text-xs">
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Total Lines</div>
-            <div class="text-text-primary text-sm">{{ (status.player_line_count + status.chat_line_count).toLocaleString() }}</div>
+            <div class="text-text-primary text-sm">
+              {{
+                (
+                  status.player_line_count + status.chat_line_count
+                ).toLocaleString()
+              }}
+            </div>
           </div>
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Player.log</div>
-            <div class="text-accent-gold text-sm">{{ status.player_line_count.toLocaleString() }}</div>
+            <div class="text-accent-gold text-sm">
+              {{ status.player_line_count.toLocaleString() }}
+            </div>
           </div>
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Chat.log</div>
-            <div class="text-accent-gold text-sm">{{ status.chat_line_count.toLocaleString() }}</div>
+            <div class="text-accent-gold text-sm">
+              {{ status.chat_line_count.toLocaleString() }}
+            </div>
           </div>
         </div>
 
         <div class="text-text-muted text-xs">
-          Started: <span class="text-text-secondary">{{ formatStartTime }}</span>
+          Started:
+          <span class="text-text-secondary">{{ formatStartTime }}</span>
         </div>
 
         <div class="flex gap-2">
           <button
             class="btn btn-primary text-xs"
             :disabled="stopping"
-            @click="stopCapture">
-            {{ stopping ? 'Stopping...' : 'Stop Recording' }}
+            @click="stopCapture"
+          >
+            {{ stopping ? "Stopping..." : "Stop Recording" }}
           </button>
           <button
             class="btn btn-secondary text-xs"
             :disabled="stopping"
-            @click="discardCapture">
+            @click="discardCapture"
+          >
             Discard
           </button>
         </div>
@@ -77,20 +95,28 @@
         <div class="grid grid-cols-3 gap-3 text-xs">
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Total Lines</div>
-            <div class="text-text-primary text-sm">{{ status.line_count.toLocaleString() }}</div>
+            <div class="text-text-primary text-sm">
+              {{ status.line_count.toLocaleString() }}
+            </div>
           </div>
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Player.log</div>
-            <div class="text-accent-gold text-sm">{{ status.player_line_count.toLocaleString() }}</div>
+            <div class="text-accent-gold text-sm">
+              {{ status.player_line_count.toLocaleString() }}
+            </div>
           </div>
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Chat.log</div>
-            <div class="text-accent-gold text-sm">{{ status.chat_line_count.toLocaleString() }}</div>
+            <div class="text-accent-gold text-sm">
+              {{ status.chat_line_count.toLocaleString() }}
+            </div>
           </div>
         </div>
 
         <div>
-          <label class="text-xs text-text-muted block mb-1">Notes (what were you doing?)</label>
+          <label class="text-xs text-text-muted block mb-1"
+            >Notes (what were you doing?)</label
+          >
           <textarea
             v-model="notes"
             rows="3"
@@ -103,25 +129,29 @@
           <button
             class="btn btn-primary text-xs"
             :disabled="saving"
-            @click="saveCapture('normal')">
-            {{ saving ? 'Saving...' : 'Save (Normal)' }}
+            @click="saveCapture('normal')"
+          >
+            {{ saving ? "Saving..." : "Save (Normal)" }}
           </button>
           <button
             class="btn btn-secondary text-xs"
             :disabled="saving"
-            @click="saveCapture('full')">
+            @click="saveCapture('full')"
+          >
             Save (Full)
           </button>
           <button
             class="btn btn-secondary text-xs"
             :disabled="saving"
-            @click="discardCapture">
+            @click="discardCapture"
+          >
             Discard
           </button>
         </div>
         <p class="text-text-muted text-xs mt-1">
-          <strong>Normal</strong> filters engine noise (asset loading, animations, sounds) for easier analysis.
-          <strong>Full</strong> keeps every raw line.
+          <strong>Normal</strong> filters engine noise (asset loading,
+          animations, sounds) for easier analysis. <strong>Full</strong> keeps
+          every raw line.
         </p>
       </div>
     </section>
@@ -131,7 +161,8 @@
       <h4 class="text-text-secondary text-sm mb-3 mt-0">Last Capture</h4>
       <div class="text-xs space-y-1">
         <div v-if="lastResult.success" class="text-value-positive">
-          Saved {{ lastResult.lineCount?.toLocaleString() }} lines to: {{ lastResult.path }}
+          Saved {{ lastResult.lineCount?.toLocaleString() }} lines to:
+          {{ lastResult.path }}
         </div>
         <div v-else class="text-value-negative">
           {{ lastResult.error }}
@@ -143,47 +174,67 @@
     <section class="border border-border-default rounded p-4 space-y-4">
       <h4 class="text-text-secondary text-sm mb-3 mt-0">Replay Capture File</h4>
       <p class="text-text-muted text-xs">
-        Replay a saved capture file through the chat parser and inspect detected kills.
-        No database interaction — just validates what the parser would emit.
+        Replay a saved capture file through the chat parser and inspect detected
+        kills. No database interaction — just validates what the parser would
+        emit.
       </p>
 
       <div class="flex gap-2 items-center">
         <button
           class="btn btn-secondary text-xs"
           :disabled="replaying"
-          @click="pickAndReplay">
-          {{ replaying ? 'Replaying...' : 'Open Capture File...' }}
+          @click="pickAndReplay"
+        >
+          {{ replaying ? "Replaying..." : "Open Capture File..." }}
         </button>
-        <span v-if="replayError" class="text-value-negative text-xs">{{ replayError }}</span>
+        <span v-if="replayError" class="text-value-negative text-xs">{{
+          replayError
+        }}</span>
       </div>
 
       <template v-if="replayResult">
         <div class="grid grid-cols-2 gap-3 text-xs">
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Lines Replayed</div>
-            <div class="text-text-primary text-sm">{{ replayResult.chat_lines.toLocaleString() }}</div>
+            <div class="text-text-primary text-sm">
+              {{ replayResult.chat_lines.toLocaleString() }}
+            </div>
           </div>
           <div class="bg-surface-elevated rounded p-2">
             <div class="text-text-muted mb-1">Kills Detected</div>
-            <div class="text-[#e87e7e] text-sm">{{ replayResult.kills.length }}</div>
+            <div class="text-[#e87e7e] text-sm">
+              {{ replayResult.kills.length }}
+            </div>
           </div>
         </div>
 
         <!-- Kills -->
         <div v-if="replayResult.kills.length" class="space-y-1">
-          <div class="text-[0.65rem] uppercase tracking-widest text-[#e87e7e] font-bold">Kills</div>
+          <div
+            class="text-[0.65rem] uppercase tracking-widest text-[#e87e7e] font-bold"
+          >
+            Kills
+          </div>
           <div
             v-for="(kill, i) in replayResult.kills"
             :key="i"
-            class="flex gap-3 text-xs px-2 py-1 bg-surface-elevated rounded">
-            <span class="text-text-dim font-mono shrink-0">{{ kill.timestamp.slice(11, 19) }}</span>
+            class="flex gap-3 text-xs px-2 py-1 bg-surface-elevated rounded"
+          >
+            <span class="text-text-dim font-mono shrink-0">{{
+              kill.timestamp.slice(11, 19)
+            }}</span>
             <span class="text-entity-enemy">{{ kill.enemy_name }}</span>
             <span class="text-text-dim">#{{ kill.enemy_entity_id }}</span>
-            <span class="text-text-muted ml-auto">{{ kill.killing_ability }}</span>
+            <span class="text-text-muted ml-auto">{{
+              kill.killing_ability
+            }}</span>
           </div>
         </div>
 
-        <div v-if="replayResult.kills.length === 0" class="text-text-dim text-xs italic">
+        <div
+          v-if="replayResult.kills.length === 0"
+          class="text-text-dim text-xs italic"
+        >
           No kills found in this capture.
         </div>
       </template>
@@ -362,9 +413,12 @@ async function pickAndReplay() {
       replaying.value = false;
       return;
     }
-    replayResult.value = await invoke<CaptureReplayResult>("replay_capture_file", {
-      path: filePath,
-    });
+    replayResult.value = await invoke<CaptureReplayResult>(
+      "replay_capture_file",
+      {
+        path: filePath,
+      },
+    );
   } catch (e) {
     replayError.value = String(e);
   } finally {

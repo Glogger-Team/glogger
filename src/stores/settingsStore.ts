@@ -31,7 +31,7 @@ export interface AppSettings {
   itemValuationMode: string;
   showRawJsonInDataBrowser: boolean;
   showUnobtainableItems: boolean;
-  timestampDisplayMode: 'local' | 'server' | 'utc';
+  timestampDisplayMode: "local" | "server" | "utc";
   timezoneOffsetSeconds: number | null;
   manualTimezoneOverride: number | null;
   use24HourTime: boolean;
@@ -149,7 +149,13 @@ function toBackendSettings(settings: AppSettings): BackendSettings {
 }
 
 const DEFAULT_EXCLUDED_CHANNELS = [
-  "System", "Error", "Emotes", "Action Emotes", "NPC Chatter", "Status", "Combat"
+  "System",
+  "Error",
+  "Emotes",
+  "Action Emotes",
+  "NPC Chatter",
+  "Status",
+  "Combat",
 ];
 
 // Default UI font. "monospace" preserves the app's original appearance.
@@ -160,7 +166,10 @@ export const DEFAULT_FONT_FAMILY = "monospace";
 export const FONT_FAMILY_OPTIONS: { value: string; label: string }[] = [
   { value: "monospace", label: "Monospace (default)" },
   { value: "Consolas, monospace", label: "Consolas" },
-  { value: "'Cascadia Code', 'Cascadia Mono', monospace", label: "Cascadia Code" },
+  {
+    value: "'Cascadia Code', 'Cascadia Mono', monospace",
+    label: "Cascadia Code",
+  },
   { value: "'Courier New', Courier, monospace", label: "Courier New" },
   { value: "'Lucida Console', monospace", label: "Lucida Console" },
   { value: "Expressway, 'Segoe UI', sans-serif", label: "Expressway" },
@@ -174,7 +183,10 @@ export const FONT_FAMILY_OPTIONS: { value: string; label: string }[] = [
 // Apply the chosen font family to the document by setting the CSS variable
 // consumed in base.css (--app-font-family).
 export function applyFontFamily(fontFamily: string) {
-  const value = fontFamily && fontFamily.trim().length > 0 ? fontFamily : DEFAULT_FONT_FAMILY;
+  const value =
+    fontFamily && fontFamily.trim().length > 0
+      ? fontFamily
+      : DEFAULT_FONT_FAMILY;
   document.documentElement.style.setProperty("--app-font-family", value);
 }
 
@@ -187,7 +199,10 @@ export const MAX_FONT_SIZE = 24;
 // Apply the chosen root font size to the document by setting the CSS variable
 // consumed in base.css (--app-font-size on the html element).
 export function applyFontSize(fontSize: number) {
-  const clamped = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, fontSize || DEFAULT_FONT_SIZE));
+  const clamped = Math.min(
+    MAX_FONT_SIZE,
+    Math.max(MIN_FONT_SIZE, fontSize || DEFAULT_FONT_SIZE),
+  );
   document.documentElement.style.setProperty("--app-font-size", `${clamped}px`);
 }
 
@@ -200,8 +215,14 @@ export const MAX_WIDGET_OPACITY = 100;
 // Apply the dashboard widget background opacity by setting the CSS variable
 // consumed by DashboardCard (--dashboard-widget-bg-opacity, a 0..1 fraction).
 export function applyDashboardWidgetOpacity(percent: number) {
-  const clamped = Math.min(MAX_WIDGET_OPACITY, Math.max(MIN_WIDGET_OPACITY, percent ?? DEFAULT_WIDGET_OPACITY));
-  document.documentElement.style.setProperty("--dashboard-widget-bg-opacity", `${clamped / 100}`);
+  const clamped = Math.min(
+    MAX_WIDGET_OPACITY,
+    Math.max(MIN_WIDGET_OPACITY, percent ?? DEFAULT_WIDGET_OPACITY),
+  );
+  document.documentElement.style.setProperty(
+    "--dashboard-widget-bg-opacity",
+    `${clamped / 100}`,
+  );
 }
 
 // Whole-app UI scale as a percentage. 100 = native. Applied via CSS `zoom` on the
@@ -213,9 +234,14 @@ export const MIN_UI_SCALE = 50;
 export const MAX_UI_SCALE = 200;
 
 export function applyUiScale(percent: number) {
-  const clamped = Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, percent || DEFAULT_UI_SCALE));
+  const clamped = Math.min(
+    MAX_UI_SCALE,
+    Math.max(MIN_UI_SCALE, percent || DEFAULT_UI_SCALE),
+  );
   // `zoom` takes a unitless multiplier (1 = 100%).
-  (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = `${clamped / 100}`;
+  (
+    document.documentElement.style as CSSStyleDeclaration & { zoom: string }
+  ).zoom = `${clamped / 100}`;
 }
 
 // Convert backend format to frontend format
@@ -228,7 +254,8 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
     autoTailChat: settings.auto_tail_chat ?? false,
     autoTailPlayerLog: settings.auto_tail_player_log ?? false,
     dbPath: settings.db_path ?? null,
-    excludedChatChannels: settings.excluded_chat_channels ?? DEFAULT_EXCLUDED_CHANNELS,
+    excludedChatChannels:
+      settings.excluded_chat_channels ?? DEFAULT_EXCLUDED_CHANNELS,
     devModeEnabled: settings.dev_mode_enabled ?? false,
     autoCheckGameData: settings.auto_check_game_data ?? true,
     autoUpdateGameData: settings.auto_update_game_data ?? true,
@@ -244,21 +271,24 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
     autoWatchReports: settings.auto_watch_reports ?? true,
     reportWatchIntervalSeconds: settings.report_watch_interval_seconds ?? 60,
     excludeMaxEnchantedRecipes: settings.exclude_max_enchanted_recipes ?? true,
-    marketPriceMode: settings.market_price_mode ?? 'universal',
-    itemValuationMode: settings.item_valuation_mode ?? 'highest_market_vendor',
+    marketPriceMode: settings.market_price_mode ?? "universal",
+    itemValuationMode: settings.item_valuation_mode ?? "highest_market_vendor",
     showRawJsonInDataBrowser: settings.show_raw_json_in_data_browser ?? false,
     showUnobtainableItems: settings.show_unobtainable_items ?? false,
-    timestampDisplayMode: (settings.timestamp_display_mode ?? 'local') as 'local' | 'server' | 'utc',
+    timestampDisplayMode: (settings.timestamp_display_mode ?? "local") as
+      "local" | "server" | "utc",
     timezoneOffsetSeconds: settings.timezone_offset_seconds ?? null,
     manualTimezoneOverride: settings.manual_timezone_override ?? null,
     use24HourTime: settings.use_24_hour_time ?? true,
     uiFontFamily: settings.ui_font_family ?? DEFAULT_FONT_FAMILY,
     uiFontSize: settings.ui_font_size ?? DEFAULT_FONT_SIZE,
-    dashboardWidgetOpacity: settings.dashboard_widget_opacity ?? DEFAULT_WIDGET_OPACITY,
+    dashboardWidgetOpacity:
+      settings.dashboard_widget_opacity ?? DEFAULT_WIDGET_OPACITY,
     uiScale: settings.ui_scale ?? DEFAULT_UI_SCALE,
     autoDetectPathsOnStartup: settings.auto_detect_paths_on_startup ?? false,
     autoIngestPlayerPrev: settings.auto_ingest_player_prev ?? true,
-    playerLogArchiveRetentionDays: settings.player_log_archive_retention_days ?? 14,
+    playerLogArchiveRetentionDays:
+      settings.player_log_archive_retention_days ?? 14,
     playerLogArchiveMaxFiles: settings.player_log_archive_max_files ?? 20,
     playerLogArchiveMaxMb: settings.player_log_archive_max_mb ?? 512,
     farmingAutosaveMinutes: settings.farming_autosave_minutes ?? 5,
@@ -294,11 +324,11 @@ function getDefaultSettings(): AppSettings {
     autoWatchReports: true,
     reportWatchIntervalSeconds: 60,
     excludeMaxEnchantedRecipes: true,
-    marketPriceMode: 'universal',
-    itemValuationMode: 'highest_market_vendor',
+    marketPriceMode: "universal",
+    itemValuationMode: "highest_market_vendor",
     showRawJsonInDataBrowser: false,
     showUnobtainableItems: false,
-    timestampDisplayMode: 'local' as const,
+    timestampDisplayMode: "local" as const,
     timezoneOffsetSeconds: null,
     manualTimezoneOverride: null,
     use24HourTime: true,
@@ -386,7 +416,8 @@ export const useSettingsStore = defineStore("settings", () => {
     // Update log path only if it was derived from the old game data path
     // (Windows: same directory). On macOS the paths are independent.
     if (oldPath && settings.value.logFilePath.startsWith(oldPath)) {
-      settings.value.logFilePath = path + settings.value.logFilePath.slice(oldPath.length);
+      settings.value.logFilePath =
+        path + settings.value.logFilePath.slice(oldPath.length);
     }
     await saveSettings(settings.value);
   }
@@ -412,7 +443,6 @@ export const useSettingsStore = defineStore("settings", () => {
     return settings.value.gameDataPath + "/Player.log";
   }
 
-
   return {
     settings,
     settingsFilePath,
@@ -426,5 +456,5 @@ export const useSettingsStore = defineStore("settings", () => {
 });
 
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useSettingsStore, import.meta.hot))
+  import.meta.hot.accept(acceptHMRUpdate(useSettingsStore, import.meta.hot));
 }

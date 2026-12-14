@@ -12,7 +12,9 @@
       class="m-0.5 pl-1 pr-1 size-4 inline-flex items-center justify-center rounded-full text-[10px] leading-none text-current/50 hover:text-current bg-current/10 hover:bg-current/20 transition-colors"
       title="Unpin"
       @click.stop="handleUnpin"
-    >X</button>
+    >
+      X
+    </button>
   </div>
 
   <Teleport to="body">
@@ -23,17 +25,35 @@
       :class="borderClass"
       :style="tooltipStyle"
     >
-      <component :is="tooltipComponent" v-if="tooltipComponent && tooltipData" v-bind="tooltipProps" />
+      <component
+        :is="tooltipComponent"
+        v-if="tooltipComponent && tooltipData"
+        v-bind="tooltipProps"
+      />
       <div v-else class="text-text-muted text-xs">Loading...</div>
     </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, shallowRef, watch, nextTick, type CSSProperties, type Component } from "vue";
+import {
+  ref,
+  computed,
+  shallowRef,
+  watch,
+  nextTick,
+  type CSSProperties,
+  type Component,
+} from "vue";
 import { useGameDataStore } from "../../../stores/gameDataStore";
-import { useReferenceShelfStore, type PinnedEntity } from "../../../stores/referenceShelfStore";
-import { useEntityNavigation, type EntityType } from "../../../composables/useEntityNavigation";
+import {
+  useReferenceShelfStore,
+  type PinnedEntity,
+} from "../../../stores/referenceShelfStore";
+import {
+  useEntityNavigation,
+  type EntityType,
+} from "../../../composables/useEntityNavigation";
 import { useTooltip } from "../../../composables/useTooltip";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -91,7 +111,10 @@ function updateTooltipPosition() {
   const spaceAbove = rect.top - gap;
   const spaceBelow = window.innerHeight - rect.bottom - gap;
   const openBelow = spaceAbove < tooltipHeight && spaceBelow > spaceAbove;
-  const left = Math.max(4, Math.min(rect.left, window.innerWidth - tooltipWidth - 4));
+  const left = Math.max(
+    4,
+    Math.min(rect.left, window.innerWidth - tooltipWidth - 4),
+  );
 
   tooltipStyle.value = {
     left: `${left}px`,
@@ -109,13 +132,18 @@ watch(showTooltip, (visible) => {
 
 const entityColorMap: Record<EntityType, string> = {
   item: "text-entity-item bg-entity-item/10 border border-entity-item/25 hover:bg-entity-item/20",
-  skill: "text-entity-skill bg-entity-skill/10 border border-entity-skill/25 hover:bg-entity-skill/20",
+  skill:
+    "text-entity-skill bg-entity-skill/10 border border-entity-skill/25 hover:bg-entity-skill/20",
   npc: "text-entity-npc bg-entity-npc/10 border border-entity-npc/25 hover:bg-entity-npc/20",
-  quest: "text-entity-quest bg-entity-quest/10 border border-entity-quest/25 hover:bg-entity-quest/20",
-  recipe: "text-entity-recipe bg-entity-recipe/10 border border-entity-recipe/25 hover:bg-entity-recipe/20",
-  ability: "text-entity-ability bg-entity-ability/10 border border-entity-ability/25 hover:bg-entity-ability/20",
+  quest:
+    "text-entity-quest bg-entity-quest/10 border border-entity-quest/25 hover:bg-entity-quest/20",
+  recipe:
+    "text-entity-recipe bg-entity-recipe/10 border border-entity-recipe/25 hover:bg-entity-recipe/20",
+  ability:
+    "text-entity-ability bg-entity-ability/10 border border-entity-ability/25 hover:bg-entity-ability/20",
   area: "text-entity-area bg-entity-area/10 border border-entity-area/25 hover:bg-entity-area/20",
-  enemy: "text-entity-enemy bg-entity-enemy/10 border border-entity-enemy/25 hover:bg-entity-enemy/20",
+  enemy:
+    "text-entity-enemy bg-entity-enemy/10 border border-entity-enemy/25 hover:bg-entity-enemy/20",
 };
 
 const entityBorderMap: Record<EntityType, string> = {
@@ -148,12 +176,16 @@ const tooltipComponent = computed<Component | null>(() => {
 const tooltipProps = computed(() => {
   if (!tooltipData.value) return {};
   const t = props.pin.type;
-  if (t === "item") return { item: tooltipData.value, iconSrc: tooltipIconSrc.value };
-  if (t === "skill") return { skill: tooltipData.value, iconSrc: tooltipIconSrc.value };
+  if (t === "item")
+    return { item: tooltipData.value, iconSrc: tooltipIconSrc.value };
+  if (t === "skill")
+    return { skill: tooltipData.value, iconSrc: tooltipIconSrc.value };
   if (t === "npc") return { npc: tooltipData.value };
   if (t === "quest") return { quest: tooltipData.value };
-  if (t === "recipe") return { recipe: tooltipData.value, iconSrc: tooltipIconSrc.value };
-  if (t === "ability") return { ability: tooltipData.value, iconSrc: tooltipIconSrc.value };
+  if (t === "recipe")
+    return { recipe: tooltipData.value, iconSrc: tooltipIconSrc.value };
+  if (t === "ability")
+    return { ability: tooltipData.value, iconSrc: tooltipIconSrc.value };
   return {};
 });
 

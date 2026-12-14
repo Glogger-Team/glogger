@@ -10,7 +10,8 @@
           <span
             v-for="(desc, i) in resolvedInfo.tier_effects"
             :key="i"
-            class="text-xs text-text-secondary">
+            class="text-xs text-text-secondary"
+          >
             {{ desc }}
           </span>
         </div>
@@ -19,22 +20,30 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <span v-if="effectInfo?.raceRestriction"
-          class="text-xs px-1.5 py-0.5 rounded bg-accent-red/10 text-accent-red border border-accent-red/20">
+        <span
+          v-if="effectInfo?.raceRestriction"
+          class="text-xs px-1.5 py-0.5 rounded bg-accent-red/10 text-accent-red border border-accent-red/20"
+        >
           {{ effectInfo.raceRestriction }} only
         </span>
         <button
           class="text-text-dim hover:text-text-secondary cursor-pointer bg-transparent border-none text-sm"
           @click="store.clearEffectSelection()"
-          title="Close effect view">
+          title="Close effect view"
+        >
           ✕
         </button>
       </div>
     </div>
 
     <!-- Results header -->
-    <div class="text-[10px] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5">
-      {{ store.selectedEffectDiscoveries.length }} recipe{{ store.selectedEffectDiscoveries.length === 1 ? '' : 's' }} discovered
+    <div
+      class="text-[10px] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
+    >
+      {{ store.selectedEffectDiscoveries.length }} recipe{{
+        store.selectedEffectDiscoveries.length === 1 ? "" : "s"
+      }}
+      discovered
     </div>
 
     <!-- Discovery cards sorted by tier (strongest first) -->
@@ -43,25 +52,30 @@
         v-for="disc in sortedDiscoveries"
         :key="disc.id"
         class="bg-surface-base border rounded px-3 py-2"
-        :class="availabilityClass(disc)">
-
+        :class="availabilityClass(disc)"
+      >
         <!-- Recipe name + tier -->
         <div class="flex items-center justify-between mb-1.5">
           <button
             class="text-xs text-text-primary hover:text-accent-gold cursor-pointer bg-transparent border-none p-0 text-left font-semibold"
-            @click="store.selectRecipe(disc.recipe_id)">
+            @click="store.selectRecipe(disc.recipe_id)"
+          >
             {{ getRecipeName(disc.recipe_id) }}
           </button>
           <div class="flex items-center gap-2">
-            <span v-if="hasAllIngredients(disc)" class="text-xs text-accent-green font-semibold">
+            <span
+              v-if="hasAllIngredients(disc)"
+              class="text-xs text-accent-green font-semibold"
+            >
               ✓ Can brew
             </span>
-            <span v-else-if="hasSomeIngredients(disc)" class="text-xs text-accent-gold">
+            <span
+              v-else-if="hasSomeIngredients(disc)"
+              class="text-xs text-accent-gold"
+            >
               Partial
             </span>
-            <span class="text-xs text-text-dim">
-              T{{ disc.power_tier }}
-            </span>
+            <span class="text-xs text-text-dim"> T{{ disc.power_tier }} </span>
           </div>
         </div>
 
@@ -70,27 +84,44 @@
           <div
             v-for="ingId in disc.ingredient_ids"
             :key="ingId"
-            class="flex items-center gap-1 text-xs">
+            class="flex items-center gap-1 text-xs"
+          >
             <span
               class="w-2 h-2 rounded-full shrink-0"
-              :class="hasItem(ingId) ? 'bg-accent-green' : 'bg-surface-elevated border border-border-light'" />
+              :class="
+                hasItem(ingId)
+                  ? 'bg-accent-green'
+                  : 'bg-surface-elevated border border-border-light'
+              "
+            />
             <ItemInline :reference="String(ingId)" />
-            <span v-if="getOwnedCount(ingId) > 0" class="text-xs text-accent-green">
+            <span
+              v-if="getOwnedCount(ingId) > 0"
+              class="text-xs text-accent-green"
+            >
               ×{{ getOwnedCount(ingId) }}
             </span>
           </div>
         </div>
 
         <!-- Fixed ingredients for the recipe -->
-        <div v-if="getRecipeFixedIngredients(disc.recipe_id).length > 0"
-          class="flex flex-wrap gap-x-3 gap-y-1 mt-1 pt-1 border-t border-surface-card">
+        <div
+          v-if="getRecipeFixedIngredients(disc.recipe_id).length > 0"
+          class="flex flex-wrap gap-x-3 gap-y-1 mt-1 pt-1 border-t border-surface-card"
+        >
           <div
             v-for="fixed in getRecipeFixedIngredients(disc.recipe_id)"
             :key="fixed.item_id"
-            class="flex items-center gap-1 text-xs text-text-dim">
+            class="flex items-center gap-1 text-xs text-text-dim"
+          >
             <span
               class="w-2 h-2 rounded-full shrink-0"
-              :class="hasItemById(fixed.item_id) ? 'bg-accent-green/50' : 'bg-surface-elevated border border-border-light'" />
+              :class="
+                hasItemById(fixed.item_id)
+                  ? 'bg-accent-green/50'
+                  : 'bg-surface-elevated border border-border-light'
+              "
+            />
             <span class="text-xs">{{ fixed.stack_size }}×</span>
             <ItemInline :reference="String(fixed.item_id)" />
           </div>
@@ -98,8 +129,10 @@
       </div>
     </div>
 
-    <div v-if="store.selectedEffectDiscoveries.length === 0"
-      class="text-xs text-text-dim italic text-center py-4">
+    <div
+      v-if="store.selectedEffectDiscoveries.length === 0"
+      class="text-xs text-text-dim italic text-center py-4"
+    >
       No discoveries for this effect.
     </div>
   </div>
@@ -119,7 +152,9 @@ const ownedCounts = computed(() => gameState.ownedItemCounts);
 
 /** The effect entry metadata for the selected effect */
 const effectInfo = computed(() => {
-  return store.effectEntries.find((e) => e.power === store.selectedEffect) ?? null;
+  return (
+    store.effectEntries.find((e) => e.power === store.selectedEffect) ?? null
+  );
 });
 
 /** Resolved TSys power info for the selected effect (use first discovery's tier) */

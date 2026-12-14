@@ -23,8 +23,11 @@ export interface BossKillEntry {
   killTimes: string[];
 }
 
-
-function isBossLike(name: string, healthDamage: number, armorDamage: number): boolean {
+function isBossLike(
+  name: string,
+  healthDamage: number,
+  armorDamage: number,
+): boolean {
   const trimmed = name.trim();
   if (/^(Boss|Elite|Named)\b/i.test(trimmed)) return true;
   if (healthDamage + armorDamage >= 8000) return true;
@@ -58,14 +61,22 @@ export const useFarmingStore = defineStore("farming", () => {
     list.sort((a, b) => {
       const ma = parseKillTsMs(a);
       const mb = parseKillTsMs(b);
-      if (!Number.isFinite(ma) || !Number.isFinite(mb)) return a.localeCompare(b);
+      if (!Number.isFinite(ma) || !Number.isFinite(mb))
+        return a.localeCompare(b);
       return ma - mb;
     });
     bossKills.value = { ...bossKills.value, [name]: list };
   }
 
   function handleEnemyKilled(payload: EnemyKilledPayload) {
-    if (!isBossLike(payload.enemy_name, payload.health_damage, payload.armor_damage)) return;
+    if (
+      !isBossLike(
+        payload.enemy_name,
+        payload.health_damage,
+        payload.armor_damage,
+      )
+    )
+      return;
     insertBossKill(payload.enemy_name, payload.timestamp);
   }
 
@@ -121,7 +132,8 @@ export const useFarmingStore = defineStore("farming", () => {
       )
         return;
       for (const row of rows) {
-        if (!isBossLike(row.enemy_name, row.health_damage, row.armor_damage)) continue;
+        if (!isBossLike(row.enemy_name, row.health_damage, row.armor_damage))
+          continue;
         insertBossKill(row.enemy_name, row.killed_at);
       }
       bossBaselineLoaded.value = true;

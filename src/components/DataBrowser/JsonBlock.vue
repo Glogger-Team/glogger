@@ -2,7 +2,7 @@
   <pre
     class="bg-surface-dark border border-surface-card p-2 text-text-muted overflow-x-auto whitespace-pre m-0 leading-relaxed rounded"
     :class="compact ? 'text-[10px]' : 'text-xs'"
-  >{{ formatted }}</pre>
+    >{{ formatted }}</pre>
 </template>
 
 <script setup lang="ts">

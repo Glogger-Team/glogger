@@ -1,5 +1,7 @@
 <template>
-  <div class="bg-bg-tertiary border border-border-secondary rounded px-3 py-1.5">
+  <div
+    class="bg-bg-tertiary border border-border-secondary rounded px-3 py-1.5"
+  >
     <div class="flex items-center justify-between gap-2">
       <!-- Left: expand toggle + name + restriction -->
       <div class="flex items-center gap-2 min-w-0">
@@ -8,15 +10,15 @@
           class="bg-transparent border-none text-xs text-text-muted cursor-pointer p-0 shrink-0"
           @click="expanded = !expanded"
         >
-          {{ expanded ? 'v' : '>' }}
+          {{ expanded ? "v" : ">" }}
         </button>
         <!-- NpcInline self-resolves from the preloaded NPC map -->
-        <NpcInline
-          v-if="isNpcVault"
-          :reference="detail.key"
-        />
+        <NpcInline v-if="isNpcVault" :reference="detail.key" />
         <span v-else class="text-sm text-text-primary">{{ displayName }}</span>
-        <span v-if="detail.requirement_description" class="text-xs text-text-muted italic truncate">
+        <span
+          v-if="detail.requirement_description"
+          class="text-xs text-text-muted italic truncate"
+        >
           ({{ detail.requirement_description }})
         </span>
       </div>
@@ -24,12 +26,18 @@
       <!-- Right: favor + capacity -->
       <div class="flex items-center gap-3 shrink-0">
         <!-- Favor tier badge (NPC vaults only) -->
-        <span v-if="favorTier" class="text-[10px] px-1.5 py-0.5 rounded bg-bg-primary text-text-secondary">
+        <span
+          v-if="favorTier"
+          class="text-[10px] px-1.5 py-0.5 rounded bg-bg-primary text-text-secondary"
+        >
           {{ favorTier }}
         </span>
 
         <!-- Capacity display -->
-        <div v-if="maxPossibleSlots != null && maxPossibleSlots > 0" class="flex items-center gap-2">
+        <div
+          v-if="maxPossibleSlots != null && maxPossibleSlots > 0"
+          class="flex items-center gap-2"
+        >
           <div class="w-20 h-1.5 bg-bg-primary rounded-full overflow-hidden">
             <div
               class="h-full rounded-full transition-all"
@@ -37,13 +45,13 @@
               :style="{ width: capacityPercent + '%' }"
             />
           </div>
-          <span class="text-xs text-text-secondary whitespace-nowrap tabular-nums">
+          <span
+            class="text-xs text-text-secondary whitespace-nowrap tabular-nums"
+          >
             <template v-if="unlockedSlots != null">
               {{ items.length }}/{{ unlockedSlots }}
             </template>
-            <template v-else>
-              {{ items.length }}/?
-            </template>
+            <template v-else> {{ items.length }}/? </template>
             <span class="text-text-muted">({{ maxPossibleSlots }} max)</span>
           </span>
         </div>
@@ -72,7 +80,10 @@
 
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import type { StorageVaultDetail, GameStateStorageItem } from "../../types/gameState";
+import type {
+  StorageVaultDetail,
+  GameStateStorageItem,
+} from "../../types/gameState";
 import ItemInline from "../Shared/Item/ItemInline.vue";
 import NpcInline from "../Shared/NPC/NpcInline.vue";
 
@@ -88,12 +99,12 @@ const expanded = ref(props.items.length > 0 && props.items.length <= 10);
 
 const isNpcVault = computed(() => props.detail.key.startsWith("NPC_"));
 
-const displayName = computed(() =>
-  props.detail.npc_friendly_name ?? props.detail.key
+const displayName = computed(
+  () => props.detail.npc_friendly_name ?? props.detail.key,
 );
 
 const sortedItems = computed(() =>
-  [...props.items].sort((a, b) => a.item_name.localeCompare(b.item_name))
+  [...props.items].sort((a, b) => a.item_name.localeCompare(b.item_name)),
 );
 
 const capacityPercent = computed(() => {

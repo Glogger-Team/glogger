@@ -5,8 +5,9 @@
       <button
         class="text-text-muted text-xs cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary hover:border-border-default"
         :disabled="loading"
-        @click="reloadFresh">
-        {{ loading ? 'Loading...' : 'Refresh' }}
+        @click="reloadFresh"
+      >
+        {{ loading ? "Loading..." : "Refresh" }}
       </button>
     </div>
 
@@ -15,7 +16,12 @@
       <DataTableSkeleton :columns="5" :rows="6" />
     </div>
 
-    <EmptyState v-else-if="!hasData" variant="panel" primary="No crafting data available" secondary="Import a character report to see crafting history and stats." />
+    <EmptyState
+      v-else-if="!hasData"
+      variant="panel"
+      primary="No crafting data available"
+      secondary="Import a character report to see crafting history and stats."
+    />
 
     <template v-else>
       <!-- Skill progress overview -->
@@ -24,13 +30,15 @@
       <!-- Top crafted recipes -->
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between">
-          <h4 class="panel-label m-0">
-            Top Crafted Recipes
-          </h4>
+          <h4 class="panel-label m-0">Top Crafted Recipes</h4>
           <!-- Skill filter -->
           <select v-model="filterSkill" class="input text-xs w-44">
             <option value="">All skills</option>
-            <option v-for="skill in availableSkills" :key="skill" :value="skill">
+            <option
+              v-for="skill in availableSkills"
+              :key="skill"
+              :value="skill"
+            >
               {{ skill }}
             </option>
           </select>
@@ -43,47 +51,61 @@
           compact
           :hoverable="false"
           empty-variant="compact"
-          :empty-text="emptyText">
+          :empty-text="emptyText"
+        >
           <template #cell-idx="{ value }">
             <span class="text-text-muted">{{ value }}</span>
           </template>
           <template #cell-recipe_name="{ value }">
-            <RecipeInline :reference="(value as string)" />
+            <RecipeInline :reference="value as string" />
           </template>
           <template #cell-reward_skill="{ value }">
-            <SkillInline v-if="value" :reference="(value as string)" />
+            <SkillInline v-if="value" :reference="value as string" />
             <span v-else class="text-text-muted">—</span>
           </template>
           <template #cell-skill_level_req="{ value }">
-            <span class="text-text-muted">{{ value ?? '—' }}</span>
+            <span class="text-text-muted">{{ value ?? "—" }}</span>
           </template>
           <template #cell-completions="{ value }">
-            <span class="text-text-primary font-mono font-semibold">{{ (value as number).toLocaleString() }}</span>
+            <span class="text-text-primary font-mono font-semibold">{{
+              (value as number).toLocaleString()
+            }}</span>
           </template>
         </DataTable>
 
         <div v-if="hasMoreRecipes" class="flex justify-center">
           <button
             class="text-text-muted text-xs cursor-pointer bg-transparent border-none hover:text-accent-gold underline"
-            @click="showAll = !showAll">
-            {{ showAll ? 'Show top 50' : `Show all ${totalFilteredCount} recipes` }}
+            @click="showAll = !showAll"
+          >
+            {{
+              showAll ? "Show top 50" : `Show all ${totalFilteredCount} recipes`
+            }}
           </button>
         </div>
       </div>
 
       <!-- Summary stats -->
-      <div class="flex gap-6 text-xs text-text-dim border-t border-border-light pt-3">
+      <div
+        class="flex gap-6 text-xs text-text-dim border-t border-border-light pt-3"
+      >
         <div>
           Total unique recipes crafted:
-          <span class="text-text-primary font-semibold">{{ totalCrafted }}</span>
+          <span class="text-text-primary font-semibold">{{
+            totalCrafted
+          }}</span>
         </div>
         <div>
           Total completions:
-          <span class="text-text-primary font-semibold">{{ totalCompletions.toLocaleString() }}</span>
+          <span class="text-text-primary font-semibold">{{
+            totalCompletions.toLocaleString()
+          }}</span>
         </div>
         <div>
           Uncrafted recipes (first-time bonus opportunities):
-          <span class="text-accent-gold font-semibold">{{ totalUncrafted }}</span>
+          <span class="text-accent-gold font-semibold">{{
+            totalUncrafted
+          }}</span>
         </div>
       </div>
     </template>
@@ -96,7 +118,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCraftingStore } from "../../stores/craftingStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useSettingsStore } from "../../stores/settingsStore";
-import type { CraftingHistoryRecipe, SkillCraftingStats } from "../../types/crafting";
+import type {
+  CraftingHistoryRecipe,
+  SkillCraftingStats,
+} from "../../types/crafting";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import EmptyState from "../Shared/EmptyState.vue";
 import SkeletonLoader from "../Shared/SkeletonLoader.vue";
@@ -120,7 +145,9 @@ const skillStats = ref<SkillCraftingStats[]>([]);
 const filterSkill = ref("");
 const showAll = ref(false);
 
-const hasData = computed(() => history.value.length > 0 || skillStats.value.length > 0);
+const hasData = computed(
+  () => history.value.length > 0 || skillStats.value.length > 0,
+);
 
 const availableSkills = computed(() => {
   const skills = new Set<string>();
@@ -149,7 +176,13 @@ const columns: ColumnDef[] = [
   { key: "recipe_name", label: "Recipe", align: "left" },
   { key: "reward_skill", label: "Skill", align: "left", width: "7rem" },
   { key: "skill_level_req", label: "Level", align: "right", width: "4rem" },
-  { key: "completions", label: "Crafts", align: "right", width: "5rem", numeric: true },
+  {
+    key: "completions",
+    label: "Crafts",
+    align: "right",
+    width: "5rem",
+    numeric: true,
+  },
 ];
 
 /** Stable row-key fn (a fresh inline arrow per render would force DataTable to
@@ -161,14 +194,21 @@ function historyRowKey(row: Record<string, unknown>): string {
 /** Rows carry a 1-based display index so the first column can render it. */
 const recipeRows = computed(
   () =>
-    filteredRecipes.value.map((r, i) => ({ ...r, idx: i + 1 })) as unknown as Record<string, unknown>[],
+    filteredRecipes.value.map((r, i) => ({
+      ...r,
+      idx: i + 1,
+    })) as unknown as Record<string, unknown>[],
 );
 
 const emptyText = computed(() =>
-  filterSkill.value ? `No recipes found for ${filterSkill.value}.` : "No recipes found.",
+  filterSkill.value
+    ? `No recipes found for ${filterSkill.value}.`
+    : "No recipes found.",
 );
 
-const totalCrafted = computed(() => history.value.filter((r) => r.completions > 0).length);
+const totalCrafted = computed(
+  () => history.value.filter((r) => r.completions > 0).length,
+);
 
 const totalCompletions = computed(() =>
   history.value.reduce((sum, r) => sum + r.completions, 0),
@@ -224,7 +264,7 @@ async function refresh() {
       settingsStore.settings.activeServerName === serverName
     )
       loading.value = false;
-}
+  }
 }
 
 // Live freshness (TimeboxedPanel precedent): the `recipes` domain covers

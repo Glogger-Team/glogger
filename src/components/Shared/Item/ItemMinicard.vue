@@ -6,7 +6,12 @@
   >
     <div
       class="flex items-center gap-2 cursor-pointer transition-all duration-150 hover:bg-black/30 rounded-md px-2 py-1"
-      :class="[widthClass, bordered ? 'bg-black/15 border border-border-default hover:border-border-hover' : '']"
+      :class="[
+        widthClass,
+        bordered
+          ? 'bg-black/15 border border-border-default hover:border-border-hover'
+          : '',
+      ]"
       @click="handleClick"
     >
       <GameIcon
@@ -21,18 +26,23 @@
           {{ itemData?.name ?? reference }}
         </div>
         <div class="flex items-center gap-2 text-[10px] leading-tight mt-0.5">
-          <span v-if="vendorPrice !== null" class="text-accent-gold">{{ vendorPrice }}g</span>
-          <span
-            v-if="marketPrice !== null"
-            class="text-accent-green"
-          >{{ marketPrice.toLocaleString() }}g</span>
+          <span v-if="vendorPrice !== null" class="text-accent-gold"
+            >{{ vendorPrice }}g</span
+          >
+          <span v-if="marketPrice !== null" class="text-accent-green"
+            >{{ marketPrice.toLocaleString() }}g</span
+          >
           <button
             v-else
             class="text-text-dim hover:text-accent-green bg-transparent border-none cursor-pointer p-0 text-[10px] underline"
             @click.stop="startSetMarket"
             title="Set market price"
-          >set price</button>
-          <span v-if="ownedCount > 0" class="text-text-secondary">×{{ ownedCount.toLocaleString() }}</span>
+          >
+            set price
+          </button>
+          <span v-if="ownedCount > 0" class="text-text-secondary"
+            >×{{ ownedCount.toLocaleString() }}</span
+          >
         </div>
       </div>
     </div>
@@ -63,11 +73,15 @@
           <button
             class="text-accent-green hover:text-green-400 bg-transparent border-none cursor-pointer text-xs px-1"
             @click="saveMarketValue"
-          >Save</button>
+          >
+            Save
+          </button>
           <button
             class="text-text-muted hover:text-text-primary bg-transparent border-none cursor-pointer text-xs px-1"
             @click="editingMarket = false"
-          >Cancel</button>
+          >
+            Cancel
+          </button>
         </div>
       </div>
     </Teleport>
@@ -90,23 +104,29 @@ import EntityTooltipWrapper from "../EntityTooltipWrapper.vue";
 import GameIcon from "../GameIcon.vue";
 import ItemTooltip from "./ItemTooltip.vue";
 
-const props = withDefaults(defineProps<{
-  reference: string;
-  showIcon?: boolean;
-  bordered?: boolean;
-  /** Card width behavior: "fixed" = standard 11rem, "min" = at least 11rem, "max" = at most 11rem */
-  width?: "fixed" | "min" | "max";
-}>(), {
-  showIcon: true,
-  bordered: true,
-  width: "fixed",
-});
+const props = withDefaults(
+  defineProps<{
+    reference: string;
+    showIcon?: boolean;
+    bordered?: boolean;
+    /** Card width behavior: "fixed" = standard 11rem, "min" = at least 11rem, "max" = at most 11rem */
+    width?: "fixed" | "min" | "max";
+  }>(),
+  {
+    showIcon: true,
+    bordered: true,
+    width: "fixed",
+  },
+);
 
 const widthClass = computed(() => {
   switch (props.width) {
-    case "min": return "min-w-44";
-    case "max": return "max-w-44";
-    default: return "w-44";
+    case "min":
+      return "min-w-44";
+    case "max":
+      return "max-w-44";
+    default:
+      return "w-44";
   }
 });
 
@@ -121,11 +141,15 @@ const iconSrc = ref<string | null>(null);
 // Pricing
 const vendorPrice = computed(() => itemData.value?.value ?? null);
 const marketEntry = computed(() =>
-  itemData.value ? (marketStore.valuesByItemId[itemData.value.id] ?? null) : null
+  itemData.value
+    ? (marketStore.valuesByItemId[itemData.value.id] ?? null)
+    : null,
 );
 const marketPrice = computed(() => marketEntry.value?.market_value ?? null);
 const ownedCount = computed(() =>
-  itemData.value ? (gameStateStore.ownedItemCounts[itemData.value.name] ?? 0) : 0
+  itemData.value
+    ? (gameStateStore.ownedItemCounts[itemData.value.name] ?? 0)
+    : 0,
 );
 
 // Market editing
@@ -175,11 +199,14 @@ async function loadData() {
 
 onMounted(loadData);
 
-watch(() => props.reference, () => {
-  itemData.value = null;
-  iconSrc.value = null;
-  loadData();
-});
+watch(
+  () => props.reference,
+  () => {
+    itemData.value = null;
+    iconSrc.value = null;
+    loadData();
+  },
+);
 
 function handleClick() {
   const id = itemData.value?.name ?? props.reference;

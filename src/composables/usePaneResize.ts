@@ -19,8 +19,12 @@ export function usePaneResize(options: UsePaneResizeOptions) {
   function onMouseMove(e: MouseEvent) {
     const delta = e.clientX - startX;
     // Left pane: drag right = wider. Right pane: drag left = wider.
-    const adjusted = options.side === "left" ? startWidth + delta : startWidth - delta;
-    currentWidth = Math.min(options.maxWidth, Math.max(options.minWidth, adjusted));
+    const adjusted =
+      options.side === "left" ? startWidth + delta : startWidth - delta;
+    currentWidth = Math.min(
+      options.maxWidth,
+      Math.max(options.minWidth, adjusted),
+    );
     options.onWidthChange(currentWidth);
   }
 

@@ -6,12 +6,16 @@
         type="text"
         :placeholder="placeholder"
         class="input text-sm w-48 pr-7"
-        @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)" />
+        @input="
+          $emit('update:modelValue', ($event.target as HTMLInputElement).value)
+        "
+      />
       <button
         v-if="modelValue"
         type="button"
         class="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-sm leading-none px-1"
-        @click="$emit('update:modelValue', '')">
+        @click="$emit('update:modelValue', '')"
+      >
         &times;
       </button>
     </div>
@@ -25,17 +29,20 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{
-  modelValue: string
-  placeholder?: string
-  resultCount?: number
-  resultLabel?: string
-}>(), {
-  placeholder: 'Search...',
-  resultLabel: 'results',
-})
+withDefaults(
+  defineProps<{
+    modelValue: string;
+    placeholder?: string;
+    resultCount?: number;
+    resultLabel?: string;
+  }>(),
+  {
+    placeholder: "Search...",
+    resultLabel: "results",
+  },
+);
 
 defineEmits<{
-  'update:modelValue': [value: string]
-}>()
+  "update:modelValue": [value: string];
+}>();
 </script>

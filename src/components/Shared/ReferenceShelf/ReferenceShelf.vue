@@ -10,13 +10,25 @@
       @click="shelf.toggleCollapsed()"
     >
       <div class="flex items-center gap-1.5 text-text-muted text-[10px]">
-        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg
+          class="w-3 h-3"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
           <path d="M12 2L12 12M12 12L8 8M12 12L16 8" />
           <rect x="3" y="14" width="18" height="7" rx="1" />
         </svg>
         <span>{{ shelf.pins.length }} pinned</span>
       </div>
-      <svg class="w-3.5 h-3.5 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <svg
+        class="w-3.5 h-3.5 text-text-muted"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <polyline points="18 15 12 9 6 15" />
       </svg>
     </div>
@@ -33,7 +45,13 @@
         title="Collapse shelf"
         @click="shelf.toggleCollapsed()"
       >
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg
+          class="w-3.5 h-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>

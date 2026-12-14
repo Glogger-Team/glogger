@@ -15,7 +15,9 @@
 
     <!-- Zones -->
     <template v-if="zones.length > 0">
-      <div class="text-[10px] uppercase tracking-widest text-text-dim mt-3 mb-1 px-2 font-semibold">
+      <div
+        class="text-[10px] uppercase tracking-widest text-text-dim mt-3 mb-1 px-2 font-semibold"
+      >
         Zones
       </div>
       <button
@@ -30,13 +32,17 @@
         @click="$emit('update:view', { kind: 'zone', area: z.area })"
       >
         <span class="truncate"><AreaInline :reference="z.area" /></span>
-        <span class="text-[10px] text-text-dim tabular-nums shrink-0">{{ z.total_uses }}</span>
+        <span class="text-[10px] text-text-dim tabular-nums shrink-0">{{
+          z.total_uses
+        }}</span>
       </button>
     </template>
 
     <!-- Survey Types -->
     <template v-if="surveyTypes.length > 0">
-      <div class="text-[10px] uppercase tracking-widest text-text-dim mt-3 mb-1 px-2 font-semibold">
+      <div
+        class="text-[10px] uppercase tracking-widest text-text-dim mt-3 mb-1 px-2 font-semibold"
+      >
         Survey Types
       </div>
       <button
@@ -44,11 +50,19 @@
         :key="`type:${t.map_internal_name}::${t.area ?? ''}`"
         class="text-left px-2 py-1 rounded border-l-2 transition-colors flex items-center justify-between gap-2"
         :class="
-          view.kind === 'type' && view.map === t.map_internal_name && view.area === t.area
+          view.kind === 'type' &&
+          view.map === t.map_internal_name &&
+          view.area === t.area
             ? 'border-l-accent-gold bg-surface-elevated text-text-primary font-semibold'
             : 'border-l-transparent text-text-secondary hover:text-text-primary hover:bg-surface-elevated/50'
         "
-        @click="$emit('update:view', { kind: 'type', map: t.map_internal_name, area: t.area })"
+        @click="
+          $emit('update:view', {
+            kind: 'type',
+            map: t.map_internal_name,
+            area: t.area,
+          })
+        "
       >
         <span class="truncate">{{ t.map_display_name }}</span>
         <span
@@ -66,21 +80,24 @@
 // Sidebar navigation for the Analytics tab — Overview / Zones / Survey
 // Types. The parent owns the active view as a typed union; this
 // component just renders + emits selection events.
-import type { ZoneSummary, SurveyTypeSummary } from '../../stores/surveyTrackerStore'
-import AreaInline from '../Shared/Area/AreaInline.vue'
+import type {
+  ZoneSummary,
+  SurveyTypeSummary,
+} from "../../stores/surveyTrackerStore";
+import AreaInline from "../Shared/Area/AreaInline.vue";
 
 export type AnalyticsView =
-  | { kind: 'overview' }
-  | { kind: 'zone'; area: string }
-  | { kind: 'type'; map: string; area: string | null }
+  | { kind: "overview" }
+  | { kind: "zone"; area: string }
+  | { kind: "type"; map: string; area: string | null };
 
 defineProps<{
-  zones: ZoneSummary[]
-  surveyTypes: SurveyTypeSummary[]
-  view: AnalyticsView
-}>()
+  zones: ZoneSummary[];
+  surveyTypes: SurveyTypeSummary[];
+  view: AnalyticsView;
+}>();
 
 defineEmits<{
-  'update:view': [view: AnalyticsView]
-}>()
+  "update:view": [view: AnalyticsView];
+}>();
 </script>

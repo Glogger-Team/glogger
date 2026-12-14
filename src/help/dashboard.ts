@@ -2,7 +2,8 @@ import type { ScreenHelp } from "./types";
 
 export const dashboardHelp: ScreenHelp = {
   title: "Dashboard",
-  summary: "A live overview of your character, with cards you can rearrange and resize.",
+  summary:
+    "A live overview of your character, with cards you can rearrange and resize.",
   sections: [
     {
       heading: "Getting started",

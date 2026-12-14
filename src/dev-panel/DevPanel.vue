@@ -1,7 +1,11 @@
 <template>
-  <div class="h-screen flex flex-col bg-surface-base text-text-primary overflow-hidden">
+  <div
+    class="h-screen flex flex-col bg-surface-base text-text-primary overflow-hidden"
+  >
     <!-- Header -->
-    <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-border-default">
+    <div
+      class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-border-default"
+    >
       <h1 class="h1-brand">Dev Panel</h1>
       <span class="text-text-muted text-xs">glogger dev tools</span>
     </div>
@@ -12,8 +16,11 @@
         v-for="tab in tabs"
         :key="tab.id"
         class="px-3 py-2 bg-transparent border-none text-text-secondary cursor-pointer text-xs rounded-t transition-all hover:bg-surface-elevated hover:text-text-primary"
-        :class="{ 'text-accent-gold! bg-surface-elevated!': activeTab === tab.id }"
-        @click="activeTab = tab.id">
+        :class="{
+          'text-accent-gold! bg-surface-elevated!': activeTab === tab.id,
+        }"
+        @click="activeTab = tab.id"
+      >
         {{ tab.label }}
       </button>
     </div>

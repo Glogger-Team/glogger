@@ -2,27 +2,15 @@
   <div class="flex flex-col gap-4">
     <!-- Top stat cards: economics + duration -->
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-2">
-      <StatCard
-        label="Duration"
-        :value="durationDisplay"
-        :sub="etaSub"
-      />
-      <StatCard
-        label="Surveys"
-        :value="usesDisplay"
-        :sub="consumedSub"
-      />
+      <StatCard label="Duration" :value="durationDisplay" :sub="etaSub" />
+      <StatCard label="Surveys" :value="usesDisplay" :sub="consumedSub" />
       <StatCard
         label="Profit"
         :value="formatGold(liveProf)"
         :sub="profitRateSub"
         :accent="profitAccent"
       />
-      <StatCard
-        label="Revenue"
-        :value="formatGold(liveRev)"
-        :sub="costSub"
-      />
+      <StatCard label="Revenue" :value="formatGold(liveRev)" :sub="costSub" />
     </div>
 
     <!-- Price-gap notice when some items are unpriced -->
@@ -30,18 +18,22 @@
       v-if="liveItemsUnpriced > 0"
       class="text-[10px] text-text-dim italic px-1"
     >
-      {{ liveItemsUnpriced }} item{{ liveItemsUnpriced === 1 ? '' : 's' }}
-      have no market value set — revenue and profit are low-balled.
-      Add prices in the Market Prices tab to improve accuracy.
+      {{ liveItemsUnpriced }} item{{ liveItemsUnpriced === 1 ? "" : "s" }}
+      have no market value set — revenue and profit are low-balled. Add prices
+      in the Market Prices tab to improve accuracy.
     </div>
 
     <!-- Uses list -->
     <section v-if="detail.uses.length > 0" class="flex flex-col gap-1">
       <header class="flex items-baseline justify-between">
-        <h4 class="text-[10px] uppercase tracking-widest text-text-secondary font-semibold">
+        <h4
+          class="text-[10px] uppercase tracking-widest text-text-secondary font-semibold"
+        >
           Uses
         </h4>
-        <span class="text-[10px] text-text-dim">{{ detail.uses.length }} recorded</span>
+        <span class="text-[10px] text-text-dim"
+          >{{ detail.uses.length }} recorded</span
+        >
       </header>
       <div class="flex flex-col gap-1 max-h-64 overflow-y-auto pr-1">
         <div
@@ -62,11 +54,13 @@
             </div>
             <div class="text-right whitespace-nowrap tabular-nums">
               <div class="text-xs">
-                <span class="text-accent-gold font-semibold">{{ u.loot_qty }}</span>
+                <span class="text-accent-gold font-semibold">{{
+                  u.loot_qty
+                }}</span>
                 <span class="text-text-dim"> loot</span>
               </div>
               <div class="text-[10px]" :class="statusColor(u.status)">
-                {{ u.status.replace('_', ' ') }}
+                {{ u.status.replace("_", " ") }}
               </div>
             </div>
           </div>
@@ -95,113 +89,132 @@
 //
 // Live duration/ETA ticks every second when isActive; ended sessions
 // anchor on ended_at.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { SurveySessionDetail, SurveyUseKind, SurveyUseStatus } from '../../stores/surveyTrackerStore'
-import { formatTimeFull, formatDuration } from '../../composables/useTimestamp'
-import { formatGold } from '../../composables/useRecipeCost'
-import { liveEnrichedRows, liveRevenue, liveProfit as computeLiveProfit } from '../../composables/useLiveValuation'
-import StatCard from './StatCard.vue'
-import SurveyLootGrid from './SurveyLootGrid.vue'
-import AreaInline from '../Shared/Area/AreaInline.vue'
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import type {
+  SurveySessionDetail,
+  SurveyUseKind,
+  SurveyUseStatus,
+} from "../../stores/surveyTrackerStore";
+import { formatTimeFull, formatDuration } from "../../composables/useTimestamp";
+import { formatGold } from "../../composables/useRecipeCost";
+import {
+  liveEnrichedRows,
+  liveRevenue,
+  liveProfit as computeLiveProfit,
+} from "../../composables/useLiveValuation";
+import StatCard from "./StatCard.vue";
+import SurveyLootGrid from "./SurveyLootGrid.vue";
+import AreaInline from "../Shared/Area/AreaInline.vue";
 
 const props = defineProps<{
-  detail: SurveySessionDetail
+  detail: SurveySessionDetail;
   /** When true, duration ticks live and ETA is computed on the fly. */
-  isActive?: boolean
-}>()
+  isActive?: boolean;
+}>();
 
 // ── Reactive economics ─────────────────────────────────────────────────
 // Re-derive revenue/profit from the loot_summary rows + live market data
 // so changes to market prices immediately update the display. Cost comes
 // from the backend snapshot (recipe-based, not market-dependent).
 
-const liveRows = computed(() => liveEnrichedRows(props.detail.loot_summary))
-const liveRev = computed(() => liveRevenue(liveRows.value))
-const liveCost = computed(() => props.detail.economics.cost_total)
-const liveProf = computed(() => computeLiveProfit(liveRows.value, liveCost.value))
-const liveItemsUnpriced = computed(() =>
-  liveRows.value.filter(r => r.unit_value === null).length,
-)
+const liveRows = computed(() => liveEnrichedRows(props.detail.loot_summary));
+const liveRev = computed(() => liveRevenue(liveRows.value));
+const liveCost = computed(() => props.detail.economics.cost_total);
+const liveProf = computed(() =>
+  computeLiveProfit(liveRows.value, liveCost.value),
+);
+const liveItemsUnpriced = computed(
+  () => liveRows.value.filter((r) => r.unit_value === null).length,
+);
 
 // One-per-component interval; cheap (re-render of a computed once/sec).
-const liveNow = ref<number>(Date.now())
-let tickId: number | null = null
+const liveNow = ref<number>(Date.now());
+let tickId: number | null = null;
 onMounted(() => {
   if (props.isActive) {
-    tickId = window.setInterval(() => { liveNow.value = Date.now() }, 1000)
+    tickId = window.setInterval(() => {
+      liveNow.value = Date.now();
+    }, 1000);
   }
-})
+});
 onBeforeUnmount(() => {
-  if (tickId !== null) window.clearInterval(tickId)
-})
+  if (tickId !== null) window.clearInterval(tickId);
+});
 
 function parseTs(ts: string): number {
   // Backend timestamps are "YYYY-MM-DD HH:MM:SS" in UTC. Date.parse treats
   // that as local time on some browsers; append "Z" to force UTC.
-  return Date.parse(ts.replace(' ', 'T') + 'Z')
+  return Date.parse(ts.replace(" ", "T") + "Z");
 }
 
 const elapsedSeconds = computed(() => {
-  const start = parseTs(props.detail.session.started_at)
+  const start = parseTs(props.detail.session.started_at);
   if (props.detail.session.ended_at) {
-    const end = parseTs(props.detail.session.ended_at)
-    return Math.max(0, Math.floor((end - start) / 1000))
+    const end = parseTs(props.detail.session.ended_at);
+    return Math.max(0, Math.floor((end - start) / 1000));
   }
-  return Math.max(0, Math.floor((liveNow.value - start) / 1000))
-})
+  return Math.max(0, Math.floor((liveNow.value - start) / 1000));
+});
 
-const durationDisplay = computed(() => formatDuration(elapsedSeconds.value))
+const durationDisplay = computed(() => formatDuration(elapsedSeconds.value));
 
 // ETA: only meaningful when crafted_count is known, consumed < crafted,
 // and we have >= 3 uses to derive a baseline avg-per-use from.
 const etaSub = computed(() => {
-  const s = props.detail.session
-  if (!props.isActive) return ''
-  if (s.crafted_count === null) return ''
-  const remaining = s.crafted_count - s.consumed_count
-  if (remaining <= 0) return 'finishing up'
-  if (props.detail.uses.length < 3) return `${remaining} left`
-  const avgSecs = elapsedSeconds.value / Math.max(1, s.consumed_count)
-  const etaSecs = Math.round(avgSecs * remaining)
-  return `~${formatDuration(etaSecs)} left (${remaining} maps)`
-})
+  const s = props.detail.session;
+  if (!props.isActive) return "";
+  if (s.crafted_count === null) return "";
+  const remaining = s.crafted_count - s.consumed_count;
+  if (remaining <= 0) return "finishing up";
+  if (props.detail.uses.length < 3) return `${remaining} left`;
+  const avgSecs = elapsedSeconds.value / Math.max(1, s.consumed_count);
+  const etaSecs = Math.round(avgSecs * remaining);
+  return `~${formatDuration(etaSecs)} left (${remaining} maps)`;
+});
 
-const usesDisplay = computed(() => String(props.detail.uses.length))
+const usesDisplay = computed(() => String(props.detail.uses.length));
 const consumedSub = computed(() => {
-  const s = props.detail.session
-  if (s.crafted_count === null) return `${s.consumed_count} consumed`
-  return `${s.consumed_count} / ${s.crafted_count} maps`
-})
+  const s = props.detail.session;
+  if (s.crafted_count === null) return `${s.consumed_count} consumed`;
+  return `${s.consumed_count} / ${s.crafted_count} maps`;
+});
 
 // Profit per hour — only shown once 60s has elapsed so the number isn't
 // dominated by the first use's noise.
 const profitRateSub = computed(() => {
-  if (elapsedSeconds.value < 60) return 'warming up…'
-  const perHour = (liveProf.value / elapsedSeconds.value) * 3600
-  return `${formatGold(perHour)} / hr`
-})
-const profitAccent = computed<'positive' | 'negative' | undefined>(() => {
-  if (liveProf.value > 0) return 'positive'
-  if (liveProf.value < 0) return 'negative'
-  return undefined
-})
+  if (elapsedSeconds.value < 60) return "warming up…";
+  const perHour = (liveProf.value / elapsedSeconds.value) * 3600;
+  return `${formatGold(perHour)} / hr`;
+});
+const profitAccent = computed<"positive" | "negative" | undefined>(() => {
+  if (liveProf.value > 0) return "positive";
+  if (liveProf.value < 0) return "negative";
+  return undefined;
+});
 
-const costSub = computed(() => `cost ${formatGold(liveCost.value)}`)
+const costSub = computed(() => `cost ${formatGold(liveCost.value)}`);
 
 function kindBadge(kind: SurveyUseKind): string {
   switch (kind) {
-    case 'basic': return 'Basic'
-    case 'motherlode': return 'Motherlode'
-    case 'multihit': return 'Multihit'
+    case "basic":
+      return "Basic";
+    case "motherlode":
+      return "Motherlode";
+    case "multihit":
+      return "Multihit";
   }
 }
 
 function statusColor(status: SurveyUseStatus): string {
   switch (status) {
-    case 'completed': return 'text-accent-green'
-    case 'pending_loot': return 'text-accent-gold'
-    case 'aborted': return 'text-accent-red'
-    case 'unknown': return 'text-text-dim'
+    case "completed":
+      return "text-accent-green";
+    case "pending_loot":
+      return "text-accent-gold";
+    case "aborted":
+      return "text-accent-red";
+    case "unknown":
+      return "text-text-dim";
   }
 }
 </script>

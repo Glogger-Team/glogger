@@ -30,7 +30,12 @@ export interface PriceCalculation {
 
 export function usePriceCalculator(
   flatMaterials: Ref<Map<string, FlattenedMaterial>>,
-  materialPrices: Ref<Map<string, { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }>>,
+  materialPrices: Ref<
+    Map<
+      string,
+      { unitPrice: number | null; source: "market" | "craft" | "vendor" | null }
+    >
+  >,
   customerProvides: Ref<Record<string, number>>,
   feeConfig: Ref<FeeConfig>,
   totalCrafts: Ref<number>,
@@ -45,11 +50,16 @@ export function usePriceCalculator(
       const priceInfo = materialPrices.value.get(key);
       const unitPrice = priceInfo?.unitPrice ?? null;
       const source = priceInfo?.source ?? null;
-      const custQty = Math.min(customerProvides.value[key] ?? 0, mat.expected_quantity);
+      const custQty = Math.min(
+        customerProvides.value[key] ?? 0,
+        mat.expected_quantity,
+      );
       const youProvide = Math.max(0, mat.expected_quantity - custQty);
 
-      const yourCost = unitPrice !== null ? Math.round(unitPrice * youProvide) : null;
-      const theirValue = unitPrice !== null ? Math.round(unitPrice * custQty) : null;
+      const yourCost =
+        unitPrice !== null ? Math.round(unitPrice * youProvide) : null;
+      const theirValue =
+        unitPrice !== null ? Math.round(unitPrice * custQty) : null;
 
       if (unitPrice === null) hasUnknownPrices = true;
       if (yourCost !== null) yourMaterialCost += yourCost;
