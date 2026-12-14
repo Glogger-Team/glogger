@@ -170,7 +170,7 @@ async function planTurnIns() {
       displayName: key => gameData.allQuestsCache.find(q => q.internal_name === key)?.raw?.Name ?? key,
     })
     if (seq === planSeq) craftableError.value = selection.craftableError ?? ''
-    const wanted = keysForMode(selection.candidates, mode ? 'craftable' : 'ready')
+    const wanted = keysForMode(selection.candidates, mode ? 'anything' : 'ready')
     if (wanted.length === 0) {
       if (seq === planSeq) {
         error.value = mode

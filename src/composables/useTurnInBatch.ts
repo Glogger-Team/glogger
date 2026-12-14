@@ -17,7 +17,7 @@ export interface TurnInCandidate {
   isWorkOrder: boolean
 }
 
-export type TurnInMode = 'ready' | 'craftable'
+export type TurnInMode = 'ready' | 'recipe' | 'anything'
 
 interface LoadCandidatesParams {
   questKeys: string[]
@@ -99,10 +99,15 @@ export async function loadTurnInCandidates({
   return { statuses, craftableByKey, candidates, craftableError }
 }
 
-/** Ready mode selects material-ready+routable candidates; May craft selects any routable candidate (backend adds Craft/Gather stops for missing objectives). */
+/** Ready selects material-ready+routable candidates; recipe adds one-recipe hints; anything selects every routable candidate (the backend adds Craft/Gather stops for missing objectives). */
 export function keysForMode(candidates: TurnInCandidate[], mode: TurnInMode): string[] {
   return candidates
-    .filter(c => mode === 'craftable' ? c.routable : c.ready)
+    .filter(c => {
+      if (!c.routable) return false
+      if (mode === 'ready') return c.ready
+      if (mode === 'recipe') return c.ready || c.canMake
+      return true
+    })
     .map(c => c.key)
 }
 
