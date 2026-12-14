@@ -15,6 +15,7 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,vue,css,scss}\" \"*.{ts,json,html}\" \".github/workflows/*.{yml,yaml}\"",
     "check:grids": "python scripts/check-grid-standards.py",
     "preview": "vite preview",
     "tauri": "tauri",

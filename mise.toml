@@ -13,13 +13,23 @@ python = "latest"
 yamllint = "latest"
 pre-commit = "latest"
 markdownlint-cli2 = "latest"
-# components: rustup's minimal profile in CI has no clippy; the rust-tests
-# job runs `mise run lint:clippy` through this toolchain (RUSTUP_TOOLCHAIN).
-rust = { version = "latest", components = ["clippy"] }
+# components: rustup's minimal profile in CI has no clippy/rustfmt; the
+# rust-tests job runs `mise run lint:clippy` through this toolchain
+# (RUSTUP_TOOLCHAIN), and `lint:fmt` rides the same toolchain.
+rust = { version = "latest", components = ["clippy", "rustfmt"] }
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
 run = ["ruff check --extend-select EXE scripts/", "ruff format --check scripts/"]
+
+[tasks."lint:format"]
+description = "Prettier defaults check on frontend + workflows (commit-fast slice; Markdown + specta generated excluded via .prettierignore)"
+run = ["npm run format:check"]
+
+[tasks."lint:fmt"]
+description = "rustfmt check on src-tauri (commit-fast slice)"
+dir = "src-tauri"
+run = ["cargo fmt -- --check"]
 
 [tasks."lint:commit"]
 description = "Commit-msg hook self-test (commit-fast slice)"
@@ -129,7 +139,7 @@ run = ["python scripts/check-glogger-constraints.py"]
 
 [tasks."lint:fast"]
 description = "Commit stage: seconds-scale checks, no build/test; pinact performs GitHub API lookups"
-depends = ["lint:authoring", "lint:ruff", "lint:commit", "lint:yaml", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
+depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]
 description = "Push-weight gates (pre-push hook entrypoint; manual stage A runs lint:full, CI adds lint:build)"
@@ -170,11 +180,8 @@ run = [
   "git diff -w --stat HEAD",
 ]
 [tasks."lint:all"]
-description = "lint:full plus advisory rustfmt"
+description = "Full gate (alias of lint:full; rustfmt is gated via lint:fmt in lint:fast)"
 depends = ["lint:full"]
-run = [
-  "cd src-tauri && cargo fmt -- --check || true",
-]
 
 [tasks.worktree]
 description = "Cut a slice worktree + install its node_modules (usage: mise run worktree <branch> [base] [--path <dir>])"
