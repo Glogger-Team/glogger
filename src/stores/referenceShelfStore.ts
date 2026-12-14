@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { useSettingsStore } from "./settingsStore";
 import type { EntityType } from "../composables/useEntityNavigation";
@@ -83,3 +83,9 @@ export const useReferenceShelfStore = defineStore("referenceShelf", () => {
     toggleCollapsed,
   };
 });
+
+if (import.meta.hot) {
+  import.meta.hot.accept(
+    acceptHMRUpdate(useReferenceShelfStore, import.meta.hot),
+  );
+}
