@@ -202,8 +202,9 @@ pub fn import_character_report(
 }
 
 /// Runtime-generic body of the manual-picker command so a mock app can pin
-/// the emit in tests. Every production call path that reseeds skills emits
-/// through this helper or the setup_commands equivalents.
+/// the emit in tests. Three of the four production skill-reseeding paths use
+/// this helper or the setup_commands emitters; the coordinator emits its
+/// domain batch inline.
 fn import_character_report_with_app<R: tauri::Runtime>(
     db: &DbPool,
     cdn: &GameDataState,
@@ -1315,6 +1316,10 @@ mod tests {
             .find("emit_skills_updated(&app)")
             .expect("account emit inside function");
         let account_return = account_fn.find("    Ok(imported)").expect("account return");
+        let guard_close = imported_guard
+            + account_fn[imported_guard..]
+                .find("    }")
+                .expect("account guard close");
         assert!(
             !account_fn[fresh_start..fresh_end].contains("emit_skills_updated"),
             "account emit must not sit in the per-report match arms"
@@ -1322,20 +1327,39 @@ mod tests {
         assert!(
             fresh_end < imported_guard
                 && imported_guard < account_emit
-                && account_emit < account_return,
+                && account_emit < guard_close
+                && guard_close < account_return,
             "account emit must sit inside the imported > 0 guard, after fresh imports"
         );
 
-        // Fourth production importer: the inline ReportSaved batch must
-        // carry "skills" in its emitted vec, before any duplicate arm.
-        let report_saved = coordinator
+        // Fourth production importer: anchor the fresh guard, the emit call,
+        // the event name and the domain vec, all inside the Character arm and
+        // before its duplicate arm. A guard flip, dup-arm move, event rename
+        // or boundary deletion must fail this pin.
+        let coord_fn = coordinator
             .split("fn import_report_saved")
             .nth(1)
             .expect("report-saved importer")
-            .split("Ok(_) => {}")
+            .split("/// Parse structured stats")
             .next()
-            .expect("success arm");
-        let domains = report_saved
+            .expect("report-saved importer boundary");
+        let coord_guard = "Ok(r) if !r.was_duplicate => {";
+        let guard_start = coord_fn.find(coord_guard).expect("coordinator fresh guard");
+        let dup_start = guard_start
+            + coord_fn[guard_start..]
+                .find("Ok(_) => {}")
+                .expect("coordinator duplicate arm");
+        let fresh = &coord_fn[guard_start..dup_start];
+        assert_eq!(
+            fresh.matches(".emit(").count(),
+            1,
+            "coordinator fresh arm must hold exactly one emit"
+        );
+        assert!(
+            fresh.contains("\"game-state-updated\""),
+            "coordinator emit must target game-state-updated"
+        );
+        let domains = fresh
             .split("vec![")
             .nth(1)
             .expect("emit domain vec")
@@ -1345,6 +1369,10 @@ mod tests {
         assert!(
             domains.contains("\"skills\""),
             "coordinator ReportSaved emit vec must contain the skills domain"
+        );
+        assert!(
+            !fresh.contains("ReportKind::Items"),
+            "coordinator fresh slice must not bleed into the Items arm"
         );
 
         // Manual wrapper: emitter must stay in the fresh-import guard.
@@ -1358,8 +1386,12 @@ mod tests {
             + manual_fn[guard..]
                 .find("    Ok(result)")
                 .expect("manual return");
+        let guard_close = guard
+            + manual_fn[guard..]
+                .find("    }")
+                .expect("manual guard close");
         assert!(
-            guard < manual_emit && manual_emit < ok,
+            guard < manual_emit && manual_emit < guard_close && guard_close < ok,
             "manual emit must stay inside the fresh-import guard"
         );
     }
