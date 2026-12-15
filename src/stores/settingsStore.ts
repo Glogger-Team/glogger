@@ -368,6 +368,25 @@ async function saveSettings(settings: AppSettings): Promise<void> {
   }
 }
 
+// Character lifecycle ops rewrite settings on the backend. No save of any kind
+// may land between that write and the frontend reload — including direct
+// updateSettings callers that bypass useViewPrefs. Suspension is refcounted for
+// overlapping lifecycle ops; a deferred save rebuilds from the live store.
+let settingsSuspensions = 0;
+let deferredSettingsSave: (() => Promise<void>) | null = null;
+
+export function suspendSettingsSaves(): void {
+  settingsSuspensions++;
+}
+
+export async function resumeSettingsSaves(): Promise<void> {
+  settingsSuspensions = Math.max(0, settingsSuspensions - 1);
+  if (settingsSuspensions > 0) return;
+  const pending = deferredSettingsSave;
+  deferredSettingsSave = null;
+  if (pending) await pending();
+}
+
 export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
@@ -405,9 +424,20 @@ export const useSettingsStore = defineStore("settings", () => {
     }
   }
 
+  // One gate for every settings save — including direct viewPreferences
+  // writers that never call useViewPrefs. Deferred saves are rebuilt from the
+  // live store on resume so they cannot replay a stale snapshot.
+  async function persistSettings() {
+    if (settingsSuspensions > 0) {
+      deferredSettingsSave = () => saveSettings(settings.value);
+      return;
+    }
+    await saveSettings(settings.value);
+  }
+
   async function updateLogFilePath(path: string) {
     settings.value.logFilePath = path;
-    await saveSettings(settings.value);
+    await persistSettings();
   }
 
   async function updateGameDataPath(path: string) {
@@ -419,7 +449,7 @@ export const useSettingsStore = defineStore("settings", () => {
       settings.value.logFilePath =
         path + settings.value.logFilePath.slice(oldPath.length);
     }
-    await saveSettings(settings.value);
+    await persistSettings();
   }
 
   /**
@@ -453,7 +483,7 @@ export const useSettingsStore = defineStore("settings", () => {
     if (newSettings.uiScale !== undefined) {
       applyUiScale(settings.value.uiScale);
     }
-    await saveSettings(settings.value);
+    await persistSettings();
   }
 
   function getPlayerLogPath(): string {

@@ -12,9 +12,11 @@ type SharedPrefsEntry = {
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
 const _sharedRefs = new Map<string, SharedPrefsEntry>();
 
-// While a character lifecycle op is in flight, no view-pref save may fire: its
-// payload would be built from a snapshot the backend has already changed.
-let savesSuspended = false;
+// Character lifecycle ops rewrite settings on the backend. Suspension is
+// refcounted so overlapping ops cannot resume each other early, and in-flight
+// writes are tracked so prepare() can wait for a timer that already fired.
+let suspensionCount = 0;
+const _inFlight = new Set<Promise<void>>();
 
 /**
  * Drop a cached ref so the next useViewPrefs call re-reads persisted settings.
@@ -35,22 +37,27 @@ export function cancelViewPrefsSave(screenKey: string): void {
 
 /**
  * Write every queued view-pref save to disk before a backend character op.
- * This is a flush, not a cancel: an unflushed hide/restore would be lost.
+ * Dispatch is sequential (disk ordering must not be left to chance) and every
+ * write already in flight is awaited, including timers that already fired.
  */
 export async function flushViewPrefsSaves(): Promise<void> {
-  await Promise.all(
-    [..._sharedRefs.values()].map((entry) => entry.flushPendingSave()),
-  );
+  for (const entry of [..._sharedRefs.values()]) {
+    await entry.flushPendingSave();
+  }
+  while (_inFlight.size > 0) {
+    await Promise.all([..._inFlight]);
+  }
 }
 
 export function suspendViewPrefsSaves(): void {
-  savesSuspended = true;
+  suspensionCount++;
 }
 
 /** Hold writes during the backend op; deferred saves re-arm against fresh prefs. */
 export function resumeViewPrefsSaves(): void {
-  savesSuspended = false;
-  for (const entry of _sharedRefs.values()) entry.resumeDeferredSave();
+  suspensionCount = Math.max(0, suspensionCount - 1);
+  if (suspensionCount > 0) return;
+  for (const entry of [..._sharedRefs.values()]) entry.resumeDeferredSave();
 }
 
 export function useViewPrefs<T extends Record<string, unknown>>(
@@ -80,20 +87,25 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function writeNow(): Promise<void> {
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
     allPrefs[screenKey] = { ...prefs.value };
-    return settingsStore.updateSettings({ viewPreferences: allPrefs });
+    const saving = settingsStore
+      .updateSettings({ viewPreferences: allPrefs })
+      .finally(() => _inFlight.delete(saving));
+    _inFlight.add(saving);
+    return saving;
   }
 
-  function cancelPendingSave() {
+  // Clearing the timer must not discard a deferred update: a second prepare()
+  // would otherwise silently drop what the first op held back.
+  function cancelPendingSave(): void {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = null;
-    deferred = false;
   }
 
   function scheduleSave() {
     cancelPendingSave();
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      if (savesSuspended) {
+      if (suspensionCount > 0) {
         deferred = true;
         return;
       }
@@ -103,7 +115,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   function update(partial: Partial<T>) {
     prefs.value = { ...prefs.value, ...partial };
-    if (savesSuspended) {
+    if (suspensionCount > 0) {
       deferred = true;
       return;
     }
@@ -113,7 +125,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function flushPendingSave(): Promise<void> {
     const hadTimer = debounceTimer !== null;
     cancelPendingSave();
-    if (!hadTimer || savesSuspended) return Promise.resolve();
+    if (!hadTimer || suspensionCount > 0) return Promise.resolve();
     return writeNow();
   }
 

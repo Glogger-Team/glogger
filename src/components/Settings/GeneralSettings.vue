@@ -739,10 +739,6 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
-    const prefsWarning = await completeRecipeItemsPrefsSync(prefsIdentities);
-    if (prefsWarning) {
-      renameWarn.value = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
-    }
     // Same cache invalidation as delete (rows moved identity, not gone):
     // clear cross-character caches + bump generations so in-flight loads
     // drop stale results. Active identity followed the rename backend-side.
@@ -784,10 +780,14 @@ async function doRename() {
     renameTarget.value = null;
     await loadCharacters();
   } catch (e) {
-    // A failed backend op still has to release the save suspension.
-    await completeRecipeItemsPrefsSync(prefsIdentities);
     renameError.value = e instanceof Error ? e.message : String(e);
   } finally {
+    // Exactly one completion per prepare, on success and on failure.
+    const prefsWarning = await completeRecipeItemsPrefsSync(prefsIdentities);
+    if (prefsWarning) {
+      const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
+      renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
+    }
     renameBusy.value = false;
   }
 }

@@ -15,6 +15,13 @@
         activeCharacter ?? "No Character"
       }}</span>
     </button>
+    <p
+      v-if="prefsWarning"
+      class="mt-1 text-[11px] text-amber-400"
+      role="status"
+    >
+      {{ prefsWarning }}
+    </p>
 
     <!-- Dropdown -->
     <div
@@ -79,7 +86,7 @@
             </datalist>
             <button
               class="btn btn-primary text-xs px-2 py-1"
-              :disabled="!newName.trim() || !newServer.trim()"
+              :disabled="prefsBusy || !newName.trim() || !newServer.trim()"
               @click="addCharacter"
             >
               Add
@@ -100,9 +107,6 @@
           + Add Character
         </button>
       </div>
-      <p v-if="prefsWarning" class="px-3 py-2 text-xs text-amber-400">
-        {{ prefsWarning }}
-      </p>
     </div>
 
     <!-- Delete confirmation -->
@@ -123,6 +127,7 @@
         </button>
         <button
           class="btn text-xs bg-red-600 hover:bg-red-500 text-white border-none"
+          :disabled="prefsBusy"
           @click="doDelete"
         >
           Delete
@@ -158,6 +163,7 @@ const newName = ref("");
 const newServer = ref("");
 const deleteTarget = ref<UserCharacter | null>(null);
 const prefsWarning = ref("");
+const prefsBusy = ref(false);
 const characters = ref<UserCharacter[]>([]);
 const serverList = ref<string[]>([]);
 const containerRef = ref<HTMLElement | null>(null);
@@ -185,11 +191,9 @@ async function loadCharacters() {
 async function toggleDropdown() {
   if (open.value) {
     open.value = false;
-    prefsWarning.value = "";
     return;
   }
   deleteTarget.value = null;
-  prefsWarning.value = "";
   showAdd.value = false;
   await loadCharacters();
   open.value = true;
@@ -228,7 +232,8 @@ function confirmDelete(char: UserCharacter) {
 }
 
 async function doDelete() {
-  if (!deleteTarget.value) return;
+  if (!deleteTarget.value || prefsBusy.value) return;
+  prefsBusy.value = true;
 
   const char = deleteTarget.value;
   prefsWarning.value = "";
@@ -238,17 +243,14 @@ async function doDelete() {
       characterName: char.character_name,
       serverName: char.server_name,
     });
+  } finally {
     const warning = await completeRecipeItemsPrefsSync([
       { character: char.character_name, server: char.server_name },
     ]);
     if (warning) {
       prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
-  } catch (e) {
-    await completeRecipeItemsPrefsSync([
-      { character: char.character_name, server: char.server_name },
-    ]).catch(() => null);
-    throw e;
+    prefsBusy.value = false;
   }
   // Re-evaluate after the await: a login or switch may have installed a new
   // identity while the delete was in flight — never clobber it.
@@ -285,7 +287,8 @@ async function doDelete() {
 async function addCharacter() {
   const name = newName.value.trim();
   const server = newServer.value.trim();
-  if (!name || !server) return;
+  if (!name || !server || prefsBusy.value) return;
+  prefsBusy.value = true;
 
   prefsWarning.value = "";
   await prepareRecipeItemsPrefsSync();
@@ -295,30 +298,26 @@ async function addCharacter() {
       serverName: server,
       source: "manual",
     });
+    // Switch first: the post-op reload must see the new active identity too.
+    await invoke("set_active_character", {
+      characterName: name,
+      serverName: server,
+    });
+
+    settingsStore.settings.activeCharacterName = name;
+    settingsStore.settings.activeServerName = server;
+  } finally {
     const warning = await completeRecipeItemsPrefsSync([
       { character: name, server },
     ]);
     if (warning) {
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
-  } catch (e) {
-    await completeRecipeItemsPrefsSync([{ character: name, server }]).catch(
-      () => null,
-    );
-    throw e;
+    prefsBusy.value = false;
   }
   newName.value = "";
   newServer.value = "";
   showAdd.value = false;
-
-  // Switch to the new character
-  await invoke("set_active_character", {
-    characterName: name,
-    serverName: server,
-  });
-
-  settingsStore.settings.activeCharacterName = name;
-  settingsStore.settings.activeServerName = server;
 
   // Same split as switchTo: clear synchronously under the new identity, then
   // re-seed after the awaits.

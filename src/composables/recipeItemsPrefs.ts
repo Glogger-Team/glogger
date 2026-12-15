@@ -1,4 +1,8 @@
-import { useSettingsStore } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  suspendSettingsSaves,
+  resumeSettingsSaves,
+} from "../stores/settingsStore";
 import {
   useViewPrefs,
   evictViewPrefs,
@@ -75,8 +79,11 @@ export function onRecipeHiddenPrefsEvicted(
  * snapshot would resurrect a purged key or re-spread the old identity.
  */
 export async function prepareRecipeItemsPrefsSync(): Promise<void> {
+  // Flush while writes are still allowed, then gate BOTH the useViewPrefs
+  // timers and every other settings-save caller for the backend-op window.
   await flushViewPrefsSaves();
   suspendViewPrefsSaves();
+  suspendSettingsSaves();
 }
 
 /**
@@ -89,19 +96,31 @@ export async function completeRecipeItemsPrefsSync(
 ): Promise<string | null> {
   const keys = identities.flatMap(keysFor);
   let warning: string | null = null;
+  let reloaded = false;
   try {
     await useSettingsStore().reloadViewPreferences();
+    reloaded = true;
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
   } finally {
     for (const key of keys) {
-      cancelViewPrefsSave(key);
-      _cache.delete(key);
-      evictViewPrefs(key);
-      for (const listener of _evictionListeners) listener(key);
+      try {
+        cancelViewPrefsSave(key);
+        _cache.delete(key);
+        evictViewPrefs(key);
+        for (const listener of _evictionListeners) listener(key);
+      } catch (e) {
+        console.error("[recipeItemsPrefs] eviction listener failed:", e);
+      }
     }
-    resumeViewPrefsSaves();
+    // Only release the gate when the reload succeeded. Re-arming saves against
+    // a stale store would clobber the backend migration; the warning tells the
+    // user to restart instead.
+    if (reloaded) {
+      resumeViewPrefsSaves();
+      await resumeSettingsSaves();
+    }
   }
   return warning;
 }

@@ -432,6 +432,9 @@ impl Default for AppSettings {
 pub struct SettingsManager {
     settings: Arc<RwLock<AppSettings>>,
     settings_path: PathBuf,
+    /// Serializes file write + memory publish so concurrent updates cannot
+    /// leave disk and in-memory settings describing different states.
+    write_lock: std::sync::Mutex<()>,
 }
 
 impl SettingsManager {
@@ -457,6 +460,7 @@ impl SettingsManager {
         Ok(Self {
             settings: Arc::new(RwLock::new(settings)),
             settings_path,
+            write_lock: std::sync::Mutex::new(()),
         })
     }
 
@@ -467,6 +471,10 @@ impl SettingsManager {
 
     /// Update settings and save to disk
     pub fn update(&self, settings: AppSettings) -> Result<(), String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
         // Write the file first. A failed write must not leave memory claiming a
         // state the backend never persisted — a later reload would read the
         // migrated-looking memory and hide the failure from the caller.
