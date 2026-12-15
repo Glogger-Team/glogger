@@ -352,13 +352,13 @@ async function loadResults(reset: boolean) {
     // blocked while the rebuild is pending.
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = reset ? rows : [...messages.value, ...rows];
-    // The known total, when we have it, is authoritative for the end-of-window
-    // state — `rows.length === LIMIT` keeps "more below" on a full last page.
+    // Exhaustion comes from the page just fetched: a full page always keeps
+    // More available, even if a pre-fetch snapshot total says it was the end
+    // (a non-event bulk import can add rows between count and append).
     const known = resultCount.value;
     hasMore.value =
-      known !== null
-        ? offset.value + messages.value.length < known
-        : rows.length === LIMIT;
+      rows.length === LIMIT ||
+      (known !== null && offset.value + messages.value.length < known);
     if (
       reset ||
       wasPending ||
@@ -600,7 +600,9 @@ async function loadDayLogMore() {
       return;
     }
     messages.value = [...messages.value, ...rows];
-    hasMore.value = start + rows.length < dayLogCount.value;
+    // A full page keeps More even against a stale total (see loadResults).
+    hasMore.value =
+      rows.length === LIMIT || start + rows.length < dayLogCount.value;
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
@@ -634,16 +636,19 @@ async function loadDayLogNewer() {
   try {
     const rows = await fetchPage(bounds, start, missing);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    if (rows.length === 0) {
-      // Empty prepend: never move offset backwards. Keep the Newer affordance
-      // armed until a recount proves otherwise — a failed/superseded recount
-      // must not strand rows above the window with no way to retry.
+    if (rows.length < missing) {
+      // Empty or partial prepend: a block shorter than the requested gap cannot
+      // be trusted to end at the old window — a non-event bulk import/purge
+      // shifts indices. Committing it would overlap/duplicate loaded rows, and
+      // moving offset back would strand the gap. Recount instead of trusting a
+      // stale-high total, and re-arm Newer so the rows above the window stay
+      // reachable for a safe retry.
       void invoke<number>("count_chat_messages", bounds)
         .then((total) => {
           if (generation !== searchGeneration || epoch !== insertEpoch) return;
           dayLogCount.value = total;
           hasMore.value = offset.value + messages.value.length < total;
-          // The empty fetch may have been transient: re-arm Newer so the user
+          // The short fetch may have been transient: re-arm Newer so the user
           // can retry instead of losing the older rows permanently.
           hasNewer.value = offset.value > 0;
         })
@@ -651,11 +656,11 @@ async function loadDayLogNewer() {
       return;
     }
     messages.value = [...rows, ...messages.value];
-    // fetchPage(bounds, start, missing) returns rows at [start, start+missing),
-    // i.e. the block immediately ABOVE the old window. After prepending, the
-    // first row in hand is at `start` — regardless of how many rows arrived.
-    // start + rows.length would be the block's END index: on a full fetch that
-    // equals the old offset, so the next newer load would duplicate the block.
+    // fetchPage(bounds, start, missing) returned the full block [start, offset)
+    // — the rows immediately ABOVE the old window. After prepending, the first
+    // row in hand is at `start`, regardless of the block's size. start + rows
+    // .length would be the block's END index (the old offset on a full fetch),
+    // so using it here would make the next newer load duplicate the block.
     offset.value = start;
     hasNewer.value = start > 0;
     hasMore.value = offset.value + messages.value.length < dayLogCount.value;

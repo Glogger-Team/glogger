@@ -87,11 +87,12 @@ async function loadMessages() {
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
     if (epoch !== insertEpoch.value) {
-      // A page-0 flight was discarded after reset cleared the rows; reload so
-      // a non-live insert cannot leave a blank window behind the pending gate.
-      if (!wasAppend && reqGuard.isCurrent(generation)) {
+      // An insert superseded this flight (page-0 or append). Reschedule a
+      // fresh window and keep the loading state honest until it runs.
+      if (reqGuard.isCurrent(generation)) {
         queueMicrotask(() => {
-          if (epoch !== insertEpoch.value) reset();
+          if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
+            reset(true);
         });
       }
       return;
@@ -110,15 +111,20 @@ async function loadMessages() {
     if (epoch === insertEpoch.value) insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load messages:", e);
-    // A failed keep-rows refresh must not leave stale rows looking like a
-    // successful reload; clear them so offset/hasMore stay consistent.
+    if (!reqGuard.isCurrent(generation)) return;
+    // Superseded by an insert, or failed during one: reschedule a retry rather
+    // than clearing rows or leaving loading latched behind the pending gate.
+    if (epoch !== insertEpoch.value) {
+      queueMicrotask(() => {
+        if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
+          reset(true);
+      });
+      return;
+    }
     // Only a page-0 (keep-rows/user reset) failure must clear; a pagination
     // failure keeps loaded pages and the unadvanced offset for retry.
-    if (reqGuard.isCurrent(generation) && offset.value === 0)
-      messages.value = [];
-    // A failed post-insert flight must release the More gate too.
-    if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
-      insertPendingGate.value = false;
+    if (offset.value === 0) messages.value = [];
+    insertPendingGate.value = false;
   } finally {
     if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
       loading.value = false;

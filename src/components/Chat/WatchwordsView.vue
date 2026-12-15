@@ -822,6 +822,14 @@ function deleteRule(id: number) {
   settingsStore.updateSettings({ watchRules: updated });
   deleteConfirmId.value = null;
 
+  // Drop an edit of the deleted rule regardless of which rule is selected:
+  // saving it would no-op, then select a dangling rule id. An edit of a
+  // different rule must survive deleting the selected one.
+  if (editingId.value === id) {
+    editing.value = false;
+    editingId.value = null;
+  }
+
   if (selectedRuleId.value === id) {
     selectedRuleId.value = null;
     // Supersede any in-flight load so the deleted rule's rows cannot
@@ -829,10 +837,6 @@ function deleteRule(id: number) {
     // loading here instead of latching the spinner.
     reqGuard.begin();
     loading.value = false;
-    // Drop any edit of the deleted rule: saving it would no-op, then select a
-    // dangling rule id.
-    editing.value = false;
-    editingId.value = null;
     messages.value = [];
     offset.value = 0;
     hasMore.value = true;
