@@ -49,6 +49,7 @@ interface AutoWatchInstallState {
   watchersInstalled: boolean;
   listenerRetryCount: number;
   listenerRetryTimer?: ReturnType<typeof setTimeout>;
+  listenerAttaching: boolean;
 }
 const installScope = globalThis as unknown as Record<
   symbol,
@@ -60,6 +61,7 @@ const install: AutoWatchInstallState = installScope[AUTO_WATCH_INSTALL_KEY] ?? {
   controlsWatchInstalled: false,
   watchersInstalled: false,
   listenerRetryCount: 0,
+  listenerAttaching: false,
 };
 installScope[AUTO_WATCH_INSTALL_KEY] = install;
 
@@ -289,6 +291,10 @@ export function useAutoSkillbookWatch() {
    */
   function scheduleRebuild(): void {
     const now = Date.now();
+    // A new trigger starts a new episode with a fresh retry budget. Without
+    // this, exhaustion from an earlier episode would drop the next trigger
+    // (e.g. a toggle-OFF whose setSessionRules([]) failed).
+    rebuildRetryCount = 0;
     rebuildGeneration++;
     if (firstPendingAt === 0) firstPendingAt = now;
     clearTimeout(rebuildTimer);
@@ -314,7 +320,8 @@ export function useAutoSkillbookWatch() {
    * Never throws: a failed listener degrades to controls-only auto-watch
    * while later attempts restore the live-domain trigger. */
   async function ensureSkillsListener(): Promise<void> {
-    if (install.listenerInstalled) return;
+    if (install.listenerInstalled || install.listenerAttaching) return;
+    install.listenerAttaching = true;
     try {
       await attachSkillsListener();
       install.listenerInstalled = true;
@@ -328,11 +335,17 @@ export function useAutoSkillbookWatch() {
       if (install.listenerRetryCount < LISTENER_MAX_RETRIES) {
         install.listenerRetryCount++;
         const wait = 1000 * 2 ** (install.listenerRetryCount - 1);
+        if (install.listenerRetryTimer !== undefined) {
+          clearTimeout(install.listenerRetryTimer);
+          install.listenerRetryTimer = undefined;
+        }
         install.listenerRetryTimer = setTimeout(() => {
           install.listenerRetryTimer = undefined;
           void ensureSkillsListener();
         }, wait);
       }
+    } finally {
+      install.listenerAttaching = false;
     }
   }
 
