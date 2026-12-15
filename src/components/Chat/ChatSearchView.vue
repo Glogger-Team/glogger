@@ -134,7 +134,12 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ChatMessage, ChatFilter, ChatPage } from "../../types/database";
+import type {
+  ChatMessage,
+  ChatFilter,
+  ChatPage,
+  ChatSeekWindow,
+} from "../../types/database";
 import ChatMessageList from "./ChatMessageList.vue";
 import { parseSearchQuery } from "../../utils/parseSearchQuery";
 import { useChatDateNav } from "../../composables/useChatDateNav";
@@ -239,9 +244,15 @@ function releasePendingOnFailure(generation: number, epoch: number): void {
 }
 /** While an insert is pending the page no longer describes the window, so its
  *  progress readout is hidden until a fresh page response arrives. */
-const windowTotal = computed(() =>
-  insertPending.value ? undefined : (pageTotal.value ?? undefined),
-);
+const windowTotal = computed(() => {
+  if (
+    insertPending.value ||
+    pageTotal.value === null ||
+    pageTotal.value < messages.value.length
+  )
+    return undefined;
+  return pageTotal.value;
+});
 
 const parsed = computed(() => parseSearchQuery(rawQuery.value));
 
@@ -271,17 +282,17 @@ function fetchPage(
   });
 }
 
-/** Total for a bounds-restricted query (used only to centre a day-log seek).
- *  A one-row page carries the same snapshot-consistent total as a full page. */
-async function fetchTotal(filter: ChatFilter): Promise<number> {
-  return (await fetchPage(filter, 0, 1)).total;
+/** A paged update cannot lower the header total below rows already rendered —
+ *  a non-event purge can shrink the count. A fresh window owns its own total. */
+function commitTotal(total: number, fresh = false): void {
+  pageTotal.value = fresh ? total : Math.max(pageTotal.value ?? 0, total);
 }
 
 // ─── Results mode ────────────────────────────────────────────────
 
 async function loadResults(reset: boolean) {
   // The common reload path also retries a failed insert subscription.
-  if (!insertSubscribed) void subscribeToInserts();
+  if (!insertSubscribed) await subscribeToInserts();
   loading.value = true;
   const epoch = insertEpoch;
   if (reset) {
@@ -289,6 +300,9 @@ async function loadResults(reset: boolean) {
     pageTotal.value = null;
     // A fresh query must not inherit the old window's rows or exhausted state:
     // the More path appends, so stale rows would mix two queries if it fails.
+    // Clear-then-load: cache the visible anchor before the rows unmount so the
+    // list can restore it when this window arrives.
+    listRef.value?.captureAnchor();
     messages.value = [];
     hasMore.value = true;
     hasNewer.value = false;
@@ -301,7 +315,7 @@ async function loadResults(reset: boolean) {
     // An insert during the fetch invalidates the snapshot; finally rebuilds.
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = reset ? page.rows : [...messages.value, ...page.rows];
-    pageTotal.value = page.total;
+    commitTotal(page.total, reset);
     hasMore.value = page.hasMore;
     insertPending.value = false;
   } catch (e) {
@@ -364,6 +378,8 @@ async function onMessageClick(msg: ChatMessage) {
   jumpTarget = msg;
   jumpTargetId.value = msg.id;
   pageTotal.value = null;
+  // Clear-then-load: capture the visible anchor before the rows unmount.
+  listRef.value?.captureAnchor();
   messages.value = [];
   offset.value = 0;
   hasMore.value = true;
@@ -388,6 +404,8 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
   // A fresh centred window is also reached directly by refresh/toggleSort.
   // Clear the old window before fetching — the More path appends, so keeping
   // its rows/offset would mix two windows if the seek fails.
+  // Clear-then-load: capture the visible anchor before the rows unmount.
+  listRef.value?.captureAnchor();
   messages.value = [];
   offset.value = 0;
   pageTotal.value = null;
@@ -397,37 +415,28 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
   const epoch = insertEpoch;
   const generation = ++searchGeneration;
   try {
-    // Rows at or before the target's timestamp place it in the window for
-    // either sort direction. Rows sharing its exact second (`group`) can be
-    // several at once, so the window centres on that run rather than on its
-    // first row — a wide run would otherwise push the target out of the page.
-    const [total, upTo, group] = await Promise.all([
-      fetchTotal(bounds),
-      fetchTotal({ ...bounds, endTime: msg.timestamp }),
-      fetchTotal({
-        ...bounds,
-        startTime: msg.timestamp,
-        endTime: msg.timestamp,
-      }),
-    ]);
+    // ONE snapshot computes the day total, the position of the target's
+    // timestamp run and the centred rows. A same-second group larger than the
+    // page can push the target out; `found` bounds that failure.
+    const window = await invoke<ChatSeekWindow>("get_chat_seek_window", {
+      ...bounds,
+      timestamp: msg.timestamp,
+      targetId: msg.id,
+      limit: LIMIT,
+      sortOrder: sortOrder.value,
+    });
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    const runSpan = Math.max(1, Math.min(group, LIMIT));
-    const runStart = sortOrder.value === "desc" ? total - upTo : upTo - group;
-    const start = Math.max(
-      0,
-      Math.min(
-        runStart - Math.floor((LIMIT - runSpan) / 2),
-        Math.max(0, total - LIMIT),
-      ),
-    );
-    const page = await fetchPage(bounds, start);
-    if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    pageTotal.value = page.total;
+    commitTotal(window.total, true);
     insertPending.value = false;
-    messages.value = page.rows;
-    offset.value = start;
-    hasMore.value = page.hasMore;
-    hasNewer.value = start > 0;
+    messages.value = window.rows;
+    offset.value = window.offset;
+    hasMore.value = window.hasMore;
+    hasNewer.value = window.offset > 0;
+    if (!window.found) {
+      // Never leave a highlight armed for a row the window cannot show.
+      jumpTarget = null;
+      jumpTargetId.value = null;
+    }
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
     releasePendingOnFailure(generation, epoch);
@@ -465,6 +474,8 @@ async function loadDayLogStart() {
   loading.value = true;
   // Day change / refresh restarts at row 0: clear the old window before fetching
   // so a failed load leaves an empty, honest window — never mixed day rows.
+  // Clear-then-load: capture the visible anchor before the rows unmount.
+  listRef.value?.captureAnchor();
   messages.value = [];
   offset.value = 0;
   pageTotal.value = null;
@@ -476,7 +487,7 @@ async function loadDayLogStart() {
   try {
     const page = await fetchPage(bounds, 0);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    pageTotal.value = page.total;
+    commitTotal(page.total, true);
     insertPending.value = false;
     messages.value = page.rows;
     offset.value = 0;
@@ -510,7 +521,7 @@ async function loadDayLogMore() {
     const page = await fetchPage(bounds, start);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = [...messages.value, ...page.rows];
-    pageTotal.value = page.total;
+    commitTotal(page.total);
     hasMore.value = page.hasMore;
     insertPending.value = false;
   } catch (e) {
@@ -547,7 +558,7 @@ async function loadDayLogNewer() {
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = [...page.rows, ...messages.value];
     offset.value = start;
-    pageTotal.value = page.total;
+    commitTotal(page.total);
     insertPending.value = false;
     hasNewer.value = start > 0;
     // page.hasMore describes the fetched block's offset, not the whole window.
@@ -589,7 +600,7 @@ function loadNewer() {
 
 async function refresh(focusList = true): Promise<void> {
   // Retry a failed insert subscription rather than staying deaf for the session.
-  if (!insertSubscribed) void subscribeToInserts();
+  if (!insertSubscribed) await subscribeToInserts();
   if (dayLogMode.value)
     await (jumpTarget
       ? seekToTarget(jumpTarget, focusList)
@@ -664,37 +675,40 @@ watch(
 );
 
 let insertSubscribed = false;
-let insertSubscribing = false;
-/** Subscription can fail (e.g. transient IPC setup). Retry on every refresh,
- *  so the view does not stay deaf and stale for the rest of the session. */
+let insertSubscribePromise: Promise<void> | null = null;
+/** Subscription can fail (e.g. transient IPC setup). Every load awaits this,
+ *  so the retry registration is settled before the load it must precede. */
 async function subscribeToInserts(): Promise<void> {
-  // Set the in-flight guard synchronously: two overlapping refresh() calls
-  // must not both register and leak the first listener.
-  if (insertSubscribed || insertSubscribing || !insertMounted) return;
-  insertSubscribing = true;
-  try {
-    const stop = await listen<number>("chat-messages-inserted", () => {
-      // Any insert (matching or not — the payload is only a count) invalidates
-      // the snapshot and in-flight work; rebuild under the new epoch. Refresh
-      // the day list too, like the plain tabs' useChatLiveRefresh does.
-      void dateNav.loadDays();
-      // Sample focus while rows are still mounted; a later insert during the
-      // rebuild must not overwrite this with false just because rows are gone.
-      if (listRef.value?.isFocused()) pendingFocusRestore = true;
-      insertEpoch += 1;
-      insertPending.value = true;
-      scheduleRebuild();
-    });
-    if (insertMounted) {
-      unlistenInsert = stop;
-      insertSubscribed = true;
-    } else stop();
-  } catch (e) {
-    // Initial load still starts; refresh() retries on the next rebuild.
-    console.error("Failed to subscribe to chat inserts:", e);
-  } finally {
-    insertSubscribing = false;
-  }
+  if (insertSubscribed || !insertMounted) return;
+  // Share the in-flight attempt with concurrent callers instead of leaking a
+  // second listener; a failure is retried by the next load.
+  if (insertSubscribePromise) return insertSubscribePromise;
+  insertSubscribePromise = (async () => {
+    try {
+      const stop = await listen<number>("chat-messages-inserted", () => {
+        // Any insert (matching or not — the payload is only a count) invalidates
+        // the snapshot and in-flight work; rebuild under the new epoch. Refresh
+        // the day list too, like the plain tabs' useChatLiveRefresh does.
+        void dateNav.loadDays();
+        // Sample focus while rows are still mounted; a later insert during the
+        // rebuild must not overwrite this with false just because rows are gone.
+        if (listRef.value?.isFocused()) pendingFocusRestore = true;
+        insertEpoch += 1;
+        insertPending.value = true;
+        scheduleRebuild();
+      });
+      if (insertMounted) {
+        unlistenInsert = stop;
+        insertSubscribed = true;
+      } else stop();
+    } catch (e) {
+      // The load still proceeds; the next load retries this registration.
+      console.error("Failed to subscribe to chat inserts:", e);
+    } finally {
+      insertSubscribePromise = null;
+    }
+  })();
+  return insertSubscribePromise;
 }
 
 onMounted(async () => {

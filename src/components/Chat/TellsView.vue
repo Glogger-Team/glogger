@@ -107,7 +107,7 @@ const hasOlderPages = ref(false);
 const sortOrder = ref<"asc" | "desc">("desc");
 const LIMIT = 100;
 
-const { pendingCount, showNewest, insertEpoch, insertPendingGate, ready } =
+const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
   useChatLiveRefresh({
     sortOrder,
     hasOlderPages,
@@ -141,7 +141,7 @@ async function selectConversation(name: string) {
 }
 
 async function loadMessages() {
-  await ready;
+  await subscribe();
   if (!selectedConversation.value) return;
 
   loading.value = true;
@@ -252,7 +252,7 @@ watch(
 );
 
 onMounted(async () => {
-  await ready;
+  await subscribe();
   dateNav.loadDays();
   loadConversations();
 });

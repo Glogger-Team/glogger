@@ -662,12 +662,8 @@ const insertPendingGate = ref(false);
 const pendingCount = ref(0);
 let insertUnlisten: UnlistenFn | null = null;
 let insertMounted = false;
-// No load may commit before the insert listener is installed: a click inside
-// the registration window would otherwise leave a stale-offset page mounted.
-let signalReady!: () => void;
-const ready = new Promise<void>((resolve) => {
-  signalReady = resolve;
-});
+// Every load awaits subscribeToInserts(), so a transient registration failure
+// is retried on the next load instead of leaving this view deaf for the mount.
 
 /** Any deliberate fresh window retires the pending pill and the More gate. */
 function beginFreshWindow() {
@@ -685,15 +681,13 @@ const selectedRule = computed(
 
 async function selectRule(rule: WatchRule) {
   if (editing.value) return;
-  void subscribeToInserts();
-  await ready;
   selectedRuleId.value = rule.id;
   beginFreshWindow();
   await loadMessages();
 }
 
 async function loadMessages() {
-  await ready;
+  await subscribeToInserts();
   // Check the selector AFTER the await, like the plain views: a rule deleted
   // while waiting must not invoke with a stale/null id — deleteRule's bumped
   // generation supersedes a load that had not started yet.
@@ -758,12 +752,10 @@ function recoverAfterInsert() {
 
 function loadMore() {
   if (loading.value || insertPendingGate.value) return;
-  if (!insertUnlisten) void subscribeToInserts();
   loadMessages();
 }
 
 function refreshMessages() {
-  void subscribeToInserts();
   beginFreshWindow();
   void loadMessages();
 }
@@ -772,30 +764,30 @@ function showNewest() {
   refreshMessages();
 }
 
-let insertSubscribing = false;
+let insertSubscribePromise: Promise<void> | null = null;
 async function subscribeToInserts(): Promise<void> {
-  if (insertUnlisten || insertSubscribing || !insertMounted) return;
-  insertSubscribing = true;
-  try {
-    const stop = await listen<number>("chat-messages-inserted", (event) => {
-      if (!insertMounted) return;
-      insertEpoch.value += 1;
-      insertPendingGate.value = true;
-      pendingCount.value +=
-        typeof event.payload === "number" ? event.payload : 1;
-    });
-    if (insertMounted) insertUnlisten = stop;
-    else stop();
-  } catch (e) {
-    console.error("Failed to subscribe to watch-rule inserts:", e);
-    // A failed subscription is retried by the next entry point; the page may
-    // still load so a transient IPC failure never leaves a silent, empty list.
-  } finally {
-    // Liveness matches the plain tabs' hook: every load awaits ready, so it
-    // must resolve on failure too or loadMessages() would hang before loading=true.
-    signalReady();
-    insertSubscribing = false;
-  }
+  if (insertUnlisten || !insertMounted) return;
+  if (insertSubscribePromise) return insertSubscribePromise;
+  insertSubscribePromise = (async () => {
+    try {
+      const stop = await listen<number>("chat-messages-inserted", (event) => {
+        if (!insertMounted) return;
+        insertEpoch.value += 1;
+        insertPendingGate.value = true;
+        pendingCount.value +=
+          typeof event.payload === "number" ? event.payload : 1;
+      });
+      if (insertMounted) insertUnlisten = stop;
+      else stop();
+    } catch (e) {
+      console.error("Failed to subscribe to watch-rule inserts:", e);
+      // No listener installed: the next load retries. The load still runs so
+      // no view hangs on an empty, non-spinning list.
+    } finally {
+      insertSubscribePromise = null;
+    }
+  })();
+  return insertSubscribePromise;
 }
 
 onMounted(() => {
@@ -914,7 +906,6 @@ function saveRule() {
   editingId.value = null;
 
   // Select and load the saved rule
-  if (!insertUnlisten) void subscribeToInserts();
   selectedRuleId.value = rule.id;
   beginFreshWindow();
   void loadMessages();

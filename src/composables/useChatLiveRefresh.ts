@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, type Ref } from "vue";
+import { onUnmounted, ref, type Ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /**
@@ -96,35 +96,46 @@ export function useChatLiveRefresh(options: {
     }
   }
 
-  // Plain tabs must not start their first load until the listener is installed:
-  // an insert in that window would otherwise never bump this view's epoch.
-  let signalReady!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    signalReady = resolve;
-  });
-  onMounted(async () => {
-    try {
-      const stop = await listen<number>("chat-messages-inserted", (event) => {
-        void handleInsert(
-          typeof event.payload === "number" ? event.payload : 1,
-        );
-      });
-      if (mounted) {
-        unlisten = stop;
-      } else {
-        stop();
+  // Retryable subscription. Every load entry point awaits subscribe(), so a
+  // transient listen() failure is retried on the next load instead of leaving
+  // the tab deaf for the whole mount. There is no success-only `ready` latch.
+  let subscribeInFlight: Promise<void> | null = null;
+  async function subscribe(): Promise<void> {
+    if (unlisten || !mounted) return;
+    if (subscribeInFlight) return subscribeInFlight;
+    subscribeInFlight = (async () => {
+      try {
+        const stop = await listen<number>("chat-messages-inserted", (event) => {
+          void handleInsert(
+            typeof event.payload === "number" ? event.payload : 1,
+          );
+        });
+        if (mounted) {
+          unlisten = stop;
+        } else {
+          stop();
+        }
+      } catch (e) {
+        console.error("Failed to subscribe to chat inserts:", e);
+        // No listener installed: the next load retries. The load still runs
+        // so no view hangs on an empty, non-spinning list.
+      } finally {
+        subscribeInFlight = null;
       }
-    } catch (e) {
-      console.error("Failed to subscribe to chat inserts:", e);
-    } finally {
-      signalReady();
-    }
-  });
+    })();
+    return subscribeInFlight;
+  }
 
   onUnmounted(() => {
     mounted = false;
     if (unlisten) unlisten();
   });
 
-  return { pendingCount, showNewest, insertEpoch, insertPendingGate, ready };
+  return {
+    pendingCount,
+    showNewest,
+    insertEpoch,
+    insertPendingGate,
+    subscribe,
+  };
 }

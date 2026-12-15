@@ -85,7 +85,7 @@ const hasItemLinksFilter = ref(false);
 const sortOrder = ref<"asc" | "desc">("desc");
 const LIMIT = 100;
 
-const { pendingCount, showNewest, insertEpoch, insertPendingGate, ready } =
+const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
   useChatLiveRefresh({
     sortOrder,
     hasOlderPages,
@@ -96,7 +96,7 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, ready } =
 let searchTimeout: number | null = null;
 
 async function loadMessages() {
-  await ready;
+  await subscribe();
   loading.value = true;
   const generation = reqGuard.begin();
   const wasAppend = offset.value > 0;
@@ -213,7 +213,7 @@ watch(
 );
 
 onMounted(async () => {
-  await ready;
+  await subscribe();
   dateNav.loadDays();
   loadMessages();
 });

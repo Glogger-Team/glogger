@@ -650,6 +650,12 @@ let deferredAnchor: AnchorSnapshot | null = null;
 let deferredDayReset = false;
 
 function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
+  // Same policy as the visible path: a top-follower stays at the top, and a
+  // wholesale change with no surviving row resets instead of drifting.
+  if (s.scrollTop < 200) {
+    el.scrollTop = 0;
+    return;
+  }
   const rows = Array.from(
     el.querySelectorAll<HTMLElement>("[data-message-id]"),
   );
@@ -666,8 +672,20 @@ function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
   const atOrAbove = candidates.filter(
     (r) => (s.oldRowTops.get(r.dataset.messageId ?? "") ?? 0) <= s.scrollTop,
   );
-  const preserved = atOrAbove[atOrAbove.length - 1] ?? candidates[0];
-  if (!preserved) return;
+  const nearestBelow = candidates.reduce<HTMLElement | undefined>(
+    (best, row) =>
+      !best ||
+      (s.oldRowTops.get(row.dataset.messageId ?? "") ?? 0) <
+        (s.oldRowTops.get(best.dataset.messageId ?? "") ?? 0)
+        ? row
+        : best,
+    undefined,
+  );
+  const preserved = atOrAbove[atOrAbove.length - 1] ?? nearestBelow;
+  if (!preserved) {
+    el.scrollTop = 0;
+    return;
+  }
   const id = preserved.dataset.messageId ?? "";
   el.scrollTop =
     s.scrollTop +
@@ -932,5 +950,10 @@ function isFocused(): boolean {
   return messagesContainer.value?.contains(document.activeElement) ?? false;
 }
 
-defineExpose({ pageScroll, focus, isFocused });
+defineExpose({
+  pageScroll,
+  focus,
+  isFocused,
+  captureAnchor: captureVisibleAnchor,
+});
 </script>

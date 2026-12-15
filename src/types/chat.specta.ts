@@ -31,11 +31,56 @@ export type ChatCombatEvent =
 /**  An enemy dealt damage to the player (non-fatal). */
 { kind: "DamageOnPlayer"; timestamp: string; attacker_name: string; attacker_entity_id: string; ability_name: string; health_damage: number; armor_damage: number; is_crit: boolean };
 
+export type ChatItemLinkRow = {
+	raw_text: string,
+	item_name: string,
+	item_id: number | null,
+};
+
+export type ChatMessageRow = {
+	id: number,
+	timestamp: string,
+	channel: string | null,
+	sender: string | null,
+	message: string,
+	is_system: boolean,
+	from_player: boolean | null,
+	item_links?: ChatItemLinkRow[],
+};
+
+/**
+ *  One snapshot-consistent page: rows and the total they were selected against.
+ *  The client stops inferring exhaustion from a stale, separately fetched count.
+ */
+export type ChatPage = {
+	rows: ChatMessageRow[],
+	total: number,
+	hasMore: boolean,
+};
+
 export type ChatResuscitateEvent = 
 /**  Someone successfully resuscitated a player. */
 { kind: "Resuscitated"; timestamp: string; caster_name: string; target_name: string } | 
 /**  Someone attempted but failed to resuscitate a player. */
 { kind: "ResuscitateFailed"; timestamp: string; caster_name: string; target_name: string };
+
+/**
+ *  A day-log window centred on a target, derived from ONE read snapshot: the
+ *  day total, the count up to the target, its same-second group and the rows
+ *  are all read inside one transaction, so a non-event purge cannot shift the
+ *  centre between statements.
+ */
+export type ChatSeekWindow = {
+	rows: ChatMessageRow[],
+	total: number,
+	offset: number,
+	hasMore: boolean,
+	/**
+	 *  False when a >limit same-second group pushed the target out of the page
+	 *  (or it was purged); the caller must not leave a jump highlight armed.
+	 */
+	found: boolean,
+};
 
 export type ChatStatusEvent = 
 /**  "X added to inventory" / "X xN added to inventory" */

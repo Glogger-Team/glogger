@@ -291,6 +291,16 @@ export interface ChatPage {
   hasMore: boolean;
 }
 
+/** One-snapshot centred day-log window; `found=false` means the target could
+ *  not be shown, so the caller must drop its jump highlight. */
+export interface ChatSeekWindow {
+  rows: ChatMessage[];
+  total: number;
+  offset: number;
+  hasMore: boolean;
+  found: boolean;
+}
+
 export interface ChatFilter extends Record<string, unknown> {
   channel?: string | null;
   sender?: string | null;

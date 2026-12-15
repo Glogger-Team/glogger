@@ -153,6 +153,24 @@ pub struct ChatPage {
     pub has_more: bool,
 }
 
+/// A day-log window centred on a target, derived from ONE read snapshot: the
+/// day total, the count up to the target, its same-second group and the rows
+/// are all read inside one transaction, so a non-event purge cannot shift the
+/// centre between statements.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSeekWindow {
+    pub rows: Vec<ChatMessageRow>,
+    #[specta(type = u32)]
+    pub total: i64,
+    #[specta(type = u32)]
+    pub offset: i64,
+    pub has_more: bool,
+    /// False when a >limit same-second group pushed the target out of the page
+    /// (or it was purged); the caller must not leave a jump highlight armed.
+    pub found: bool,
+}
+
 pub fn get_chat_messages<C: DbRead + ?Sized>(
     conn: &C,
     filter: &ChatMessageFilter,
@@ -251,6 +269,59 @@ fn get_chat_page_snapshot<C: DbRead + ?Sized>(
         rows,
         total,
         has_more,
+    })
+}
+
+/// Centre a day-log window on `target_id` within `filter` using one snapshot.
+pub fn get_chat_seek_window<C: DbRead + ?Sized>(
+    conn: &C,
+    filter: &ChatMessageFilter,
+    timestamp: &str,
+    target_id: i64,
+) -> Result<ChatSeekWindow> {
+    let tx = conn.transaction()?;
+    let total = count_chat_messages(&*tx, filter)?;
+    let up_to = count_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            end_time: Some(timestamp.to_string()),
+            ..filter.clone()
+        },
+    )?;
+    let group = count_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            start_time: Some(timestamp.to_string()),
+            end_time: Some(timestamp.to_string()),
+            ..filter.clone()
+        },
+    )?;
+
+    // A run larger than the page cannot all fit; centre on the capped span and
+    // report `found` so the caller can drop an unshowable highlight token.
+    let limit = filter.limit.max(1);
+    let run_span = group.clamp(1, limit);
+    let run_start = if filter.sort_order == "asc" {
+        up_to.saturating_sub(group)
+    } else {
+        total.saturating_sub(up_to)
+    };
+    let start = (run_start - (limit - run_span) / 2).clamp(0, (total - limit).max(0));
+    let rows = get_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            offset: start,
+            ..filter.clone()
+        },
+    )?;
+    let found = rows.iter().any(|row| row.id == target_id);
+    let has_more = start.saturating_add(rows.len() as i64) < total;
+    Ok(ChatSeekWindow {
+        rows,
+        total,
+        offset: start,
+        has_more,
+        found,
     })
 }
 
@@ -1073,6 +1144,72 @@ mod tests {
         drop(writer);
         drop(reader);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn test_get_chat_seek_window_centres_on_target() {
+        let conn = setup();
+        for i in 0..7 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let target = get_chat_messages(
+            &*conn,
+            &ChatMessageFilter {
+                offset: 3,
+                limit: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap()[0]
+            .id;
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 5,
+                ..Default::default()
+            },
+            "2026-01-01 00:00:03",
+            target,
+        )
+        .unwrap();
+        assert!(window.found);
+        assert_eq!(window.total, 7);
+        assert!(window.offset <= 3);
+        assert!(window.rows.iter().any(|row| row.id == target));
+    }
+
+    #[test]
+    fn test_get_chat_seek_window_reports_unshowable_target() {
+        let conn = setup();
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            msg_with(
+                &conn,
+                "2026-01-01 00:00:01",
+                "Global",
+                "Alice",
+                &format!("same-second {i}"),
+            );
+            ids.push(conn.last_insert_rowid());
+        }
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 2,
+                ..Default::default()
+            },
+            "2026-01-01 00:00:01",
+            ids[0],
+        )
+        .unwrap();
+        assert!(!window.found);
+        assert!(window.rows.len() <= 2);
     }
 
     #[test]

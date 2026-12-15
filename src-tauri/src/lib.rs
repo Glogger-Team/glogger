@@ -149,9 +149,9 @@ use cdn_commands::{
 };
 use chat_commands::{
     backfill_ability_history, delete_all_chat_messages, get_chat_channel_stats, get_chat_channels,
-    get_chat_days, get_chat_messages, get_chat_page, get_chat_stats, get_tell_conversations,
-    get_watch_rule_messages, purge_chat_messages, scan_chat_log_file, scan_chat_logs,
-    tail_chat_log,
+    get_chat_days, get_chat_messages, get_chat_page, get_chat_seek_window, get_chat_stats,
+    get_tell_conversations, get_watch_rule_messages, purge_chat_messages, scan_chat_log_file,
+    scan_chat_logs, tail_chat_log,
 };
 use coordinator::{
     DataIngestCoordinator, PollingHandle, debug_capture_discard, debug_capture_save,
@@ -989,6 +989,7 @@ pub fn run() {
             backfill_ability_history,
             get_chat_messages,
             get_chat_page,
+            get_chat_seek_window,
             get_chat_days,
             get_chat_channels,
             get_chat_channel_stats,
