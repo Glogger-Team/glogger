@@ -50,7 +50,9 @@ fn set_hidden_in_conn(
     let exists: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM user_characters
-              WHERE character_name = ?1 AND server_name = ?2)",
+                       WHERE character_name = ?1 AND server_name = ?2)
+                OR EXISTS(SELECT 1 FROM game_state_inventory
+                       WHERE character_name = ?1 AND server_name = ?2)",
             rusqlite::params![character_name, server_name],
             |row| row.get(0),
         )

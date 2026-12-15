@@ -498,7 +498,14 @@ export const useSettingsStore = defineStore("settings", () => {
     key: string,
     value: T | ((current: T | undefined) => T),
   ) {
-    const snapshot = settings.value.viewPreferences[key] as T | undefined;
+    // Detach from the reactive store: sibling stores alias saved arrays into
+    // local refs and mutate them in place, which would retroactively mutate a
+    // live snapshot and make deltaFrom see no change on CAS rebase.
+    const stored = settings.value.viewPreferences[key] as T | undefined;
+    const snapshot =
+      stored === undefined
+        ? undefined
+        : (JSON.parse(JSON.stringify(stored)) as T);
     await persistWithRebase((current) => {
       const existing = current.viewPreferences[key] as T | undefined;
       const next =

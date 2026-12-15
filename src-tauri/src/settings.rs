@@ -796,8 +796,14 @@ mod tests {
     /// later full-object save cannot resurrect state the backend never wrote.
     #[test]
     fn failed_disk_write_does_not_publish_memory() {
-        let dir =
-            std::env::temp_dir().join(format!("glogger-settings-write-pin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-settings-write-pin-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         // Construct while settings.json is absent (defaults), then make the
         // path a directory so every subsequent disk write fails.
@@ -825,8 +831,12 @@ mod tests {
 
     fn temp_manager(tag: &str) -> (std::path::PathBuf, Arc<SettingsManager>) {
         let dir = std::env::temp_dir().join(format!(
-            "glogger-settings-revision-{tag}-{}",
-            std::process::id()
+            "glogger-settings-revision-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let manager = Arc::new(SettingsManager::new(dir.clone()).unwrap());

@@ -809,13 +809,15 @@ const isUnchangedRename = computed(() => {
   );
 });
 
-async function loadCharacters() {
+async function loadCharacters(): Promise<boolean> {
   loadingCharacters.value = true;
   try {
     characters.value = await invoke<UserCharacter[]>("get_user_characters");
     serverList.value = await invoke<string[]>("get_server_list");
+    return true;
   } catch (e) {
     console.error("Failed to load user characters:", e);
+    return false;
   } finally {
     loadingCharacters.value = false;
   }
@@ -909,10 +911,11 @@ async function doRename() {
         gameStateStore.resetSessionSkills();
         gameStateStore.clearLiveInventory();
         const loaded = await gameStateStore.loadAll();
-        characterStore.initForActiveCharacter();
         if (!loaded) {
           throw new Error("game state reload did not complete");
         }
+        characterStore.initForActiveCharacter();
+        await gameStateStore.reloadCombatAndDeathsForCharacter();
       } catch (refreshErr) {
         console.error("Rename committed but state refresh failed:", refreshErr);
         const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
@@ -923,7 +926,14 @@ async function doRename() {
     }
     renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
     renameTarget.value = null;
-    await loadCharacters();
+    if (!(await loadCharacters())) {
+      renameWarn.value = [
+        renameWarn.value,
+        "Could not refresh the character list.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
   } finally {
     // Keep the form disabled through the whole tail (session reload/list load).
     renameBusy.value = false;

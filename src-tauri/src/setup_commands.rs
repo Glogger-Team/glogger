@@ -380,6 +380,9 @@ pub fn complete_setup(
     settings_manager: State<'_, Arc<SettingsManager>>,
 ) -> Result<AppSettings, String> {
     settings_manager.update_with(None, |settings| {
+        if settings.setup_completed {
+            return false; // nothing changed — don't bump revision or stale-reject peers
+        }
         settings.setup_completed = true;
         true
     })

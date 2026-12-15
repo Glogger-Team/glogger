@@ -127,7 +127,10 @@ export const useStartupStore = defineStore("startup", () => {
     });
 
     // Load settings first.
-    await settingsStore.initialize();
+    if (!(await settingsStore.initialize())) {
+      log("Could not load settings; startup halted");
+      return;
+    }
 
     // Load server list
     try {
@@ -201,7 +204,11 @@ export const useStartupStore = defineStore("startup", () => {
 
   /** Set active character in backend + settings without running startup tasks.
    *  Used by the setup wizard where completeSetup() triggers startup separately. */
-  async function setActiveCharacter(characterName: string, serverName: string) {
+  /** Returns true only when the frontend identity matches the committed one. */
+  async function setActiveCharacter(
+    characterName: string,
+    serverName: string,
+  ): Promise<boolean> {
     log(`Character selected: ${characterName} on ${serverName}`);
     const settingsStore = useSettingsStore();
     try {
@@ -214,22 +221,37 @@ export const useStartupStore = defineStore("startup", () => {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (!message.includes("[settings-follow]")) throw e;
-      // DB activation committed; re-read authoritative settings so the click
-      // does not silently die with frontend/backend identity diverged.
-      await settingsStore.reloadFromBackend().catch((reloadErr) => {
-        console.error("backend settings reload failed:", reloadErr);
-      });
+      // DB activation committed but the settings write failed: re-reading
+      // cannot converge (same revision is rejected), so verify the identity
+      // instead of assuming success.
+      const reloaded = await settingsStore
+        .reloadFromBackend()
+        .catch((reloadErr) => {
+          console.error("backend settings reload failed:", reloadErr);
+          return false;
+        });
+      const converged =
+        reloaded &&
+        settingsStore.settings.activeCharacterName === characterName &&
+        settingsStore.settings.activeServerName === serverName;
       log(
-        `Character selected in the database, but settings follow-up failed: ${message}`,
+        converged
+          ? `Character selected in the database, but settings follow-up failed: ${message}`
+          : `Character selected in the database, but settings identity still diverges: ${message}`,
       );
       console.error("set_active_character settings follow-up failed:", e);
+      return converged;
     }
+    return (
+      settingsStore.settings.activeCharacterName === characterName &&
+      settingsStore.settings.activeServerName === serverName
+    );
   }
 
   /** Set active character and immediately run the full startup sequence.
    *  Used by CharacterSelect (non-wizard flow). */
   async function selectCharacter(characterName: string, serverName: string) {
-    await setActiveCharacter(characterName, serverName);
+    if (!(await setActiveCharacter(characterName, serverName))) return;
     phase.value = "loading";
     await runStartupTasks();
   }
@@ -424,7 +446,9 @@ export const useStartupStore = defineStore("startup", () => {
     // the active character/server in the backend settings. Forced: the splash
     // phase already loaded them, and the catch-up's per-session attribution
     // writes the log's newest identity at the end of the poll.
-    await settingsStore.initialize(true);
+    if (!(await settingsStore.initialize(true))) {
+      log("Could not refresh settings after catch-up; keeping the loaded copy");
+    }
 
     // ── Task 3: Load character data from reports ────────────────────────
     log("Loading character data from reports");

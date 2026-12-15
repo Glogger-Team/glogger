@@ -268,7 +268,9 @@ async function retryRefresh() {
   try {
     // Re-check the authoritative identity before clearing a divergence warning.
     await settingsStore.reloadFromBackend();
-    await loadCharacters();
+    if (!(await loadCharacters())) {
+      throw new Error("character list reload did not complete");
+    }
     // Match switch/add/delete: clear stale session rows before re-seeding.
     gameStateStore.clearSessionForCharacter();
     await refreshActiveSession();
@@ -390,10 +392,10 @@ async function doDelete() {
     if (!(await loadCharacters())) {
       throw new Error("character list reload did not complete");
     }
-    // A login during the delete may have installed a third identity. Only
-    // clear/reload when the backend identity is actually still empty.
+    // Derive from the installed backend identity, not the pre-op flag: a
+    // character activated mid-delete leaves an empty identity after install,
+    // and its session still needs clearing.
     if (
-      deletedWasActive &&
       !settingsStore.settings.activeCharacterName &&
       !settingsStore.settings.activeServerName
     ) {

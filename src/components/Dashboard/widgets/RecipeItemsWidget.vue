@@ -9,7 +9,8 @@
       <button
         ref="retryButton"
         type="button"
-        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+        :disabled="saving"
         @click="retryHiddenSave"
       >
         Retry
@@ -79,7 +80,8 @@
               </span>
               <button
                 type="button"
-                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+                :disabled="saving"
                 :title="`Hide ${item.item_name} from this list`"
                 :aria-label="`Hide ${item.item_name} from Already Known`"
                 @click="hideKnownItem(item.item_id)"
@@ -94,7 +96,8 @@
           v-if="hiddenKnownCount > 0"
           ref="restoreButton"
           type="button"
-          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+          :disabled="saving"
           @click="restoreHiddenKnown"
         >
           {{ hiddenKnownCount }} hidden · Show all
@@ -227,6 +230,7 @@ let hiddenWriteChain: Promise<void> = Promise.resolve();
 let hiddenWriteSeq = 0;
 let hiddenCommitSeq = 0;
 const saveError = ref("");
+const saving = ref(false);
 // Retry rebases a delta op on live optimistic ids — never a stale snapshot.
 type FailedHiddenOp = {
   identity: Identity;
@@ -376,10 +380,15 @@ function queueHiddenIdsUpdate(
   const writeSeq = ++hiddenWriteSeq;
   const previousIds = hiddenItemIds.value;
   hiddenItemIds.value = nextIds;
+  saving.value = true;
   // An unresolved failure stays visible until a write actually succeeds.
   hiddenWriteChain = hiddenWriteChain.then(async () => {
     if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
-    await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
+    try {
+      await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
+    } finally {
+      if (writeSeq === hiddenWriteSeq) saving.value = false;
+    }
   });
 }
 
