@@ -760,9 +760,12 @@ watch(
     // A hidden tab has no layout (display:none), so use the last visible
     // reading rather than the zeroed offsets it would report.
     const before = messagesContainer.value;
-    // A clear-then-load unmounts the container, so it has no layout either.
-    // Use the cached reading for EVERY anchor field, not just prevIds.
-    const usingCache = !before || !isVisible(before);
+    // A clear unmounts the container (page-0 replacement); a hidden tab merely
+    // has no layout. Both need cached fields, but only the unmounted case is a
+    // top-snap replacement — a hidden-mounted Search prepend must shift-anchor.
+    const unmounted = !before;
+    const hiddenBefore = !!before && !isVisible(before);
+    const usingCache = unmounted || hiddenBefore;
     const heightBefore = usingCache ? 0 : (before?.scrollHeight ?? 0);
     const scrollTopBefore = usingCache
       ? lastVisibleAnchor.scrollTop
@@ -823,7 +826,7 @@ watch(
         prevIds: lastVisibleAnchor.prevIds,
         // A clear-then-load (unmounted container) is a page-0 replacement and
         // snaps a top-parked reader; a mounted Search prepend keeps its shift.
-        topSnap: usingCache || props.windowStart === undefined,
+        topSnap: unmounted || props.windowStart === undefined,
       };
       return;
     }
@@ -831,6 +834,9 @@ watch(
     // unmounted. Use the same exact -> predecessor -> top policy as the other
     // paths, so a dropped anchor row still keeps the reader's place.
     if (usingCache) {
+      // A fresh jump owns the position; do not wait for the resize observer's
+      // first delivery to centre it after this clear-then-load arrival.
+      if (tryConsumeHighlight()) return;
       restoreAnchor(el, {
         scrollTop: scrollTopBefore,
         anchorId,
@@ -936,12 +942,15 @@ watch(
 watch(
   () => props.dateNav?.activeDay.value,
   async () => {
-    if (!props.dateNav || !messagesContainer.value) return;
-    await nextTick();
+    if (!props.dateNav) return;
     // Only a fresh (unconsumed) jump highlight owns the position; after it has
     // been scrolled to, a later day change may reset normally.
     if (props.highlightId && props.highlightId !== consumedHighlightId) return;
+    // Mark BEFORE the container check: a clear-first reload (all plain views)
+    // unmounts the container, but the arriving window still needs a top reset.
     dayResetPending = true;
+    if (!messagesContainer.value) return;
+    await nextTick();
     messagesContainer.value.scrollTop = 0;
   },
   { flush: "post" },

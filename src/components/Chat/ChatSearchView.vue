@@ -349,6 +349,9 @@ function exitDayLog() {
 /** Fresh result list for the current query + day filter */
 function reloadResults(): Promise<void> {
   exitDayLog();
+  // Query changes clear first; mark the reset so the arriving window starts
+  // at the top instead of restoring the previous query's anchor.
+  listRef.value?.markDayReset();
   return loadResults(true);
 }
 
@@ -447,6 +450,10 @@ async function seekToTarget(
     }
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
+    // A failed seek must not leave a highlight armed: an empty-state Retry or
+    // a later append could yank the viewport to a target never loaded.
+    if (generation === searchGeneration && epoch === insertEpoch)
+      jumpTargetId.value = null;
     releasePendingOnFailure(generation, epoch);
   } finally {
     // A superseded loader must not schedule anything — the newer load owns
