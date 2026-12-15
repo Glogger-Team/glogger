@@ -203,8 +203,8 @@ pub fn import_character_report(
 
 /// Runtime-generic body of the manual-picker command so a mock app can pin
 /// the emit in tests. Three of the four production skill-reseeding paths use
-/// this helper or the setup_commands emitters; the coordinator emits its
-/// domain batch inline.
+/// this helper or the setup_commands emitters; the coordinator calls its own
+/// extracted `emit_character_report_domains` helper.
 fn import_character_report_with_app<R: tauri::Runtime>(
     db: &DbPool,
     cdn: &GameDataState,
@@ -1238,6 +1238,32 @@ mod tests {
         assert!(domains.iter().any(|d| d == "skills"));
     }
 
+    #[test]
+    fn manual_import_duplicate_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        let db = pool();
+        let cdn = empty_game_data();
+        let first = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
+            .expect("first manual import");
+        assert!(!first.was_duplicate);
+        rx.recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh manual import emits");
+        let second = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
+            .expect("duplicate manual import");
+        assert!(second.was_duplicate);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "duplicate manual import must not emit"
+        );
+    }
+
     /// A boundary marker must actually exist: `.split(m).next()` alone would
     /// return the whole source when `m` is deleted, keeping the pin green.
     fn production_before<'a>(src: &'a str, marker: &str, label: &str) -> &'a str {
@@ -1246,60 +1272,185 @@ mod tests {
         parts[0]
     }
 
-    /// Strip line comments (including trailing), block comments and keep
-    /// string literals intact: a fake emit in any comment must not satisfy
-    /// the source pin.
-    fn code_only(src: &str) -> String {
+    /// Strip line comments (including trailing), nested block comments, and
+    /// char/string/raw-string literals. With `keep_literals = false` every
+    /// literal is replaced by a neutral token, so a fake emit inside a string
+    /// cannot satisfy a code-token assertion. With `true`, literal text is
+    /// kept verbatim for exact payload (domain vec) assertions only.
+    fn strip_comments(src: &str, keep_literals: bool) -> String {
         let mut out = String::with_capacity(src.len());
         let mut chars = src.chars().peekable();
-        let mut in_line = false;
-        let mut in_block = false;
-        let mut in_string = false;
-        let mut escaped = false;
         while let Some(c) = chars.next() {
-            if in_line {
-                if c == '\n' {
-                    in_line = false;
-                    out.push(c);
+            match c {
+                '/' => match chars.peek().copied() {
+                    Some('/') => {
+                        chars.next();
+                        for ch in chars.by_ref() {
+                            if ch == '\n' {
+                                out.push('\n');
+                                break;
+                            }
+                        }
+                    }
+                    Some('*') => {
+                        chars.next();
+                        let mut depth = 1usize;
+                        while depth > 0 {
+                            match chars.next() {
+                                Some('/') if chars.peek() == Some(&'*') => {
+                                    chars.next();
+                                    depth += 1;
+                                }
+                                Some('*') if chars.peek() == Some(&'/') => {
+                                    chars.next();
+                                    depth -= 1;
+                                }
+                                Some('\n') => out.push('\n'),
+                                None => break,
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => out.push(c),
+                },
+                'r' | 'b' => {
+                    let mut probe = chars.clone();
+                    if c == 'b' {
+                        if probe.peek() == Some(&'r') {
+                            probe.next();
+                        } else {
+                            out.push(c);
+                            continue;
+                        }
+                    }
+                    let mut hashes = 0usize;
+                    while probe.peek() == Some(&'#') {
+                        probe.next();
+                        hashes += 1;
+                    }
+                    if probe.peek() == Some(&'"') {
+                        probe.next();
+                        chars = probe;
+                        if keep_literals {
+                            out.push(c);
+                            for _ in 0..hashes {
+                                out.push('#');
+                            }
+                            out.push('"');
+                        } else {
+                            out.push_str("LITR");
+                        }
+                        let mut closer = String::from("\"");
+                        for _ in 0..hashes {
+                            closer.push('#');
+                        }
+                        let mut body = String::new();
+                        for ch in chars.by_ref() {
+                            body.push(ch);
+                            if body.ends_with(&closer) {
+                                break;
+                            }
+                        }
+                        if keep_literals {
+                            out.push_str(&body);
+                        }
+                    } else {
+                        out.push(c);
+                    }
                 }
-                continue;
-            }
-            if in_block {
-                if c == '*' && chars.peek() == Some(&'/') {
-                    chars.next();
-                    in_block = false;
-                    out.push(' ');
-                } else if c == '\n' {
-                    out.push(c);
+                '"' => {
+                    if keep_literals {
+                        out.push('"');
+                    } else {
+                        out.push_str("LITS");
+                    }
+                    let mut escaped = false;
+                    for ch in chars.by_ref() {
+                        if escaped {
+                            if keep_literals {
+                                out.push(ch);
+                            }
+                            escaped = false;
+                        } else if ch == '\\' {
+                            escaped = true;
+                            if keep_literals {
+                                out.push(ch);
+                            }
+                        } else if ch == '"' {
+                            if keep_literals {
+                                out.push('"');
+                            }
+                            break;
+                        } else if keep_literals {
+                            out.push(ch);
+                        }
+                    }
                 }
-                continue;
-            }
-            if in_string {
-                out.push(c);
-                if escaped {
-                    escaped = false;
-                } else if c == '\\' {
-                    escaped = true;
-                } else if c == '"' {
-                    in_string = false;
+                '\'' => {
+                    // Rust lifetimes (`State<'_, T>`, `'static`) are not char
+                    // literals: only treat `'` as a literal start when a
+                    // closing quote follows the single character/escape.
+                    let mut probe = chars.clone();
+                    let is_char = match probe.next() {
+                        Some('\\') | Some('"') | Some('\'') => true,
+                        Some(ch) => !ch.is_whitespace() && probe.peek() == Some(&'\''),
+                        None => false,
+                    };
+                    if !is_char {
+                        out.push('\'');
+                        continue;
+                    }
+                    if keep_literals {
+                        out.push('\'');
+                    } else {
+                        out.push_str("LITC");
+                    }
+                    let mut escaped = false;
+                    for ch in chars.by_ref() {
+                        if escaped {
+                            if keep_literals {
+                                out.push(ch);
+                            }
+                            escaped = false;
+                        } else if ch == '\\' {
+                            escaped = true;
+                            if keep_literals {
+                                out.push(ch);
+                            }
+                        } else if ch == '\'' {
+                            if keep_literals {
+                                out.push('\'');
+                            }
+                            break;
+                        } else if keep_literals {
+                            out.push(ch);
+                        }
+                    }
                 }
-                continue;
-            }
-            if c == '/' && chars.peek() == Some(&'/') {
-                chars.next();
-                in_line = true;
-            } else if c == '/' && chars.peek() == Some(&'*') {
-                chars.next();
-                in_block = true;
-                out.push(' ');
-            } else {
-                if c == '"' {
-                    in_string = true;
-                }
-                out.push(c);
+                _ => out.push(c),
             }
         }
         out
+    }
+
+    /// Parse the emitted domain vec text into its string literals.
+    fn domains_of(emit_body: &str) -> Vec<String> {
+        emit_body
+            .split("vec![")
+            .nth(1)
+            .expect("emit domain vec")
+            .split(']')
+            .next()
+            .expect("vec end")
+            .split(',')
+            .filter_map(|piece| {
+                let trimmed = piece.trim();
+                trimmed
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .map(str::to_string)
+            })
+            .collect()
     }
 
     /// Production slices are bounded by code markers, and emit guards are
@@ -1307,17 +1458,18 @@ mod tests {
     /// beside this pin for the poll, account-wide and manual paths.
     #[test]
     fn report_import_call_sites_emit_skills_domain() {
-        let setup = code_only(production_before(
-            include_str!("../setup_commands.rs"),
-            TESTS,
-            "setup tests",
-        ));
-        let manual = code_only(production_before(
-            include_str!("character_commands.rs"),
-            TESTS,
-            "manual tests",
-        ));
-        let coordinator = code_only(include_str!("../coordinator.rs"));
+        let setup_raw =
+            production_before(include_str!("../setup_commands.rs"), TESTS, "setup tests");
+        let manual_raw =
+            production_before(include_str!("character_commands.rs"), TESTS, "manual tests");
+        let coordinator_raw = include_str!("../coordinator.rs");
+        // Code tokens come from the masked view; payload strings from the
+        // literal-preserving view, never from the same fuzzy match.
+        let setup = strip_comments(setup_raw, false);
+        let setup_strings = strip_comments(setup_raw, true);
+        let manual = strip_comments(manual_raw, false);
+        let coordinator = strip_comments(coordinator_raw, false);
+        let coordinator_strings = strip_comments(coordinator_raw, true);
 
         // Commands must delegate to the emitting helpers.
         let poll_fn = production_before(&setup, ACCOUNT_CMD, "poll importer boundary")
@@ -1408,6 +1560,33 @@ mod tests {
             1,
             "account helper must emit exactly once"
         );
+        let inner_guard = account_helper
+            .find("if imported > 0 {")
+            .expect("emit helper guard");
+        let inner_emit = account_helper
+            .find("emit_skills_updated(app)")
+            .expect("emit helper emit");
+        let inner_close = inner_guard
+            + account_helper[inner_guard..]
+                .find("    }")
+                .expect("emit helper guard close");
+        assert!(
+            inner_guard < inner_emit && inner_emit < inner_close,
+            "emit must sit inside the emit_skills_if_any guard"
+        );
+        let setup_helper_strings = setup_strings
+            .split(POLL_HELPER)
+            .next()
+            .expect("setup emit helper strings");
+        assert!(
+            setup_helper_strings.contains("\"game-state-updated\""),
+            "setup emit must target game-state-updated"
+        );
+        assert_eq!(
+            domains_of(setup_helper_strings),
+            vec!["skills"],
+            "setup emit payload must be exactly the skills domain"
+        );
 
         // Manual wrapper: same guard + close anchoring, code only.
         let manual_fn = production_before(&manual, INTERNAL_FN, "manual importer boundary")
@@ -1468,24 +1647,34 @@ mod tests {
             !fresh.contains("ReportKind::Items"),
             "coordinator fresh slice must not bleed into the Items arm"
         );
-        let coord_helper = coordinator
+        let dup_end = dup_start
+            + coord_fn[dup_start..]
+                .find("Err(e) =>")
+                .expect("coordinator error arm");
+        assert!(
+            !coord_fn[dup_start..dup_end].contains("emit_character_report_domains"),
+            "coordinator duplicate arm must not emit the skills batch"
+        );
+        let coord_helper = coordinator_strings
             .split(COORD_EMIT)
             .nth(1)
-            .expect("coordinator emit helper");
+            .expect("coordinator emit helper strings");
         assert!(
             coord_helper.contains("\"game-state-updated\""),
             "coordinator emit must target game-state-updated"
         );
-        let domains = coord_helper
-            .split("vec![")
-            .nth(1)
-            .expect("emit domain vec")
-            .split(']')
-            .next()
-            .expect("vec end");
-        assert!(
-            domains.contains("\"skills\""),
-            "coordinator ReportSaved emit vec must contain the skills domain"
+        assert_eq!(
+            domains_of(coord_helper),
+            vec![
+                "skills",
+                "recipes",
+                "favor",
+                "vendor",
+                "currencies",
+                "storage",
+                "currency_estimate"
+            ],
+            "coordinator ReportSaved emit payload changed"
         );
     }
 
@@ -1623,6 +1812,56 @@ mod tests {
             rx.recv_timeout(std::time::Duration::from_millis(200))
                 .is_err(),
             "duplicate account import must not emit"
+        );
+    }
+
+    fn multi_report_dir() -> std::path::PathBuf {
+        let dir = account_report_dir();
+        let path = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
+        let contents = std::fs::read_to_string(&path).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("TestPlayer2");
+        std::fs::write(
+            dir.join("Reports").join("Character_TestPlayer2_Dreva.json"),
+            serde_json::to_string_pretty(&value).expect("second report json"),
+        )
+        .expect("second report write");
+        dir
+    }
+
+    #[test]
+    fn account_multi_report_import_emits_once_after_loop() {
+        let dir = multi_report_dir();
+        let app = tauri::test::mock_app();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        let imported = crate::setup_commands::import_reports_for_server_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            &app.state::<Arc<SettingsManager>>(),
+            "Dreva",
+        )
+        .expect("multi-report import");
+        assert_eq!(imported, 2, "both characters are fresh");
+        rx.recv_timeout(std::time::Duration::from_secs(1))
+            .expect("one emit after the loop");
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "multi-report import must emit once, not per report"
         );
     }
 
