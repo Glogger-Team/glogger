@@ -379,6 +379,9 @@ let loadNewerEmitted = false;
 /** Set when a day change takes over the position, so the messages watcher lets
  *  that reset stand instead of re-anchoring */
 let dayResetPending = false;
+/** A jump's highlight is consumed once: later appends with the same highlight
+ *  prop must not yank the viewport back to the target row. */
+let consumedHighlightId: number | null = null;
 /** Which edge the in-flight request came from, so the right pinned pill shows
  *  a spinner (a "newer" load must not read as "loading more" at the bottom) */
 const lastRequest = ref<"more" | "newer" | null>(null);
@@ -639,27 +642,34 @@ watch(
       el.scrollTop = el.scrollHeight;
       return;
     }
-    if (props.highlightId) {
+    if (props.highlightId && props.highlightId !== consumedHighlightId) {
       // Instant, not smooth: a smooth scroll fires intermediate scroll events
       // (scrollTop < 200 on the way up) that would trip the top edge auto-loader
       // and prepend a page right out from under the row being scrolled to.
-      highlightEl.value?.scrollIntoView({ block: "center" });
+      // Consume only after the row is actually rendered, so pre-render changes
+      // can retry, but later appends with the same highlight never re-centre.
+      const target = highlightEl.value;
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        consumedHighlightId = props.highlightId;
+      }
     }
   },
 );
 
 // Day jumps/clears load a new window, but the scroll container keeps its old
 // position. Reset to the top of the new window — correct for BOTH sort orders
-// (desc = newest of the day, asc = oldest of the day). A jump highlighted to a
-// specific row skips the reset: that row's own scroll-into-view positions the
-// window. `post` flush so the guard sees the highlight prop in the same flush
-// the jump set it (pre-flush watchers still hold the previous props).
+// (desc = newest of the day, asc = oldest of the day). A fresh, not-yet-
+// consumed jump highlight owns the position instead. `post` flush so the guard
+// sees the highlight prop in the same flush the jump set it.
 watch(
   () => props.dateNav?.activeDay.value,
   async () => {
     if (!props.dateNav || !messagesContainer.value) return;
     await nextTick();
-    if (props.highlightId) return;
+    // Only a fresh (unconsumed) jump highlight owns the position; after it has
+    // been scrolled to, a later day change may reset normally.
+    if (props.highlightId && props.highlightId !== consumedHighlightId) return;
     dayResetPending = true;
     messagesContainer.value.scrollTop = 0;
   },
