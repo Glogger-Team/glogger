@@ -33,6 +33,9 @@ const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
+let listenersInstalling = false;
+let listenerInstalled = false;
+let controlsWatchInstalled = false;
 let watchersInstalled = false;
 let needsRebuild = false;
 
@@ -189,12 +192,12 @@ export function useAutoSkillbookWatch() {
   }
 
   async function rebuildAutoWatch(): Promise<void> {
-    // A direct rebuild (startup, recursion) supersedes any pending debounce.
+    // A direct rebuild (startup, recursion) supersedes any pending debounce,
+    // but the max-wait anchor survives until a successful pass.
     if (rebuildTimer !== undefined) {
       clearTimeout(rebuildTimer);
       rebuildTimer = undefined;
     }
-    firstPendingAt = 0;
     if (rebuilding.value) {
       // A control/identity edit landed mid-rebuild: re-run once after this
       // pass so the edit is never silently dropped (a dropped toggle-OFF
@@ -203,6 +206,7 @@ export function useAutoSkillbookWatch() {
       return;
     }
     rebuilding.value = true;
+    let failed = false;
     try {
       const s = settingsStore.settings;
       if (!s.autoSkillbookWatchEnabled || !requireIdentity()) {
@@ -219,9 +223,15 @@ export function useAutoSkillbookWatch() {
       const rules = await suggestFor([...trained, ...selected]);
       await setSessionRules(rules);
     } catch (e) {
+      failed = true;
       console.error("[auto-watch] Rebuild failed:", e);
+      // Keep the max-wait anchor and retry through the debounced path so a
+      // transient failure cannot drop the pending trigger.
+      if (firstPendingAt === 0) firstPendingAt = Date.now();
+      scheduleRebuild();
     } finally {
       rebuilding.value = false;
+      if (!failed) firstPendingAt = 0;
       if (needsRebuild) {
         needsRebuild = false;
         await rebuildAutoWatch();
@@ -249,37 +259,64 @@ export function useAutoSkillbookWatch() {
     );
   }
 
-  /** Install once (called from startup after game state is ready): initial
-   * rebuild plus watchers for character/server, toggle, block-list,
-   * dismissals, future-skill picks, manual-rule edits (dedupe), and live
-   * skill-level changes (the level gate). */
-  function initAutoWatch(): void {
-    if (watchersInstalled) return;
-    watchersInstalled = true;
-    void rebuildAutoWatch();
-    // Crossing a book's required level is a game-state change, not a settings
-    // change: without this listener the auto set stays stale until a control
-    // toggle or manual refresh. The listener lives for the app session, and
-    // the unlisten handle is deliberately discarded — on HMR the module-level
-    // guard is re-evaluated, so a dev reload can leave an extra listener.
-    // Same caveat as the watch() installed below; no production teardown.
-    void listen<string[]>("game-state-updated", (event) => {
-      if (event.payload.includes("skills")) scheduleRebuild();
-    });
-    watch(
-      () => [
-        settingsStore.settings.activeCharacterName,
-        settingsStore.settings.activeServerName,
-        settingsStore.settings.autoSkillbookWatchEnabled,
-        settingsStore.settings.autoSkillbookSoundEnabled,
-        settingsStore.settings.autoSkillbookBlockedSkills,
-        settingsStore.settings.autoSkillbookDismissals,
-        settingsStore.settings.watchRules,
-        prefs.value.futureSkills,
-      ],
-      () => scheduleRebuild(),
-      { deep: true },
-    );
+  /** Register the skills-domain listener before the initial rebuild so an
+   * import landing during startup cannot be missed. A rejected registration
+   * is retried and never marks the session installed. */
+  async function installSkillsListener(): Promise<void> {
+    const delays = [0, 250, 500];
+    for (const delay of delays) {
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      try {
+        await listen<string[]>("game-state-updated", (event) => {
+          if (event.payload.includes("skills")) scheduleRebuild();
+        });
+        return;
+      } catch (e) {
+        if (delay === delays[delays.length - 1]) {
+          console.error("[auto-watch] Failed to register skills listener:", e);
+          throw e;
+        }
+      }
+    }
+  }
+
+  /** Install once (called from startup after game state is ready): the live
+   * skills listener first, then the initial rebuild plus watchers for
+   * character/server, toggle, block-list, dismissals, future-skill picks and
+   * manual-rule edits. The unlisten handle is deliberately discarded (app
+   * session lifetime); HMR re-evaluation can leave an extra listener. */
+  async function initAutoWatch(): Promise<void> {
+    if (watchersInstalled || listenersInstalling) return;
+    listenersInstalling = true;
+    try {
+      if (!listenerInstalled) {
+        await installSkillsListener();
+        listenerInstalled = true;
+      }
+      if (!controlsWatchInstalled) {
+        watch(
+          () => [
+            settingsStore.settings.activeCharacterName,
+            settingsStore.settings.activeServerName,
+            settingsStore.settings.autoSkillbookWatchEnabled,
+            settingsStore.settings.autoSkillbookSoundEnabled,
+            settingsStore.settings.autoSkillbookBlockedSkills,
+            settingsStore.settings.autoSkillbookDismissals,
+            settingsStore.settings.watchRules,
+            prefs.value.futureSkills,
+          ],
+          () => scheduleRebuild(),
+          { deep: true },
+        );
+        controlsWatchInstalled = true;
+      }
+      watchersInstalled = true;
+      await rebuildAutoWatch();
+    } finally {
+      listenersInstalling = false;
+    }
   }
 
   // ── Persisted controls (the only persisted pieces besides manual rules)

@@ -857,8 +857,10 @@ mod tests {
     }
 
     #[test]
-    fn negative_trained_level_does_not_suppress_requirement_free_book() {
-        let data = stub_data();
+    fn negative_trained_level_does_not_suppress_level_zero_book() {
+        // Level(0) actually reads the clamped current level; a None-requirement
+        // book would bypass the comparison entirely and pin nothing.
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(0));
         let mut args = suggest_args();
         args.skills = vec![trained("Sword", -5)];
         assert_eq!(suggest_with(&data, &args).len(), 1);

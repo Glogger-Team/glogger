@@ -2341,6 +2341,40 @@ mod tests {
     }
 
     #[test]
+    fn fallback_skill_is_canonicalized_through_indexes() {
+        let mut item = skillbook_item(1, None);
+        item.bestow_ability = Some("UseFallback".to_string());
+        let items: HashMap<u32, items::ItemInfo> = [(1, item)].into();
+        let mut fallback_ability = ability(2, "Fallback skill", false);
+        fallback_ability.internal_name = Some("UseFallback".to_string());
+        fallback_ability.skill = Some("Fallback Skill".to_string());
+        let abilities: HashMap<u32, abilities::AbilityInfo> = [(2, fallback_ability)].into();
+        let skills: HashMap<u32, SkillInfo> = [(
+            11,
+            test_skill(11, "Fallback Skill", "FallbackSkillInternal"),
+        )]
+        .into();
+        let indices = build_all_indices(&GameDataSources {
+            items: &items,
+            skills: &skills,
+            abilities: &abilities,
+            recipes: &HashMap::new(),
+            npcs: &HashMap::new(),
+            quests: &HashMap::new(),
+            sources: &sources::SourcesData::empty(),
+            areas: &HashMap::new(),
+            tsys: &tsys::TsysData::empty(),
+        });
+        let books = indices
+            .skillbooks_by_skill
+            .get("FallbackSkillInternal")
+            .expect("ability-skill fallback was canonicalized");
+        assert_eq!(books[0].item_id, 1);
+        assert_eq!(books[0].requirement, SkillbookRequirement::None);
+        assert!(!indices.skillbooks_by_skill.contains_key("Fallback Skill"));
+    }
+
+    #[test]
     fn skillbook_canonical_key_precedence_is_order_independent() {
         use serde_json::json;
         let items: HashMap<u32, items::ItemInfo> = [
@@ -2394,6 +2428,8 @@ mod tests {
             ),
             (6, skillbook_item(6, Some(json!("15")))),
             (7, skillbook_item(7, Some(json!({})))),
+            (8, skillbook_item(8, Some(json!({"SwordInternal": -5})))),
+            (9, skillbook_item(9, Some(json!({"SwordInternal": null})))),
         ]
         .into();
         let indices = indices_for(&items, &HashMap::new());
@@ -2404,9 +2440,10 @@ mod tests {
             .unwrap_or_default();
         let requirements: Vec<SkillbookRequirement> =
             books.iter().map(|b| b.requirement.clone()).collect();
-        // String / float / bool / out-of-i32-range and multi-key objects are
-        // all unsatisfiable (fail closed); no honest single pairing exists.
-        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 5]);
+        // String / float / bool / negative / null / out-of-i32-range and
+        // multi-key objects are all unsatisfiable (fail closed); no honest
+        // single pairing exists.
+        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 7]);
         let fallback = indices
             .skillbooks_by_skill
             .get("Unknown")

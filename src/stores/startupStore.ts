@@ -466,7 +466,7 @@ export const useStartupStore = defineStore("startup", () => {
     // inventory) is loaded; initAutoWatch also arms rebuild-on-change
     // triggers (character switch, controls, manual-rule edits). Never blocks
     // readiness — failures log inside the composable.
-    useAutoSkillbookWatch().initAutoWatch();
+    void useAutoSkillbookWatch().initAutoWatch();
 
     log("App is interactive");
     phase.value = "ready";

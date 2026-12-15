@@ -3771,6 +3771,7 @@ mod retryable_switch_tests {
     use crate::db::migrations::run_migrations;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+    use tauri::Listener;
 
     static SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -3873,6 +3874,66 @@ mod retryable_switch_tests {
         let settings = Arc::new(SettingsManager::new(dir.join("settings-dir")).expect("settings"));
         DataIngestCoordinator::new(pool, settings, app.handle().clone(), game_data())
             .expect("coordinator")
+    }
+
+    /// End-to-end through the production `import_report_saved` entry point:
+    /// the real `was_duplicate` flag decides whether the skills batch is
+    /// emitted. A sentinel proves the duplicate arm emitted nothing.
+    #[test]
+    fn import_report_saved_emits_only_for_fresh_reports() {
+        let dir = tmpdir("report-saved");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        let events_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            events_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        handle.listen("dedupe-sentinel", move |event| {
+            tx.send((
+                "dedupe-sentinel".to_string(),
+                vec![event.payload().to_string()],
+            ))
+            .ok();
+        });
+        let coord = coordinator(pool(), &dir, &app);
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/Character_TestPlayer_Dreva.json"
+            ),
+            &report,
+        )
+        .expect("fixture copy");
+        let path = report.to_str().expect("utf8 path");
+        coord.import_report_saved(path);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(
+            domains,
+            vec![
+                "skills",
+                "recipes",
+                "favor",
+                "vendor",
+                "currencies",
+                "storage",
+                "currency_estimate"
+            ]
+        );
+        coord.import_report_saved(path);
+        handle.emit("dedupe-sentinel", "marker").expect("sentinel");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
     }
 
     fn attach_chat(coord: &mut TestCoordinator, path: PathBuf) {

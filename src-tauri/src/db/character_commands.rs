@@ -192,10 +192,10 @@ pub struct SkillDiff {
 // ── Commands ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn import_character_report(
+pub fn import_character_report<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
-    app: AppHandle,
+    app: AppHandle<R>,
     file_path: String,
 ) -> Result<ImportResult, String> {
     import_character_report_with_app(&db, &cdn, &app, &file_path)
@@ -1129,7 +1129,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use tauri::{Listener, Manager};
+    use tauri::{Emitter, Listener, Manager};
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -1197,6 +1197,42 @@ mod tests {
 
     const FIXTURE: &str = "../test_data/inventory/completeState/Character_TestPlayer_Dreva.json";
 
+    /// One channel for real emits and a distinct sentinel, so duplicate
+    /// suppression is proven by ordering rather than a negative timeout.
+    fn listening_events(
+        handle: &tauri::AppHandle<tauri::test::MockRuntime>,
+    ) -> std::sync::mpsc::Receiver<(String, Vec<String>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let domain_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            domain_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        handle.listen("dedupe-sentinel", move |event| {
+            tx.send((
+                "dedupe-sentinel".to_string(),
+                vec![event.payload().to_string()],
+            ))
+            .ok();
+        });
+        rx
+    }
+
+    fn assert_no_duplicate_emit(
+        handle: &tauri::AppHandle<tauri::test::MockRuntime>,
+        rx: &std::sync::mpsc::Receiver<(String, Vec<String>)>,
+    ) {
+        handle
+            .emit("dedupe-sentinel", "marker")
+            .expect("sentinel emit");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
+    }
+
     /// The manual picker reseeds game_state_skills too. Without the emit its
     /// level gate stays stale until another control changes.
     #[test]
@@ -1224,84 +1260,94 @@ mod tests {
         assert_eq!(domains, vec!["skills"], "manual emit payload");
     }
 
+    /// Exercise the actual Tauri command wrapper, not only its generic body.
+    #[test]
+    fn manual_command_emits_only_for_fresh_imports() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        app.manage(pool());
+        app.manage(empty_game_data());
+        let result = import_character_report::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            FIXTURE.to_string(),
+        )
+        .expect("manual command import");
+        assert!(!result.was_duplicate);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh command import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "manual command emit payload");
+        let duplicate = import_character_report::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            FIXTURE.to_string(),
+        )
+        .expect("duplicate manual command import");
+        assert!(duplicate.was_duplicate);
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
     #[test]
     fn manual_import_duplicate_suppresses_emit() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         let db = pool();
         let cdn = empty_game_data();
         let first = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
             .expect("first manual import");
         assert!(!first.was_duplicate);
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh manual import emits");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "manual emit payload");
         let second = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
             .expect("duplicate manual import");
         assert!(second.was_duplicate);
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "duplicate manual import must not emit"
-        );
+        assert_no_duplicate_emit(handle, &rx);
     }
 
     #[test]
     fn poll_import_duplicate_suppresses_emit() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         let db = pool();
         let cdn = empty_game_data();
         let first =
             crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
                 .expect("first poll import");
         assert!(first.is_some());
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh poll import emits");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "poll emit payload");
-        // Second import is a duplicate: no second emit.
         let second =
             crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
                 .expect("duplicate poll import");
         assert!(second.is_none());
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "duplicate poll import must not emit"
-        );
+        assert_no_duplicate_emit(handle, &rx);
     }
 
     #[test]
     fn account_import_zero_fresh_reports_suppresses_emit() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         crate::setup_commands::emit_skills_if_any(handle, 0);
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "zero fresh imports must not emit"
-        );
+        assert_no_duplicate_emit(handle, &rx);
         crate::setup_commands::emit_skills_if_any(handle, 1);
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh account import emits");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "account emit payload");
     }
 
@@ -1309,15 +1355,12 @@ mod tests {
     fn coordinator_character_report_domains_include_skills() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         crate::coordinator::emit_character_report_domains_if_fresh(handle, false);
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("coordinator emitted a domain batch");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(
             domains,
             vec![
@@ -1337,17 +1380,9 @@ mod tests {
     fn coordinator_duplicate_report_suppresses_emit() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         crate::coordinator::emit_character_report_domains_if_fresh(handle, true);
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "coordinator duplicate report must not emit"
-        );
+        assert_no_duplicate_emit(handle, &rx);
     }
 
     fn account_report_dir() -> std::path::PathBuf {
