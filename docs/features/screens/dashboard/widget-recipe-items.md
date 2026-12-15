@@ -10,8 +10,6 @@ Shows recipe-teaching items (recipe scrolls, skill books) found in the player's 
 
 Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only Already Known rows show a stack count (`xN`) when the stack is greater than 1; Ready to Learn and Missing Requirements rows do not. The Already Known section adds a per-row one-way hide control and a Show all restore action; Ready to Learn and Missing Requirements are plain lists. A footer counts the distinct recipe item types found across inventory and storage, not the number of copies.
 
-**Legacy prefs migration:** At startup, before any character lifecycle op, a single backend pass moves every legacy `dashboard.recipe-items-known.hidden:*` key into `recipe_items_hidden`, groups ids by the decoded `character@server` identity, and removes only keys whose extraction produced ids. Malformed or empty entries stay for a later retry. Inserts use `INSERT OR IGNORE`, preserving ids already written by the widget.
-
 ## Data flow
 
 1. Calls the `find_recipe_items_in_inventory` Tauri command with the active character/server
@@ -23,4 +21,4 @@ Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only A
 
 Reloads automatically on a debounced fingerprint change: sorted inventory `item:count` pairs, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
 
-**Data source:** `find_recipe_items_in_inventory` Tauri command. Combines CDN item/recipe data with persisted inventory, storage, recipe, and skill state from SQLite.
+**Data source:** `find_recipe_items_in_inventory` Tauri command returns the classified items and the character's hidden ids together in one snapshot. It combines CDN item/recipe data with persisted inventory, storage, recipe, skill state and `recipe_items_hidden` from SQLite.

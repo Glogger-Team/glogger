@@ -171,6 +171,11 @@ interface RecipeItemMatch {
   unmet_requirements: UnmetRequirement[];
 }
 
+interface RecipeItemsPayload {
+  items: RecipeItemMatch[];
+  hidden_item_ids: number[];
+}
+
 interface KnownSectionPrefs {
   [key: string]: unknown;
   collapsed: boolean;
@@ -378,17 +383,12 @@ async function load(showLoading = true) {
   if (showLoading) loading.value = true;
   try {
     const identity: Identity = { character: characterName, server: serverName };
-    const [rows, ids] = await Promise.all([
-      invoke<RecipeItemMatch[]>("find_recipe_items_in_inventory", {
-        characterName,
-        serverName,
-      }),
-      invoke<number[]>("get_hidden_recipe_item_ids", {
-        characterName,
-        serverName,
-      }),
-    ]);
-    // The character may have switched while the commands were in flight.
+    // One snapshot: items and hidden ids are read together in the backend.
+    const payload = await invoke<RecipeItemsPayload>(
+      "find_recipe_items_in_inventory",
+      { characterName, serverName },
+    );
+    // The character may have switched while the command was in flight.
     if (
       seq !== loadSeq ||
       settings.settings.activeCharacterName !== characterName ||
@@ -400,9 +400,9 @@ async function load(showLoading = true) {
     // A hide/restore clicked during the reload already owns the ids; the
     // snapshot fetched before that click must not overwrite it.
     if (writeSeqAtLoad === hiddenWriteSeq) {
-      hiddenItemIds.value = normalizeHiddenIds(ids);
+      hiddenItemIds.value = normalizeHiddenIds(payload.hidden_item_ids);
     }
-    recipeItems.value = rows;
+    recipeItems.value = payload.items;
   } catch (e) {
     console.error("[RecipeItemsWidget] Failed to load:", e);
   } finally {

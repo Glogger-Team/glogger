@@ -596,6 +596,12 @@ export type RecipeItemMatch = {
 	unmet_requirements: UnmetRequirement[],
 };
 
+/**  One invoke for the widget: classified items plus this character's hidden ids. */
+export type RecipeItemsPayload = {
+	items: RecipeItemMatch[],
+	hidden_item_ids: number[],
+};
+
 export type RecipeResultItem = {
 	item_id: number,
 	stack_size: number | null,
