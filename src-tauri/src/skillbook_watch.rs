@@ -316,7 +316,7 @@ pub fn suggest_inner(
             // must not make the result depend on arrival order: the highest
             // current level is the one that decides learnability.
             // Clamp negative/corrupt levels to zero so a bad value cannot
-            // suppress a book with no requirement (`SkillbookRequirement::None`).
+            // suppress a `Level(0)` book; `None` books are kept regardless.
             let level = input.level.max(0);
             levels
                 .entry(key)
@@ -439,19 +439,27 @@ mod specta_bindings_tests {
             ("sound_enabled", "bool"),
             ("enabled", "bool"),
             ("next_id", "u64"),
+            ("state", "State<'_, GameDataState>"),
         ];
-        for (name, ty) in rust_params {
-            let needle = format!("{name}: {ty},");
-            assert_eq!(
-                signature
-                    .lines()
-                    .filter(|line| line.trim() == needle)
-                    .count(),
-                1,
-                "command parameter {name} changed"
-            );
-        }
+        let expected: Vec<String> = rust_params
+            .iter()
+            .map(|(name, ty)| format!("{name}: {ty},"))
+            .collect();
+        let actual: Vec<String> = signature
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.contains(':') && line.ends_with(','))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(actual, expected, "command parameter set/arity changed");
         let ts = include_str!("../../src/composables/useAutoSkillbookWatch.ts");
+        let payload = ts
+            .split("\"suggest_auto_skillbook_rules\", {")
+            .nth(1)
+            .expect("suggest invoke payload")
+            .split("});")
+            .next()
+            .expect("payload end");
         for key in [
             "skills",
             "blockedSkills",
@@ -463,9 +471,17 @@ mod specta_bindings_tests {
             "enabled",
             "nextId",
         ] {
-            let padded = format!("      {key}");
-            assert!(
-                ts.lines().any(|line| line.starts_with(&padded)),
+            let shorthand = format!("{key},");
+            let valued = format!("{key}:");
+            assert_eq!(
+                payload
+                    .lines()
+                    .filter(|line| {
+                        let trimmed = line.trim();
+                        trimmed == shorthand || trimmed.starts_with(&valued)
+                    })
+                    .count(),
+                1,
                 "invoke payload key {key} changed"
             );
         }

@@ -633,9 +633,10 @@ export type SkillbookInfo = {
 	/**  Display name (appears in chat links as `[Item: <name>]`). */
 	name: string,
 	/**
-	 *  Canonical skill key for the level gate: the `SkillReqs` key (or the
-	 *  bestowed ability's skill / `Unknown`) resolved to a live skill internal
-	 *  name. The gate matches this key against the player's current level.
+	 *  Skill key for the level gate: the `SkillReqs` key (or the bestowed
+	 *  ability's skill / `Unknown`) resolved through the skill indexes when
+	 *  possible; an unresolvable key keeps its raw text. The gate matches this
+	 *  key against the player's current level.
 	 */
 	skill: string,
 	/**  Bestowed ability internal name (item `BestowAbility` field). */

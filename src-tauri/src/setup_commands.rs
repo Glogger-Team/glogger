@@ -1009,10 +1009,10 @@ pub fn import_latest_report_for_character<R: tauri::Runtime>(
 /// Scans the Reports directory once, groups by character, and imports each.
 /// Skips duplicates (already-imported snapshots). Returns the count of new imports.
 #[tauri::command]
-pub fn import_reports_for_server(
+pub fn import_reports_for_server<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
-    app: AppHandle,
+    app: AppHandle<R>,
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {

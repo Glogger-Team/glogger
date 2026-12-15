@@ -203,8 +203,8 @@ pub fn import_character_report<R: tauri::Runtime>(
 
 /// Runtime-generic body of the manual-picker command so a mock app can pin
 /// the emit in tests. Three of the four production skill-reseeding paths use
-/// this helper or the setup_commands emitters; the coordinator calls its own
-/// extracted `emit_character_report_domains` helper.
+/// this helper or the setup_commands emitters; the coordinator calls its
+/// `emit_character_report_domains_if_fresh` helper.
 fn import_character_report_with_app<R: tauri::Runtime>(
     db: &DbPool,
     cdn: &GameDataState,
@@ -1463,12 +1463,12 @@ mod tests {
         let handle = app.handle();
         let rx = listening_events(handle);
 
-        let first = crate::setup_commands::import_reports_for_server_with_app(
-            &app.state::<DbPool>(),
-            &app.state::<GameDataState>(),
-            handle,
-            &app.state::<Arc<SettingsManager>>(),
-            "Dreva",
+        let first = crate::setup_commands::import_reports_for_server::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            app.state::<Arc<SettingsManager>>(),
+            "Dreva".to_string(),
         )
         .expect("first account import");
         assert_eq!(first, 1, "fixture has one fresh character report");
@@ -1478,12 +1478,12 @@ mod tests {
         assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "account emit payload");
 
-        let second = crate::setup_commands::import_reports_for_server_with_app(
-            &app.state::<DbPool>(),
-            &app.state::<GameDataState>(),
-            handle,
-            &app.state::<Arc<SettingsManager>>(),
-            "Dreva",
+        let second = crate::setup_commands::import_reports_for_server::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            app.state::<Arc<SettingsManager>>(),
+            "Dreva".to_string(),
         )
         .expect("duplicate account import");
         assert_eq!(second, 0, "re-import is a duplicate");

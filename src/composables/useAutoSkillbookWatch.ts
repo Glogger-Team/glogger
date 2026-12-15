@@ -257,6 +257,12 @@ export function useAutoSkillbookWatch() {
         rebuildRetryCount++;
         if (firstPendingAt === 0) firstPendingAt = Date.now();
         const wait = Math.min(750 * 2 ** (rebuildRetryCount - 1), 3000);
+        // A trigger may have armed a timer during the failing pass; do not
+        // orphan it or let its callback clobber the retry handle.
+        if (rebuildTimer !== undefined) {
+          clearTimeout(rebuildTimer);
+          rebuildTimer = undefined;
+        }
         rebuildTimer = setTimeout(() => {
           rebuildTimer = undefined;
           void rebuildAutoWatch();
@@ -334,7 +340,16 @@ export function useAutoSkillbookWatch() {
    * the live skills listener, then install the controls watcher and the
    * initial rebuild regardless of that attempt's outcome. */
   async function initAutoWatch(): Promise<void> {
-    if (install.watchersInstalled || install.listenersInstalling) return;
+    if (install.listenersInstalling) return;
+    if (install.watchersInstalled) {
+      // Controls are already armed; a later init call may still restore a
+      // listener whose bounded retries were exhausted during startup.
+      if (!install.listenerInstalled) {
+        install.listenerRetryCount = 0;
+        void ensureSkillsListener();
+      }
+      return;
+    }
     install.listenersInstalling = true;
     try {
       await ensureSkillsListener();

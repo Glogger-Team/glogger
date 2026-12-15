@@ -50,9 +50,10 @@ pub struct SkillbookInfo {
     pub item_id: u32,
     /// Display name (appears in chat links as `[Item: <name>]`).
     pub name: String,
-    /// Canonical skill key for the level gate: the `SkillReqs` key (or the
-    /// bestowed ability's skill / `Unknown`) resolved to a live skill internal
-    /// name. The gate matches this key against the player's current level.
+    /// Skill key for the level gate: the `SkillReqs` key (or the bestowed
+    /// ability's skill / `Unknown`) resolved through the skill indexes when
+    /// possible; an unresolvable key keeps its raw text. The gate matches this
+    /// key against the player's current level.
     pub skill: String,
     /// Bestowed ability internal name (item `BestowAbility` field).
     pub ability: String,
@@ -1296,18 +1297,22 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some((internal, skill))
         })
         .collect();
-    // Canonicalize SkillReqs keys with the very indexes `GameData::resolve_skill`
+    // Canonicalize SkillReqs keys through the very indexes `resolve_skill`
     // uses, in the same order: numeric id -> display name -> internal name.
-    // No hand-rolled key map to keep in sync; numeric parsing also resolves
-    // leading-zero references ("011" -> id 11) exactly like the runtime resolver.
+    // This is a close mirror of that resolver, not a separate key map; numeric
+    // parsing also resolves leading-zero references ("011" -> id 11) the same
+    // way. A missing display-index target falls through to the internal index,
+    // matching the runtime's behavior.
     let resolve_canonical = |reference: &str| -> Option<String> {
         if let Ok(id) = reference.parse::<u32>()
             && let Some(skill) = skills.get(&id)
         {
             return Some(skill.internal_name.clone());
         }
-        if let Some(&id) = skill_name_index.get(reference) {
-            return skills.get(&id).map(|skill| skill.internal_name.clone());
+        if let Some(&id) = skill_name_index.get(reference)
+            && let Some(skill) = skills.get(&id)
+        {
+            return Some(skill.internal_name.clone());
         }
         let id = skill_internal_name_index.get(reference)?;
         skills.get(id).map(|skill| skill.internal_name.clone())
