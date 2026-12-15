@@ -4,9 +4,11 @@ import {
   flushSettingsSaves,
   hasSettingsSaveBlock,
   hasBlockedDeferredWrite,
+  getPersistedViewPreferences,
 } from "../stores/settingsStore";
 
 type SharedPrefsEntry = {
+  screenKey: string;
   prefs: Ref<any>;
   update: (partial: any) => void;
   cancelPendingSave: () => void;
@@ -15,7 +17,10 @@ type SharedPrefsEntry = {
   dropDeferredSave: () => void;
   peekDeferred: () => any | null;
   consumeDeferred: () => void;
+  consumeDeferredIfUnchanged: (seq: number) => void;
+  deferredSeqNow: () => number;
   suppress: () => void;
+  unsuppress: () => void;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -126,6 +131,7 @@ export async function flushDeferredViewPrefsTo(
     const entry = _sharedRefs.get(key);
     const snapshot = entry?.peekDeferred();
     if (!snapshot) continue;
+    const seq = entry!.deferredSeqNow();
     const allPrefs = { ...(store.settings.viewPreferences ?? {}) };
     // Merge the delta into the target's current value; never replace it with a
     // full snapshot taken before the backend migration.
@@ -136,25 +142,33 @@ export async function flushDeferredViewPrefsTo(
     if (!(await store.updateSettings({ viewPreferences: allPrefs }, true))) {
       throw new Error("settings save failed");
     }
-    // Consume only after the save succeeds, so a failed reapply keeps the
-    // deferred update for the next attempt instead of losing the hide.
-    entry?.consumeDeferred();
+    // Consume only after the save succeeds and no newer update landed during
+    // the IPC; a suppressed entry becomes writable again after a real retry.
+    entry?.consumeDeferredIfUnchanged(seq);
+    entry?.unsuppress();
   }
 }
 
 export function suspendViewPrefsSaves(): void {
   suspensionCount++;
-  for (const [key, entry] of _sharedRefs) {
-    _baselines.set(key, { ...entry.prefs.value });
+  // Baseline on persisted state: an unflushed hide is still a delta, even if
+  // its timer was blocked or armed during the flush.
+  const persisted = getPersistedViewPreferences();
+  for (const key of _sharedRefs.keys()) {
+    _baselines.set(key, { ...(persisted[key] ?? {}) });
   }
 }
 
 /** Hold writes during the backend op; deferred saves re-arm against fresh prefs. */
-export function resumeViewPrefsSaves(discardDeferred = false): void {
+export function resumeViewPrefsSaves(
+  discardDeferred = false,
+  discardKeys?: string[],
+): void {
   suspensionCount = Math.max(0, suspensionCount - 1);
   if (suspensionCount > 0) return;
   for (const entry of [..._sharedRefs.values()]) {
-    if (discardDeferred) entry.dropDeferredSave();
+    const inScope = !discardKeys || discardKeys.includes(entry.screenKey);
+    if (discardDeferred && inScope) entry.dropDeferredSave();
     else entry.resumeDeferredSave();
   }
 }
@@ -292,13 +306,27 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
+  function deferredSeqNow(): number {
+    return deferredSeq;
+  }
+
+  function consumeDeferredIfUnchanged(seq: number): void {
+    if (deferredSeq !== seq) return;
+    deferred = false;
+  }
+
   function suppress(): void {
     suppressed = true;
     // Keep the deferred snapshot peekable so a later reapply under the NEW key
     // can retry it; no timer/write path can consume it while suppressed.
   }
 
+  function unsuppress(): void {
+    suppressed = false;
+  }
+
   _sharedRefs.set(screenKey, {
+    screenKey,
     prefs,
     update,
     cancelPendingSave,
@@ -307,7 +335,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     dropDeferredSave,
     peekDeferred,
     consumeDeferred,
+    consumeDeferredIfUnchanged,
+    deferredSeqNow,
     suppress,
+    unsuppress,
   });
 
   return { prefs, update };

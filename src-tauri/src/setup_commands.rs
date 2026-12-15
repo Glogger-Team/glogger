@@ -1703,6 +1703,35 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_update_with_preserves_both_fields() {
+        let (manager, dir) = temp_settings_manager();
+        let shared = Arc::new(manager);
+        for _ in 0..20 {
+            let a = shared.clone();
+            let b = shared.clone();
+            let h1 = std::thread::spawn(move || {
+                a.update_with(|settings| {
+                    settings.setup_completed = true;
+                    true
+                })
+                .unwrap();
+            });
+            let h2 = std::thread::spawn(move || {
+                b.update_with(|settings| {
+                    settings.auto_tail_chat = true;
+                    true
+                })
+                .unwrap();
+            });
+            h1.join().unwrap();
+            h2.join().unwrap();
+            let settings = shared.get();
+            assert!(settings.setup_completed && settings.auto_tail_chat);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn settings_update_failure_does_not_publish_memory() {
         let (manager, dir) = temp_settings_manager();
         let path = dir.join("settings.json");

@@ -219,10 +219,15 @@ export async function completeRecipeItemsPrefsSync(
     // would resurrect the prefs entry the backend rename just migrated away.
     // Leave it inert for an explicit retry instead.
     if (reapplyAttempted && !reapplySucceeded) {
-      for (const key of keys) suppressViewPrefsSave(key);
+      for (const key of keys) {
+        // Never inert-ize the live target identity — it must stay writable.
+        if (key === reapplyTargetKey) continue;
+        suppressViewPrefsSave(key);
+      }
     }
     try {
-      resumeViewPrefsSaves(!reloaded);
+      // Discard only lifecycle keys; unrelated in-window toggles stay deferred.
+      resumeViewPrefsSaves(!reloaded, keys);
     } catch (e) {
       console.error("[recipeItemsPrefs] view-prefs gate release failed:", e);
       warning = warning ?? (e instanceof Error ? e.message : String(e));
