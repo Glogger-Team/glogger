@@ -360,6 +360,8 @@ async function loadSettings(): Promise<AppSettings | null> {
 }
 
 const _savesInFlight = new Set<Promise<boolean>>();
+// Set by the store so failed direct saves can be retried from module scope.
+let settingsGetter: (() => AppSettings) | null = null;
 // A direct save can fail and settle before a later drain; latch it so prepare
 // cannot baseline an unsaved mutation as if it were persisted.
 let directSaveFailure = false;
@@ -383,6 +385,10 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
       console.error("Failed to save settings:", e);
       directFailureSeq++;
       directSaveFailure = true;
+      // Record a retry slot just like blocked/suspended writes.
+      if (settingsGetter) {
+        deferredSettingsSave = () => saveSettings(settingsGetter!());
+      }
       return false;
     }
   })();
@@ -400,6 +406,15 @@ export async function flushSettingsSaves(): Promise<boolean> {
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
     if (results.some((ok) => !ok)) allOk = false;
+  }
+  if (
+    deferredSettingsSave &&
+    _blockedOps.size === 0 &&
+    settingsSuspensions === 0
+  ) {
+    const pending = deferredSettingsSave;
+    deferredSettingsSave = null;
+    if (!(await pending())) allOk = false;
   }
   return allOk;
 }
@@ -425,6 +440,21 @@ export function clearBlockedOpsForKey(key: string): void {
     if (storedKey !== key) continue;
     _blockedOps.delete(op);
     _blockedOpKeys.delete(op);
+  }
+}
+/** A successful op clears failed ops for any identity it supersedes. */
+export function clearBlockedOpsForIdentities(keys: string[]): void {
+  for (const [op, storedKey] of [..._blockedOpKeys]) {
+    let storedPrefs: string[];
+    try {
+      storedPrefs = JSON.parse(storedKey) as string[];
+    } catch {
+      continue;
+    }
+    if (storedPrefs.some((prefKey) => keys.includes(prefKey))) {
+      _blockedOps.delete(op);
+      _blockedOpKeys.delete(op);
+    }
   }
 }
 export function hasSettingsSaveBlock(): boolean {
@@ -473,6 +503,7 @@ export async function resumeSettingsSaves(
 
 export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
+  settingsGetter = () => settings.value;
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
 

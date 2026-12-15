@@ -805,16 +805,33 @@ pub fn rename_character(
         )
         .map_err(|e| format!("Query failed: {e}"))?;
     if source_rows == 0 && target_rows > 0 {
-        return apply_rename_settings(
-            &settings_manager,
-            &character_name,
-            &server_name,
-            &new_character_name,
-            &new_server_name,
-        )
-        .map_err(|e| {
-            format!("rename was already committed; settings follow still failed: {e} — retry this rename to repair settings")
-        });
+        // Only recover when this rename actually committed: the settings still
+        // carry the old active identity or an old-key hidden-prefs entry.
+        // Otherwise this is a source deleted + target pre-existing case.
+        let settings = settings_manager.get();
+        let old_key = recipe_hidden_pref_key(&character_name, &server_name);
+        let evidence = (settings.active_character_name.as_deref() == Some(character_name.as_str())
+            && settings.active_server_name.as_deref() == Some(server_name.as_str()))
+            || settings
+                .view_preferences
+                .as_ref()
+                .and_then(|prefs| prefs.get(&old_key))
+                .is_some();
+        if evidence {
+            return apply_rename_settings(
+                &settings_manager,
+                &character_name,
+                &server_name,
+                &new_character_name,
+                &new_server_name,
+            )
+            .map_err(|e| {
+                format!("rename was already committed; settings follow still failed: {e} — retry this rename to repair settings")
+            });
+        }
+        return Err(format!(
+            "{new_character_name} on {new_server_name} already exists — delete it first or pick a different name"
+        ));
     }
 
     rename_character_on_write_conn(

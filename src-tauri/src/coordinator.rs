@@ -937,14 +937,20 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             // (it has no `is_live` gate), and the frontend reads the result of
             // the whole poll.
             if let Some((name, server)) = self.active_character_server() {
-                let mut settings = self.settings.get();
-                if settings.active_character_name.as_deref() != Some(name.as_str())
-                    || settings.active_server_name.as_deref() != Some(server.as_str())
-                {
+                let name = name.clone();
+                let server = server.clone();
+                if let Err(e) = self.settings.update_with(move |settings| {
+                    if settings.active_character_name.as_deref() == Some(name.as_str())
+                        && settings.active_server_name.as_deref() == Some(server.as_str())
+                    {
+                        return false;
+                    }
                     startup_log!("Catch-up identity: {} on {}", name, server);
                     settings.active_character_name = Some(name);
                     settings.active_server_name = Some(server);
-                    self.settings.update(settings).ok();
+                    true
+                }) {
+                    eprintln!("[coordinator] catch-up identity settings write failed: {e}");
                 }
             } else {
                 startup_log!(
@@ -1138,16 +1144,20 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                 "Live login line re-armed the unset active character: '{}'",
                                 character_name
                             );
-                            let mut settings = self.settings.get();
-                            settings.active_character_name = Some(character_name.clone());
+                            let name = character_name.clone();
                             // Player.log login lines carry no server: a stale
                             // ambient server (previous session, shared PC)
                             // would key every tagless line to the wrong
                             // server until the chat marker fires. Fail closed
                             // (lines skip dispatch without identity) rather
                             // than persist a guess.
-                            settings.active_server_name = None;
-                            self.settings.update(settings).ok();
+                            if let Err(e) = self.settings.update_with(move |settings| {
+                                settings.active_character_name = Some(name);
+                                settings.active_server_name = None;
+                                true
+                            }) {
+                                eprintln!("[coordinator] live login settings write failed: {e}");
+                            }
                             self.game_state.set_active_character_name(&character_name);
                             self.game_state.clear_active_server_name();
                         }
@@ -1704,9 +1714,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Store timezone offset for chat timestamp conversion
                     if let Some(offset) = timezone_offset_seconds {
                         startup_log!("Timezone offset detected: {}s from UTC", offset);
-                        let mut settings = self.settings.get();
-                        settings.timezone_offset_seconds = Some(offset);
-                        self.settings.update(settings).ok();
+                        if let Err(e) = self.settings.update_with(move |settings| {
+                            settings.timezone_offset_seconds = Some(offset);
+                            true
+                        }) {
+                            eprintln!("[coordinator] timezone settings write failed: {e}");
+                        }
                     }
 
                     // Auto-create server record
@@ -1719,9 +1732,13 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     }
 
                     // Update active server in settings
-                    let mut settings = self.settings.get();
-                    settings.active_server_name = Some(server_name.clone());
-                    self.settings.update(settings).ok();
+                    let server = server_name.clone();
+                    if let Err(e) = self.settings.update_with(move |settings| {
+                        settings.active_server_name = Some(server);
+                        true
+                    }) {
+                        eprintln!("[coordinator] active server settings write failed: {e}");
+                    }
 
                     // Update game state so the chat drain attributes to this server
                     self.game_state.set_active_server_name(&server_name);
@@ -1768,10 +1785,14 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     }
 
                     // Update active character in settings
-                    let mut settings = self.settings.get();
-                    settings.active_character_name = Some(character_name.clone());
+                    let name = character_name.clone();
                     let server = login_server.unwrap_or_else(|| "Unknown".to_string());
-                    self.settings.update(settings).ok();
+                    if let Err(e) = self.settings.update_with(move |settings| {
+                        settings.active_character_name = Some(name);
+                        true
+                    }) {
+                        eprintln!("[coordinator] active character settings write failed: {e}");
+                    }
 
                     self.game_state.set_active_character(
                         &character_name,

@@ -5,6 +5,7 @@ import {
   blockSettingsSaves,
   unblockSettingsSaves,
   clearBlockedOpsForKey,
+  clearBlockedOpsForIdentities,
   clearDirectSaveFailure,
 } from "../stores/settingsStore";
 import {
@@ -148,6 +149,7 @@ export async function completeRecipeItemsPrefsSync(
     // reapply save throw with the deferred snapshot already consumed.
     unblockSettingsSaves(op);
     clearBlockedOpsForKey(key);
+    clearBlockedOpsForIdentities(keys);
     clearPrefsWriteFailure();
     clearDirectSaveFailure();
     // An in-window hide/restore must land under the NEW key on rename — not
