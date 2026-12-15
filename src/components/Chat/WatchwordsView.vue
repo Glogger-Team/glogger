@@ -693,8 +693,11 @@ async function selectRule(rule: WatchRule) {
 }
 
 async function loadMessages() {
-  if (!selectedRuleId.value) return;
   await ready;
+  // Check the selector AFTER the await, like the plain views: a rule deleted
+  // while waiting must not invoke with a stale/null id — deleteRule's bumped
+  // generation supersedes a load that had not started yet.
+  if (!selectedRuleId.value) return;
 
   loading.value = true;
   const generation = reqGuard.begin();
@@ -755,6 +758,7 @@ function recoverAfterInsert() {
 
 function loadMore() {
   if (loading.value || insertPendingGate.value) return;
+  if (!insertUnlisten) void subscribeToInserts();
   loadMessages();
 }
 
@@ -782,12 +786,14 @@ async function subscribeToInserts(): Promise<void> {
     });
     if (insertMounted) insertUnlisten = stop;
     else stop();
-    signalReady();
   } catch (e) {
     console.error("Failed to subscribe to watch-rule inserts:", e);
-    // Do not resolve ready on failure: no load may commit before the listener
-    // is installed. The next explicit select/refresh retries the subscription.
+    // A failed subscription is retried by the next entry point; the page may
+    // still load so a transient IPC failure never leaves a silent, empty list.
   } finally {
+    // Liveness matches the plain tabs' hook: every load awaits ready, so it
+    // must resolve on failure too or loadMessages() would hang before loading=true.
+    signalReady();
     insertSubscribing = false;
   }
 }
@@ -908,6 +914,7 @@ function saveRule() {
   editingId.value = null;
 
   // Select and load the saved rule
+  if (!insertUnlisten) void subscribeToInserts();
   selectedRuleId.value = rule.id;
   beginFreshWindow();
   void loadMessages();

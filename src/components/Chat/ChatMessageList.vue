@@ -455,7 +455,7 @@ function requestLoadMore() {
 }
 
 function requestLoadNewer() {
-  if (props.loading || !props.hasNewer) return;
+  if (props.loading || !props.hasNewer || props.appendPending) return;
   loadNewerEmitted = true;
   lastRequest.value = "newer";
   emit("load-newer");

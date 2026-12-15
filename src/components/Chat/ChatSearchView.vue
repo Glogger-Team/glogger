@@ -512,6 +512,7 @@ async function loadDayLogMore() {
     messages.value = [...messages.value, ...page.rows];
     pageTotal.value = page.total;
     hasMore.value = page.hasMore;
+    insertPending.value = false;
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
@@ -547,6 +548,7 @@ async function loadDayLogNewer() {
     messages.value = [...page.rows, ...messages.value];
     offset.value = start;
     pageTotal.value = page.total;
+    insertPending.value = false;
     hasNewer.value = start > 0;
     // page.hasMore describes the fetched block's offset, not the whole window.
     // After prepending, the window ends at offset + messages.length; using the

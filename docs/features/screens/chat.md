@@ -107,7 +107,7 @@ Parses message text to detect `[Item: ItemName]` patterns and renders them as `I
 ### Query
 
 - `get_chat_messages(ChatFilter) → Vec<ChatMessage>` — filtered message query (day windows are ordinary `startTime`/`endTime` bounds on this query)
-- `count_chat_messages(ChatFilter) → number` — count matching the same filter semantics
+- `get_chat_page(ChatFilter) → ChatPage` — one read snapshot of rows plus the matching total and `hasMore`; Search uses this instead of separate row and count calls
 - `get_chat_days(offsetSeconds?) → Vec<ChatDayRow>` — every day that has messages with its count, newest first, bucketed in the viewer's display timezone
 - `get_chat_channels() → Vec<String>` — list all channels
 - `get_chat_channel_stats() → Vec<ChannelStat>` — per-channel message counts
@@ -156,4 +156,4 @@ interface ChatFilter {
 - **Offset pagination** — simple offset/limit pagination rather than cursor-based, sufficient for chat browsing patterns. Continuation works in both directions: appending below the window and (after a mid-day jump) prepending above it, with the scroll position re-anchored so the visible row stays put.
 - **Display-timezone day buckets** — stored timestamps are UTC but every rendered clock time is shifted into the viewer's display timezone (Local/Server/UTC), so the day picker, the day windows it opens and the day headers inside the list are all bucketed with that same shift (`src/utils/displayDay.ts`). Day bounds are handed to the query as UTC `startTime`/`endTime`.
 - **Structured search syntax** — `from:player` and `in:channel` operators parsed on the frontend and mapped to existing backend filter fields. Remaining text goes to FTS5.
-- **Results open in the day's real log** — clicking a search result selects that message's day and loads a window centred on it (row position derived from two `count_chat_messages` calls), so the entry sits among its real neighbours with channel colours and pagination that keeps going, instead of a fixed ±N context sample. The query box stays live above it ("← Back to results" restores the list).
+- **Results open in the day's real log** — clicking a search result selects that message's day and loads a window centred on it (row position derived from `get_chat_page` totals for the day, the rows up to the target and the rows at its exact second), so the entry sits among its real neighbours with channel colours and pagination that keeps going, instead of a fixed ±N context sample. The query box stays live above it ("← Back to results" restores the list).
