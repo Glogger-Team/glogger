@@ -1043,39 +1043,6 @@ pub async fn get_chat_days(
     .map_err(|e| format!("Failed to get chat days: {e}"))
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command(rename_all = "camelCase")]
-pub async fn count_chat_messages(
-    channel: Option<String>,
-    sender: Option<String>,
-    search_text: Option<String>,
-    start_time: Option<String>,
-    end_time: Option<String>,
-    has_item_links: Option<bool>,
-    item_name: Option<String>,
-    tell_partner: Option<String>,
-    json_scope: Option<String>,
-    db_pool: State<'_, DbPool>,
-) -> Result<i64, String> {
-    let conn = db_pool.get().map_err(|e| format!("Database error: {e}"))?;
-
-    let filter = chat_commands::ChatMessageFilter {
-        channel,
-        sender,
-        search_text,
-        start_time,
-        end_time,
-        has_item_links,
-        item_name,
-        tell_partner,
-        json_scope: parse_json_scope(json_scope)?,
-        ..Default::default()
-    };
-
-    chat_commands::count_chat_messages(&conn, &filter)
-        .map_err(|e| format!("Failed to count messages: {e}"))
-}
-
 #[tauri::command]
 pub async fn get_chat_channels(db_pool: State<'_, DbPool>) -> Result<Vec<String>, String> {
     let conn = db_pool.get().map_err(|e| format!("Database error: {e}"))?;

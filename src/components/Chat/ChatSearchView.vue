@@ -548,7 +548,10 @@ async function loadDayLogNewer() {
     offset.value = start;
     pageTotal.value = page.total;
     hasNewer.value = start > 0;
-    hasMore.value = page.hasMore;
+    // page.hasMore describes the fetched block's offset, not the whole window.
+    // After prepending, the window ends at offset + messages.length; using the
+    // block probe here revives a phantom More at an exact-end boundary.
+    hasMore.value = offset.value + messages.value.length < page.total;
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);

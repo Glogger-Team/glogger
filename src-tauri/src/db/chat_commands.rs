@@ -145,6 +145,7 @@ pub struct ChatItemLinkRow {
 /// One snapshot-consistent page: rows and the total they were selected against.
 /// The client stops inferring exhaustion from a stale, separately fetched count.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatPage {
     pub rows: Vec<ChatMessageRow>,
     #[specta(type = u32)]
@@ -224,11 +225,27 @@ pub fn count_chat_messages<C: DbRead + ?Sized>(
     Ok(count)
 }
 
-/// Rows plus the total and exhaustion flag, computed from ONE read connection:
-/// COUNT and the page SELECT run back to back against the same filter/snapshot.
+/// Rows plus the total and exhaustion flag from ONE read snapshot: a deferred
+/// read transaction spans COUNT and the page SELECT, so a WAL writer that does
+/// not emit an insert event cannot land between the two statements.
 pub fn get_chat_page<C: DbRead + ?Sized>(conn: &C, filter: &ChatMessageFilter) -> Result<ChatPage> {
-    let total = count_chat_messages(conn, filter)?;
-    let rows = get_chat_messages(conn, filter)?;
+    get_chat_page_snapshot(conn, filter, || {})
+}
+
+/// Same as `get_chat_page`, with a hook between COUNT and SELECT for the
+/// snapshot test (a concurrent write there must not change either result).
+fn get_chat_page_snapshot<C: DbRead + ?Sized>(
+    conn: &C,
+    filter: &ChatMessageFilter,
+    between: impl FnOnce(),
+) -> Result<ChatPage> {
+    let tx = conn.transaction()?;
+    let total = count_chat_messages(&*tx, filter)?;
+    between();
+    let rows = get_chat_messages(&*tx, filter)?;
+    // Read-only: dropping the transaction rolls it back; there is nothing to
+    // commit, and no write lock is ever taken.
+    drop(tx);
     let has_more = filter.offset.saturating_add(rows.len() as i64) < total;
     Ok(ChatPage {
         rows,
@@ -1000,6 +1017,62 @@ mod tests {
         assert_eq!(page.rows.len(), 4);
         assert_eq!(page.total, 4);
         assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_serializes_camel_case_field_names() {
+        // The TS mirror reads page.hasMore; a snake_case wire field would be
+        // undefined at runtime while both the direct-struct tests and the
+        // hand-written type still pass. Pin the actual serialized JSON keys.
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        let page = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        let json = serde_json::to_value(&page).unwrap();
+        assert!(json.get("rows").is_some());
+        assert_eq!(json.get("total").and_then(|v| v.as_i64()), Some(1));
+        assert_eq!(json.get("hasMore").and_then(|v| v.as_bool()), Some(false));
+        assert!(json.get("has_more").is_none());
+    }
+
+    #[test]
+    fn test_get_chat_page_snapshot_ignores_concurrent_write() {
+        // A WAL writer (scan/purge emits no insert event) commits between COUNT
+        // and SELECT. The transaction must keep both statements on one snapshot.
+        let path = std::env::temp_dir().join(format!(
+            "glogger-chat-page-snapshot-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        run_migrations(&reader, None).unwrap();
+        reader.execute(
+            "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+             VALUES ('2026-01-01 00:00:01', 'Global', 'Alice', 'before', 0, 'Chat-test.log', 0)",
+            [],
+        )
+        .unwrap();
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        let page = get_chat_page_snapshot(&reader, &ChatMessageFilter::default(), || {
+            writer
+                .execute(
+                    "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+                     VALUES ('2026-01-01 00:00:02', 'Global', 'Alice', 'after', 0, 'Chat-test.log', 0)",
+                    [],
+                )
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].message, "before");
+        assert!(!page.has_more);
+        drop(writer);
+        drop(reader);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
