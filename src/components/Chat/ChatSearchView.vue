@@ -637,9 +637,12 @@ async function loadDayLogNewer() {
       return;
     }
     messages.value = [...rows, ...messages.value];
-    // A short prepend holds fewer than `missing` rows: the first row actually
-    // in hand is start + rows.length, not `start`.
-    offset.value = start + rows.length;
+    // fetchPage(bounds, start, missing) returns rows at [start, start+missing),
+    // i.e. the block immediately ABOVE the old window. After prepending, the
+    // first row in hand is at `start` — regardless of how many rows arrived.
+    // start + rows.length would be the block's END index: on a full fetch that
+    // equals the old offset, so the next newer load would duplicate the block.
+    offset.value = start;
     hasNewer.value = start > 0;
     hasMore.value = offset.value + messages.value.length < dayLogCount.value;
   } catch (e) {

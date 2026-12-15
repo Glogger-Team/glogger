@@ -657,7 +657,9 @@ watch(
       // Consume only after the row is actually rendered, so pre-render changes
       // can retry, but later appends with the same highlight never re-centre.
       const target = highlightEl.value;
-      if (target) {
+      // The row may have unmounted under a changed/short-window highlight; a
+      // detached element must not consume the seek without a real scroll.
+      if (target?.isConnected && messagesContainer.value?.contains(target)) {
         target.scrollIntoView({ block: "center" });
         consumedHighlightId = props.highlightId;
       }
