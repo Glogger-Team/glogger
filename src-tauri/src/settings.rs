@@ -521,7 +521,8 @@ impl SettingsManager {
 
     /// Read-modify-write under one lock. When `expected_revision` is supplied a
     /// stale base is rejected before any write; the closure always sees a fresh
-    /// snapshot. Returns the settings as actually written (with new revision).
+    /// snapshot. Returns the written settings with a bumped revision, or the
+    /// unchanged snapshot when the closure reports no change (no write).
     pub fn update_with<F>(
         &self,
         expected_revision: Option<u64>,

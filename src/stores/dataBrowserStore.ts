@@ -82,17 +82,19 @@ export const useDataBrowserStore = defineStore("dataBrowser", () => {
 
   function persist() {
     const settingsStore = useSettingsStore();
-    settingsStore.updateSettings({
-      viewPreferences: {
-        ...settingsStore.settings.viewPreferences,
-        [PREFS_KEY]: {
-          activeType: activeType.value,
-          favorites: favorites.value,
-          history: history.value,
-          maxHistory: maxHistory.value,
-        },
-      },
-    });
+    void settingsStore
+      .updateViewPrefs<{
+        activeType: string;
+        favorites: FavoriteEntry[];
+        history: HistoryEntry[];
+        maxHistory: number;
+      }>(PREFS_KEY, {
+        activeType: activeType.value,
+        favorites: favorites.value,
+        history: history.value,
+        maxHistory: maxHistory.value,
+      })
+      .catch((e) => console.error("data browser pref save failed:", e));
   }
 
   function open(type?: string) {

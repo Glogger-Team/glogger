@@ -1,5 +1,12 @@
 <template>
   <div>
+    <div
+      v-if="settingsError"
+      class="mb-3 text-[11px] text-amber-400"
+      role="alert"
+    >
+      {{ settingsError }}
+    </div>
     <div class="settings-section">
       <h3 class="panel-label">Game Data Directory</h3>
 
@@ -401,6 +408,7 @@ import type { UserCharacter } from "../../stores/startupStore";
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
+const settingsError = ref("");
 const localGameDataPath = ref(settingsStore.settings.gameDataPath);
 const autoTailChat = ref(settingsStore.settings.autoTailChat);
 const autoTailPlayerLog = ref(settingsStore.settings.autoTailPlayerLog);
@@ -545,13 +553,26 @@ async function browseGameDataFolder() {
     multiple: false,
   });
   if (selected) {
+    const previous = settingsStore.settings.gameDataPath;
     localGameDataPath.value = selected;
-    settingsStore.updateGameDataPath(selected);
+    await savePath(
+      () => settingsStore.updateGameDataPath(selected),
+      () => {
+        localGameDataPath.value = previous;
+      },
+    );
   }
 }
 
 function handleGameDataPathInput() {
-  settingsStore.updateGameDataPath(localGameDataPath.value);
+  const previous = settingsStore.settings.gameDataPath;
+  const next = localGameDataPath.value;
+  void savePath(
+    () => settingsStore.updateGameDataPath(next),
+    () => {
+      localGameDataPath.value = previous;
+    },
+  );
 }
 
 // Platform-aware default game data folder (Windows/macOS resolved in the
@@ -580,8 +601,18 @@ async function autoDetectGamePath() {
       "Couldn't auto-detect the game data folder on this operating system. Please set it manually with Browse.";
     return;
   }
+  const previous = settingsStore.settings.gameDataPath;
   localGameDataPath.value = path;
-  await settingsStore.updateGameDataPath(path);
+  if (
+    !(await savePath(
+      () => settingsStore.updateGameDataPath(path),
+      () => {
+        localGameDataPath.value = previous;
+      },
+    ))
+  ) {
+    return;
+  }
   pathStatusError.value = false;
   pathStatus.value = `Game data folder set to: ${path}`;
 }
@@ -596,7 +627,7 @@ async function autoDetectPlayerLogPath() {
       "Couldn't auto-detect Player.log. Set the game data folder first, or pick the file manually.";
     return;
   }
-  await settingsStore.updateLogFilePath(path);
+  if (!(await savePath(() => settingsStore.updateLogFilePath(path)))) return;
   pathStatusError.value = false;
   pathStatus.value = `Player.log path set to: ${path}`;
 }
@@ -607,32 +638,80 @@ async function resetPaths() {
   // Backend default: explicit on macOS, empty on Windows (derived from game
   // data folder at read time), empty on unsupported OSes.
   const logPath = await invoke<string>("get_default_player_log_path_command");
+  const previousGamePath = settingsStore.settings.gameDataPath;
   localGameDataPath.value = gamePath;
-  await settingsStore.updateGameDataPath(gamePath);
-  await settingsStore.updateLogFilePath(logPath);
+  if (
+    !(await savePath(
+      () => settingsStore.updateGameDataPath(gamePath),
+      () => {
+        localGameDataPath.value = previousGamePath;
+      },
+    ))
+  ) {
+    return;
+  }
+  if (!(await savePath(() => settingsStore.updateLogFilePath(logPath)))) return;
   pathStatusError.value = !gamePath;
   pathStatus.value = gamePath
     ? "Paths reset to the platform defaults."
     : "Paths reset, but this operating system has no known default — set them manually.";
 }
 
-/** Fire-and-forget settings save with an explicit failure log (updateSettings throws). */
-function persist(partial: Partial<AppSettings>) {
+function saveFailureMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function surfaceSaveFailure(e: unknown, revert?: () => void) {
+  settingsError.value = `Settings could not be saved: ${saveFailureMessage(e)}`;
+  revert?.(); // v-model locals stay flipped on failure — put them back.
+  console.error("settings save failed:", e);
+}
+
+/** Fire-and-forget settings save: revert the flipped local and show the error. */
+function persist(partial: Partial<AppSettings>, revert?: () => void) {
   void settingsStore
     .updateSettings(partial)
-    .catch((e) => console.error("settings save failed:", e));
+    .then(() => {
+      settingsError.value = "";
+    })
+    .catch((e) => surfaceSaveFailure(e, revert));
+}
+
+/** Awaited settings save for path handlers, with the same failure contract. */
+async function savePath(
+  operation: () => Promise<void>,
+  revert?: () => void,
+): Promise<boolean> {
+  try {
+    await operation();
+    settingsError.value = "";
+    return true;
+  } catch (e) {
+    prefsWarningForPaths(e, revert);
+    return false;
+  }
+}
+
+function prefsWarningForPaths(e: unknown, revert?: () => void) {
+  surfaceSaveFailure(e, revert);
+  pathStatusError.value = true;
+  pathStatus.value = settingsError.value;
 }
 
 function handleAutoDetectPathsToggle() {
-  persist({
-    autoDetectPathsOnStartup: autoDetectPathsOnStartup.value,
-  });
+  const previous = settingsStore.settings.autoDetectPathsOnStartup;
+  persist(
+    { autoDetectPathsOnStartup: autoDetectPathsOnStartup.value },
+    () => (autoDetectPathsOnStartup.value = previous),
+  );
 }
 
 function handleAutoIngestToggle() {
-  persist({
-    autoIngestPlayerPrev: autoIngestPlayerPrev.value,
-  });
+  const previous = settingsStore.settings.autoIngestPlayerPrev;
+  persist(
+    { autoIngestPlayerPrev: autoIngestPlayerPrev.value },
+    () => (autoIngestPlayerPrev.value = previous),
+  );
 }
 
 /** Save all three archive limits together, clamped to the same minimums the
@@ -643,35 +722,62 @@ function handleArchiveLimitsChange() {
   archiveRetentionDays.value = atLeast(archiveRetentionDays.value, 1, 365);
   archiveMaxFiles.value = atLeast(archiveMaxFiles.value, 1, 200);
   archiveMaxMb.value = atLeast(archiveMaxMb.value, 1, 8192);
-  persist({
-    playerLogArchiveRetentionDays: archiveRetentionDays.value,
-    playerLogArchiveMaxFiles: archiveMaxFiles.value,
-    playerLogArchiveMaxMb: archiveMaxMb.value,
-  });
+  const previous = {
+    days: settingsStore.settings.playerLogArchiveRetentionDays,
+    files: settingsStore.settings.playerLogArchiveMaxFiles,
+    mb: settingsStore.settings.playerLogArchiveMaxMb,
+  };
+  persist(
+    {
+      playerLogArchiveRetentionDays: archiveRetentionDays.value,
+      playerLogArchiveMaxFiles: archiveMaxFiles.value,
+      playerLogArchiveMaxMb: archiveMaxMb.value,
+    },
+    () => {
+      archiveRetentionDays.value = previous.days;
+      archiveMaxFiles.value = previous.files;
+      archiveMaxMb.value = previous.mb;
+    },
+  );
 }
 
 function handleAutoTailChatToggle() {
-  persist({ autoTailChat: autoTailChat.value });
+  const previous = settingsStore.settings.autoTailChat;
+  persist(
+    { autoTailChat: autoTailChat.value },
+    () => (autoTailChat.value = previous),
+  );
 }
 
 function handleAutoTailPlayerLogToggle() {
-  persist({ autoTailPlayerLog: autoTailPlayerLog.value });
+  const previous = settingsStore.settings.autoTailPlayerLog;
+  persist(
+    { autoTailPlayerLog: autoTailPlayerLog.value },
+    () => (autoTailPlayerLog.value = previous),
+  );
 }
 
 function handleExcludeMaxEnchantedToggle() {
-  persist({
-    excludeMaxEnchantedRecipes: excludeMaxEnchanted.value,
-  });
+  const previous = settingsStore.settings.excludeMaxEnchantedRecipes;
+  persist(
+    { excludeMaxEnchantedRecipes: excludeMaxEnchanted.value },
+    () => (excludeMaxEnchanted.value = previous),
+  );
 }
 
 function handleTimestampModeChange(mode: "local" | "server" | "utc") {
+  const previous = settingsStore.settings.timestampDisplayMode;
   timestampMode.value = mode;
-  persist({ timestampDisplayMode: mode });
+  persist(
+    { timestampDisplayMode: mode },
+    () => (timestampMode.value = previous),
+  );
 }
 
 function handleHourFormatChange(value: boolean) {
+  const previous = settingsStore.settings.use24HourTime;
   use24Hour.value = value;
-  persist({ use24HourTime: value });
+  persist({ use24HourTime: value }, () => (use24Hour.value = previous));
 }
 
 function isActive(char: UserCharacter): boolean {

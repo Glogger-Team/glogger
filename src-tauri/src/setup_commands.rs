@@ -711,9 +711,9 @@ pub fn rename_character(
     } // release the DB writer before the settings disk write
 
     // Active identity follows the rename. The DB tx already committed, so a
-    // settings-write failure can't roll anything back — log it loudly instead
-    // of returning Ok into a stale persisted identity. update_with reads a
-    // fresh snapshot under the lock instead of reverting a concurrent writer.
+    // settings-write failure can't roll anything back — return a marked error
+    // instead of Ok into a stale persisted identity. update_with reads a fresh
+    // snapshot under the lock instead of reverting a concurrent writer.
     let old_character_for_settings = character_name.clone();
     let old_server_for_settings = server_name.clone();
     let new_character_for_settings = new_character_name.clone();

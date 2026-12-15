@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-3 text-sm">
+  <div ref="widgetRoot" class="flex flex-col gap-3 text-sm">
     <div
       v-if="saveError"
       class="text-[11px] text-amber-400 flex items-center gap-2"
@@ -225,6 +225,7 @@ const loadedIdentity = ref<Identity | null>(null);
 let loadSeq = 0;
 let hiddenWriteChain: Promise<void> = Promise.resolve();
 let hiddenWriteSeq = 0;
+let hiddenCommitSeq = 0;
 const saveError = ref("");
 // Retry rebases a delta op on live optimistic ids — never a stale snapshot.
 type FailedHiddenOp = {
@@ -236,6 +237,7 @@ let lastFailedOp: FailedHiddenOp | null = null;
 function clearHiddenState() {
   ++loadSeq;
   ++hiddenWriteSeq; // invalidate queued writes from the previous identity
+  ++hiddenCommitSeq;
   recipeItems.value = [];
   hiddenItemIds.value = [];
   loadedIdentity.value = null;
@@ -281,6 +283,20 @@ const notYetLearnable = computed(() =>
 const restoreButton = ref<HTMLButtonElement | null>(null);
 const headingButton = ref<HTMLButtonElement | null>(null);
 const retryButton = ref<HTMLButtonElement | null>(null);
+const widgetRoot = ref<HTMLDivElement | null>(null);
+
+/** Don't steal focus from a control outside this widget when settling a write. */
+function focusControl(el: HTMLElement | null) {
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    active !== document.body &&
+    !widgetRoot.value?.contains(active)
+  ) {
+    return;
+  }
+  el?.focus();
+}
 
 function isCurrentIdentity(identity: Identity): boolean {
   // Value comparison only: loadSeq measures load freshness, not write validity.
@@ -335,7 +351,7 @@ async function persistHiddenIds(
         // The Show-all button may have just unmounted on the revert; send focus
         // to the retry control instead of a vanishing element.
         void nextTick(() => {
-          if (stillCurrent()) retryButton.value?.focus();
+          if (stillCurrent()) focusControl(retryButton.value);
         });
       }
     }
@@ -344,10 +360,11 @@ async function persistHiddenIds(
   // A switch/reload or a newer click during the stalled write must not have
   // its ids replaced by this older response.
   if (writeSeq !== hiddenWriteSeq || !isCurrentIdentity(identity)) return;
+  ++hiddenCommitSeq; // a snapshot read before this commit must not land after it
   hiddenItemIds.value = ids;
   lastFailedOp = null;
   saveError.value = "";
-  void nextTick(() => restoreButton.value?.focus());
+  void nextTick(() => focusControl(restoreButton.value));
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */
@@ -394,7 +411,7 @@ function restoreHiddenKnown() {
   if (!identity) return;
   const clearAll: HiddenIdsOp = () => [];
   queueHiddenIdsUpdate(identity, [], clearAll);
-  void nextTick(() => headingButton.value?.focus());
+  void nextTick(() => focusControl(headingButton.value));
 }
 
 async function load(showLoading = true) {
@@ -414,6 +431,7 @@ async function load(showLoading = true) {
   }
   const seq = ++loadSeq;
   const writeSeqAtLoad = hiddenWriteSeq;
+  const commitSeqAtLoad = hiddenCommitSeq;
 
   if (showLoading) loading.value = true;
   try {
@@ -434,7 +452,10 @@ async function load(showLoading = true) {
     loadedIdentity.value = identity;
     // A hide/restore clicked during the reload already owns the ids; the
     // snapshot fetched before that click must not overwrite it.
-    if (writeSeqAtLoad === hiddenWriteSeq) {
+    if (
+      writeSeqAtLoad === hiddenWriteSeq &&
+      commitSeqAtLoad === hiddenCommitSeq
+    ) {
       hiddenItemIds.value = normalizeHiddenIds(payload.hidden_item_ids);
     }
     recipeItems.value = payload.items;

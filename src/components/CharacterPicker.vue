@@ -24,7 +24,8 @@
       <span>{{ prefsWarning }}</span>
       <button
         type="button"
-        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+        :disabled="prefsBusy"
         @click="retryRefresh"
       >
         Retry refresh
@@ -204,6 +205,7 @@ function isSelected(char: UserCharacter): boolean {
 // warning about the previous operation must not linger under the new name.
 watch([activeCharacter, activeServer], () => {
   prefsWarning.value = "";
+  warningTarget = null;
 });
 
 /** Returns false on failure so post-commit callers can surface a warning. */
@@ -220,6 +222,13 @@ async function loadCharacters(): Promise<boolean> {
 
 /** Re-seed the session under the current identity; throws on silent loadAll failure. */
 async function refreshActiveSession() {
+  // loadAll() returns false with no active identity — nothing to refresh.
+  if (
+    !settingsStore.settings.activeCharacterName ||
+    !settingsStore.settings.activeServerName
+  ) {
+    return;
+  }
   const loaded = await gameStateStore.loadAll();
   if (!loaded) throw new Error("game state reload did not complete");
   characterStore.initForActiveCharacter();
@@ -259,6 +268,7 @@ async function retryRefresh() {
   try {
     // Re-check the authoritative identity before clearing a divergence warning.
     await settingsStore.reloadFromBackend();
+    await loadCharacters();
     await refreshActiveSession();
     if (!warningTarget || identityMatches(warningTarget)) {
       warningTarget = null;

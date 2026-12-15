@@ -400,6 +400,7 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
+  const lastSaveError = ref("");
 
   // Initialize settings on store creation.
   //
@@ -450,7 +451,7 @@ export const useSettingsStore = defineStore("settings", () => {
     return true;
   }
 
-  /** Install settings returned by a lifecycle command (backend is authoritative). */
+  /** Install a strictly newer backend snapshot; returns false for older/equal ones. */
   function installFromBackend(backend: BackendSettings): boolean {
     const installed = installIfNewer(fromBackendSettings(backend));
     if (!installed) {
@@ -488,24 +489,26 @@ export const useSettingsStore = defineStore("settings", () => {
     });
   }
 
-  /** Save a mutation; on a stale base, rebase onto the fresh settings and retry once. */
+  /** Save a mutation, rebasing on fresh settings until writes quiesce (capped). */
   async function persistWithRebase(
     mutate: (current: AppSettings) => AppSettings,
   ): Promise<AppSettings> {
+    const maxAttempts = 5;
     let base = settings.value;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const result = await saveSettings(mutate(base));
       if (result.ok) {
         installIfNewer(result.settings);
+        lastSaveError.value = "";
         return result.settings;
       }
-      if (result.stale && attempt === 0) {
+      if (result.stale && attempt < maxAttempts - 1) {
         base = result.stale;
         continue;
       }
       throw new Error(
         result.stale
-          ? `settings changed again during rebase; retry the operation (${result.message})`
+          ? `settings still changing after ${maxAttempts} rebases; retry the operation (${result.message})`
           : result.message,
       );
     }
@@ -543,6 +546,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
+    lastSaveError,
     initialize,
     installFromBackend,
     reloadFromBackend,
