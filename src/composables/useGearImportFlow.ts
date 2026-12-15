@@ -24,6 +24,7 @@ const REASON_LABELS: Record<RememberedGearSkipReason, string> = {
   "apply-failed": "apply failed — recheck",
   "fetch-failed": "gear report unavailable",
   "switched-away": "review after switching back",
+  unknown: "unrecognized reason — review manually",
 };
 
 function noticeText(
@@ -33,9 +34,7 @@ function noticeText(
   const labelFor = (id: string) =>
     id === ""
       ? "Equipped gear"
-      : id === "mods"
-        ? "Gear mods"
-        : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
+      : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
   const shown = skipped
     .slice(0, 3)
     .map((s) => `${labelFor(s.slotId)} — ${REASON_LABELS[s.reason]}`);
@@ -187,6 +186,15 @@ export function useGearImportFlow() {
       return;
     }
     if (prompt.presetId !== store.activePreset?.id) return;
+    // A prompt already satisfied by manual edits must not reopen the picker.
+    if (
+      noticePresetId.value === prompt.presetId &&
+      skipped.value.length > 0 &&
+      outstanding.value.length === 0
+    ) {
+      consume();
+      return;
+    }
     const key = `${token}:${prompt.presetId}`;
     if (handledKey === key) return;
     handledKey = key;
@@ -222,7 +230,9 @@ export function useGearImportFlow() {
       return;
     }
     if (guardBlocked) {
-      // Picker already open/in flight, not a fetch failure: do not consume.
+      // Picker already open/in flight, not a fetch failure: do not consume,
+      // and allow the close/fetch watcher to retry this prompt.
+      handledKey = "";
       return;
     }
     if (!opened) {
@@ -239,6 +249,7 @@ export function useGearImportFlow() {
   async function confirmSelections(selections: EquippedSelection[]) {
     message.value = "";
     error.value = false;
+    const promptToken = store.pendingGearPrompt?.token;
     if (identity) {
       if (
         identity.presetId !== store.activePreset?.id ||
@@ -262,6 +273,13 @@ export function useGearImportFlow() {
       error.value = true;
       message.value = `Import failed: ${e}`;
     } finally {
+      // A confirmed import satisfies the create-flow prompt: consume it so a
+      // later switch cannot spuriously reopen the picker (M2).
+      if (
+        promptToken !== undefined &&
+        store.pendingGearPrompt?.token === promptToken
+      )
+        store.pendingGearPrompt = null;
       disarm();
       clearMessageLater();
     }
@@ -272,6 +290,8 @@ export function useGearImportFlow() {
   watch(
     () => store.activePreset?.id ?? null,
     (id) => {
+      // A picker opened for one build must not apply to another (M1).
+      if (showPicker.value) showPicker.value = false;
       if (id !== noticePresetId.value) clearNotice();
       const waiting = store.pendingGearPrompt;
       if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
@@ -285,6 +305,14 @@ export function useGearImportFlow() {
     },
     { immediate: true },
   );
+  // Retry a guard-blocked prompt once the picker closes / the fetch finishes.
+  function retryPrompt() {
+    if (showPicker.value || loading.value) return;
+    const waiting = store.pendingGearPrompt;
+    if (waiting && waiting.presetId === store.activePreset?.id)
+      void handlePrompt(waiting);
+  }
+  watch([showPicker, loading], retryPrompt);
   return {
     showPicker,
     loading,

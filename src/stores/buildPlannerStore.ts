@@ -39,7 +39,8 @@ export type RememberedGearSkipReason =
   | "augment-uncertain"
   | "apply-failed"
   | "fetch-failed"
-  | "switched-away";
+  | "switched-away"
+  | "unknown";
 
 /** Monotonic prompt ids: retiring a prompt must not reset the sequence (L2). */
 let gearPromptSeq = 0;
@@ -91,8 +92,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const loadingCpRecipes = ref(false);
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6);
-  /** Create-flow request to review skipped gear, bound to preset + character. */
-  const pendingGearPrompt = ref<RememberedGearPrompt | null>(null);
+  /** Queued create-flow reports: a second create must not drop the first (M1). */
+  const gearPromptQueue = ref<RememberedGearPrompt[]>([]);
+  /** Head of the queue; assigning null consumes it and promotes the next. */
+  const pendingGearPrompt = computed<RememberedGearPrompt | null>({
+    get: () => gearPromptQueue.value[0] ?? null,
+    set: (prompt) => {
+      if (prompt === null) gearPromptQueue.value.shift();
+      else gearPromptQueue.value = [prompt];
+    },
+  });
 
   // Incremented whenever the active character changes, so in-flight loads from
   // the previous identity are discarded instead of overwriting the new one.
@@ -333,12 +342,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     loadingPowers.value = false;
-    if (
-      keepPromptForPresetId === undefined ||
-      (pendingGearPrompt.value &&
-        pendingGearPrompt.value.presetId !== keepPromptForPresetId)
-    )
-      pendingGearPrompt.value = null;
+    gearPromptQueue.value =
+      keepPromptForPresetId === undefined
+        ? []
+        : gearPromptQueue.value.filter(
+            (p) => p.presetId === keepPromptForPresetId,
+          );
   }
 
   /** Drop all per-character state synchronously on a character switch. */
@@ -393,14 +402,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       if (preset) await selectPreset(preset);
     }
     // The backend resolves and writes the remembered loadout in one
-    // transaction; the frontend only consumes its report (CHANGE 2).
-    const gear = await invoke<RememberedGearApplyResult>(
-      "apply_remembered_gear",
-      {
+    // transaction; the frontend only consumes its report (CHANGE 2). A rejected
+    // invoke is still surfaced as a report instead of an uncaught rejection.
+    let gear: RememberedGearApplyResult;
+    try {
+      gear = await invoke<RememberedGearApplyResult>("apply_remembered_gear", {
         presetId: id,
         character: characterId,
-      },
-    );
+      });
+    } catch (e) {
+      console.warn("[buildPlanner] Remembered gear apply failed:", e);
+      gear = { applied: 0, skipped: [{ slot: "", reason: "apply-failed" }] };
+    }
     // The backend wrote gear into the created preset; refresh the displayed
     // aggregate so the newly created build is not shown empty (H1).
     if (
@@ -411,17 +424,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       const refreshed = presets.value.find((p) => p.id === id);
       if (refreshed) await selectPreset(refreshed);
     }
-    // A switch during the apply leaves the report keyed to the created build;
-    // it is shown when that build is selected again, not dropped (M2).
-    // Character identity is the arm gate; a delete-active generation bump must
-    // not drop a switched-away report, and an earlier pending report wins over
-    // a second create (LOWs).
+    // Reports are queued, never replaced: a second create cannot drop the
+    // first build's report (M1). A prompt for a deleted build is not armed.
     if (
       gear.skipped.length > 0 &&
       characterId === getCharacterId() &&
-      !pendingGearPrompt.value
+      presets.value.some((p) => p.id === id)
     ) {
-      pendingGearPrompt.value = {
+      gearPromptQueue.value.push({
         presetId: id,
         characterId,
         token: ++gearPromptSeq,
@@ -431,10 +441,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
             slotId: s.slot,
             reason: APPLY_SKIP_REASONS.has(reason)
               ? reason
-              : ("no-candidate" as RememberedGearSkipReason),
+              : ("unknown" as RememberedGearSkipReason),
           };
         }),
-      };
+      });
     }
     return id;
   }
@@ -500,17 +510,26 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     loadingPowers.value = false;
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
-    // One IPC round-trip: the backend reads preset + all children from a
-    // single snapshot, so there is no load-side sequence to guard (CHANGE 1).
+    // Never render the previous build's children under the new header (M4).
+    presetMods.value = [];
+    slotItems.value = [];
+    resolvedSlotItems.value = {};
+    presetAbilities.value = [];
+    slotCpRecipes.value = [];
+    // One IPC round-trip reads preset + all children from one snapshot; the
+    // per-select sequence still guards the commit against A→B→A (CHANGE 1).
     const full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
       presetId: preset.id,
     });
     if (
       !isCurrent(generationAtStart, preset.id) ||
-      !isSelectCurrent(selectSeqAtStart, preset.id) ||
-      !full
+      !isSelectCurrent(selectSeqAtStart, preset.id)
     )
       return;
+    if (!full) {
+      activePreset.value = null;
+      return;
+    }
     activePreset.value = full.preset;
     presetMods.value = full.mods;
     slotItems.value = full.slot_items;
@@ -526,6 +545,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function updatePreset(updates: Partial<BuildPreset>) {
     if (!activePreset.value) return;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const input = {
       id: activePreset.value.id,
@@ -545,7 +565,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       notes: updates.notes ?? activePreset.value.notes,
     };
     await invoke("update_build_preset", { input });
-    if (!isCurrent(generationAtStart, presetId) || !activePreset.value) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId) ||
+      !activePreset.value
+    )
+      return;
     // Update local state
     Object.assign(activePreset.value, updates);
     await loadPresets();
@@ -579,7 +604,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         : undefined;
     // A prompt for a deleted build is meaningless even when that build was
     // not active (LOW).
-    if (otherPrompt?.presetId === id) pendingGearPrompt.value = null;
+    if (otherPrompt?.presetId === id)
+      gearPromptQueue.value = gearPromptQueue.value.filter(
+        (p) => p.presetId !== id,
+      );
     if (stillActive) clearActivePresetState(keepPromptId);
     // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
     const generationAfterClear = generation;
@@ -619,10 +647,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     loadingPowers.value = true;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const slotId = selectedSlot.value;
     const stillCurrent = () =>
-      isCurrent(generationAtStart, presetId) && selectedSlot.value === slotId;
+      isCurrent(generationAtStart, presetId) &&
+      isSelectCurrent(selectSeqAtStart, presetId) &&
+      selectedSlot.value === slotId;
     try {
       const level = getSlotLevel(slotId);
       const powers = await invoke<SlotTsysPower[]>("get_tsys_powers_for_slot", {
@@ -853,7 +884,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
+    const selectSeqAtStart = ++selectSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
       "get_build_preset_slot_items",
@@ -950,17 +981,21 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     },
   ) {
     if (!activePreset.value) return;
+    // Capture the target identity before the awaits so an A→B→A interlude
+    // cannot write the placeholder under the new preset id (M2).
+    const presetId = activePreset.value.id;
+    const targetLevel = activePreset.value.target_level ?? 90;
     const existing = getSlotItem(slotId);
     if (!existing) {
       // If no item set yet, we need to create a placeholder entry
       // Use item_id 0 as "no item" placeholder
       await invoke("set_build_preset_slot_item", {
         input: {
-          preset_id: activePreset.value.id,
+          preset_id: presetId,
           equip_slot: slotId,
           item_id: 0,
           item_name: null,
-          slot_level: props.slot_level ?? activePreset.value.target_level ?? 90,
+          slot_level: props.slot_level ?? targetLevel,
           slot_rarity: props.slot_rarity ?? getSlotRarity(slotId),
           is_crafted: props.is_crafted ?? false,
           is_masterwork: props.is_masterwork ?? false,
@@ -972,7 +1007,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         props.slot_skill_secondary !== undefined
       ) {
         await invoke("update_build_preset_slot_props", {
-          presetId: activePreset.value.id,
+          presetId,
           equipSlot: slotId,
           slotLevel: null,
           slotRarity: null,
@@ -984,7 +1019,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       }
     } else {
       await invoke("update_build_preset_slot_props", {
-        presetId: activePreset.value.id,
+        presetId,
         equipSlot: slotId,
         slotLevel: props.slot_level ?? null,
         slotRarity: props.slot_rarity ?? null,
@@ -1068,6 +1103,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!activePreset.value || selections.length === 0) return 0;
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const characterAtStart = getCharacterId();
     if (
       !isCurrent(generationAtStart, presetId) ||
@@ -1140,12 +1176,19 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       }
     }
 
-    if (isCurrent(generationAtStart, presetId)) {
+    if (
+      isCurrent(generationAtStart, presetId) &&
+      isSelectCurrent(selectSeqAtStart, presetId)
+    ) {
       await loadSlotItems();
       const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
         presetId,
       });
-      if (isCurrent(generationAtStart, presetId)) presetMods.value = mods;
+      if (
+        isCurrent(generationAtStart, presetId) &&
+        isSelectCurrent(selectSeqAtStart, presetId)
+      )
+        presetMods.value = mods;
     }
 
     return selections.length;
@@ -1231,6 +1274,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function saveBarAbilities(bar: string) {
     if (!activePreset.value) return;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const barAbilities = presetAbilities.value
       .filter((a) => a.bar === bar)
@@ -1256,7 +1300,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     presetAbilities.value = abilities;
   }
 
@@ -1315,6 +1363,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function saveCpRecipes() {
     if (!activePreset.value || !selectedSlot.value) return;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const slotRecipes = slotCpRecipes.value
       .filter((r) => r.equip_slot === selectedSlot.value)
@@ -1341,7 +1390,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     slotCpRecipes.value = recipes;
   }
 
