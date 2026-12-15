@@ -3950,6 +3950,37 @@ mod retryable_switch_tests {
             .get_position()
     }
 
+    #[test]
+    fn failed_import_report_saved_does_not_emit() {
+        let dir = tmpdir("report-saved-error");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        let domain_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            domain_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        let sentinel_tx = tx.clone();
+        handle.listen("dedupe-sentinel", move |event| {
+            sentinel_tx
+                .send((
+                    "dedupe-sentinel".to_string(),
+                    vec![event.payload().to_string()],
+                ))
+                .ok();
+        });
+        let coord = coordinator(pool(), &dir, &app);
+        coord.import_report_saved("C:\\glogger-no-such-Character.json");
+        handle.emit("dedupe-sentinel", "marker").expect("sentinel");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "failed import must not emit");
+    }
+
     /// A raw-batch insert failure replays the unconsumed tail on the next
     /// poll instead of advancing past it — and, raw-first, leaves zero
     /// dispatch side effects behind (the login marker's `servers` /

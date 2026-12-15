@@ -460,31 +460,26 @@ mod specta_bindings_tests {
             .split("});")
             .next()
             .expect("payload end");
-        for key in [
-            "skills",
-            "blockedSkills",
-            "knownAbilities",
-            "ownedNames",
-            "dismissedNames",
-            "existingNames",
-            "soundEnabled",
-            "enabled",
-            "nextId",
-        ] {
-            let shorthand = format!("{key},");
-            let valued = format!("{key}:");
-            assert_eq!(
-                payload
-                    .lines()
-                    .filter(|line| {
-                        let trimmed = line.trim();
-                        trimmed == shorthand || trimmed.starts_with(&valued)
-                    })
-                    .count(),
-                1,
-                "invoke payload key {key} changed"
-            );
-        }
+        let expected_payload = [
+            "skills,",
+            "blockedSkills: s.autoSkillbookBlockedSkills,",
+            "knownAbilities,",
+            "ownedNames,",
+            "dismissedNames: s.autoSkillbookDismissals,",
+            "existingNames,",
+            "soundEnabled: s.autoSkillbookSoundEnabled ?? false,",
+            "enabled: s.autoSkillbookWatchEnabled,",
+            "nextId: Date.now(),",
+        ];
+        let actual_payload: Vec<&str> = payload
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            actual_payload, expected_payload,
+            "invoke payload keys or values changed"
+        );
     }
 
     #[test]
@@ -887,6 +882,42 @@ mod tests {
             args.skills = skills;
             assert_eq!(suggest_with(&data, &args).len(), 1);
         }
+    }
+
+    /// Behavioral check of the command body: blocked_skills and
+    /// known_abilities are both Vec<String> and cannot be told apart by the
+    /// declaration/arity pin, so drive the real command with distinct values.
+    #[test]
+    fn suggest_command_wires_blocked_and_known_arguments() {
+        use tauri::Manager;
+        let app = tauri::test::mock_app();
+        let state: GameDataState = std::sync::Arc::new(tokio::sync::RwLock::new(stub_data()));
+        app.manage(state);
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let call = |blocked: Vec<String>, known: Vec<String>| {
+            rt.block_on(suggest_auto_skillbook_rules(
+                vec![trained("Sword", 0)],
+                blocked,
+                known,
+                vec![],
+                vec![],
+                vec![],
+                false,
+                true,
+                7,
+                app.state::<GameDataState>(),
+            ))
+            .expect("suggest command")
+        };
+        assert!(
+            call(vec!["Sword".to_string()], vec![]).is_empty(),
+            "blocked_skills must reach the block list"
+        );
+        assert!(
+            call(vec![], vec!["ability_100".to_string()]).is_empty(),
+            "known_abilities must reach the known-ability filter"
+        );
+        assert_eq!(call(vec![], vec![]).len(), 1, "control case must suggest");
     }
 
     #[test]

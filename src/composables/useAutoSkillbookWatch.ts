@@ -34,7 +34,7 @@ const rebuilding = ref(false);
 const REBUILD_MAX_RETRIES = 3;
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
-let rebuildGeneration = 0;
+let backoffArmed = false;
 let rebuildRetryCount = 0;
 let needsRebuild = false;
 
@@ -218,10 +218,9 @@ export function useAutoSkillbookWatch() {
   }
 
   async function rebuildAutoWatch(): Promise<void> {
-    // A direct rebuild (startup, recursion) supersedes any pending debounce,
-    // but the max-wait anchor survives until a successful pass.
-    const generation = rebuildGeneration;
-    if (rebuildTimer !== undefined) {
+    // A direct rebuild (startup / post-backoff retry) supersedes a pending
+    // debounce, but never the backoff timer armed by a failing pass.
+    if (rebuildTimer !== undefined && !backoffArmed) {
       clearTimeout(rebuildTimer);
       rebuildTimer = undefined;
     }
@@ -265,8 +264,10 @@ export function useAutoSkillbookWatch() {
           clearTimeout(rebuildTimer);
           rebuildTimer = undefined;
         }
+        backoffArmed = true;
         rebuildTimer = setTimeout(() => {
           rebuildTimer = undefined;
+          backoffArmed = false;
           void rebuildAutoWatch();
         }, wait);
       } else {
@@ -275,11 +276,15 @@ export function useAutoSkillbookWatch() {
       }
     } finally {
       rebuilding.value = false;
-      if (!failed) rebuildRetryCount = 0;
-      if (!failed && rebuildGeneration === generation) firstPendingAt = 0;
+      if (!failed) {
+        rebuildRetryCount = 0;
+        firstPendingAt = 0;
+        backoffArmed = false;
+      }
       if (needsRebuild) {
         needsRebuild = false;
-        await rebuildAutoWatch();
+        // A pending backoff already covers the trigger; do not bypass it.
+        if (!backoffArmed) await rebuildAutoWatch();
       }
     }
   }
@@ -290,12 +295,15 @@ export function useAutoSkillbookWatch() {
    * pending trigger.
    */
   function scheduleRebuild(): void {
+    if (backoffArmed) {
+      // Ticks inside a failing episode must not reset the retry budget or
+      // cancel its backoff timer; the retry rebuild reads fresh state.
+      needsRebuild = true;
+      return;
+    }
     const now = Date.now();
-    // A new trigger starts a new episode with a fresh retry budget. Without
-    // this, exhaustion from an earlier episode would drop the next trigger
-    // (e.g. a toggle-OFF whose setSessionRules([]) failed).
+    // No failing episode is active: this is a new trigger with a fresh budget.
     rebuildRetryCount = 0;
-    rebuildGeneration++;
     if (firstPendingAt === 0) firstPendingAt = now;
     clearTimeout(rebuildTimer);
     const remaining = REBUILD_MAX_WAIT_MS - (now - firstPendingAt);
@@ -321,6 +329,7 @@ export function useAutoSkillbookWatch() {
    * while later attempts restore the live-domain trigger. */
   async function ensureSkillsListener(): Promise<void> {
     if (install.listenerInstalled || install.listenerAttaching) return;
+    const lateAttach = install.watchersInstalled;
     install.listenerAttaching = true;
     try {
       await attachSkillsListener();
@@ -330,6 +339,8 @@ export function useAutoSkillbookWatch() {
         clearTimeout(install.listenerRetryTimer);
         install.listenerRetryTimer = undefined;
       }
+      // A late attach may have missed imports while controls-only; rebuild.
+      if (lateAttach) scheduleRebuild();
     } catch (e) {
       console.error("[auto-watch] Failed to register skills listener:", e);
       if (install.listenerRetryCount < LISTENER_MAX_RETRIES) {
@@ -355,8 +366,9 @@ export function useAutoSkillbookWatch() {
   async function initAutoWatch(): Promise<void> {
     if (install.listenersInstalling) return;
     if (install.watchersInstalled) {
-      // Controls are already armed; a later init call may still restore a
-      // listener whose bounded retries were exhausted during startup.
+      // Production calls init once; this path is for HMR / manual re-init.
+      // It can restore a listener whose bounded retries were exhausted, and
+      // ensureSkillsListener schedules a catch-up rebuild on late success.
       if (!install.listenerInstalled) {
         install.listenerRetryCount = 0;
         void ensureSkillsListener();

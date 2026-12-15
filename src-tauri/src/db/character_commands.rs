@@ -1536,6 +1536,42 @@ mod tests {
     }
 
     #[test]
+    fn failed_imports_do_not_emit_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let db = pool();
+        let cdn = empty_game_data();
+        let missing = "C:\\glogger-no-such-report.json";
+        assert!(
+            import_character_report_with_app(&db, &cdn, handle, missing).is_err(),
+            "manual helper must propagate read errors"
+        );
+        assert!(
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, missing, "Nobody")
+                .is_err(),
+            "poll helper must propagate read errors"
+        );
+        let dir =
+            std::env::temp_dir().join(format!("glogger-no-reports-dir-{}", std::process::id()));
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(settings);
+        let count = crate::setup_commands::import_reports_for_server_with_app(
+            &db,
+            &cdn,
+            handle,
+            &app.state::<Arc<SettingsManager>>(),
+            "Dreva",
+        )
+        .expect("account import with no Reports directory");
+        assert_eq!(count, 0, "no Reports directory means no clean import");
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
     fn import_persists_skill_abilities_from_fixture() {
         let db = pool();
         let game_data = empty_game_data();

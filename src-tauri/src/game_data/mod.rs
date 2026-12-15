@@ -2379,6 +2379,21 @@ mod tests {
         assert!(!indices.skillbooks_by_skill.contains_key("Fallback Skill"));
     }
 
+    /// Runtime resolver falls through to the internal index when a display
+    /// name maps to a missing skill id; the index-build canonicalizer mirrors
+    /// this exact behavior.
+    #[test]
+    fn resolve_skill_falls_through_dangling_display_index() {
+        let mut data = GameData::empty();
+        data.skills
+            .insert(11, test_skill(11, "RealName", "RealInternal"));
+        data.skill_name_index.insert("Dangling".to_string(), 99);
+        data.skill_internal_name_index
+            .insert("Dangling".to_string(), 11);
+        let resolved = data.resolve_skill("Dangling").expect("internal fallback");
+        assert_eq!(resolved.internal_name, "RealInternal");
+    }
+
     #[test]
     fn skillbook_canonical_key_precedence_is_order_independent() {
         use serde_json::json;
@@ -2435,6 +2450,7 @@ mod tests {
             (7, skillbook_item(7, Some(json!({})))),
             (8, skillbook_item(8, Some(json!({"SwordInternal": -5})))),
             (9, skillbook_item(9, Some(json!({"SwordInternal": null})))),
+            (10, skillbook_item(10, Some(json!({"SwordInternal": 15.0})))),
         ]
         .into();
         let indices = indices_for(&items, &HashMap::new());
@@ -2445,10 +2461,10 @@ mod tests {
             .unwrap_or_default();
         let requirements: Vec<SkillbookRequirement> =
             books.iter().map(|b| b.requirement.clone()).collect();
-        // String / float / bool / negative / null / out-of-i32-range and
-        // multi-key objects are all unsatisfiable (fail closed); no honest
-        // single pairing exists.
-        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 7]);
+        // String / float (including integral 15.0) / bool / negative / null /
+        // out-of-i32-range and multi-key objects are all unsatisfiable (fail
+        // closed); no honest single pairing exists.
+        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 8]);
         let fallback = indices
             .skillbooks_by_skill
             .get("Unknown")
