@@ -205,8 +205,9 @@ function scheduleRebuild(): void {
   void nextTick().then(async () => {
     rebuildQueued = false;
     if (!insertMounted || seq !== rebuildSeq) return;
-    // An automatic rebuild must not pull focus away from the live search box.
-    await refresh(false);
+    // An automatic rebuild must not pull focus away from the live search box,
+    // nor re-arm a jump highlight the reader already consumed.
+    await refresh(false, true);
     // A newer rebuild owns the restore flag; only this rebuild may clear it.
     if (seq !== rebuildSeq) return;
     if (pendingFocusRestore) {
@@ -394,10 +395,15 @@ async function onMessageClick(msg: ChatMessage) {
 }
 
 /** Load a window centred on `msg` within its day, in the current sort order. */
-async function seekToTarget(msg: ChatMessage, focusList = true) {
-  // Every fresh seek/jump re-owns the scroll position, even when the target
-  // message id is unchanged (toggle-sort, refresh, re-clicking a result).
-  seekToken.value += 1;
+async function seekToTarget(
+  msg: ChatMessage,
+  focusList = true,
+  freshSeek = true,
+) {
+  if (!insertSubscribed) await subscribeToInserts();
+  // Only a genuine user seek (click / toggle / toolbar refresh) re-owns the
+  // highlight: an automatic insert rebuild must not re-arm a consumed token.
+  if (freshSeek) seekToken.value += 1;
   const day = dateNav.dayOf(msg.timestamp);
   const bounds = dateNav.boundsForDay(day);
   loading.value = true;
@@ -468,6 +474,7 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
 
 /** Start of the selected day (day change while browsing a day log) */
 async function loadDayLogStart() {
+  if (!insertSubscribed) await subscribeToInserts();
   jumpTarget = null;
   jumpTargetId.value = null;
   const bounds = dateNav.filterParams();
@@ -512,6 +519,7 @@ async function loadDayLogStart() {
 }
 
 async function loadDayLogMore() {
+  if (!insertSubscribed) await subscribeToInserts();
   const bounds = dateNav.filterParams();
   const start = offset.value + messages.value.length;
   loading.value = true;
@@ -543,6 +551,7 @@ async function loadDayLogMore() {
 }
 
 async function loadDayLogNewer() {
+  if (!insertSubscribed) await subscribeToInserts();
   const bounds = dateNav.filterParams();
   const start = Math.max(0, offset.value - LIMIT);
   // Fetch exactly the rows missing above the window. With rows and total from
@@ -598,12 +607,12 @@ function loadNewer() {
   void loadDayLogNewer();
 }
 
-async function refresh(focusList = true): Promise<void> {
+async function refresh(focusList = true, automatic = false): Promise<void> {
   // Retry a failed insert subscription rather than staying deaf for the session.
   if (!insertSubscribed) await subscribeToInserts();
   if (dayLogMode.value)
     await (jumpTarget
-      ? seekToTarget(jumpTarget, focusList)
+      ? seekToTarget(jumpTarget, focusList, !automatic)
       : loadDayLogStart());
   else await reloadResults();
 }

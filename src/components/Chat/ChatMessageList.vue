@@ -650,12 +650,9 @@ let deferredAnchor: AnchorSnapshot | null = null;
 let deferredDayReset = false;
 
 function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
-  // Same policy as the visible path: a top-follower stays at the top, and a
-  // wholesale change with no surviving row resets instead of drifting.
-  if (s.scrollTop < 200) {
-    el.scrollTop = 0;
-    return;
-  }
+  // Re-anchor on the captured row, matching the visible prepend/replace paths.
+  // A blanket top-reset here would discard the reader's row when a Newer page
+  // arrives while the tab is hidden; only a wholesale change resets below.
   const rows = Array.from(
     el.querySelectorAll<HTMLElement>("[data-message-id]"),
   );
@@ -740,9 +737,11 @@ watch(
     // A hidden tab has no layout (display:none), so use the last visible
     // reading rather than the zeroed offsets it would report.
     const before = messagesContainer.value;
-    const hiddenBefore = !!before && !isVisible(before);
-    const heightBefore = hiddenBefore ? 0 : (before?.scrollHeight ?? 0);
-    const scrollTopBefore = hiddenBefore
+    // A clear-then-load unmounts the container, so it has no layout either.
+    // Use the cached reading for EVERY anchor field, not just prevIds.
+    const usingCache = !before || !isVisible(before);
+    const heightBefore = usingCache ? 0 : (before?.scrollHeight ?? 0);
+    const scrollTopBefore = usingCache
       ? lastVisibleAnchor.scrollTop
       : (before?.scrollTop ?? 0);
     // Remember the row currently at the viewport top so a replacement can
@@ -753,16 +752,16 @@ watch(
     const anchorRow =
       rowsBefore.find((r) => r.offsetTop >= scrollTopBefore) ??
       rowsBefore[rowsBefore.length - 1];
-    const anchorId = hiddenBefore
+    const anchorId = usingCache
       ? lastVisibleAnchor.anchorId
       : anchorRow?.dataset.messageId;
-    const anchorTopBefore = hiddenBefore
+    const anchorTopBefore = usingCache
       ? (lastVisibleAnchor.oldRowTops.get(anchorId ?? "") ??
         lastVisibleAnchor.anchorTop)
       : (anchorRow?.offsetTop ?? scrollTopBefore);
     // Capture every row's pre-render offset so a preserved predecessor can
     // give the exact inserted height (including heterogeneous row heights).
-    const oldRowTops = hiddenBefore
+    const oldRowTops = usingCache
       ? lastVisibleAnchor.oldRowTops
       : new Map(
           rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
@@ -801,6 +800,18 @@ watch(
         prevIds: lastVisibleAnchor.prevIds,
       };
       return;
+    }
+    // Clear-then-load: the cached anchor was captured before the container
+    // unmounted. Restore it on the arriving window when that row survives —
+    // otherwise fall through to the normal fresh-window behavior.
+    if (usingCache && anchorId) {
+      const restored = Array.from(
+        el.querySelectorAll<HTMLElement>("[data-message-id]"),
+      ).find((r) => r.dataset.messageId === anchorId);
+      if (restored) {
+        el.scrollTop = scrollTopBefore + (restored.offsetTop - anchorTopBefore);
+        return;
+      }
     }
     // Prepend (rows above the window) keeps the last row and grows the list;
     // a plain append keeps the first row. Anything else is a fresh window.
