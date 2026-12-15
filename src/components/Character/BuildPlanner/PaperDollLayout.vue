@@ -87,6 +87,21 @@
       {{ skippedGearNotice }}
     </div>
 
+    <!-- A failed aggregate read leaves the children empty; edits are paused so
+         the empty arrays cannot overwrite the stored build (B10 M2). -->
+    <div
+      v-if="store.presetLoadError"
+      class="flex items-center justify-between gap-2 text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded px-2 py-1.5 leading-snug shrink-0"
+    >
+      <span>Build data failed to load — edits are paused.</span>
+      <button
+        class="px-2 py-0.5 rounded border border-red-700/50 hover:bg-red-900/40 cursor-pointer shrink-0"
+        @click="store.retryPresetLoad()"
+      >
+        Retry
+      </button>
+    </div>
+
     <!-- Set Defaults (collapsible) -->
     <div v-if="store.activePreset" class="shrink-0">
       <button

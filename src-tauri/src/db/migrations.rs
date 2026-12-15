@@ -7948,25 +7948,39 @@ mod tests {
     }
 
     #[test]
-    fn migration_v109_legacy_rows_get_empty_fingerprint() {
+    fn migration_v109_preserves_legacy_rows_with_empty_fingerprint() {
         let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
-        // A row written without the new column must get the legacy sentinel,
-        // which the apply path resolves by the old unambiguous-id rule.
-        c.execute(
-            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
-             VALUES ('A@Dreva', 'Head', 42)",
-            [],
+        // Recreate a v108 database: the remembered-gear table predates the
+        // fingerprint column and already holds a user's confirmed choice.
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (108);
+             CREATE TABLE build_remembered_gear (
+                character_id TEXT NOT NULL,
+                equip_slot TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (character_id, equip_slot)
+             );
+             INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+              VALUES ('A@Dreva', 'Head', 42);",
         )
         .unwrap();
-        let fingerprint: String = c
+        run_migrations(&c, None).unwrap();
+        // The existing row survives the ALTER with the legacy sentinel, which
+        // the apply path resolves by the old unambiguous-id rule.
+        let (item_id, fingerprint): (i64, String) = c
             .query_row(
-                "SELECT fingerprint FROM build_remembered_gear
+                "SELECT item_id, fingerprint FROM build_remembered_gear
                  WHERE character_id = 'A@Dreva' AND equip_slot = 'Head'",
                 [],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
+        assert_eq!(item_id, 42);
         assert_eq!(fingerprint, "");
     }
 }

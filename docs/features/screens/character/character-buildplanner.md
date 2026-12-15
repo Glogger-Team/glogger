@@ -115,9 +115,9 @@ Stored as two `HashMap`s in `GameData`:
 
 Frontend access via `get_tsys_ability_map` Tauri command (batch lookup, O(1) per key). `useBuildCrossRef.ts` makes one batch call when slot powers change, caches the result, and provides `isAbilityRelated()` / `getAbilitiesForPower()` as pure in-memory lookups.
 
-### Components
+### Components and Composables
 
-All in `src/components/Character/BuildPlanner/`:
+Components live in `src/components/Character/BuildPlanner/`; the one composable is in `src/composables/`:
 
 | Component | Purpose |
 |-----------|---------|
@@ -201,7 +201,7 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
   pre-selects an unambiguous, unflagged remembered match on later opens — a best guess otherwise,
   and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
-  unambiguous, unflagged remembered type. Every other slot is reported with a reason, a concise
+  unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
   report is reported the same way and the notice says the picker is unavailable if the retry cannot
   open it. Cancel closes the picker without applying anything. Slots with neither a candidate nor a

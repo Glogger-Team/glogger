@@ -63,6 +63,8 @@ export function useGearImportFlow() {
   const skipped = ref<RememberedGearSkip[]>([]);
   const noticePresetId = ref<number | null>(null);
   const pickerUnavailable = ref(false);
+  /** Suppress display without wiping an in-flight session's skipped/identity. */
+  const noticeSuppressed = ref(false);
 
   // Non-reactive prompt session: consumed once, never inherited by a manual
   // picker (a cancelled prompt must not poison a later import).
@@ -85,7 +87,7 @@ export function useGearImportFlow() {
     );
   });
   const notice = computed(() =>
-    outstanding.value.length > 0
+    !noticeSuppressed.value && outstanding.value.length > 0
       ? noticeText(outstanding.value, !pickerUnavailable.value)
       : "",
   );
@@ -109,6 +111,7 @@ export function useGearImportFlow() {
     skipped.value = [];
     noticePresetId.value = null;
     pickerUnavailable.value = false;
+    noticeSuppressed.value = false;
     identity = null;
     handledKey = "";
   }
@@ -241,15 +244,20 @@ export function useGearImportFlow() {
       outstanding.value.length === 0
     ) {
       // The fetch may have satisfied the skips; do not leave a stale picker
-      // open behind this early return (M1).
+      // open behind this early return (M1), and reset the session so a later
+      // confirm cannot act on an identity that was already consumed (LOW).
       if (opened) showPicker.value = false;
       consume();
+      clearNotice();
+      phase.value = "done";
       return;
     }
     if (guardBlocked) {
-      // Picker already open/in flight: keep the prompt armed but withdraw the
-      // "Review in the picker" notice until the retry watcher opens one.
-      clearNotice();
+      // Picker already open/in flight: keep the prompt armed and keep this
+      // session's skipped/identity intact; only suppress the notice and release
+      // the handled key so the retry watcher can re-enter (B10 LOW).
+      noticeSuppressed.value = true;
+      handledKey = "";
       return;
     }
     if (!opened) {
@@ -289,8 +297,10 @@ export function useGearImportFlow() {
         session ?? undefined,
       );
       message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
-      // A successful import resolves the notice it was opened for (LOW).
-      if (session && noticePresetId.value === session.presetId) clearNotice();
+      // A successful import resolves the notice for the active build, including
+      // the synthetic apply-failed notice left by a cancelled prompt followed
+      // by a manual import (M1). A notice for another build stays queued.
+      if (noticePresetId.value === store.activePreset?.id) clearNotice();
     } catch (e) {
       error.value = true;
       message.value = `Import failed: ${e}`;
@@ -309,7 +319,9 @@ export function useGearImportFlow() {
     (id) => {
       // A picker opened for one build must not apply to another (M1).
       if (showPicker.value) showPicker.value = false;
-      if (id !== noticePresetId.value) clearNotice();
+      // Suppress the notice on a switch away/back without wiping an in-flight
+      // session's identity or handled key (B10 LOW).
+      noticeSuppressed.value = id !== noticePresetId.value;
       const waiting = store.pendingGearPrompt;
       if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
     },
@@ -326,8 +338,10 @@ export function useGearImportFlow() {
   function retryPrompt() {
     if (showPicker.value || loading.value) return;
     const waiting = store.pendingGearPrompt;
-    if (waiting && waiting.presetId === store.activePreset?.id)
+    if (waiting && waiting.presetId === store.activePreset?.id) {
+      noticeSuppressed.value = false;
       void handlePrompt(waiting);
+    }
   }
   watch([showPicker, loading], retryPrompt);
   watch(() => store.characterId, retryPrompt);

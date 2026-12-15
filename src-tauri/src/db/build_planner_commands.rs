@@ -2261,6 +2261,127 @@ mod remembered_gear_tests {
         assert_eq!(result.skipped[0].slot, "Head");
         assert_eq!(result.skipped[0].reason, "ambiguous-type");
     }
+
+    #[test]
+    fn apply_preserves_untouched_slots() {
+        let conn = setup();
+        seed_preset(&conn);
+        seed_snapshot(&conn, &[("FirePower", 4)]);
+        // A Chest slot with its own mod must survive a Head-only apply.
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Chest', 7, 'Cuirass', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_mods
+                (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
+             VALUES (1, 'Chest', 'KeepMe', 3, 0, 0)",
+            [],
+        )
+        .unwrap();
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        let (item_id, item_name): (i64, String) = conn
+            .query_row(
+                "SELECT item_id, item_name FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Chest'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(item_id, 7);
+        assert_eq!(item_name, "Cuirass");
+        let kept: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_preset_mods
+                 WHERE preset_id = 1 AND equip_slot = 'Chest' AND power_name = 'KeepMe'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn apply_without_server_uses_latest_snapshot() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        // Older Dreva snapshot holds item 42; newer Zoltan snapshot holds 99.
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        let old_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 42, 1, 'OldHelm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![old_id, powers_json(&[("FirePower", 4)])],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Zoltan', 2, '{}')",
+            [],
+        )
+        .unwrap();
+        let new_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 99, 1, 'NewHelm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![new_id, powers_json(&[("IcePower", 2)])],
+        )
+        .unwrap();
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", None).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        assert_eq!(head.item_id, 99);
+        remember_gear_in_conn(
+            &conn,
+            "Alice",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice").unwrap();
+        assert_eq!(result.applied, 1);
+        let item_id: i64 = conn
+            .query_row(
+                "SELECT item_id FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(item_id, 99);
+    }
 }
 
 #[cfg(test)]

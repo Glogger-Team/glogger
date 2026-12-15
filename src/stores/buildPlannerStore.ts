@@ -44,6 +44,9 @@ export type RememberedGearSkipReason =
 
 /** Monotonic prompt ids: retiring a prompt must not reset the sequence (L2). */
 let gearPromptSeq = 0;
+/** Deleted ids are remembered so a create whose apply outlives a delete cannot
+ * re-arm a prompt for a preset no build can activate (B10 M1). */
+const deletedPresetIds = new Set<number>();
 
 export interface RememberedGearSkip {
   slotId: string;
@@ -91,6 +94,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Available CP recipes for the currently selected slot */
   const availableCpRecipes = ref<CpRecipeOption[]>([]);
   const loadingCpRecipes = ref(false);
+  /** A failed aggregate read leaves the children empty; block replace-all
+   * writes until the build is reloaded so the empty arrays cannot wipe the DB. */
+  const presetLoadError = ref(false);
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6);
   /** Queued create-flow reports: a second create must not drop the first (M1). */
@@ -131,6 +137,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       seq === selectSeq &&
       (presetId === undefined || activePreset.value?.id === presetId)
     );
+  }
+
+  /** Replace-all writes are unsafe while a failed read left children empty. */
+  function writable(): boolean {
+    if (!presetLoadError.value) return true;
+    console.warn("[buildPlanner] Edits blocked until the build is reloaded.");
+    return false;
   }
 
   // ── Computed ──────────────────────────────────────────────────────────────
@@ -448,8 +461,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     // Reports are queued, never replaced, and bound to the creating character
     // rather than the volatile presets list: a switch during apply/select must
-    // not drop the report (M2). It stays queued until that build is active.
-    if (gear.skipped.length > 0) {
+    // not drop the report (M2). A delete that completed during the awaits is
+    // the one exception: recheck liveness at push time so no dead head is
+    // queued (M1). It stays queued until that build is active.
+    if (gear.skipped.length > 0 && !deletedPresetIds.has(id)) {
       gearPromptQueue.value.push({
         presetId: id,
         characterId,
@@ -481,9 +496,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       characterId,
       encoded,
     });
-    if (!isCurrent(generationAtStart) || characterId !== getCharacterId())
-      return id;
-    // Refresh even if the active preset changed during the invoke (S-M2).
+    // Refresh even if the character changed during the invoke (S-M2/B10 LOW):
+    // the list must not stay stale just because this import is no longer ours.
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
@@ -506,8 +520,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       presetId: sourceId,
       newName,
     });
-    if (!isCurrent(generationAtStart) || characterId !== getCharacterId())
-      return id;
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
@@ -527,6 +539,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // able to commit over a newer A load after an A→B→A interlude (M1).
     const selectSeqAtStart = ++selectSeq;
     const readSeqAtStart = readSeq;
+    presetLoadError.value = false;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -552,6 +565,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       console.warn("[buildPlanner] Aggregate read failed:", e);
       full = null;
       readFailed = true;
+      presetLoadError.value = true;
     }
     if (
       !isCurrent(generationAtStart, preset.id) ||
@@ -575,6 +589,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     slotCpRecipes.value = full.cp_recipes;
     // Resolve full item data (icons, keywords, etc.) in background
     void resolveSlotItemData(selectSeqAtStart, readSeqAtStart);
+  }
+
+  /** Retry the failed aggregate read; a successful read re-enables writes. */
+  function retryPresetLoad() {
+    if (activePreset.value) void selectPreset(activePreset.value);
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
@@ -625,6 +644,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           ? before[oldIndex - 1].id
           : null;
     await invoke("delete_build_preset", { presetId: id });
+    deletedPresetIds.add(id);
     // Drop only reports for the deleted build, including non-head queued ones,
     // before any guard can early-return: a stale head would block the FIFO
     // forever (M3). Other builds' order survives.
@@ -873,6 +893,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Persist all mods to the database */
   async function saveMods(presetIdOverride?: number) {
+    if (!writable()) return;
     const presetId = presetIdOverride ?? activePreset.value?.id;
     if (presetId === undefined) return;
     const generationAtStart = generation;
@@ -1141,7 +1162,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     selections: EquippedSelection[],
     expectedIdentity?: { presetId: number; characterId: string },
   ): Promise<number> {
-    if (!activePreset.value || selections.length === 0) return 0;
+    if (!activePreset.value || selections.length === 0 || !writable()) return 0;
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
@@ -1314,7 +1335,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Persist abilities for a specific bar (preserves slot_position values) */
   async function saveBarAbilities(bar: string) {
-    if (!activePreset.value) return;
+    if (!activePreset.value || !writable()) return;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
@@ -1403,7 +1424,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function saveCpRecipes() {
-    if (!activePreset.value || !selectedSlot.value) return;
+    if (!activePreset.value || !selectedSlot.value || !writable()) return;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
@@ -1457,6 +1478,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     slotCpRecipes,
     availableCpRecipes,
     loadingCpRecipes,
+    presetLoadError,
     sidebarSlotCount,
     pendingGearPrompt,
     // Computed
@@ -1481,6 +1503,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     exportPreset,
     importPreset,
     selectPreset,
+    retryPresetLoad,
     updatePreset,
     deletePreset,
     selectSlot,
