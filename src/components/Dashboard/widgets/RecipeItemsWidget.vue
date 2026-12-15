@@ -10,28 +10,52 @@
     />
 
     <template v-else>
-      <!-- Known duplicates (safe to sell/trade) -->
+      <!-- Known duplicates (safe to sell/trade) — collapsible, with per-item keep/hide -->
       <div v-if="knownDuplicates.length > 0">
-        <h3 class="section-heading mb-1.5">
-          Already Known ({{ knownDuplicates.length }})
-        </h3>
-        <div class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1">
-          <div
-            v-for="item in knownDuplicates"
-            :key="item.item_id"
-            class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
-          >
-            <ItemInline :reference="item.item_name" />
-            <span
-              v-if="item.stack_size > 1"
-              class="text-text-muted font-mono shrink-0"
+        <button
+          type="button"
+          class="section-heading mb-1.5 w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
+          :aria-expanded="!knownCollapsed"
+          @click="toggleKnownCollapsed"
+        >
+          <span class="text-[10px] text-text-dim w-3 inline-block">{{
+            knownCollapsed ? "▶" : "▼"
+          }}</span>
+          Already Known ({{ visibleKnownDuplicates.length }})
+        </button>
+        <div v-show="!knownCollapsed">
+          <div class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1">
+            <div
+              v-for="item in visibleKnownDuplicates"
+              :key="item.item_id"
+              class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
             >
-              x{{ item.stack_size }}
-            </span>
-            <span class="ml-auto text-green-400 text-xs shrink-0"
-              >safe to sell</span
-            >
+              <ItemInline :reference="item.item_name" />
+              <span
+                v-if="item.stack_size > 1"
+                class="text-text-muted font-mono shrink-0"
+              >
+                x{{ item.stack_size }}
+              </span>
+              <button
+                type="button"
+                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px]"
+                :title="`Keep ${item.item_name} — hide it from this list`"
+                @click="hideKnownItem(item.item_id)"
+              >
+                keep
+              </button>
+              <span class="text-green-400 text-xs shrink-0">safe to sell</span>
+            </div>
           </div>
+          <button
+            v-if="hiddenKnownCount > 0"
+            type="button"
+            class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer"
+            @click="restoreHiddenKnown"
+          >
+            {{ hiddenKnownCount }} hidden · Show
+          </button>
         </div>
       </div>
 
@@ -93,10 +117,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch, type Ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
+import { useViewPrefs } from "../../../composables/useViewPrefs";
 import EmptyState from "../../Shared/EmptyState.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 import ItemInline from "../../Shared/Item/ItemInline.vue";
@@ -119,13 +144,71 @@ interface RecipeItemMatch {
   unmet_requirements: UnmetRequirement[];
 }
 
+interface KnownSectionPrefs {
+  [key: string]: unknown;
+  collapsed: boolean;
+}
+
+interface HiddenKnownPrefs {
+  [key: string]: unknown;
+  hiddenItemIds: number[];
+}
+
+type HiddenPrefsEntry = {
+  prefs: Ref<HiddenKnownPrefs>;
+  update: (partial: Partial<HiddenKnownPrefs>) => void;
+};
+
 const settings = useSettingsStore();
 const gameState = useGameStateStore();
 const recipeItems = ref<RecipeItemMatch[]>([]);
 const loading = ref(false);
 
+// Collapsed state of the "Already Known" section, persisted app-wide.
+const { prefs: sectionPrefs, update: updateSectionPrefs } =
+  useViewPrefs<KnownSectionPrefs>("dashboard.recipe-items-known", {
+    collapsed: false,
+  });
+const knownCollapsed = computed({
+  get: () => sectionPrefs.value.collapsed ?? false,
+  set: (collapsed: boolean) => updateSectionPrefs({ collapsed }),
+});
+function toggleKnownCollapsed() {
+  knownCollapsed.value = !knownCollapsed.value;
+}
+
+// Hidden ("kept on purpose") items are persisted per character. useViewPrefs
+// caches shared refs by screen key, so resolve one entry per character identity.
+const hiddenPrefsCache = new Map<string, HiddenPrefsEntry>();
+function hiddenPrefsFor(character: string, server: string): HiddenPrefsEntry {
+  const key = `dashboard.recipe-items-known.hidden:${character}@${server}`;
+  let entry = hiddenPrefsCache.get(key);
+  if (!entry) {
+    entry = useViewPrefs<HiddenKnownPrefs>(key, { hiddenItemIds: [] });
+    hiddenPrefsCache.set(key, entry);
+  }
+  return entry;
+}
+const hiddenPrefs = computed(() =>
+  hiddenPrefsFor(
+    settings.settings.activeCharacterName ?? "",
+    settings.settings.activeServerName ?? "",
+  ),
+);
+const hiddenItemIds = computed({
+  get: (): number[] => hiddenPrefs.value.prefs.value.hiddenItemIds ?? [],
+  set: (ids: number[]) => hiddenPrefs.value.update({ hiddenItemIds: ids }),
+});
+
 const knownDuplicates = computed(() =>
   recipeItems.value.filter((i) => i.all_known),
+);
+const hiddenKnownIdSet = computed(() => new Set(hiddenItemIds.value));
+const visibleKnownDuplicates = computed(() =>
+  knownDuplicates.value.filter((i) => !hiddenKnownIdSet.value.has(i.item_id)),
+);
+const hiddenKnownCount = computed(
+  () => knownDuplicates.value.length - visibleKnownDuplicates.value.length,
 );
 const readyToLearn = computed(() =>
   recipeItems.value.filter((i) => !i.all_known && i.meets_requirements),
@@ -133,6 +216,13 @@ const readyToLearn = computed(() =>
 const notYetLearnable = computed(() =>
   recipeItems.value.filter((i) => !i.all_known && !i.meets_requirements),
 );
+
+function hideKnownItem(itemId: number) {
+  hiddenItemIds.value = [...hiddenKnownIdSet.value, itemId];
+}
+function restoreHiddenKnown() {
+  hiddenItemIds.value = [];
+}
 
 async function load(showLoading = true) {
   const characterName = settings.settings.activeCharacterName;
