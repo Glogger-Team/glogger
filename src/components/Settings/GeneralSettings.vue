@@ -766,7 +766,9 @@ async function doRename() {
       ? await completeRecipeItemsPrefsSync(
           prefsIdentities,
           // Reapply across keys only when the rename actually committed.
-          succeeded ? recipeItemsPrefsKey(newName, newServer) : undefined,
+          succeeded || dbCommitted
+            ? recipeItemsPrefsKey(newName, newServer)
+            : undefined,
         )
       : null;
     if (prefsWarning && succeeded) {

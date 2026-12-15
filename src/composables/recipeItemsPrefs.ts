@@ -7,6 +7,7 @@ import {
   clearBlockedOpsForKey,
   clearBlockedOpsForIdentities,
   clearDirectSaveFailure,
+  hasBlockedDeferredWrite,
 } from "../stores/settingsStore";
 import {
   useViewPrefs,
@@ -104,10 +105,14 @@ export async function prepareRecipeItemsPrefsSync(
   try {
     await flushViewPrefsSaves();
   } catch (e) {
-    _pendingOps.delete(opKey(identities));
-    clearPrefsWriteFailure();
-    clearDirectSaveFailure();
-    throw e;
+    if (!hasBlockedDeferredWrite()) {
+      _pendingOps.delete(opKey(identities));
+      clearPrefsWriteFailure();
+      clearDirectSaveFailure();
+      throw e;
+    }
+    // Blocked pending write: the slot is kept. Continue so complete can reload,
+    // merge the direct write and retry the slot — otherwise the gate wedges.
   }
   // Deep-clone before gating: direct writers mutate nested arrays in place, and
   // a clone throw must happen before either suspension refcount is taken.

@@ -787,52 +787,9 @@ pub fn rename_character(
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
 
-    // Recovery for a rename whose DB commit succeeded but whose settings write
-    // failed: a re-invocation cannot pass the source-exists guard, so repair
-    // only the settings follow (migrate is idempotent).
-    let source_rows: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![character_name, server_name],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Query failed: {e}"))?;
-    let target_rows: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![new_character_name, new_server_name],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Query failed: {e}"))?;
-    if source_rows == 0 && target_rows > 0 {
-        // Only recover when this rename actually committed: the settings still
-        // carry the old active identity or an old-key hidden-prefs entry.
-        // Otherwise this is a source deleted + target pre-existing case.
-        let settings = settings_manager.get();
-        let old_key = recipe_hidden_pref_key(&character_name, &server_name);
-        let evidence = (settings.active_character_name.as_deref() == Some(character_name.as_str())
-            && settings.active_server_name.as_deref() == Some(server_name.as_str()))
-            || settings
-                .view_preferences
-                .as_ref()
-                .and_then(|prefs| prefs.get(&old_key))
-                .is_some();
-        if evidence {
-            return apply_rename_settings(
-                &settings_manager,
-                &character_name,
-                &server_name,
-                &new_character_name,
-                &new_server_name,
-            )
-            .map_err(|e| {
-                format!("rename was already committed; settings follow still failed: {e} — retry this rename to repair settings")
-            });
-        }
-        return Err(format!(
-            "{new_character_name} on {new_server_name} already exists — delete it first or pick a different name"
-        ));
-    }
+    // No re-invocation recovery: once the DB rename commits, a retry cannot
+    // prove it was this rename (source is gone; the target may pre-exist).
+    // The guards in rename_character_on_write_conn stay authoritative.
 
     rename_character_on_write_conn(
         &mut conn,
@@ -853,7 +810,7 @@ pub fn rename_character(
     )
     .map_err(|e| {
         format!(
-            "database rename committed but settings follow failed: {e}; retry this rename to repair settings (the source row is now gone, view preferences may remain under the old key)"
+            "database rename committed but settings follow failed: {e}; the rename cannot be retried and there is no in-app repair — view preferences may remain under the old key"
         )
     })?;
 
@@ -1695,6 +1652,52 @@ mod tests {
 
         apply_delete_settings(&manager, "Bob", "Server").unwrap();
         assert_eq!(manager.get().active_character_name, None);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_write_retry_succeeds_after_transient_failure() {
+        let (manager, dir) = temp_settings_manager();
+        let path = dir.join("settings.json");
+        let _ = std::fs::remove_file(&path);
+        std::fs::create_dir(&path).unwrap();
+
+        let repair_path = path.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            let _ = std::fs::remove_dir(&repair_path);
+        });
+
+        write_settings_with_retry(&manager, |settings| {
+            settings.setup_completed = true;
+            true
+        })
+        .expect("third retry should succeed after the transient failure");
+        assert!(manager.get().setup_completed);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_update_with_publishes_and_persists() {
+        let (manager, dir) = temp_settings_manager();
+        let changed = manager
+            .update_with(|settings| {
+                if settings.setup_completed {
+                    return false;
+                }
+                settings.setup_completed = true;
+                true
+            })
+            .unwrap();
+        assert!(changed);
+        assert!(manager.get().setup_completed);
+        let on_disk: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(on_disk["setup_completed"], json!(true));
+        assert!(!manager.update_with(|_| false).unwrap());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

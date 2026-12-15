@@ -402,17 +402,20 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
 
 /** Wait for all saves already dispatched; false means at least one failed. */
 export async function flushSettingsSaves(): Promise<boolean> {
-  // A blocked gate defers writes by design, including a pending direct save.
-  // It is safely held in the slot and retried by complete's resume, so it must
-  // NOT make prepare abort — aborting would skip the only unblock call site
-  // and wedge all saves until restart.
-  if (_blockedOps.size > 0) return true;
+  // A blocked gate defers writes by design. If a direct write is pending it is
+  // NOT persisted, so report failure; prepare continues past this specific
+  // failure (see hasBlockedDeferredWrite) and complete retries the slot.
+  if (_blockedOps.size > 0) return deferredSettingsSave === null;
   let sawFailure = false;
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
     if (results.some((ok) => !ok)) sawFailure = true;
   }
-  if (deferredSettingsSave && settingsSuspensions === 0) {
+  if (
+    deferredSettingsSave &&
+    settingsSuspensions === 0 &&
+    _blockedOps.size === 0
+  ) {
     const pending = deferredSettingsSave;
     deferredSettingsSave = null;
     // A successful retry heals the earlier in-flight failure too.
@@ -462,6 +465,10 @@ export function clearBlockedOpsForIdentities(keys: string[]): void {
 }
 export function hasSettingsSaveBlock(): boolean {
   return _blockedOps.size > 0;
+}
+/** A blocked direct write is held in the slot; it is not yet persisted. */
+export function hasBlockedDeferredWrite(): boolean {
+  return _blockedOps.size > 0 && deferredSettingsSave !== null;
 }
 /** After a clean reload, baseline on backend state (caller passes fresh prefs). */
 export function rebaseSuspendedPrefsSnapshot(

@@ -14,6 +14,7 @@ type SharedPrefsEntry = {
   dropDeferredSave: () => void;
   peekDeferred: () => any | null;
   consumeDeferred: () => void;
+  suppress: () => void;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -57,7 +58,7 @@ export function suppressViewPrefsSave(screenKey: string): void {
   const entry = _sharedRefs.get(screenKey);
   if (!entry) return;
   entry.cancelPendingSave();
-  entry.dropDeferredSave();
+  entry.suppress();
 }
 
 /**
@@ -90,6 +91,15 @@ export async function flushViewPrefsSaves(): Promise<void> {
   if (!(await flushSettingsSaves())) {
     writeFailureSeq++;
     writeFailure = writeFailure ?? "settings save failed";
+  }
+  // The slot-retry IPC can expire a timer that was armed during the entry
+  // flushes; drain again until quiescent before the caller suspends.
+  while (_inFlight.size > 0) {
+    const results = await Promise.all([..._inFlight]);
+    if (results.some((ok) => !ok)) {
+      writeFailureSeq++;
+      writeFailure = writeFailure ?? "settings save failed";
+    }
   }
   if (writeFailure) throw new Error(writeFailure);
 }
@@ -147,7 +157,11 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const settingsStore = useSettingsStore();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let deferred = false;
+  // Terminal: a kept entry from a failed reapply must never re-arm under its
+  // old key (which the backend just migrated/purged).
+  let suppressed = false;
   function markDeferred(): void {
+    if (suppressed) return;
     deferredSeq++;
     deferred = true;
   }
@@ -229,7 +243,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   }
 
   function resumeDeferredSave() {
-    if (!deferred) return;
+    if (!deferred || suppressed) return;
     deferred = false;
     scheduleSave();
   }
@@ -247,6 +261,11 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
+  function suppress(): void {
+    suppressed = true;
+    deferred = false;
+  }
+
   _sharedRefs.set(screenKey, {
     prefs,
     update,
@@ -256,6 +275,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     dropDeferredSave,
     peekDeferred,
     consumeDeferred,
+    suppress,
   });
 
   return { prefs, update };

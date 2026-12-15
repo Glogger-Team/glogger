@@ -374,7 +374,9 @@ async function addCharacter() {
     const warning = prepared
       ? await completeRecipeItemsPrefsSync(
           [{ character: name, server }],
-          recipeItemsPrefsKey(name, server),
+          succeeded || dbCommitted
+            ? recipeItemsPrefsKey(name, server)
+            : undefined,
         )
       : null;
     if (warning && succeeded) {
