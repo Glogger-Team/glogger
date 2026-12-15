@@ -732,6 +732,7 @@ async function doRename() {
   let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
+  let prefsFailed = false;
   try {
     // Both prepare and the backend op sit inside the try: a throw cannot
     // strand the suspension or leave renameBusy set.
@@ -765,6 +766,7 @@ async function doRename() {
         )
       : null;
     if (prefsWarning && succeeded) {
+      prefsFailed = true;
       const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
       renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
     }
@@ -778,7 +780,7 @@ async function doRename() {
       settingsStore.settings.activeServerName === target.server_name) ||
     (settingsStore.settings.activeCharacterName === newName &&
       settingsStore.settings.activeServerName === newServer);
-  if (dbCommitted && activeIsRename) {
+  if ((dbCommitted || (succeeded && prefsFailed)) && activeIsRename) {
     settingsStore.settings.activeCharacterName = newName;
     settingsStore.settings.activeServerName = newServer;
   }

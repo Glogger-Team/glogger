@@ -363,21 +363,25 @@ const _savesInFlight = new Set<Promise<boolean>>();
 // A direct save can fail and settle before a later drain; latch it so prepare
 // cannot baseline an unsaved mutation as if it were persisted.
 let directSaveFailure = false;
+let directFailureSeq = 0;
 export function clearDirectSaveFailure(): void {
+  directFailureSeq++;
   directSaveFailure = false;
 }
 
 async function saveSettings(settings: AppSettings): Promise<boolean> {
+  const seqAtStart = directFailureSeq;
   const saving = (async () => {
     try {
       const backendSettings = toBackendSettings(settings);
       await invoke("save_settings", { settings: backendSettings });
-      // A successful save heals a previous transient failure; the latch must
-      // not outlive the op that hit it.
-      directSaveFailure = false;
+      // Only a success newer than the failure may clear the latch; a slow
+      // earlier success settling later must not erase a later failure.
+      if (directFailureSeq === seqAtStart) directSaveFailure = false;
       return true;
     } catch (e) {
       console.error("Failed to save settings:", e);
+      directFailureSeq++;
       directSaveFailure = true;
       return false;
     }
@@ -573,7 +577,9 @@ export const useSettingsStore = defineStore("settings", () => {
     };
     // Overlapping lifecycle ops must compare against the state this reload
     // just installed, not the pre-reload snapshot.
-    rebaseSuspendedPrefsSnapshot(settings.value.viewPreferences);
+    // Baseline on backend state, not the merged object that may include
+    // direct writes still waiting for resume.
+    rebaseSuspendedPrefsSnapshot(fresh.viewPreferences);
   }
 
   async function updateSettings(

@@ -27,8 +27,11 @@ const _inFlight = new Set<Promise<boolean>>();
 // Latch failures from settled writes too: a save can fail and leave the set
 // before a later drain observes it. prepare() must abort on any failed write.
 let writeFailure: string | null = null;
+let writeFailureSeq = 0;
+let deferredSeq = 0;
 
 export function clearPrefsWriteFailure(): void {
+  writeFailureSeq++;
   writeFailure = null;
 }
 
@@ -60,6 +63,7 @@ export async function flushViewPrefsSaves(): Promise<void> {
   // drain those too before the backend rewrites settings. A failed save is a
   // hard stop — the lifecycle op must not proceed on an unsaved prefs state.
   if (!(await flushSettingsSaves())) {
+    writeFailureSeq++;
     writeFailure = writeFailure ?? "settings save failed";
     throw new Error(writeFailure);
   }
@@ -69,12 +73,14 @@ export async function flushViewPrefsSaves(): Promise<void> {
   while (_inFlight.size > 0) {
     const results = await Promise.all([..._inFlight]);
     if (results.some((ok) => !ok)) {
+      writeFailureSeq++;
       writeFailure = writeFailure ?? "settings save failed";
     }
   }
   // Entry flush awaits can let a direct writer dispatch a fresh save; re-drain
   // so nothing stale is in flight when the backend op starts.
   if (!(await flushSettingsSaves())) {
+    writeFailureSeq++;
     writeFailure = writeFailure ?? "settings save failed";
   }
   if (writeFailure) throw new Error(writeFailure);
@@ -133,6 +139,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const settingsStore = useSettingsStore();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let deferred = false;
+  function markDeferred(): void {
+    deferredSeq++;
+    deferred = true;
+  }
 
   // Read existing prefs or use defaults
   const stored = settingsStore.settings.viewPreferences?.[screenKey] as
@@ -143,6 +153,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // Always built at write time from the live store, never from a captured
   // snapshot: a backend rename/delete may have changed viewPreferences since.
   async function writeNow(): Promise<void> {
+    const failureSeq = writeFailureSeq;
+    const deferredAtStart = deferredSeq;
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
     allPrefs[screenKey] = { ...prefs.value };
     const saving = settingsStore
@@ -151,12 +163,15 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     _inFlight.add(saving);
     if (!(await saving)) {
       writeFailure = writeFailure ?? "settings save failed";
+      writeFailureSeq++;
       // Preserve the pending change so the next prepare can retry it.
-      deferred = true;
+      markDeferred();
       throw new Error(writeFailure);
     }
-    writeFailure = null;
-    deferred = false;
+    // A slower earlier success must not erase a later failure or a newer
+    // deferred update.
+    if (writeFailureSeq === failureSeq) writeFailure = null;
+    if (deferredSeq === deferredAtStart) deferred = false;
   }
 
   // Clearing the timer must not discard a deferred update: a second prepare()
@@ -171,7 +186,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       if (suspensionCount > 0) {
-        deferred = true;
+        markDeferred();
         return;
       }
       void writeNow().catch((e) => console.error("view prefs save failed:", e));
@@ -181,7 +196,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function update(partial: Partial<T>) {
     prefs.value = { ...prefs.value, ...partial };
     if (suspensionCount > 0) {
-      deferred = true;
+      markDeferred();
       return;
     }
     scheduleSave();
@@ -192,12 +207,12 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     cancelPendingSave();
     // A timer-only pending write must survive an overlapping prepare() that
     // suspends before this flush lands.
-    if (hadTimer && suspensionCount > 0) deferred = true;
+    if (hadTimer && suspensionCount > 0) markDeferred();
     if (suspensionCount > 0) return Promise.resolve();
     // A blocked gate cannot accept a retry; leave the write deferred until the
     // reload clears the block, otherwise prepare would deadlock on writeNow.
     if (hasSettingsSaveBlock()) {
-      deferred = true;
+      markDeferred();
       return Promise.resolve();
     }
     // A write that failed earlier left `deferred` set with no timer; retry it.

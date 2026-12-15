@@ -45,7 +45,8 @@ const _evictionListeners = new Set<(key: string) => void>();
 const _pendingOps = new Map<string, symbol>();
 
 function opKey(identities: Identity[]): string {
-  return identities.flatMap(keysFor).join("|");
+  // JSON encoding prevents an unescaped "|" in a name from forging a key.
+  return JSON.stringify(identities.flatMap(keysFor));
 }
 
 function escapeIdentityPart(value: string): string {
@@ -94,7 +95,6 @@ export function onRecipeHiddenPrefsEvicted(
 export async function prepareRecipeItemsPrefsSync(
   identities: Identity[],
 ): Promise<void> {
-  _pendingOps.set(opKey(identities), Symbol("recipe-prefs-op"));
   // Flush while writes are still allowed, THEN snapshot: a just-flushed hide
   // is backend state at reload and must not look like an in-window change.
   // A latched failure must not outlive this op: the caller skips complete when
@@ -117,6 +117,8 @@ export async function prepareRecipeItemsPrefsSync(
       ],
     ),
   );
+  // Only register the op after the snapshot is safely built.
+  _pendingOps.set(opKey(identities), Symbol("recipe-prefs-op"));
   suspendViewPrefsSaves();
   suspendSettingsSaves(snapshot);
 }
@@ -138,6 +140,7 @@ export async function completeRecipeItemsPrefsSync(
   let warning: string | null = null;
   let reloaded = false;
   let reapplyAttempted = false;
+  let reapplySucceeded = false;
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
@@ -152,6 +155,7 @@ export async function completeRecipeItemsPrefsSync(
     if (reapplyTargetKey) {
       reapplyAttempted = true;
       await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
+      reapplySucceeded = true;
     }
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
@@ -159,9 +163,10 @@ export async function completeRecipeItemsPrefsSync(
     // Sticky per-op block: an overlapping successful reload cannot clear it.
     blockSettingsSaves(op, key);
   } finally {
-    // If the reapply failed, keep the deferred entry: evicting it would drop
-    // the in-window hide/restore that was deliberately left unconsumed.
-    if (!reapplyAttempted) {
+    // Evict on a clean reload or a successful reapply: cached entries must
+    // never outlive the lifecycle op. Only a FAILED reapply keeps its entry so
+    // the deliberately unconsumed in-window hide/restore survives.
+    if (!reapplyAttempted || reapplySucceeded) {
       for (const key of keys) {
         try {
           cancelViewPrefsSave(key);
