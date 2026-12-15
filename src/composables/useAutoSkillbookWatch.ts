@@ -236,8 +236,10 @@ export function useAutoSkillbookWatch() {
     void rebuildAutoWatch();
     // Crossing a book's required level is a game-state change, not a settings
     // change: without this listener the auto set stays stale until a control
-    // toggle or manual refresh. Module scope lives for the app session (same
-    // lifetime as the watch() below), so no teardown is needed.
+    // toggle or manual refresh. The listener lives for the app session, and
+    // the unlisten handle is deliberately discarded — on HMR the module-level
+    // guard is re-evaluated, so a dev reload can leave an extra listener.
+    // Same caveat as the watch() installed below; no production teardown.
     void listen<string[]>("game-state-updated", (event) => {
       if (event.payload.includes("skills")) scheduleRebuild();
     });

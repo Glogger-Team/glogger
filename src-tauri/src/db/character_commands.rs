@@ -1220,24 +1220,87 @@ mod tests {
         assert!(domains.iter().any(|d| d == "skills"));
     }
 
-    /// The helper-only pin cannot see a deleted call site. Count all three
-    /// production emitters so removing any one of them fails here.
+    /// Count production emitters only: the needles also appear in this test,
+    /// so a plain contains() would self-match after a call site is deleted.
+    /// Covers all four production importers (2 setup, manual wrapper,
+    /// coordinator inline batch) plus the fresh-import guards and ordering.
     #[test]
     fn report_import_call_sites_emit_skills_domain() {
-        let setup = include_str!("../setup_commands.rs");
-        let manual = include_str!("character_commands.rs");
+        let setup = include_str!("../setup_commands.rs")
+            .split("mod tests {")
+            .next()
+            .expect("tests module");
+        let manual = include_str!("character_commands.rs")
+            .split("mod tests {")
+            .next()
+            .expect("tests module");
+        let coordinator = include_str!("../coordinator.rs")
+            .split("mod tests {")
+            .next()
+            .expect("tests module");
+
         assert_eq!(
             setup.matches("emit_skills_updated(&app)").count(),
             2,
             "poll and account-wide import paths must both emit"
         );
-        assert!(
-            manual.contains("emit_skills_updated(app)"),
+        assert_eq!(
+            manual.matches("emit_skills_updated(app)").count(),
+            1,
             "manual picker path must emit"
         );
-        assert!(
-            manual.contains("import_character_report_with_app(&db, &cdn, &app, &file_path)"),
+        assert_eq!(
+            manual
+                .matches("import_character_report_with_app(&db, &cdn, &app, &file_path)")
+                .count(),
+            1,
             "command must use the emitting helper"
+        );
+
+        // The fourth production importer emits inline from ReportSaved.
+        let report_saved = coordinator
+            .split("fn import_report_saved")
+            .nth(1)
+            .expect("report-saved importer")
+            .split("Ok(_) => {}")
+            .next()
+            .expect("success arm");
+        assert!(
+            report_saved.contains("\"skills\""),
+            "coordinator ReportSaved import must emit the skills domain"
+        );
+
+        // Guard/order pins: emits must follow the duplicate short-circuit and
+        // stay inside the fresh-import arm, not before commit or in a dup arm.
+        let poll_dup = setup
+            .find("if result.was_duplicate")
+            .expect("poll duplicate guard");
+        let poll_emit = setup.find("emit_skills_updated(&app)").expect("poll emit");
+        assert!(
+            poll_emit > poll_dup,
+            "poll emit must follow duplicate guard"
+        );
+        let account_emit = setup
+            .rfind("emit_skills_updated(&app)")
+            .expect("account-wide emit");
+        assert!(
+            account_emit > poll_emit,
+            "account-wide emit is a later path"
+        );
+
+        let guard = manual
+            .find("if !result.was_duplicate {")
+            .expect("manual fresh-import guard");
+        let manual_emit = manual
+            .find("emit_skills_updated(app)")
+            .expect("manual emit");
+        let ok = guard
+            + manual[guard..]
+                .find("    Ok(result)")
+                .expect("manual return");
+        assert!(
+            guard < manual_emit && manual_emit < ok,
+            "manual emit must stay inside the fresh-import guard"
         );
     }
 

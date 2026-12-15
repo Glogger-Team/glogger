@@ -1297,11 +1297,18 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
     // `skillbook_watch` compares the two. Display names and numeric ids seen
     // in CDN drift therefore still land on the right key.
     let mut canonical_skill_key: HashMap<String, String> = HashMap::new();
+    // Mirror `resolve_skill` precedence on cross-type collisions: numeric id
+    // > display name > internal name. Three ordered passes make the winner
+    // independent of `skills.values()` HashMap iteration order.
     for skill in skills.values() {
         let canonical = skill.internal_name.clone();
-        canonical_skill_key.insert(canonical.clone(), canonical.clone());
-        canonical_skill_key.insert(skill.name.clone(), canonical.clone());
-        canonical_skill_key.insert(skill.id.to_string(), canonical);
+        canonical_skill_key.insert(canonical.clone(), canonical);
+    }
+    for skill in skills.values() {
+        canonical_skill_key.insert(skill.name.clone(), skill.internal_name.clone());
+    }
+    for skill in skills.values() {
+        canonical_skill_key.insert(skill.id.to_string(), skill.internal_name.clone());
     }
 
     let mut skillbooks_by_skill: HashMap<String, Vec<SkillbookInfo>> = HashMap::new();
@@ -2243,6 +2250,43 @@ mod tests {
         // Unresolvable keys keep the raw key; the gate drops such books when
         // they claim a requirement and no current level can be matched.
         assert!(indices.skillbooks_by_skill.contains_key("NoSuchSkill"));
+    }
+
+    #[test]
+    fn skillbook_canonical_key_precedence_matches_resolve_skill() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"Sword": 7})))),
+            (2, skillbook_item(2, Some(json!({"13": 9})))),
+        ]
+        .into();
+        let skills: HashMap<u32, SkillInfo> = [
+            (11, test_skill(11, "Sword", "SwordInternal")),
+            (12, test_skill(12, "Other", "Sword")),
+            (13, test_skill(13, "RealSkill", "RealInternal")),
+            (14, test_skill(14, "13", "NumericName")),
+        ]
+        .into();
+        let indices = indices_for(&items, &skills);
+        // "Sword" is skill 11's display name and skill 12's internal name;
+        // display wins. "13" is skill 13's id and skill 14's display name;
+        // numeric wins. Neither result depends on HashMap visit order.
+        let sword = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(sword.len(), 1);
+        assert_eq!(sword[0].required_level, 7);
+        let numeric = indices
+            .skillbooks_by_skill
+            .get("RealInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(numeric.len(), 1);
+        assert_eq!(numeric[0].required_level, 9);
+        assert!(!indices.skillbooks_by_skill.contains_key("NumericName"));
+        assert!(!indices.skillbooks_by_skill.contains_key("Sword"));
     }
 
     #[test]
