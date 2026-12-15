@@ -5,13 +5,12 @@ import { useSettingsStore } from "./settingsStore";
 import type {
   BuildPreset,
   BuildPresetMod,
-  BuildPresetModInput,
   BuildPresetSlotItem,
   BuildPresetAbility,
-  BuildPresetAbilityInput,
   BuildPresetCpRecipe,
   CpRecipeOption,
   BuildPresetFull,
+  SavePresetFullInput,
   SlotTsysPower,
   EquippedSlotCandidates,
   EquippedCandidatesResult,
@@ -25,8 +24,25 @@ import {
   AUGMENT_CP_COST,
   getRarityDef,
   getArmorTypeFromKeywords,
-  computeSlotConstraints,
 } from "../types/buildPlanner";
+import {
+  addModIntent,
+  applyEquippedGearIntent,
+  catalogModIntent,
+  changeModTierIntent,
+  clearAbilitySlotIntent,
+  clearBarIntent,
+  clearSlotItemIntent,
+  removeAbilityIntent,
+  removeCpRecipeIntent,
+  removeModIntent,
+  setAbilityIntent,
+  setSlotItemIntent,
+  updatePresetFieldsIntent,
+  updateSlotPropsIntent,
+  addCpRecipeIntent,
+  type PresetAggregate,
+} from "../composables/buildPlannerIntents";
 import type { ArmorType } from "../types/buildPlanner";
 import type { SkillInfo } from "../types/gameData/skills";
 import type { ItemInfo } from "../types/gameData/items";
@@ -143,6 +159,52 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       seq === selectSeq &&
       (presetId === undefined || activePreset.value?.id === presetId)
     );
+  }
+
+  /** The backend projection an intent is derived from. Never mutated locally
+   * ahead of a write: children are assigned only from backend responses. */
+  function aggregate(): PresetAggregate {
+    return {
+      preset: activePreset.value!,
+      mods: presetMods.value,
+      slot_items: slotItems.value,
+      abilities: presetAbilities.value,
+      cp_recipes: slotCpRecipes.value,
+    };
+  }
+
+  /** Assign a backend aggregate in one shot; no local optimistic writes. */
+  function applyFull(full: BuildPresetFull) {
+    activePreset.value = full.preset;
+    presetMods.value = full.mods;
+    slotItems.value = full.slot_items;
+    presetAbilities.value = full.abilities.map((a) => ({
+      ...a,
+      bar: a.bar as BuildPresetAbility["bar"],
+    }));
+    slotCpRecipes.value = full.cp_recipes;
+    presetLoadError.value = false;
+    readSeq++;
+    void resolveSlotItemData(selectSeq, readSeq);
+  }
+
+  /** One IPC write per user action; a stale response is discarded. */
+  async function commitFull(
+    input: SavePresetFullInput,
+    presetId: number,
+    generationAtStart: number,
+  ): Promise<boolean> {
+    const full = await invoke<BuildPresetFull>("save_preset_full", {
+      presetId,
+      input,
+    });
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      activePreset.value?.id !== presetId
+    )
+      return false;
+    applyFull(full);
+    return true;
   }
 
   /** Replace-all writes are unsafe while a failed read left children empty. */
@@ -546,8 +608,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Every selection advances the sequence: an earlier A load must not be
     // able to commit over a newer A load after an A→B→A interlude (M1).
     const selectSeqAtStart = ++selectSeq;
-    const readSeqAtStart = readSeq;
-    presetLoadError.value = false;
+    // The projection is invalid until the backend aggregate arrives; writes
+    // are blocked so an edit cannot derive an intent from these empty lists.
+    presetLoadError.value = true;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -592,17 +655,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       void loadPresets();
       return;
     }
-    presetLoadError.value = false;
-    activePreset.value = full.preset;
-    presetMods.value = full.mods;
-    slotItems.value = full.slot_items;
-    presetAbilities.value = full.abilities.map((a) => ({
-      ...a,
-      bar: a.bar as BuildPresetAbility["bar"],
-    }));
-    slotCpRecipes.value = full.cp_recipes;
-    // Resolve full item data (icons, keywords, etc.) in background
-    void resolveSlotItemData(selectSeqAtStart, readSeqAtStart);
+    applyFull(full);
   }
 
   /** Retry the failed aggregate read; a successful read re-enables writes. */
@@ -613,13 +666,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function updatePreset(updates: Partial<BuildPreset>) {
     if (!activePreset.value || !writable()) return;
     const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
-    const input = {
-      id: activePreset.value.id,
+    // The `in` checks let an explicit null clear a default skill.
+    const fields = {
       name: updates.name ?? activePreset.value.name,
-      // Skills are nullable: use the `in` check so an explicit null (clearing the
-      // default skill via the "None" option) is honored rather than coalesced back.
       skill_primary:
         "skill_primary" in updates
           ? (updates.skill_primary ?? null)
@@ -630,18 +680,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           : activePreset.value.skill_secondary,
       target_level: updates.target_level ?? activePreset.value.target_level,
       target_rarity: updates.target_rarity ?? activePreset.value.target_rarity,
-      notes: updates.notes ?? activePreset.value.notes,
+      notes:
+        "notes" in updates ? (updates.notes ?? null) : activePreset.value.notes,
     };
-    await invoke("update_build_preset", { input });
-    // isSelectCurrent with presetId already proves activePreset is this build.
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
-    // Update local state
-    Object.assign(activePreset.value, updates);
-    await loadPresets();
+    const committed = await commitFull(
+      updatePresetFieldsIntent(aggregate(), getCharacterId(), fields),
+      presetId,
+      generationAtStart,
+    );
+    if (committed) await loadPresets();
   }
 
   async function deletePreset(id: number) {
@@ -745,63 +792,43 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     isAugment: boolean = false,
     tierId?: string,
   ) {
-    if (!activePreset.value || !selectedSlot.value) return;
-
-    // Check if this power is already assigned to this slot
-    const existing = presetMods.value.find(
-      (m) =>
-        m.equip_slot === selectedSlot.value &&
-        m.power_name === (power.internal_name ?? power.key),
+    if (!activePreset.value || !selectedSlot.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    const input = addModIntent(
+      aggregate(),
+      getCharacterId(),
+      selectedSlot.value,
+      power,
+      isAugment,
+      tierId ?? power.tier_id ?? undefined,
+      maxModsPerSlot.value,
     );
-    if (existing) return; // no duplicates on same slot
-
-    // Check slot capacity
-    const slotMods = presetMods.value.filter(
-      (m) => m.equip_slot === selectedSlot.value && !m.is_augment,
-    );
-    if (!isAugment && slotMods.length >= maxModsPerSlot.value) return;
-
-    // Check augment limit (1 per slot)
-    if (isAugment && slotHasAugment.value[selectedSlot.value]) return;
-
-    const nextOrder =
-      Math.max(
-        0,
-        ...presetMods.value
-          .filter((m) => m.equip_slot === selectedSlot.value)
-          .map((m) => m.sort_order),
-      ) + 1;
-
-    const effectiveTierId = tierId ?? power.tier_id;
-
-    // Add to local state immediately
-    presetMods.value.push({
-      id: -Date.now(), // temp id
-      preset_id: activePreset.value.id,
-      equip_slot: selectedSlot.value,
-      power_name: power.internal_name ?? power.key,
-      tier: effectiveTierId
-        ? parseInt(effectiveTierId.replace("id_", ""))
-        : null,
-      is_augment: isAugment,
-      sort_order: nextOrder,
-    });
-
-    await saveMods();
+    if (input) await commitFull(input, presetId, generationAtStart);
   }
 
   /** Change the tier of an existing mod */
   async function changeModTier(mod: BuildPresetMod, tierId: string) {
-    const target = presetMods.value.find((m) => m === mod);
-    if (!target) return;
-    target.tier = parseInt(tierId.replace("id_", ""));
-    await saveMods();
+    if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      changeModTierIntent(aggregate(), getCharacterId(), mod, tierId),
+      presetId,
+      generationAtStart,
+    );
   }
 
   /** Remove a mod from the build */
   async function removeMod(mod: BuildPresetMod) {
-    presetMods.value = presetMods.value.filter((m) => m !== mod);
-    await saveMods();
+    if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      removeModIntent(aggregate(), getCharacterId(), mod),
+      presetId,
+      generationAtStart,
+    );
   }
 
   /**
@@ -844,96 +871,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
     if (!power) return { ok: false, reason: "not-eligible" };
 
-    const powerName = power.internal_name ?? power.key;
-    if (
-      presetMods.value.some(
-        (m) => m.equip_slot === slotId && m.power_name === powerName,
-      )
-    ) {
-      return { ok: false, reason: "duplicate" };
-    }
-
-    const regularMods = presetMods.value.filter(
-      (m) => m.equip_slot === slotId && !m.is_augment,
-    );
-    if (regularMods.length >= getMaxModsForSlot(slotId))
-      return { ok: false, reason: "full" };
-
-    // Skill/rarity constraint check (mirrors the slot mod browser).
-    const skillCounts = new Map<string, number>();
-    let genCount = 0;
-    for (const m of regularMods) {
-      const p = powers.find(
-        (sp) => (sp.internal_name ?? sp.key) === m.power_name,
-      );
-      const s = p?.skill;
-      if (!s || s === "AnySkill" || s === "Endurance") genCount++;
-      else skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
-    }
-    const isGeneric =
-      !power.skill || power.skill === "AnySkill" || power.skill === "Endurance";
-    const constraints = computeSlotConstraints(
+    const result = catalogModIntent(
+      aggregate(),
+      getCharacterId(),
+      slotId,
+      power,
+      powers,
       getSlotRarity(slotId),
-      skillCounts,
-      genCount,
+      getMaxModsForSlot(slotId),
     );
-    if (isGeneric) {
-      if (!constraints.canAddGeneric) return { ok: false, reason: "no-room" };
-    } else if (skillCounts.has(power.skill!)) {
-      if (!constraints.canAddSkillMod) return { ok: false, reason: "no-room" };
-    } else if (!constraints.canAddNewSkill) {
-      return { ok: false, reason: "no-room" };
-    }
-
-    const nextOrder =
-      Math.max(
-        0,
-        ...presetMods.value
-          .filter((m) => m.equip_slot === slotId)
-          .map((m) => m.sort_order),
-      ) + 1;
-
-    presetMods.value.push({
-      id: -Date.now(),
-      preset_id: presetId,
-      equip_slot: slotId,
-      power_name: powerName,
-      tier: power.tier_id ? parseInt(power.tier_id.replace("id_", "")) : null,
-      is_augment: false,
-      sort_order: nextOrder,
-    });
-    await saveMods(presetId);
+    if ("reason" in result) return { ok: false, reason: result.reason };
+    await commitFull(result.input, presetId, generationAtStart);
     return { ok: true };
-  }
-
-  /** Persist all mods to the database */
-  async function saveMods(presetIdOverride?: number) {
-    if (!writable()) return;
-    const presetId = presetIdOverride ?? activePreset.value?.id;
-    if (presetId === undefined) return;
-    const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
-    const modsInput: BuildPresetModInput[] = presetMods.value.map((m) => ({
-      equip_slot: m.equip_slot,
-      power_name: m.power_name,
-      tier: m.tier,
-      is_augment: m.is_augment,
-      sort_order: m.sort_order,
-    }));
-    await invoke("set_build_preset_mods", {
-      presetId,
-      mods: modsInput,
-    });
-    // Reload to get server-assigned IDs
-    const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
-      presetId,
-    });
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
-    presetMods.value = mods;
   }
 
   /** When skills or level change, reload available powers for selected slot */
@@ -941,37 +890,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (selectedSlot.value) {
       await loadSlotPowers();
     }
-  }
-
-  /** Load all slot items for the active preset */
-  async function loadSlotItems() {
-    if (!activePreset.value) {
-      slotItems.value = [];
-      resolvedSlotItems.value = {};
-      return;
-    }
-    const generationAtStart = generation;
-    // A read refresh advances readSeq, not selectSeq: writers that captured
-    // selectSeq (applyEquippedGear/saveMods) stay valid across this reload (H1).
-    // Both axes are captured so a same-character A→B→A switch or a competing
-    // reload on either axis invalidates this read (M1).
-    const selectSeqAtStart = selectSeq;
-    const readSeqAtStart = ++readSeq;
-    const presetId = activePreset.value.id;
-    const items = await invoke<BuildPresetSlotItem[]>(
-      "get_build_preset_slot_items",
-      {
-        presetId,
-      },
-    );
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId) ||
-      readSeqAtStart !== readSeq
-    )
-      return;
-    slotItems.value = items;
-    await resolveSlotItemData(selectSeqAtStart, readSeqAtStart);
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
@@ -1015,15 +933,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     isMasterwork?: boolean,
   ) {
     if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
     const existingItem = getSlotItem(slotId);
     // Slot-specific default rarity (Belt→Uncommon, Racial→Common) wins over the
     // preset target so capped slots don't get saved with an impossible rarity.
     const defaultRarity = EQUIPMENT_SLOTS.find(
       (s) => s.id === slotId,
     )?.defaultRarity;
-    await invoke("set_build_preset_slot_item", {
-      input: {
-        preset_id: activePreset.value.id,
+    await commitFull(
+      setSlotItemIntent(aggregate(), getCharacterId(), {
         equip_slot: slotId,
         item_id: itemId,
         item_name: itemName,
@@ -1040,9 +959,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           "Epic",
         is_crafted: isCrafted ?? existingItem?.is_crafted ?? false,
         is_masterwork: isMasterwork ?? existingItem?.is_masterwork ?? false,
-      },
-    });
-    await loadSlotItems();
+        slot_skill_primary: existingItem?.slot_skill_primary ?? null,
+        slot_skill_secondary: existingItem?.slot_skill_secondary ?? null,
+      }),
+      presetId,
+      generationAtStart,
+    );
   }
 
   /** Update slot properties without changing the item */
@@ -1058,55 +980,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     },
   ) {
     if (!activePreset.value || !writable()) return;
-    // Capture the target identity before the awaits so an A→B→A interlude
-    // cannot write the placeholder under the new preset id (M2).
     const presetId = activePreset.value.id;
-    const targetLevel = activePreset.value.target_level ?? 90;
-    const existing = getSlotItem(slotId);
-    if (!existing) {
-      // If no item set yet, we need to create a placeholder entry
-      // Use item_id 0 as "no item" placeholder
-      await invoke("set_build_preset_slot_item", {
-        input: {
-          preset_id: presetId,
-          equip_slot: slotId,
-          item_id: 0,
-          item_name: null,
-          slot_level: props.slot_level ?? targetLevel,
-          slot_rarity: props.slot_rarity ?? getSlotRarity(slotId),
-          is_crafted: props.is_crafted ?? false,
-          is_masterwork: props.is_masterwork ?? false,
-        },
-      });
-      // If skills were provided, update them separately
-      if (
-        props.slot_skill_primary !== undefined ||
-        props.slot_skill_secondary !== undefined
-      ) {
-        await invoke("update_build_preset_slot_props", {
-          presetId,
-          equipSlot: slotId,
-          slotLevel: null,
-          slotRarity: null,
-          isCrafted: null,
-          isMasterwork: null,
-          slotSkillPrimary: props.slot_skill_primary ?? null,
-          slotSkillSecondary: props.slot_skill_secondary ?? null,
-        });
-      }
-    } else {
-      await invoke("update_build_preset_slot_props", {
-        presetId,
-        equipSlot: slotId,
-        slotLevel: props.slot_level ?? null,
-        slotRarity: props.slot_rarity ?? null,
-        isCrafted: props.is_crafted ?? null,
-        isMasterwork: props.is_masterwork ?? null,
-        slotSkillPrimary: props.slot_skill_primary ?? null,
-        slotSkillSecondary: props.slot_skill_secondary ?? null,
-      });
-    }
-    await loadSlotItems();
+    const generationAtStart = generation;
+    await commitFull(
+      updateSlotPropsIntent(aggregate(), getCharacterId(), slotId, props),
+      presetId,
+      generationAtStart,
+    );
     // Reload powers if this is the selected slot and skills or level changed
     if (
       slotId === selectedSlot.value &&
@@ -1180,7 +1060,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!activePreset.value || selections.length === 0 || !writable()) return 0;
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
     const characterAtStart = getCharacterId();
     // Both values were captured synchronously above, so the generation guard
     // could never fail here (LOW); only identity can reject this apply.
@@ -1190,59 +1069,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         expectedIdentity.characterId !== characterAtStart)
     )
       return 0;
-    const targetSlots = new Set(selections.map((s) => s.equip_slot));
-    // Snapshot before the awaits: a preset switch mid-apply must not read the
-    // new preset's masterwork flags for writes targeting the captured preset.
-    const priorItems = new Map(slotItems.value.map((s) => [s.equip_slot, s]));
 
-    // Rebuild the full mod list: keep mods on untouched slots, replace the
-    // chosen slots' mods with the selected item's powers.
-    const newMods: BuildPresetModInput[] = presetMods.value
-      .filter((m) => !targetSlots.has(m.equip_slot))
-      .map((m) => ({
-        equip_slot: m.equip_slot,
-        power_name: m.power_name,
-        tier: m.tier,
-        is_augment: m.is_augment,
-        sort_order: m.sort_order,
-      }));
-    for (const { equip_slot, item } of selections) {
-      item.mods.forEach((mod, i) => {
-        newMods.push({
-          equip_slot,
-          power_name: mod.power_name,
-          tier: mod.tier,
-          is_augment: mod.is_augment,
-          sort_order: i,
-        });
-      });
-    }
-
-    // Writes target the captured preset in their own committed transactions; a
-    // switch mid-apply must not abort between them. Emptiness is checked before
-    // apply starts; mid-write edits stay in the accepted concurrent-edit backlog.
-    // Set the base item for each chosen slot.
-    for (const { equip_slot, item } of selections) {
-      await invoke("set_build_preset_slot_item", {
-        input: {
-          preset_id: presetId,
-          equip_slot,
-          item_id: item.item_id,
-          item_name: item.item_name,
-          slot_level: item.slot_level,
-          slot_rarity: item.slot_rarity,
-          is_crafted: item.is_crafted,
-          is_masterwork:
-            priorItems.get(equip_slot)?.item_id === item.item_id &&
-            item.slot_rarity === "Legendary"
-              ? (priorItems.get(equip_slot)?.is_masterwork ?? false)
-              : false,
-        },
-      });
-    }
-
-    await invoke("set_build_preset_mods", { presetId, mods: newMods });
-    // Remembering is best-effort: the preset itself was already written.
+    const applied = await commitFull(
+      applyEquippedGearIntent(aggregate(), characterAtStart, selections),
+      presetId,
+      generationAtStart,
+    );
+    if (!applied) return 0;
+    // Remembering is best-effort: the aggregate itself was already written.
     if (
       generation === generationAtStart &&
       getCharacterId() === characterAtStart
@@ -1253,22 +1087,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         console.warn("[buildPlanner] Could not save gear choices:", e);
       }
     }
-
-    if (
-      isCurrent(generationAtStart, presetId) &&
-      isSelectCurrent(selectSeqAtStart, presetId)
-    ) {
-      await loadSlotItems();
-      const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
-        presetId,
-      });
-      if (
-        isCurrent(generationAtStart, presetId) &&
-        isSelectCurrent(selectSeqAtStart, presetId)
-      )
-        presetMods.value = mods;
-    }
-
     return selections.length;
   }
 
@@ -1277,11 +1095,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!activePreset.value || !writable()) return;
     const slot = slotId ?? selectedSlot.value;
     if (!slot) return;
-    await invoke("clear_build_preset_slot_item", {
-      presetId: activePreset.value.id,
-      equipSlot: slot,
-    });
-    await loadSlotItems();
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      clearSlotItemIntent(aggregate(), getCharacterId(), slot),
+      presetId,
+      generationAtStart,
+    );
   }
 
   /** Select an ability bar for editing */
@@ -1299,28 +1119,21 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     abilityId: number,
     abilityName: string | null,
   ) {
-    if (!activePreset.value) return;
-
-    // Remove any existing ability at this slot position
-    presetAbilities.value = presetAbilities.value.filter(
-      (a) => !(a.bar === bar && a.slot_position === slotPosition),
+    if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      setAbilityIntent(
+        aggregate(),
+        getCharacterId(),
+        bar,
+        slotPosition,
+        abilityId,
+        abilityName,
+      ),
+      presetId,
+      generationAtStart,
     );
-
-    // Also remove this exact ability if it's elsewhere on the same bar (no duplicates)
-    presetAbilities.value = presetAbilities.value.filter(
-      (a) => !(a.bar === bar && a.ability_id === abilityId),
-    );
-
-    presetAbilities.value.push({
-      id: -Date.now(),
-      preset_id: activePreset.value.id,
-      bar,
-      slot_position: slotPosition,
-      ability_id: abilityId,
-      ability_name: abilityName,
-    });
-
-    await saveBarAbilities(bar);
   }
 
   /** Clear a specific slot on a bar */
@@ -1328,62 +1141,38 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     bar: "primary" | "secondary" | "sidebar",
     slotPosition: number,
   ) {
-    if (!activePreset.value) return;
-    presetAbilities.value = presetAbilities.value.filter(
-      (a) => !(a.bar === bar && a.slot_position === slotPosition),
+    if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      clearAbilitySlotIntent(aggregate(), getCharacterId(), bar, slotPosition),
+      presetId,
+      generationAtStart,
     );
-    await saveBarAbilities(bar);
   }
 
   /** Clear all abilities from a bar */
   async function clearBar(bar: "primary" | "secondary" | "sidebar") {
-    if (!activePreset.value) return;
-    presetAbilities.value = presetAbilities.value.filter((a) => a.bar !== bar);
-    await saveBarAbilities(bar);
+    if (!activePreset.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      clearBarIntent(aggregate(), getCharacterId(), bar),
+      presetId,
+      generationAtStart,
+    );
   }
 
   /** Remove an ability from a bar */
   async function removeAbility(ability: BuildPresetAbility) {
-    presetAbilities.value = presetAbilities.value.filter((a) => a !== ability);
-    await saveBarAbilities(ability.bar);
-  }
-
-  /** Persist abilities for a specific bar (preserves slot_position values) */
-  async function saveBarAbilities(bar: string) {
     if (!activePreset.value || !writable()) return;
-    const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
-    const barAbilities = presetAbilities.value
-      .filter((a) => a.bar === bar)
-      .sort((a, b) => a.slot_position - b.slot_position);
-
-    const input: BuildPresetAbilityInput[] = barAbilities.map((a) => ({
-      bar: a.bar,
-      slot_position: a.slot_position,
-      ability_id: a.ability_id,
-      ability_name: a.ability_name,
-    }));
-
-    await invoke("set_build_preset_abilities", {
+    const generationAtStart = generation;
+    await commitFull(
+      removeAbilityIntent(aggregate(), getCharacterId(), ability),
       presetId,
-      bar,
-      abilities: input,
-    });
-
-    // Reload to get server-assigned IDs
-    const abilities = await invoke<BuildPresetAbility[]>(
-      "get_build_preset_abilities",
-      {
-        presetId,
-      },
+      generationAtStart,
     );
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
-    presetAbilities.value = abilities;
   }
 
   // ── CP Recipe Actions ───────────────────────────────────────────────────
@@ -1420,63 +1209,30 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function addCpRecipe(recipe: CpRecipeOption) {
-    if (!activePreset.value || !selectedSlot.value) return;
-
-    slotCpRecipes.value.push({
-      id: 0, // placeholder, server assigns
-      preset_id: activePreset.value.id,
-      equip_slot: selectedSlot.value,
-      recipe_id: recipe.recipe_id,
-      recipe_name: recipe.recipe_name,
-      cp_cost: recipe.cp_cost,
-      effect_type: recipe.effect_type,
-      effect_key: recipe.effect_key,
-      sort_order: selectedSlotCpRecipes.value.length,
-    });
-    await saveCpRecipes();
+    if (!activePreset.value || !selectedSlot.value || !writable()) return;
+    const presetId = activePreset.value.id;
+    const generationAtStart = generation;
+    await commitFull(
+      addCpRecipeIntent(
+        aggregate(),
+        getCharacterId(),
+        selectedSlot.value,
+        recipe,
+      ),
+      presetId,
+      generationAtStart,
+    );
   }
 
   async function removeCpRecipe(recipe: BuildPresetCpRecipe) {
-    slotCpRecipes.value = slotCpRecipes.value.filter((r) => r !== recipe);
-    await saveCpRecipes();
-  }
-
-  async function saveCpRecipes() {
-    if (!activePreset.value || !selectedSlot.value || !writable()) return;
-    const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
+    if (!activePreset.value || !writable()) return;
     const presetId = activePreset.value.id;
-    const slotRecipes = slotCpRecipes.value
-      .filter((r) => r.equip_slot === selectedSlot.value)
-      .map((r, i) => ({
-        equip_slot: r.equip_slot,
-        recipe_id: r.recipe_id,
-        recipe_name: r.recipe_name,
-        cp_cost: r.cp_cost,
-        effect_type: r.effect_type,
-        effect_key: r.effect_key,
-        sort_order: i,
-      }));
-
-    await invoke("set_build_preset_cp_recipes", {
+    const generationAtStart = generation;
+    await commitFull(
+      removeCpRecipeIntent(aggregate(), getCharacterId(), recipe),
       presetId,
-      equipSlot: selectedSlot.value,
-      recipes: slotRecipes,
-    });
-
-    // Reload to get server-assigned IDs
-    const recipes = await invoke<BuildPresetCpRecipe[]>(
-      "get_build_preset_cp_recipes",
-      {
-        presetId,
-      },
+      generationAtStart,
     );
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
-    slotCpRecipes.value = recipes;
   }
 
   return {
@@ -1530,7 +1286,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     removeMod,
     addCatalogModToSlot,
     changeModTier,
-    saveMods,
     onBuildParamsChanged,
     getSlotItem,
     getSlotLevel,
