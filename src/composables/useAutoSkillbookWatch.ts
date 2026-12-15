@@ -18,6 +18,14 @@ import type { SkillInfo } from "../types/gameData";
 // Specta-generated from `SkillWatchInput` in skillbook_watch.rs (freshness
 // pinned by `test_skillbook_watch_specta_bindings_are_fresh`).
 import type { SkillWatchInput } from "../types/skillbookWatch.specta";
+// All retry/debounce/episode decisions live in the pure scheduler; this file
+// only owns Vue state, timers, listeners and Tauri calls.
+import {
+  createSchedulerState,
+  reduceScheduler,
+  type AutoSkillbookSchedulerInput,
+  type SchedulerAction,
+} from "./autoSkillbookScheduler";
 
 interface AutoWatchPrefs {
   futureSkills: string[];
@@ -26,30 +34,20 @@ interface AutoWatchPrefs {
 
 // Shared session state (module scope — every useAutoSkillbookWatch()
 // instance mirrors the same set; see the note at first use below).
-const REBUILD_DEBOUNCE_MS = 750;
-const REBUILD_MAX_WAIT_MS = 3000;
-
 const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
-const REBUILD_MAX_RETRIES = 3;
+let scheduler = createSchedulerState();
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
-let firstPendingAt = 0;
-let backoffArmed = false;
-let rebuildRetryCount = 0;
-let exhaustedRearmUsed = false;
-let needsRebuild = false;
+let listenerRetryTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 
 // Installation flags live on globalThis so an HMR re-evaluation cannot
 // register a second listener or controls watcher for the same page.
 const AUTO_WATCH_INSTALL_KEY = Symbol.for("glogger.autoWatch.install");
-const LISTENER_MAX_RETRIES = 3;
 interface AutoWatchInstallState {
   listenersInstalling: boolean;
   listenerInstalled: boolean;
   controlsWatchInstalled: boolean;
   watchersInstalled: boolean;
-  listenerRetryCount: number;
-  listenerRetryTimer?: ReturnType<typeof setTimeout>;
   listenerAttaching: boolean;
 }
 const installScope = globalThis as unknown as Record<
@@ -61,7 +59,6 @@ const install: AutoWatchInstallState = installScope[AUTO_WATCH_INSTALL_KEY] ?? {
   listenerInstalled: false,
   controlsWatchInstalled: false,
   watchersInstalled: false,
-  listenerRetryCount: 0,
   listenerAttaching: false,
 };
 installScope[AUTO_WATCH_INSTALL_KEY] = install;
@@ -218,24 +215,35 @@ export function useAutoSkillbookWatch() {
     ephemeralRules.value = [...rules];
   }
 
-  async function rebuildAutoWatch(): Promise<void> {
-    // A direct rebuild during backoff must not bypass the wait. Only the
-    // retry callback (which clears backoffArmed) may enter now.
-    if (backoffArmed) {
-      needsRebuild = true;
-      return;
+  /** Feed one input to the pure scheduler and execute its timer actions. */
+  function dispatch(input: AutoSkillbookSchedulerInput): SchedulerAction[] {
+    const result = reduceScheduler(scheduler, input);
+    scheduler = result.state;
+    for (const action of result.actions) {
+      if (action.type !== "schedule") continue;
+      if (action.channel === "listener") {
+        if (listenerRetryTimer !== undefined) clearTimeout(listenerRetryTimer);
+        listenerRetryTimer = setTimeout(() => {
+          listenerRetryTimer = undefined;
+          void ensureSkillsListener();
+        }, action.delayMs);
+      } else {
+        if (rebuildTimer !== undefined) clearTimeout(rebuildTimer);
+        rebuildTimer = setTimeout(() => {
+          rebuildTimer = undefined;
+          void rebuildAutoWatch();
+        }, action.delayMs);
+      }
     }
-    // A startup / post-backoff rebuild supersedes a pending debounce.
+    return result.actions;
+  }
+
+  async function rebuildAutoWatch(): Promise<void> {
+    const proceed = dispatch({ type: "rebuildStart", now: Date.now() });
+    if (!proceed.some((action) => action.type === "rebuild")) return;
     if (rebuildTimer !== undefined) {
       clearTimeout(rebuildTimer);
       rebuildTimer = undefined;
-    }
-    if (rebuilding.value) {
-      // A control/identity edit landed mid-rebuild: re-run once after this
-      // pass so the edit is never silently dropped (a dropped toggle-OFF
-      // would leave the matcher active while the UI says off).
-      needsRebuild = true;
-      return;
     }
     rebuilding.value = true;
     let failed = false;
@@ -257,111 +265,24 @@ export function useAutoSkillbookWatch() {
     } catch (e) {
       failed = true;
       console.error("[auto-watch] Rebuild failed:", e);
-      // Keep the max-wait anchor and retry with bounded backoff so a
-      // transient failure cannot drop the pending trigger, but a persistent
-      // one cannot spin forever.
-      if (rebuildRetryCount < REBUILD_MAX_RETRIES) {
-        rebuildRetryCount++;
-        if (firstPendingAt === 0) firstPendingAt = Date.now();
-        const wait = Math.min(750 * 2 ** (rebuildRetryCount - 1), 3000);
-        // A trigger may have armed a timer during the failing pass; do not
-        // orphan it or let its callback clobber the retry handle.
-        if (rebuildTimer !== undefined) {
-          clearTimeout(rebuildTimer);
-          rebuildTimer = undefined;
-        }
-        backoffArmed = true;
-        rebuildTimer = setTimeout(() => {
-          rebuildTimer = undefined;
-          backoffArmed = false;
-          void rebuildAutoWatch();
-        }, wait);
-      } else {
-        firstPendingAt = 0;
-        console.error("[auto-watch] Rebuild retries exhausted:", e);
-      }
+      dispatch({ type: "rebuildFailure", now: Date.now() });
     } finally {
       rebuilding.value = false;
       if (!failed) {
-        rebuildRetryCount = 0;
-        exhaustedRearmUsed = false;
-        // A trigger that armed a debounce during this pass is still pending:
-        // convert it to a rerun instead of dropping it when clearing the timer.
-        if (rebuildTimer !== undefined) {
-          needsRebuild = true;
-          clearTimeout(rebuildTimer);
-          rebuildTimer = undefined;
+        const actions = dispatch({ type: "rebuildSuccess", now: Date.now() });
+        if (actions.some((action) => action.type === "rebuild")) {
+          void rebuildAutoWatch();
         }
-        firstPendingAt = 0;
-        backoffArmed = false;
-      }
-      if (needsRebuild) {
-        needsRebuild = false;
-        // A pending backoff already covers the trigger; do not bypass it.
-        if (!backoffArmed) await rebuildAutoWatch();
       }
     }
   }
 
-  /**
-   * Trailing debounce with a hard max-wait: sustained XP ticks keep resetting
-   * the 750 ms tail, but the gated set still refreshes within 3 s of the first
-   * pending trigger.
-   */
+  /** Trigger a rebuild; only controls may start a genuinely new episode. */
   function scheduleRebuild(newEpisode = false): void {
-    if (newEpisode) {
-      // Only an explicit user-control change can start a fresh episode.
-      if (rebuildTimer !== undefined) {
-        clearTimeout(rebuildTimer);
-        rebuildTimer = undefined;
-      }
-      backoffArmed = false;
-      rebuildRetryCount = 0;
-      exhaustedRearmUsed = false;
-      firstPendingAt = 0;
-      needsRebuild = false;
-    }
-    if (backoffArmed) {
-      // Backoff owns the episode; never cancel its timer.
-      needsRebuild = true;
-      return;
-    }
-    if (rebuildRetryCount >= REBUILD_MAX_RETRIES) {
-      // Exhausted episode: consume the tick instead of leaving an unconsumed
-      // needsRebuild. One new bounded episode may be re-armed with a timer
-      // (never immediate recursion); further ticks are ignored until then.
-      needsRebuild = false;
-      if (!exhaustedRearmUsed) {
-        exhaustedRearmUsed = true;
-        rebuildRetryCount = 0;
-        firstPendingAt = Date.now();
-        if (rebuildTimer !== undefined) {
-          clearTimeout(rebuildTimer);
-          rebuildTimer = undefined;
-        }
-        rebuildTimer = setTimeout(() => {
-          rebuildTimer = undefined;
-          void rebuildAutoWatch();
-        }, 1000);
-      }
-      return;
-    }
-    if (rebuildRetryCount > 0) {
-      // A failing episode is active whenever the retry counter is nonzero;
-      // its in-flight pass reads fresh state, so ticks only set needsRebuild.
-      needsRebuild = true;
-      return;
-    }
-    const now = Date.now();
-    if (firstPendingAt === 0) firstPendingAt = now;
-    clearTimeout(rebuildTimer);
-    const remaining = REBUILD_MAX_WAIT_MS - (now - firstPendingAt);
-    rebuildTimer = setTimeout(
-      () => {
-        rebuildTimer = undefined;
-        void rebuildAutoWatch();
-      },
-      Math.max(0, Math.min(REBUILD_DEBOUNCE_MS, remaining)),
+    dispatch(
+      newEpisode
+        ? { type: "controlChange", now: Date.now() }
+        : { type: "tick", now: Date.now() },
     );
   }
 
@@ -383,27 +304,24 @@ export function useAutoSkillbookWatch() {
     try {
       await attachSkillsListener();
       install.listenerInstalled = true;
-      install.listenerRetryCount = 0;
-      if (install.listenerRetryTimer !== undefined) {
-        clearTimeout(install.listenerRetryTimer);
-        install.listenerRetryTimer = undefined;
+      if (listenerRetryTimer !== undefined) {
+        clearTimeout(listenerRetryTimer);
+        listenerRetryTimer = undefined;
       }
-      // A late attach may have missed imports while controls-only; rebuild.
-      if (lateAttach) scheduleRebuild(true);
+      dispatch({
+        type: "listenerAttachResult",
+        ok: true,
+        lateAttach,
+        now: Date.now(),
+      });
     } catch (e) {
       console.error("[auto-watch] Failed to register skills listener:", e);
-      if (install.listenerRetryCount < LISTENER_MAX_RETRIES) {
-        install.listenerRetryCount++;
-        const wait = 1000 * 2 ** (install.listenerRetryCount - 1);
-        if (install.listenerRetryTimer !== undefined) {
-          clearTimeout(install.listenerRetryTimer);
-          install.listenerRetryTimer = undefined;
-        }
-        install.listenerRetryTimer = setTimeout(() => {
-          install.listenerRetryTimer = undefined;
-          void ensureSkillsListener();
-        }, wait);
-      }
+      dispatch({
+        type: "listenerAttachResult",
+        ok: false,
+        lateAttach,
+        now: Date.now(),
+      });
     } finally {
       install.listenerAttaching = false;
     }
@@ -419,7 +337,10 @@ export function useAutoSkillbookWatch() {
       // It can restore a listener whose bounded retries were exhausted, and
       // ensureSkillsListener schedules a catch-up rebuild on late success.
       if (!install.listenerInstalled) {
-        install.listenerRetryCount = 0;
+        if (listenerRetryTimer !== undefined) {
+          clearTimeout(listenerRetryTimer);
+          listenerRetryTimer = undefined;
+        }
         void ensureSkillsListener();
       }
       return;

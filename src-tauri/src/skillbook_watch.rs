@@ -482,37 +482,6 @@ mod specta_bindings_tests {
         );
     }
 
-    /// No frontend test runner exists, so pin the exhausted-episode policy at
-    /// its source: ticks are consumed, one bounded re-arm uses a timer, and
-    /// there is no immediate recursion from the exhausted branch.
-    #[test]
-    fn exhausted_episode_policy_is_pinned() {
-        let ts = include_str!("../../src/composables/useAutoSkillbookWatch.ts");
-        let exhausted = ts
-            .split("if (rebuildRetryCount >= REBUILD_MAX_RETRIES)")
-            .nth(1)
-            .expect("exhausted episode branch")
-            .split("if (rebuildRetryCount > 0)")
-            .next()
-            .expect("exhausted branch end");
-        assert!(
-            exhausted.contains("needsRebuild = false"),
-            "exhausted ticks must be consumed, not left pending"
-        );
-        assert!(
-            exhausted.contains("exhaustedRearmUsed") && exhausted.contains("setTimeout"),
-            "one re-arm must be timer-based and one-shot"
-        );
-        let timer_at = exhausted.find("setTimeout").expect("timer position");
-        let rebuild_at = exhausted
-            .find("void rebuildAutoWatch()")
-            .expect("rebuild position");
-        assert!(
-            timer_at < rebuild_at,
-            "re-arm must schedule a timer before rebuilding"
-        );
-    }
-
     #[test]
     fn test_skillbook_watch_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
