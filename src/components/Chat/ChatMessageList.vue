@@ -315,6 +315,9 @@ const props = defineProps<{
   windowStart?: number;
   /** Total rows the current query can load, when the caller knows it */
   windowTotal?: number;
+  /** Incremented by the caller on every new seek/jump so a re-seek to the same
+   *  message id can re-centre even though the highlight prop is unchanged. */
+  seekToken?: number;
 }>();
 
 const isTellView = computed(() => {
@@ -382,6 +385,11 @@ let dayResetPending = false;
 /** A jump's highlight is consumed once: later appends with the same highlight
  *  prop must not yank the viewport back to the target row. */
 let consumedHighlightId: number | null = null;
+// A new seek (or a cleared/changed highlight) owns the position again; appends
+// under an unchanged seek token must not re-centre.
+watch([() => props.seekToken, () => props.highlightId], () => {
+  consumedHighlightId = null;
+});
 /** Which edge the in-flight request came from, so the right pinned pill shows
  *  a spinner (a "newer" load must not read as "loading more" at the bottom) */
 const lastRequest = ref<"more" | "newer" | null>(null);

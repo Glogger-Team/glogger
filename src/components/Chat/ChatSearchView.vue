@@ -121,6 +121,7 @@
       :date-nav="dateNav"
       :window-start="offset"
       :window-total="windowTotal"
+      :seek-token="seekToken"
       @load-more="loadMore"
       @load-newer="loadNewer"
       @toggle-sort="toggleSort"
@@ -161,6 +162,7 @@ const dayLogMode = ref(false);
 const dayLogCount = ref(0);
 const jumpTargetId = ref<number | null>(null);
 let jumpTarget: ChatMessage | null = null;
+const seekToken = ref(0);
 /** Day selection to restore when leaving day-log mode */
 let preJumpDay: string | null = null;
 /** True while this view sets the day itself (jump / back to results), so the
@@ -435,6 +437,9 @@ async function onMessageClick(msg: ChatMessage) {
 
 /** Load a window centred on `msg` within its day, in the current sort order. */
 async function seekToTarget(msg: ChatMessage, focusList = true) {
+  // Every fresh seek/jump re-owns the scroll position, even when the target
+  // message id is unchanged (toggle-sort, refresh, re-clicking a result).
+  seekToken.value += 1;
   const day = dateNav.dayOf(msg.timestamp);
   const bounds = dateNav.boundsForDay(day);
   loading.value = true;
