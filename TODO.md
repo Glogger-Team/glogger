@@ -181,6 +181,18 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 - [x] FIXED #473 — zizmor `artipacked` ignore moved from the line-anchored config entry to an inline `# zizmor: ignore[artipacked]` on `release.yml`'s checkout step; `zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/` is clean, and `--no-ignores` still reports the finding.
 - [x] FIXED #473 — `SECURITY.md:12` now links GitHub private vulnerability reporting; repo setting enabled and verified (`enabled:true`). Frozen review caught the dead-end contact and it was repaired before merge.
 
+## Skillbook auto-watch review lows (PR #511, 2026-12-15 — B-round leftovers, none fix-now)
+
+- [ ] `resolve_canonical` in `game_data/mod.rs` hand-mirrors `resolve_skill`'s precedence (drift risk); extract one shared resolver helper used by both.
+  - **Suspects:** `src-tauri/src/game_data/mod.rs` (`resolve_canonical`, `resolve_skill`).
+- [ ] The command-arg source pin covers names/types/arity but not values or the command body (a positional swap among the `Vec<String>` args survives); extend the behavioral command test with distinct values for owned/dismissed/existing.
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_command_argument_names_are_pinned`, `suggest_command_wires_blocked_and_known_arguments`).
+- [ ] Dangling display-index fallthrough inside the skillbook index builder is unpinned (the runtime resolver has a test).
+  - **Suspects:** `src-tauri/src/game_data/mod.rs` (`build_all_indices`).
+- [ ] `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`merge_books`, `suggest_inner`).
+- [ ] HMR duplicate listener: the scheduler's module state is not behind the globalThis install object (dev-only; production single-load unaffected).
+
 ## Review backlog (A-D 2026-12-07)
 
 - [x] FIXED #487 (commit `da333337`) — Harden cursor identity/rotation tests so they kill the mutants they name: use files larger than `LOOKBACK_BYTES + saved.position` with non-periodic first lines, and assert emitted bytes start with the replacement file's first line. The current 4-byte identity test and 10 KB periodic rotation test pass even when `identity_missing` / `rotated` are deleted.
