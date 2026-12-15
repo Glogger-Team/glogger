@@ -871,21 +871,21 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = {
-      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
-    };
-    const current = new Set(dynamicItems[keyword] ?? []);
+    void settingsStore
+      .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
+        const dynamicItems = { ...(stored ?? {}) };
+        const current = new Set(dynamicItems[keyword] ?? []);
 
-    if (disabled) {
-      current.add(itemId);
-    } else {
-      current.delete(itemId);
-    }
+        if (disabled) {
+          current.add(itemId);
+        } else {
+          current.delete(itemId);
+        }
 
-    dynamicItems[keyword] = Array.from(current);
-    allPrefs.dynamicItems = dynamicItems;
-    settingsStore.updateSettings({ viewPreferences: allPrefs });
+        dynamicItems[keyword] = Array.from(current);
+        return dynamicItems;
+      })
+      .catch((e) => console.error("dynamic item pref save failed:", e));
   }
 
   /**
@@ -897,19 +897,17 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = {
-      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
-    };
-
-    if (disabled) {
-      dynamicItems[keyword] = [...itemIds];
-    } else {
-      dynamicItems[keyword] = [];
-    }
-
-    allPrefs.dynamicItems = dynamicItems;
-    settingsStore.updateSettings({ viewPreferences: allPrefs });
+    void settingsStore
+      .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
+        const dynamicItems = { ...(stored ?? {}) };
+        if (disabled) {
+          dynamicItems[keyword] = [...itemIds];
+        } else {
+          dynamicItems[keyword] = [];
+        }
+        return dynamicItems;
+      })
+      .catch((e) => console.error("dynamic item pref save failed:", e));
   }
 
   /**

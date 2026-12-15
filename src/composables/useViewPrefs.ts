@@ -31,14 +31,12 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function update(partial: Partial<T>) {
     prefs.value = { ...prefs.value, ...partial };
 
-    // Debounced save to avoid write storms. updateSettings carries the current
-    // revision and rebases on a stale rejection, so no save gate is needed.
+    // Debounced save to avoid write storms. Only this key's value is carried;
+    // on a CAS retry it is rebased onto the fresh map for that one key.
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-      allPrefs[screenKey] = { ...prefs.value };
       void settingsStore
-        .updateSettings({ viewPreferences: allPrefs })
+        .updateViewPrefs(screenKey, { ...prefs.value })
         .catch((e) => console.error("view-pref save failed:", e));
     }, 500);
   }

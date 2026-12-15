@@ -226,12 +226,47 @@ async function refreshActiveSession() {
   await gameStateStore.reloadCombatAndDeathsForCharacter();
 }
 
+type ExpectedIdentity = { character: string | null; server: string | null };
+let warningTarget: ExpectedIdentity | null = null;
+
+function identityMatches(target: ExpectedIdentity): boolean {
+  return (
+    settingsStore.settings.activeCharacterName === target.character &&
+    settingsStore.settings.activeServerName === target.server
+  );
+}
+
+/** Re-read the backend identity and keep the warning until it really matches. */
+async function handleFollowFailure(
+  message: string,
+  target: ExpectedIdentity,
+  label: string,
+) {
+  try {
+    await settingsStore.reloadFromBackend();
+  } catch (e) {
+    console.error("backend settings reload failed:", e);
+  }
+  warningTarget = identityMatches(target) ? null : target;
+  prefsWarning.value = warningTarget
+    ? `${label} committed in the database, but settings identity still diverges: ${message}`
+    : `${label} committed in the database, but settings follow-up failed: ${message}`;
+}
+
 async function retryRefresh() {
   if (prefsBusy.value) return;
   prefsBusy.value = true;
-  prefsWarning.value = "";
   try {
+    // Re-check the authoritative identity before clearing a divergence warning.
+    await settingsStore.reloadFromBackend();
     await refreshActiveSession();
+    if (!warningTarget || identityMatches(warningTarget)) {
+      warningTarget = null;
+      prefsWarning.value = "";
+    } else {
+      prefsWarning.value =
+        "Settings identity still diverges from the committed operation.";
+    }
   } catch (e) {
     prefsWarning.value = `Refresh failed: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
@@ -247,6 +282,7 @@ async function toggleDropdown() {
   deleteTarget.value = null;
   showAdd.value = false;
   prefsWarning.value = "";
+  warningTarget = null;
   if (!(await loadCharacters())) {
     prefsWarning.value = "Could not refresh the character list.";
   }
@@ -264,6 +300,7 @@ async function switchTo(char: UserCharacter) {
   }
   prefsBusy.value = true;
   prefsWarning.value = "";
+  warningTarget = null;
   let backendDone = false;
   try {
     // The backend owns the identity: install exactly what it committed, even
@@ -281,10 +318,18 @@ async function switchTo(char: UserCharacter) {
     open.value = false;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value =
-      backendDone || isSettingsFollowFailure(message)
+    if (isSettingsFollowFailure(message)) {
+      // Never run the session reload under a stale identity.
+      await handleFollowFailure(
+        message,
+        { character: char.character_name, server: char.server_name },
+        "Switch",
+      );
+    } else {
+      prefsWarning.value = backendDone
         ? `Switched in the database, but follow-up failed: ${message}`
         : `Switch failed: ${message}`;
+    }
   } finally {
     prefsBusy.value = false;
   }
@@ -300,7 +345,11 @@ async function doDelete() {
   prefsBusy.value = true;
 
   const char = deleteTarget.value;
+  // Derive from the pre-op identity; after installFromBackend it is already
+  // cleared, so a post-op check would always be false (dead branch).
+  const deletedWasActive = isSelected(char);
   prefsWarning.value = "";
+  warningTarget = null;
   let backendDone = false;
   // One try/finally spans both phases: an early backend failure must not
   // bypass the only finally that clears prefsBusy.
@@ -312,13 +361,7 @@ async function doDelete() {
     settingsStore.installFromBackend(backend);
     backendDone = true;
 
-    // Clear the deleted identity only if it is still active — a login/switch
-    // during the await may have installed a replacement.
-    const deletedWasActive = isSelected(char);
-    if (deletedWasActive) {
-      settingsStore.settings.activeCharacterName = null;
-      settingsStore.settings.activeServerName = null;
-    }
+    // The backend result is authoritative; no local intent assignment.
     deleteTarget.value = null;
     // Rows are gone from both report tables — clear cross-character caches so
     // tooltips/search don't show a ghost, and bump generations so an in-flight
@@ -338,10 +381,17 @@ async function doDelete() {
     open.value = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value =
-      backendDone || isSettingsFollowFailure(message)
+    if (isSettingsFollowFailure(message)) {
+      await handleFollowFailure(
+        message,
+        { character: null, server: null },
+        "Delete",
+      );
+    } else {
+      prefsWarning.value = backendDone
         ? `Deleted in the database, but follow-up failed: ${message}`
         : `Delete failed: ${message}`;
+    }
   } finally {
     prefsBusy.value = false;
   }
@@ -354,6 +404,7 @@ async function addCharacter() {
   prefsBusy.value = true;
 
   prefsWarning.value = "";
+  warningTarget = null;
   let backendDone = false;
   // One try/finally spans both phases so a first-phase failure cannot skip
   // the busy-flag clear.
@@ -363,15 +414,15 @@ async function addCharacter() {
       serverName: server,
       source: "manual",
     });
+    backendDone = true; // the character row is already committed
     const backend = await invoke<BackendSettings>("set_active_character", {
       characterName: name,
       serverName: server,
     });
     settingsStore.installFromBackend(backend);
-    backendDone = true;
 
-    // The gate reloaded the backend identity; a third identity installed
-    // mid-await is already reflected in the store, so no local assignment.
+    // The backend switch is authoritative; a third identity installed mid-await
+    // is already reflected in the store, so no local assignment.
     newName.value = "";
     newServer.value = "";
     showAdd.value = false;
@@ -382,10 +433,13 @@ async function addCharacter() {
     open.value = false;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value =
-      backendDone || isSettingsFollowFailure(message)
+    if (isSettingsFollowFailure(message)) {
+      await handleFollowFailure(message, { character: name, server }, "Add");
+    } else {
+      prefsWarning.value = backendDone
         ? `Added in the database, but follow-up failed: ${message}`
         : `Add failed: ${message}`;
+    }
   } finally {
     prefsBusy.value = false;
   }

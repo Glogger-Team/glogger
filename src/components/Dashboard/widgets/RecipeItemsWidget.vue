@@ -18,6 +18,10 @@
 
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
 
+    <div v-else-if="loadError" class="text-[11px] text-amber-400" role="alert">
+      {{ loadError }}
+    </div>
+
     <EmptyState
       v-else-if="recipeItems.length === 0"
       variant="compact"
@@ -137,7 +141,7 @@
         {{ recipeItems.length }} recipe item{{
           recipeItems.length !== 1 ? "s" : ""
         }}
-        in inventory
+        in inventory &amp; storage
       </div>
     </template>
   </div>
@@ -205,6 +209,7 @@ const gameState = useGameStateStore();
 const recipeItems = ref<RecipeItemMatch[]>([]);
 const hiddenItemIds = ref<number[]>([]);
 const loading = ref(false);
+const loadError = ref("");
 const loadedIdentity = ref<Identity | null>(null);
 let loadSeq = 0;
 let hiddenWriteChain: Promise<void> = Promise.resolve();
@@ -224,6 +229,7 @@ function clearHiddenState() {
   hiddenItemIds.value = [];
   loadedIdentity.value = null;
   saveError.value = "";
+  loadError.value = "";
   lastFailedOp = null;
   loading.value = false;
 }
@@ -297,7 +303,21 @@ async function persistHiddenIds(
     // Only the current write may surface/revert — an older failure must not
     // roll back a newer optimistic click.
     if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
-      hiddenItemIds.value = previousIds;
+      // Revert to DB truth, not the pre-click snapshot, which can itself hold
+      // optimistic ids from an earlier write that never persisted.
+      try {
+        const persisted = await invoke<number[]>("get_hidden_recipe_item_ids", {
+          characterName: identity.character,
+          serverName: identity.server,
+        });
+        if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
+          hiddenItemIds.value = normalizeHiddenIds(persisted);
+        }
+      } catch {
+        if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
+          hiddenItemIds.value = previousIds;
+        }
+      }
       lastFailedOp = { identity, apply };
       saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
       // The Show-all button may have just unmounted on the revert; send focus
@@ -324,7 +344,7 @@ function queueHiddenIdsUpdate(
   const writeSeq = ++hiddenWriteSeq;
   const previousIds = hiddenItemIds.value;
   hiddenItemIds.value = nextIds;
-  lastFailedOp = null;
+  // An unresolved failure stays visible until a write actually succeeds.
   hiddenWriteChain = hiddenWriteChain.then(async () => {
     if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
     await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
@@ -403,8 +423,12 @@ async function load(showLoading = true) {
       hiddenItemIds.value = normalizeHiddenIds(payload.hidden_item_ids);
     }
     recipeItems.value = payload.items;
+    loadError.value = "";
   } catch (e) {
-    console.error("[RecipeItemsWidget] Failed to load:", e);
+    if (seq === loadSeq) {
+      loadError.value = `Could not load recipe items: ${e instanceof Error ? e.message : String(e)}`;
+      console.error("[RecipeItemsWidget] Failed to load:", e);
+    }
   } finally {
     if (seq === loadSeq) loading.value = false;
   }

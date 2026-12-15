@@ -740,8 +740,14 @@ async function doRename() {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (message.includes("[settings-follow]")) {
-      // DB rename committed — the gate still reloaded the backend identity.
+      // DB rename committed. Re-read the authoritative identity before any
+      // session work; never proceed on the pre-rename local identity.
       committed = true;
+      try {
+        await settingsStore.reloadFromBackend();
+      } catch (reloadErr) {
+        console.error("backend settings reload failed:", reloadErr);
+      }
       renameWarn.value = `Renamed in the database, but follow-up failed: ${message}`;
     } else {
       renameError.value = message;
@@ -755,8 +761,7 @@ async function doRename() {
   }
 
   try {
-    // The gate reloaded the backend identity — mirror it rather than assigning
-    // the intended new name, so a third identity mid-await is not clobbered.
+    // Mirror the backend identity from the reload/return value, not intent.
     const renamedIsActive =
       settingsStore.settings.activeCharacterName === newName &&
       settingsStore.settings.activeServerName === newServer;

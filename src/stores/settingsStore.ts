@@ -409,6 +409,22 @@ export const useSettingsStore = defineStore("settings", () => {
   // the end of the catch-up poll), and startup then keys the character and
   // game-state loads on it — without the re-read the UI would stay on the
   // pre-catch-up selection.
+  function applyDerived(s: AppSettings) {
+    applyFontFamily(s.uiFontFamily);
+    applyFontSize(s.uiFontSize);
+    applyDashboardWidgetOpacity(s.dashboardWidgetOpacity);
+    applyUiScale(s.uiScale);
+  }
+
+  /** Install only when the incoming revision is at least as new as local. */
+  function installIfNewer(incoming: AppSettings): boolean {
+    if (incoming.revision < settings.value.revision) return false;
+    settings.value = incoming;
+    applyDerived(incoming);
+    isLoaded.value = true;
+    return true;
+  }
+
   async function initialize(force = false): Promise<boolean> {
     if (isLoaded.value && !force) return true;
 
@@ -418,12 +434,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
     if (!loaded) return false;
-    settings.value = { ...getDefaultSettings(), ...loaded };
-    applyFontFamily(settings.value.uiFontFamily);
-    applyFontSize(settings.value.uiFontSize);
-    applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
-    applyUiScale(settings.value.uiScale);
-    isLoaded.value = true;
+    installIfNewer({ ...getDefaultSettings(), ...loaded });
 
     // Get settings file path for user reference
     try {
@@ -435,13 +446,36 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   /** Install settings returned by a lifecycle command (backend is authoritative). */
-  function installFromBackend(backend: BackendSettings) {
-    settings.value = fromBackendSettings(backend);
-    applyFontFamily(settings.value.uiFontFamily);
-    applyFontSize(settings.value.uiFontSize);
-    applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
-    applyUiScale(settings.value.uiScale);
-    isLoaded.value = true;
+  function installFromBackend(backend: BackendSettings): boolean {
+    return installIfNewer(fromBackendSettings(backend));
+  }
+
+  /** Re-read authoritative settings after a committed op whose follow failed. */
+  async function reloadFromBackend(): Promise<boolean> {
+    const backend = await invoke<BackendSettings>("load_settings");
+    return installFromBackend(backend);
+  }
+
+  /**
+   * Persist a change to ONE viewPreferences key. The mutator is re-executed on
+   * the fresh settings after a CAS rejection, so a whole-map snapshot from a
+   * losing writer can never replay over the winner's committed key.
+   */
+  async function updateViewPrefs<T extends Record<string, unknown>>(
+    key: string,
+    value: T | ((current: T | undefined) => T),
+  ) {
+    await persistWithRebase((current) => {
+      const existing = current.viewPreferences[key] as T | undefined;
+      const next =
+        typeof value === "function"
+          ? (value as (c: T | undefined) => T)(existing)
+          : value;
+      return {
+        ...current,
+        viewPreferences: { ...current.viewPreferences, [key]: next },
+      };
+    });
   }
 
   /** Save a mutation; on a stale base, rebase onto the fresh settings and retry once. */
@@ -452,11 +486,7 @@ export const useSettingsStore = defineStore("settings", () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await saveSettings(mutate(base));
       if (result.ok) {
-        settings.value = result.settings;
-        applyFontFamily(result.settings.uiFontFamily);
-        applyFontSize(result.settings.uiFontSize);
-        applyDashboardWidgetOpacity(result.settings.dashboardWidgetOpacity);
-        applyUiScale(result.settings.uiScale);
+        installIfNewer(result.settings);
         return result.settings;
       }
       if (result.stale && attempt === 0) {
@@ -501,6 +531,8 @@ export const useSettingsStore = defineStore("settings", () => {
     isLoaded,
     initialize,
     installFromBackend,
+    reloadFromBackend,
+    updateViewPrefs,
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,
