@@ -5,6 +5,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
  *  refresh and live-head classification) so an in-flight plain-view append can
  *  never commit against indices shifted by that insert. */
 export const chatInsertEpoch = ref(0);
+/** Set at insert time so a plain view's More cannot append against a stale
+ *  offset; cleared by that view once a flight starting after the insert commits. */
+export const chatInsertPending = ref(false);
 
 /**
  * Live-refresh hook for the chat message tabs.
@@ -76,8 +79,10 @@ export function useChatLiveRefresh(options: {
   }
 
   async function handleInsert(count: number): Promise<void> {
-    // Supersede every in-flight load before the async classification window.
+    // Supersede every in-flight load before the async classification window,
+    // and block appends until a post-insert flight has committed.
     chatInsertEpoch.value += 1;
+    chatInsertPending.value = true;
     try {
       await options.dateNav.loadDays();
     } catch {

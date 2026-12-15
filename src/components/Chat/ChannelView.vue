@@ -87,6 +87,7 @@ import { useChatRequestGuard } from "../../composables/useChatRequestGuard";
 import {
   useChatLiveRefresh,
   chatInsertEpoch,
+  chatInsertPending,
 } from "../../composables/useChatLiveRefresh";
 
 const dateNav = useChatDateNav("exclude");
@@ -184,6 +185,8 @@ async function loadMessages() {
     hasMore.value = newMessages.length === LIMIT;
     offset.value += newMessages.length;
     if (wasAppend) hasOlderPages.value = true;
+    // A post-insert flight has refreshed the window: appends may resume.
+    if (epoch === chatInsertEpoch.value) chatInsertPending.value = false;
   } catch (e) {
     console.error("Failed to load messages:", e);
     // A failed keep-rows refresh must not leave stale rows looking like a
@@ -198,7 +201,7 @@ async function loadMessages() {
 }
 
 function loadMore() {
-  if (loading.value) return;
+  if (loading.value || chatInsertPending.value) return;
   // hasOlderPages is set only after a successful append (see loadMessages).
   loadMessages();
 }

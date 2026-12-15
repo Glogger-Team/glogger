@@ -824,7 +824,11 @@ function deleteRule(id: number) {
 
   if (selectedRuleId.value === id) {
     selectedRuleId.value = null;
+    // Supersede any in-flight load so the deleted rule's rows cannot repopulate.
+    reqGuard.begin();
     messages.value = [];
+    offset.value = 0;
+    hasMore.value = true;
   }
 }
 

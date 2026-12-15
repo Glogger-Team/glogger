@@ -629,9 +629,9 @@ async function loadDayLogNewer() {
     const rows = await fetchPage(bounds, start, missing);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     if (rows.length === 0) {
-      // Empty prepend: never move offset backwards. Recount instead of
-      // trusting a stale-high total to decide hasMore/hasNewer.
-      hasNewer.value = false;
+      // Empty prepend: never move offset backwards. Keep the Newer affordance
+      // armed until a recount proves otherwise — a failed/superseded recount
+      // must not strand rows above the window with no way to retry.
       void invoke<number>("count_chat_messages", bounds)
         .then((total) => {
           if (generation !== searchGeneration || epoch !== insertEpoch) return;
