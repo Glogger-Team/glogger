@@ -59,6 +59,7 @@ const APPLY_SKIP_REASONS = new Set<RememberedGearSkipReason>([
   "no-candidate",
   "ambiguous-type",
   "augment-uncertain",
+  "apply-failed",
 ]);
 
 /** A create-flow request to review skipped gear, bound to its preset + character. */
@@ -94,20 +95,29 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const sidebarSlotCount = ref(6);
   /** Queued create-flow reports: a second create must not drop the first (M1). */
   const gearPromptQueue = ref<RememberedGearPrompt[]>([]);
-  /** Head of the queue; assigning null consumes it and promotes the next. */
-  const pendingGearPrompt = computed<RememberedGearPrompt | null>({
-    get: () => gearPromptQueue.value[0] ?? null,
-    set: (prompt) => {
-      if (prompt === null) gearPromptQueue.value.shift();
-      else gearPromptQueue.value = [prompt];
-    },
-  });
+  /** Head of the queue; consume by token so the right entry is removed. */
+  const pendingGearPrompt = computed<RememberedGearPrompt | null>(
+    () => gearPromptQueue.value[0] ?? null,
+  );
+
+  function consumeGearPrompt(token: number) {
+    gearPromptQueue.value = gearPromptQueue.value.filter(
+      (p) => p.token !== token,
+    );
+  }
 
   // Incremented whenever the active character changes, so in-flight loads from
   // the previous identity are discarded instead of overwriting the new one.
   let generation = 0;
   /** Monotonic per-select token: distinguishes same-generation A→B→A loads (M5). */
   let selectSeq = 0;
+  /** Separate axis for read refreshes: a reload must not invalidate a writer. */
+  let readSeq = 0;
+  /** Bumped per preset-list load so overlapping loads cannot last-win. */
+  let presetsSeq = 0;
+  /** In-flight counts keep a stale finally from clearing a newer load's flag. */
+  let powersLoads = 0;
+  let cpRecipeLoads = 0;
 
   function isCurrent(generationAtStart: number, presetId?: number): boolean {
     return (
@@ -321,9 +331,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /**
    * Drop every piece of state tied to the active preset (not the preset list).
-   * A pending prompt owned by another build survives (U-M1).
+   * The prompt queue is owned by the caller: character switches retain it and
+   * deletes remove only the deleted preset's entries.
    */
-  function clearActivePresetState(keepPromptForPresetId?: number) {
+  function clearActivePresetState() {
     // Invalidate every in-flight load so a deleted preset's mods/items/powers
     // cannot resurrect themselves after this clear (L1 sweep: loadSlotPowers,
     // resolveSlotItemData, loadAvailableCpRecipes, selectPreset).
@@ -342,12 +353,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     loadingPowers.value = false;
-    gearPromptQueue.value =
-      keepPromptForPresetId === undefined
-        ? []
-        : gearPromptQueue.value.filter(
-            (p) => p.presetId === keepPromptForPresetId,
-          );
   }
 
   /** Drop all per-character state synchronously on a character switch. */
@@ -363,11 +368,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function loadPresets() {
     const generationAtStart = generation;
+    const presetsSeqAtStart = ++presetsSeq;
     const characterId = getCharacterId();
     const result = await invoke<BuildPreset[]>("get_build_presets", {
       characterId,
     });
-    if (generationAtStart !== generation || characterId !== getCharacterId())
+    if (
+      generationAtStart !== generation ||
+      presetsSeqAtStart !== presetsSeq ||
+      characterId !== getCharacterId()
+    )
       return;
     presets.value = result;
   }
@@ -455,6 +465,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function importPreset(encoded: string) {
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const characterId = getCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("import_build_preset", {
@@ -467,6 +478,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
+      selectSeqAtStart !== selectSeq ||
       characterId !== getCharacterId() ||
       activePreset.value?.id !== activeAtStart
     )
@@ -478,6 +490,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function clonePreset(sourceId: number, newName: string) {
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const characterId = getCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("clone_build_preset", {
@@ -489,6 +502,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
+      selectSeqAtStart !== selectSeq ||
       characterId !== getCharacterId() ||
       activePreset.value?.id !== activeAtStart
     )
@@ -603,18 +617,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // it is not offered during the reload window (L6).
     presets.value = presets.value.filter((p) => p.id !== id);
     const stillActive = activePreset.value?.id === id;
-    const otherPrompt = pendingGearPrompt.value;
-    const keepPromptId =
-      otherPrompt && otherPrompt.presetId !== id
-        ? otherPrompt.presetId
-        : undefined;
-    // A prompt for a deleted build is meaningless even when that build was
-    // not active (LOW).
-    if (otherPrompt?.presetId === id)
-      gearPromptQueue.value = gearPromptQueue.value.filter(
-        (p) => p.presetId !== id,
-      );
-    if (stillActive) clearActivePresetState(keepPromptId);
+    // Drop only reports for the deleted build, including non-head queued ones;
+    // other builds' FIFO order must survive (M1/M2).
+    gearPromptQueue.value = gearPromptQueue.value.filter(
+      (p) => p.presetId !== id,
+    );
+    if (stillActive) clearActivePresetState();
     // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
     const generationAfterClear = generation;
     await loadPresets();
@@ -652,6 +660,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     loadingPowers.value = true;
+    powersLoads++;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
@@ -674,8 +683,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       console.error("[buildPlanner] Failed to load slot powers:", e);
       if (stillCurrent()) slotPowers.value = [];
     } finally {
-      // The flag is global: always clear it, even on a superseded load.
-      loadingPowers.value = false;
+      // Only the last in-flight load may clear the global flag.
+      powersLoads--;
+      if (powersLoads === 0) loadingPowers.value = false;
     }
   }
 
@@ -889,7 +899,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     const generationAtStart = generation;
-    const selectSeqAtStart = ++selectSeq;
+    // A read refresh advances readSeq, not selectSeq: writers that captured
+    // selectSeq (applyEquippedGear/saveMods) stay valid across this reload (H1).
+    const readSeqAtStart = ++readSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
       "get_build_preset_slot_items",
@@ -897,17 +909,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
+    if (!isCurrent(generationAtStart, presetId) || readSeqAtStart !== readSeq)
       return;
     slotItems.value = items;
-    await resolveSlotItemData(selectSeqAtStart);
+    await resolveSlotItemData(undefined, readSeqAtStart);
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
-  async function resolveSlotItemData(selectSeqAtStart = selectSeq) {
+  async function resolveSlotItemData(
+    selectSeqAtStart?: number,
+    readSeqAtStart?: number,
+  ) {
     const generationAtStart = generation;
     const presetId = activePreset.value?.id;
     const resolved: Record<string, ItemInfo> = {};
@@ -924,11 +936,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
+    const seqValid =
+      readSeqAtStart !== undefined
+        ? readSeqAtStart === readSeq
+        : selectSeqAtStart === undefined ||
+          isSelectCurrent(selectSeqAtStart, presetId);
+    if (!isCurrent(generationAtStart, presetId) || !seqValid) return;
     resolvedSlotItems.value = resolved;
   }
 
@@ -1321,6 +1334,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     loadingCpRecipes.value = true;
+    cpRecipeLoads++;
     const generationAtStart = generation;
     const presetId = activePreset.value?.id;
     const slotId = selectedSlot.value;
@@ -1336,8 +1350,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       if (!stillCurrent()) return;
       availableCpRecipes.value = recipes;
     } finally {
-      // The flag is global: always clear it, even on a superseded load.
-      loadingCpRecipes.value = false;
+      // Only the last in-flight load may clear the global flag.
+      cpRecipeLoads--;
+      if (cpRecipeLoads === 0) loadingCpRecipes.value = false;
     }
   }
 
@@ -1434,6 +1449,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     armorTypeCounts,
     // Actions
     loadCombatSkills,
+    consumeGearPrompt,
     loadPresets,
     clearForCharacter,
     createPreset,

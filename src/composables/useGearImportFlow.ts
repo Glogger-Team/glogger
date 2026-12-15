@@ -77,6 +77,8 @@ export function useGearImportFlow() {
       return [];
     return skipped.value.filter(
       (s) =>
+        // The synthetic generic skip cannot match a slot row; keep it visible.
+        s.slotId === "" ||
         !store.slotItems.some(
           (si) => si.equip_slot === s.slotId && si.item_id !== 0,
         ),
@@ -175,7 +177,7 @@ export function useGearImportFlow() {
     const token = prompt.token;
     const stillOurs = () => store.pendingGearPrompt?.token === token;
     const consume = () => {
-      if (stillOurs()) store.pendingGearPrompt = null;
+      if (stillOurs()) store.consumeGearPrompt(token);
     };
     // A report for another character stays queued until that character is
     // active again; dropping it would contradict "every slot is reported".
@@ -228,6 +230,15 @@ export function useGearImportFlow() {
       phase.value = "done";
       return;
     }
+    if (
+      noticePresetId.value === prompt.presetId &&
+      skipped.value.length > 0 &&
+      outstanding.value.length === 0
+    ) {
+      // The fetch may have satisfied the skips; do not open a stale picker.
+      consume();
+      return;
+    }
     if (guardBlocked) {
       // Picker already open/in flight: keep the prompt armed but withdraw the
       // "Review in the picker" notice until the retry watcher opens one.
@@ -274,11 +285,7 @@ export function useGearImportFlow() {
     } finally {
       // A confirmed import satisfies the create-flow prompt: consume it so a
       // later switch cannot spuriously reopen the picker (M2).
-      if (
-        promptToken !== undefined &&
-        store.pendingGearPrompt?.token === promptToken
-      )
-        store.pendingGearPrompt = null;
+      if (promptToken !== undefined) store.consumeGearPrompt(promptToken);
       disarm();
       clearMessageLater();
     }
