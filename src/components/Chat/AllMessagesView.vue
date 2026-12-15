@@ -148,9 +148,9 @@ async function loadMessages() {
       if (reqGuard.isCurrent(generation)) recoverAfterInsert();
       return;
     }
-    // Only a page-0 (keep-rows/user reset) failure must clear; a pagination
-    // failure keeps loaded pages and the unadvanced offset for retry.
-    if (offset.value === 0) messages.value = [];
+    // Keep mounted rows: clearing a keep-rows window on failure leaves a false
+    // "No messages found". Re-arm More so the page can be retried in-list.
+    hasMore.value = true;
     insertPendingGate.value = false;
   } finally {
     if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)

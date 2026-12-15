@@ -662,6 +662,21 @@ const insertPendingGate = ref(false);
 const pendingCount = ref(0);
 let insertUnlisten: UnlistenFn | null = null;
 let insertMounted = false;
+// No load may commit before the insert listener is installed: a click inside
+// the registration window would otherwise leave a stale-offset page mounted.
+let signalReady!: () => void;
+const ready = new Promise<void>((resolve) => {
+  signalReady = resolve;
+});
+
+/** Any deliberate fresh window retires the pending pill and the More gate. */
+function beginFreshWindow() {
+  pendingCount.value = 0;
+  insertPendingGate.value = false;
+  messages.value = [];
+  offset.value = 0;
+  hasMore.value = true;
+}
 
 const rules = computed(() => settingsStore.settings.watchRules);
 const selectedRule = computed(
@@ -670,15 +685,15 @@ const selectedRule = computed(
 
 async function selectRule(rule: WatchRule) {
   if (editing.value) return;
+  await ready;
   selectedRuleId.value = rule.id;
-  messages.value = [];
-  offset.value = 0;
-  hasMore.value = true;
+  beginFreshWindow();
   await loadMessages();
 }
 
 async function loadMessages() {
   if (!selectedRuleId.value) return;
+  await ready;
 
   loading.value = true;
   const generation = reqGuard.begin();
@@ -708,8 +723,15 @@ async function loadMessages() {
     insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load watch rule messages:", e);
-    if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
+    if (!reqGuard.isCurrent(generation)) return;
+    if (epoch !== insertEpoch.value) {
       recoverAfterInsert();
+      return;
+    }
+    // A failed load must restore the affordances: otherwise More and the end
+    // marker stay hidden behind append-pending until a manual reload succeeds.
+    insertPendingGate.value = false;
+    pendingCount.value = 0;
   } finally {
     if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
       loading.value = false;
@@ -720,8 +742,11 @@ async function loadMessages() {
  *  pill carry the new rows; only a blank window needs a deliberate reload. */
 function recoverAfterInsert() {
   if (messages.value.length === 0) {
+    // Keep the gate armed: the page-0 reload below is the post-insert flight.
+    pendingCount.value = 0;
     offset.value = 0;
-    loadMessages();
+    hasMore.value = true;
+    void loadMessages();
     return;
   }
   loading.value = false;
@@ -733,11 +758,8 @@ function loadMore() {
 }
 
 function refreshMessages() {
-  pendingCount.value = 0;
-  messages.value = [];
-  offset.value = 0;
-  hasMore.value = true;
-  loadMessages();
+  beginFreshWindow();
+  void loadMessages();
 }
 
 function showNewest() {
@@ -758,6 +780,8 @@ onMounted(async () => {
     else stop();
   } catch (e) {
     console.error("Failed to subscribe to watch-rule inserts:", e);
+  } finally {
+    signalReady();
   }
 });
 
@@ -873,10 +897,8 @@ function saveRule() {
 
   // Select and load the saved rule
   selectedRuleId.value = rule.id;
-  messages.value = [];
-  offset.value = 0;
-  hasMore.value = true;
-  loadMessages();
+  beginFreshWindow();
+  void loadMessages();
 }
 
 function confirmDeleteRule(id: number) {
@@ -903,9 +925,7 @@ function deleteRule(id: number) {
     // loading here instead of latching the spinner.
     reqGuard.begin();
     loading.value = false;
-    messages.value = [];
-    offset.value = 0;
-    hasMore.value = true;
+    beginFreshWindow();
   }
 }
 
