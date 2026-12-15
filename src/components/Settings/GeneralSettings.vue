@@ -392,10 +392,6 @@ import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import type { UserCharacter } from "../../stores/startupStore";
 
-// Structured backend prefixes, not a substring match on interpolated names.
-const isCommittedFailure = (message: string): boolean =>
-  /^(database .* committed|rename was already committed)/i.test(message);
-
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
@@ -724,8 +720,6 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
-  let succeeded = false;
-  let dbCommitted = false;
   try {
     await invoke("rename_character", {
       characterName: target.character_name,
@@ -733,78 +727,62 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
-    succeeded = true;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (isCommittedFailure(message)) {
-      // DB rename landed; compensate for the failed settings write and keep the
-      // committed-state cleanup below.
-      dbCommitted = true;
-      // Compensation is applied AFTER the finally reload, which would
-      // otherwise restore the stale disk identity.
-      renameWarn.value = `Renamed in the database, but settings could not be updated: ${message}`;
-    } else {
-      renameError.value = message;
-    }
-  }
-  // Only compensate when the active identity is still the renamed character
-  // (stale old name or already the new name). A header switch/login that
-  // installed a third identity during the awaits must not be overwritten.
-  const activeIsRename =
-    (settingsStore.settings.activeCharacterName === target.character_name &&
-      settingsStore.settings.activeServerName === target.server_name) ||
-    (settingsStore.settings.activeCharacterName === newName &&
-      settingsStore.settings.activeServerName === newServer);
-  if (dbCommitted && activeIsRename) {
-    settingsStore.settings.activeCharacterName = newName;
-    settingsStore.settings.activeServerName = newServer;
-  }
-  if (!succeeded && !dbCommitted) {
+    renameError.value = e instanceof Error ? e.message : String(e);
     renameBusy.value = false;
     return;
   }
 
-  // Recheck after prepare/rename/complete: a header switch or game login during
-  // the awaits may have installed a different active identity. The reload has
-  // already synced the backend identity — don't clobber it, and don't follow a
-  // post-completion mutation that would replay a pre-op identity.
-  const renamedIsActive =
-    settingsStore.settings.activeCharacterName === newName &&
-    settingsStore.settings.activeServerName === newServer;
-  // Same cache invalidation as delete (rows moved identity, not gone):
-  // clear cross-character caches + bump generations so in-flight loads
-  // drop stale results. Session reload only when the renamed character is
-  // active — renaming an idle alt must not wipe the live session view.
-  characterStore.allCharacterItems = [];
-  characterStore.allCharacterItemsLoaded = false;
-  characterStore.allCharacterItemsGeneration++;
-  characterStore.allCharacterWorkOrders = [];
-  characterStore.allCharacterWorkOrdersLoaded = false;
-  characterStore.allCharacterWorkOrdersGeneration++;
-  if (renamedIsActive) {
-    // The DB rename already committed — a refresh failure must not
-    // masquerade as a failed rename. loadAll reports false when it
-    // skipped or failed internally (it logs and swallows), so check
-    // the status and warn instead of showing stale state as fresh.
-    try {
-      gameStateStore.resetSessionSkills();
-      gameStateStore.clearLiveInventory();
-      const loaded = await gameStateStore.loadAll();
-      characterStore.initForActiveCharacter();
-      if (!loaded) {
-        throw new Error("game state reload did not complete");
-      }
-    } catch (refreshErr) {
-      console.error("Rename committed but state refresh failed:", refreshErr);
-      const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
-      renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
+  try {
+    // The rename committed in the backend. Sync the frontend active identity
+    // here — no settings reload happens on this path. A third identity
+    // installed by a header switch/game login during the await is left alone.
+    const wasActive =
+      settingsStore.settings.activeCharacterName === target.character_name &&
+      settingsStore.settings.activeServerName === target.server_name;
+    if (wasActive) {
+      settingsStore.settings.activeCharacterName = newName;
+      settingsStore.settings.activeServerName = newServer;
     }
+    const renamedIsActive =
+      settingsStore.settings.activeCharacterName === newName &&
+      settingsStore.settings.activeServerName === newServer;
+
+    // Rows moved identity, not gone: clear cross-character caches and bump
+    // generations so in-flight loads drop stale results. Reload the session
+    // only when the renamed character is active — an idle alt stays untouched.
+    characterStore.allCharacterItems = [];
+    characterStore.allCharacterItemsLoaded = false;
+    characterStore.allCharacterItemsGeneration++;
+    characterStore.allCharacterWorkOrders = [];
+    characterStore.allCharacterWorkOrdersLoaded = false;
+    characterStore.allCharacterWorkOrdersGeneration++;
+    if (renamedIsActive) {
+      // loadAll reports false when it skipped or failed internally (it logs
+      // and swallows), so warn instead of showing stale state as fresh.
+      try {
+        gameStateStore.resetSessionSkills();
+        gameStateStore.clearLiveInventory();
+        const loaded = await gameStateStore.loadAll();
+        characterStore.initForActiveCharacter();
+        if (!loaded) {
+          throw new Error("game state reload did not complete");
+        }
+      } catch (refreshErr) {
+        console.error("Rename committed but state refresh failed:", refreshErr);
+        const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+        renameWarn.value = [renameWarn.value, warning]
+          .filter(Boolean)
+          .join(" ");
+      }
+    }
+    renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
+    renameTarget.value = null;
+    await loadCharacters();
+  } finally {
+    // Keep the form disabled through the whole tail (session reload/list load).
+    renameBusy.value = false;
   }
-  renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
-  renameTarget.value = null;
-  await loadCharacters();
-  // Keep the form disabled through the whole tail (compensation/session reload).
-  renameBusy.value = false;
 }
 
 onMounted(loadCharacters);

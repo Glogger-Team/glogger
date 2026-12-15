@@ -357,20 +357,26 @@ pub fn set_active_character(
     tx.commit()
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
 
-    // Update settings only after a committed, verified activation.
-    let mut settings = settings_manager.get();
-    settings.active_character_name = Some(character_name);
-    settings.active_server_name = Some(server_name);
-    settings_manager.update(settings)?;
+    // Update settings only after a committed, verified activation, under the
+    // same lock as every other settings writer so a stale snapshot cannot
+    // revert another writer's committed identity.
+    settings_manager.update_with(move |settings| {
+        settings.active_character_name = Some(character_name);
+        settings.active_server_name = Some(server_name);
+        true
+    })?;
 
     Ok(())
 }
 
 #[tauri::command]
 pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
-    let mut settings = settings_manager.get();
-    settings.setup_completed = true;
-    settings_manager.update(settings)
+    settings_manager
+        .update_with(|settings| {
+            settings.setup_completed = true;
+            true
+        })
+        .map(|_| ())
 }
 
 /// Character-scoped tables for the delete/rename lifecycle ops. Every
@@ -461,15 +467,23 @@ pub fn delete_character(
 
     delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
 
-    // If the deleted character was the active one, clear it from settings
-    let settings = settings_manager.get();
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
-    {
-        let mut updated = settings;
-        updated.active_character_name = None;
-        updated.active_server_name = None;
-        settings_manager.update(updated).ok();
+    // If the deleted character was the active one, clear it from settings.
+    // update_with takes a fresh snapshot under the write lock; a stale get()
+    // here could resurrect an identity installed by a concurrent writer.
+    let deleted_character = character_name.clone();
+    let deleted_server = server_name.clone();
+    if let Err(e) = settings_manager.update_with(move |settings| {
+        if settings.active_character_name.as_deref() == Some(&deleted_character)
+            && settings.active_server_name.as_deref() == Some(&deleted_server)
+        {
+            settings.active_character_name = None;
+            settings.active_server_name = None;
+            true
+        } else {
+            false
+        }
+    }) {
+        eprintln!("[setup] delete committed but settings cleanup failed: {e}");
     }
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
@@ -687,18 +701,25 @@ pub fn rename_character(
     )?;
 
     // Active identity follows the rename. The DB tx already committed, so a
-    // settings-write failure can't roll anything back — log it loudly
-    // instead of returning Ok into a stale persisted identity.
-    let settings = settings_manager.get();
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
-    {
-        let mut updated = settings;
-        updated.active_character_name = Some(new_character_name.clone());
-        updated.active_server_name = Some(new_server_name.clone());
-        if let Err(e) = settings_manager.update(updated) {
-            eprintln!("[setup] rename committed but settings follow failed: {e}");
+    // settings-write failure can't roll anything back — log it loudly instead
+    // of returning Ok into a stale persisted identity. update_with reads a
+    // fresh snapshot under the lock instead of reverting a concurrent writer.
+    let old_character_for_settings = character_name.clone();
+    let old_server_for_settings = server_name.clone();
+    let new_character_for_settings = new_character_name.clone();
+    let new_server_for_settings = new_server_name.clone();
+    if let Err(e) = settings_manager.update_with(move |settings| {
+        if settings.active_character_name.as_deref() == Some(&old_character_for_settings)
+            && settings.active_server_name.as_deref() == Some(&old_server_for_settings)
+        {
+            settings.active_character_name = Some(new_character_for_settings);
+            settings.active_server_name = Some(new_server_for_settings);
+            true
+        } else {
+            false
         }
+    }) {
+        eprintln!("[setup] rename committed but settings follow failed: {e}");
     }
 
     eprintln!(
@@ -1460,6 +1481,11 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO enemy_kills (enemy_name,enemy_entity_id,killing_ability,killed_at,character_name,server_name) VALUES ('Rat','e1','Sword','2026-01-01',?1,?2)",
             rusqlite::params![who, SERVER],
         )
@@ -1639,6 +1665,7 @@ mod tests {
         "player_milking_log",
         "player_pooping_log",
         "quest_accepts",
+        "recipe_items_hidden",
         "survey_sessions",
         "survey_uses",
         "tracked_skills",

@@ -158,10 +158,6 @@ defineProps<{
   isActive: boolean;
 }>();
 
-// Structured backend prefixes, not a substring match on interpolated names.
-const isCommittedFailure = (message: string): boolean =>
-  /^(database .* committed|rename was already committed)/i.test(message);
-
 const settingsStore = useSettingsStore();
 const gameStateStore = useGameStateStore();
 const characterStore = useCharacterStore();
@@ -214,26 +210,31 @@ async function switchTo(char: UserCharacter) {
     open.value = false;
     return;
   }
+  prefsBusy.value = true;
+  prefsWarning.value = "";
+  try {
+    await invoke("set_active_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
 
-  await invoke("set_active_character", {
-    characterName: char.character_name,
-    serverName: char.server_name,
-  });
+    settingsStore.settings.activeCharacterName = char.character_name;
+    settingsStore.settings.activeServerName = char.server_name;
 
-  settingsStore.settings.activeCharacterName = char.character_name;
-  settingsStore.settings.activeServerName = char.server_name;
+    // Clear session-scoped state synchronously under the new identity so no
+    // stale rows from the previous character render while the reloads run.
+    gameStateStore.clearSessionForCharacter();
 
-  // Clear session-scoped state synchronously under the new identity so no
-  // stale rows from the previous character render while the reloads run.
-  // The async re-seed stays after the awaits below. Both live on the game
-  // state store, shared with the character-login listener.
-  gameStateStore.clearSessionForCharacter();
+    await gameStateStore.loadAll();
+    characterStore.initForActiveCharacter();
+    await gameStateStore.reloadCombatAndDeathsForCharacter();
 
-  await gameStateStore.loadAll();
-  characterStore.initForActiveCharacter();
-  await gameStateStore.reloadCombatAndDeathsForCharacter();
-
-  open.value = false;
+    open.value = false;
+  } catch (e) {
+    prefsWarning.value = `Switch failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 function confirmDelete(char: UserCharacter) {
@@ -247,72 +248,42 @@ async function doDelete() {
 
   const char = deleteTarget.value;
   prefsWarning.value = "";
-  let succeeded = false;
-  let dbCommitted = false;
-  let stillActive = false;
   try {
     await invoke("delete_character", {
       characterName: char.character_name,
       serverName: char.server_name,
     });
-    succeeded = true;
-    // Clear the deleted identity BEFORE complete: a resumed save must not
-    // persist it. Re-check after the await so a login/switch wins.
-    stillActive = isSelected(char);
-    if (stillActive) {
-      settingsStore.settings.activeCharacterName = null;
-      settingsStore.settings.activeServerName = null;
-    }
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (isCommittedFailure(message)) {
-      dbCommitted = true;
-      stillActive = isSelected(char);
-      // Applied after the finally reload, guarded by stillActive.
-      prefsWarning.value = `Deleted in the database, but settings cleanup failed: ${message}`;
-    } else {
-      prefsWarning.value = `Delete failed: ${message}`;
-    }
-  }
-  // The backend may have synced a login/switch. Only clear when the
-  // active identity is still the deleted character (or already cleared).
-  // Recheck the live identity (name + server), not the catch-time snapshot.
-  const activeIsDeleted =
-    isSelected(char) ||
-    (!settingsStore.settings.activeCharacterName &&
-      !settingsStore.settings.activeServerName);
-  if (dbCommitted && activeIsDeleted) {
-    settingsStore.settings.activeCharacterName = null;
-    settingsStore.settings.activeServerName = null;
-  }
-  if (!succeeded && !dbCommitted) {
-    prefsBusy.value = false;
+    prefsWarning.value = `Delete failed: ${e instanceof Error ? e.message : String(e)}`;
     return;
   }
 
-  deleteTarget.value = null;
-  // Deleted character's rows are gone from both report tables — clear both
-  // cross-character caches so tooltips/search don't show a ghost. Bump
-  // generations so an in-flight load started before the delete drops its
-  // stale result instead of repopulating the ghost.
-  characterStore.allCharacterItems = [];
-  characterStore.allCharacterItemsLoaded = false;
-  characterStore.allCharacterItemsGeneration++;
-  characterStore.allCharacterWorkOrders = [];
-  characterStore.allCharacterWorkOrdersLoaded = false;
-  characterStore.allCharacterWorkOrdersGeneration++;
-  // The deleted character's session state is gone with its rows; the generation
-  // bump drops any in-flight loadDeaths for it. The reload cleared the active
-  // identity for a deleted active character.
-  // A login during completion would have installed a different one; only clear
-  // the deleted character's session when no replacement identity appeared.
-  if (stillActive && !settingsStore.settings.activeCharacterName) {
-    gameStateStore.clearSessionForCharacter();
+  try {
+    // Clear the deleted identity only if it is still active — a login/switch
+    // during the await may have installed a replacement.
+    const deletedWasActive = isSelected(char);
+    if (deletedWasActive) {
+      settingsStore.settings.activeCharacterName = null;
+      settingsStore.settings.activeServerName = null;
+    }
+    deleteTarget.value = null;
+    // Rows are gone from both report tables — clear cross-character caches so
+    // tooltips/search don't show a ghost, and bump generations so an in-flight
+    // load started before the delete drops its stale result.
+    characterStore.allCharacterItems = [];
+    characterStore.allCharacterItemsLoaded = false;
+    characterStore.allCharacterItemsGeneration++;
+    characterStore.allCharacterWorkOrders = [];
+    characterStore.allCharacterWorkOrdersLoaded = false;
+    characterStore.allCharacterWorkOrdersGeneration++;
+    if (deletedWasActive && !settingsStore.settings.activeCharacterName) {
+      gameStateStore.clearSessionForCharacter();
+    }
+    await loadCharacters();
+    open.value = true;
+  } finally {
+    prefsBusy.value = false;
   }
-  // Reopen the picker
-  await loadCharacters();
-  open.value = true;
-  prefsBusy.value = false;
 }
 
 async function addCharacter() {
@@ -326,68 +297,50 @@ async function addCharacter() {
     server: settingsStore.settings.activeServerName,
   };
   prefsWarning.value = "";
-  let succeeded = false;
-  let dbCommitted = false;
   try {
     await invoke("save_user_character", {
       characterName: name,
       serverName: server,
       source: "manual",
     });
-    // Backend switch happens inside the gated window; complete's reload then
-    // syncs the frontend identity.
     await invoke("set_active_character", {
       characterName: name,
       serverName: server,
     });
-    succeeded = true;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (isCommittedFailure(message)) {
-      dbCommitted = true;
-      // Compensation is applied after the finally reload, which would
-      // otherwise restore the stale backend identity.
-      prefsWarning.value = `Added in the database, but settings could not be updated: ${message}`;
-    } else {
-      prefsWarning.value = `Add failed: ${message}`;
-    }
-  }
-  // Old-or-new exact pairs (plus a cleared identity), mirroring rename/delete.
-  // A normal alt-add starts with a pre-existing active character, which must
-  // also be eligible for compensation when the reload failed.
-  const activeIsAdded =
-    (settingsStore.settings.activeCharacterName === null &&
-      settingsStore.settings.activeServerName === null) ||
-    (settingsStore.settings.activeCharacterName === name &&
-      settingsStore.settings.activeServerName === server) ||
-    ((previous.character !== null || previous.server !== null) &&
-      settingsStore.settings.activeCharacterName === previous.character &&
-      settingsStore.settings.activeServerName === previous.server);
-  if (dbCommitted && activeIsAdded) {
-    settingsStore.settings.activeCharacterName = name;
-    settingsStore.settings.activeServerName = server;
-  }
-  if (!succeeded && !dbCommitted) {
-    prefsBusy.value = false;
+    prefsWarning.value = `Add failed: ${e instanceof Error ? e.message : String(e)}`;
     return;
   }
 
-  // The reload above already synced the backend's active identity — no
-  // post-completion mutation that could replay a pre-op identity.
-  newName.value = "";
-  newServer.value = "";
-  showAdd.value = false;
+  try {
+    // Sync the frontend identity after the committed backend switch. No
+    // settings reload happens here. Leave a third identity installed by a
+    // header switch/game login during the awaits untouched.
+    const stillPrevious =
+      settingsStore.settings.activeCharacterName === previous.character &&
+      settingsStore.settings.activeServerName === previous.server;
+    if (stillPrevious) {
+      settingsStore.settings.activeCharacterName = name;
+      settingsStore.settings.activeServerName = server;
+    }
+    newName.value = "";
+    newServer.value = "";
+    showAdd.value = false;
 
-  // Same split as switchTo: clear synchronously under the new identity, then
-  // re-seed after the awaits.
-  gameStateStore.clearSessionForCharacter();
+    // Clear session-scoped state synchronously under the new identity, then
+    // re-seed after the awaits (same split as switchTo).
+    gameStateStore.clearSessionForCharacter();
 
-  await gameStateStore.loadAll();
-  characterStore.initForActiveCharacter();
-  await gameStateStore.reloadCombatAndDeathsForCharacter();
+    await gameStateStore.loadAll();
+    characterStore.initForActiveCharacter();
+    await gameStateStore.reloadCombatAndDeathsForCharacter();
 
-  open.value = false;
-  prefsBusy.value = false;
+    open.value = false;
+  } catch (e) {
+    prefsWarning.value = `Added, but state refresh failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 // Close dropdown on outside click

@@ -17,7 +17,7 @@ Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only A
 1. Calls the `find_recipe_items_in_inventory` Tauri command with the active character/server
 2. Backend aggregates items from `game_state_inventory` + `game_state_storage`, summing stack sizes by item type
 3. For each item with a `BestowRecipes` field, resolves recipe internal names via `GameData::resolve_recipe()`
-4. Checks each resolved recipe ID against `game_state_recipes` (known if `completion_count > 0`)
+4. Checks each resolved recipe ID against `game_state_recipes` (row existence marks it known; `completion_count` is 0 on learn)
 5. Checks item `SkillReqs` against `game_state_skills` for unmet requirements
 6. Results sorted: known first, then learnable, then missing requirements, alphabetical within each group
 

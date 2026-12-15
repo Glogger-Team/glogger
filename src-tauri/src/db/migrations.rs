@@ -5261,7 +5261,8 @@ fn migration_v108_remembered_build_gear(conn: &Connection) -> Result<()> {
 /// Migration V109: per-character "kept on purpose" recipe item ids.
 /// Stored in SQLite (like build_remembered_gear) so the existing rename/delete
 /// lifecycle carries them with the character identity; legacy settings.json
-/// viewPreferences keys are migrated once by the frontend.
+/// viewPreferences keys are moved by the migrate command, not a second index —
+/// the (character_name, server_name, item_id) PK already indexes the prefix.
 fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS recipe_items_hidden (
@@ -5270,9 +5271,7 @@ fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
              item_id INTEGER NOT NULL,
              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
              PRIMARY KEY (character_name, server_name, item_id)
-         );
-         CREATE INDEX IF NOT EXISTS idx_recipe_items_hidden_identity
-             ON recipe_items_hidden (character_name, server_name);",
+         );",
     )
 }
 
@@ -5879,7 +5878,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 108) plus the purge itself on the three aggregate source tables.
+        // 109) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -5939,7 +5938,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 108. The dispatch
+        // Chain wiring: full run_migrations head must be 109. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.

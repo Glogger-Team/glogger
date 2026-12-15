@@ -167,29 +167,36 @@ interface Identity {
 
 const LEGACY_PREFIX = "dashboard.recipe-items-known.hidden:";
 
-function identityKey(id: Identity): string {
-  return `${id.character}@${id.server}`;
-}
-
-/** Mirrors Rust's `escape_identity_part`: escape '%' first, then '@'. */
+/** Escapes '%' then '@' — the key shape the view-pref writer shipped. */
 function escapeIdentityPart(value: string): string {
   return value.replace(/%/g, "%25").replace(/@/g, "%40");
 }
 
+function identityKey(id: Identity): string {
+  return `${escapeIdentityPart(id.character)}@${escapeIdentityPart(id.server)}`;
+}
+
 /**
- * Both on-disk key shapes this feature ever wrote for ONE identity: the original
- * raw key and the later escaped key. Never match other identities' keys.
+ * The on-disk key shapes this feature wrote for ONE identity: the escaped key
+ * and (only when unambiguous) the original raw key. An identity part containing
+ * a delimiter makes the raw key collide with another identity's key, so it is
+ * never selected in that case.
  */
 function legacyKeysFor(id: Identity): string[] {
   const escaped = `${LEGACY_PREFIX}${escapeIdentityPart(id.character)}@${escapeIdentityPart(id.server)}`;
   const raw = `${LEGACY_PREFIX}${id.character}@${id.server}`;
-  return escaped === raw ? [escaped] : [escaped, raw];
+  const unambiguous =
+    `${id.character}@${id.server}`.split("@").length === 2 &&
+    !id.character.includes("%") &&
+    !id.server.includes("%");
+  if (!unambiguous || escaped === raw) return [escaped];
+  return [escaped, raw];
 }
 
 function normalizeHiddenIds(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (v): v is number => typeof v === "number" && Number.isFinite(v),
+    (v): v is number => typeof v === "number" && Number.isInteger(v),
   );
 }
 
@@ -202,6 +209,9 @@ const loadedIdentity = ref<Identity | null>(null);
 let loadSeq = 0;
 // Per-identity: migrating Bob must not consume Alice's still-legacy keys.
 const migratedLegacyIdentities = new Set<string>();
+const legacyMigrationsInFlight = new Map<string, Promise<void>>();
+let hiddenWriteChain: Promise<void> = Promise.resolve();
+let hiddenWriteSeq = 0;
 
 // Collapsed state of the "Already Known" section, persisted app-wide.
 const { prefs: sectionPrefs, update: updateSectionPrefs } =
@@ -239,64 +249,110 @@ const notYetLearnable = computed(() =>
 const restoreButton = ref<HTMLButtonElement | null>(null);
 const headingButton = ref<HTMLButtonElement | null>(null);
 
+function isCurrentIdentity(identity: Identity, seq: number): boolean {
+  return (
+    seq === loadSeq &&
+    loadedIdentity.value === identity &&
+    settings.settings.activeCharacterName === identity.character &&
+    settings.settings.activeServerName === identity.server
+  );
+}
+
 async function persistHiddenIds(identity: Identity, ids: number[]) {
-  if (!identity || loadedIdentity.value !== identity) return;
+  if (!isCurrentIdentity(identity, loadSeq)) return;
+  const seq = loadSeq;
   try {
     await invoke("set_hidden_recipe_item_ids", {
       characterName: identity.character,
       serverName: identity.server,
       itemIds: ids,
     });
-    hiddenItemIds.value = ids;
   } catch (e) {
     console.error("[RecipeItemsWidget] Failed to save hidden items:", e);
+    return;
   }
+  // A switch/reload during the stalled write must not have its ids replaced
+  // by this older response.
+  if (!isCurrentIdentity(identity, seq)) return;
+  hiddenItemIds.value = ids;
+}
+
+/** Optimistic update + serialized writes: the Rust setter replaces all ids. */
+function queueHiddenIdsUpdate(identity: Identity, nextIds: number[]) {
+  const writeSeq = ++hiddenWriteSeq;
+  hiddenItemIds.value = nextIds;
+  hiddenWriteChain = hiddenWriteChain.then(async () => {
+    if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
+    await persistHiddenIds(identity, nextIds);
+  });
 }
 
 function hideKnownItem(itemId: number) {
   const identity = loadedIdentity.value;
-  if (!identity) return;
-  const ids = hiddenItemIds.value;
-  if (ids.includes(itemId)) return;
-  void persistHiddenIds(identity, [...ids, itemId]);
+  if (!identity || hiddenItemIds.value.includes(itemId)) return;
+  queueHiddenIdsUpdate(identity, [...hiddenItemIds.value, itemId]);
+  // hiddenItemIds is now set synchronously, so the restore button exists.
   void nextTick(() => restoreButton.value?.focus());
 }
 
 function restoreHiddenKnown() {
   const identity = loadedIdentity.value;
-  if (identity) void persistHiddenIds(identity, []);
+  if (!identity) return;
+  queueHiddenIdsUpdate(identity, []);
   void nextTick(() => headingButton.value?.focus());
 }
 
 /**
  * Move THIS identity's legacy settings.json hidden keys into the SQLite table.
- * Idempotent per identity; other identities' keys survive for their own load.
+ * Idempotent per identity, retried on failure; other identities' keys survive.
+ * The backend command deletes the keys and only resolves after that write is
+ * persisted, so a swallowed frontend save cannot resurrect cleared ids.
  */
-async function migrateLegacyHidden(identity: Identity) {
-  const migratedKey = identityKey(identity);
-  if (migratedLegacyIdentities.has(migratedKey)) return;
-  migratedLegacyIdentities.add(migratedKey);
+async function migrateLegacyHidden(identity: Identity): Promise<void> {
+  const key = identityKey(identity);
+  if (migratedLegacyIdentities.has(key)) return;
+  const inFlight = legacyMigrationsInFlight.get(key);
+  if (inFlight) return inFlight;
+
   const prefs = settings.settings.viewPreferences ?? {};
-  const keys = legacyKeysFor(identity).filter((key) => key in prefs);
-  if (keys.length === 0) return;
-  const ids = keys.flatMap((key) =>
+  const keys = legacyKeysFor(identity).filter((k) => k in prefs);
+  if (keys.length === 0) {
+    migratedLegacyIdentities.add(key);
+    return;
+  }
+  const ids = keys.flatMap((k) =>
     normalizeHiddenIds(
-      (prefs[key] as { hiddenItemIds?: unknown })?.hiddenItemIds,
+      (prefs[k] as { hiddenItemIds?: unknown })?.hiddenItemIds,
     ),
   );
+  const run = (async () => {
+    try {
+      await invoke("migrate_legacy_hidden_recipe_items", {
+        characterName: identity.character,
+        serverName: identity.server,
+        itemIds: ids,
+      });
+      // Mirror the backend delete in memory (no second full-object save): a
+      // later view-pref save must not write the legacy keys back, and the
+      // backend has already persisted their removal under the write lock.
+      const remaining = { ...(settings.settings.viewPreferences ?? {}) };
+      for (const k of keys) delete remaining[k];
+      settings.settings.viewPreferences = remaining;
+      // Only retire the migration after the backend write succeeded.
+      migratedLegacyIdentities.add(key);
+    } catch (e) {
+      // Left unset so the next load of this identity retries.
+      console.error(
+        "[RecipeItemsWidget] Legacy hidden-id migration failed:",
+        e,
+      );
+    }
+  })();
+  legacyMigrationsInFlight.set(key, run);
   try {
-    await invoke("migrate_legacy_hidden_recipe_items", {
-      characterName: identity.character,
-      serverName: identity.server,
-      itemIds: ids,
-    });
-    // Re-read after the await so a concurrent settings change isn't clobbered.
-    // Delete only the keys selected above — never another identity's keys.
-    const remaining = { ...(settings.settings.viewPreferences ?? {}) };
-    for (const key of keys) delete remaining[key];
-    await settings.updateSettings({ viewPreferences: remaining });
-  } catch (e) {
-    console.error("[RecipeItemsWidget] Legacy hidden-id migration failed:", e);
+    await run;
+  } finally {
+    legacyMigrationsInFlight.delete(key);
   }
 }
 
