@@ -468,22 +468,7 @@ function onScroll() {
 
   // Cache a real anchor while the list has layout: a live replacement during a
   // v-show-hidden visit can only be re-anchored from a previously visible read.
-  if (isVisible(el)) {
-    const rows = Array.from(
-      el.querySelectorAll<HTMLElement>("[data-message-id]"),
-    );
-    const anchorRow =
-      rows.find((r) => r.offsetTop >= el.scrollTop) ?? rows[rows.length - 1];
-    lastVisibleAnchor = {
-      scrollTop: el.scrollTop,
-      anchorId: anchorRow?.dataset.messageId,
-      anchorTop: anchorRow?.offsetTop ?? el.scrollTop,
-      oldRowTops: new Map(
-        rows.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
-      ),
-      prevIds: new Set(rows.map((r) => r.dataset.messageId ?? "")),
-    };
-  }
+  captureVisibleAnchor();
 
   // Show "Jump to Present" when scrolled more than 300px from the top
   showJumpToPresent.value = el.scrollTop > 300;
@@ -639,6 +624,26 @@ let lastVisibleAnchor: AnchorSnapshot = {
   oldRowTops: new Map(),
   prevIds: new Set(),
 };
+/** Refresh the cache from the actual DOM, not only on scroll: a tab can be
+ *  hidden before any scroll event, leaving the cache empty at replacement. */
+function captureVisibleAnchor(): void {
+  const el = messagesContainer.value;
+  if (!el || !isVisible(el)) return;
+  const rows = Array.from(
+    el.querySelectorAll<HTMLElement>("[data-message-id]"),
+  );
+  const anchorRow =
+    rows.find((r) => r.offsetTop >= el.scrollTop) ?? rows[rows.length - 1];
+  lastVisibleAnchor = {
+    scrollTop: el.scrollTop,
+    anchorId: anchorRow?.dataset.messageId,
+    anchorTop: anchorRow?.offsetTop ?? el.scrollTop,
+    oldRowTops: new Map(
+      rows.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
+    ),
+    prevIds: new Set(rows.map((r) => r.dataset.messageId ?? "")),
+  };
+}
 // A replacement while the tab is v-show-hidden is applied on reveal instead of
 // discarded, so a returning reader keeps their place in the loaded history.
 let deferredAnchor: AnchorSnapshot | null = null;
@@ -711,9 +716,11 @@ onUnmounted(() => highlightObserver?.disconnect());
 watch(
   () => props.messages,
   async (next, prev) => {
-    // Pre-flush: the DOM still holds the previous rows here. A hidden tab has
-    // no layout (display:none), so use the last visible reading rather than
-    // the zeroed offsets it would report.
+    // Pre-flush: the DOM still holds the previous rows here. Refresh the
+    // visible anchor even if no scroll event fired before a hide/rebuild.
+    captureVisibleAnchor();
+    // A hidden tab has no layout (display:none), so use the last visible
+    // reading rather than the zeroed offsets it would report.
     const before = messagesContainer.value;
     const hiddenBefore = !!before && !isVisible(before);
     const heightBefore = hiddenBefore ? 0 : (before?.scrollHeight ?? 0);
@@ -856,12 +863,12 @@ watch(
             (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <=
             scrollTopBefore,
         );
-        // No row was above the viewport: take the one nearest it from below,
-        // never blindly the first row of the list.
+        // No row was above the viewport: take the one nearest it from below —
+        // the smallest oldTop, not the bottommost row or the list's first row.
         const nearestBelow = candidates.reduce<HTMLElement | undefined>(
           (best, row) =>
             !best ||
-            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) >
+            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <
               (oldRowTops.get(best.dataset.messageId ?? "") ?? best.offsetTop)
               ? row
               : best,
