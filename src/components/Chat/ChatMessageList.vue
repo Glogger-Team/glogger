@@ -706,6 +706,12 @@ function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
   restoreAnchor(el, s);
 }
 
+/** Callers that clear rows before a day change must mark it pre-flush, or the
+ *  arriving window would restore the old window's anchor instead of the top. */
+function markDayReset(): void {
+  dayResetPending = true;
+}
+
 // Returning to a hidden tab restores layout without a Vue activation hook
 // (App.vue uses v-show); re-attempt a still-unconsumed jump highlight, then
 // replay a replacement anchor that was deferred while the tab had no layout.
@@ -815,7 +821,9 @@ watch(
         // Search's clear-then-load rebuild leaves the prev prop empty; the
         // onScroll cache holds the ids that were actually visible at hide.
         prevIds: lastVisibleAnchor.prevIds,
-        topSnap: props.windowStart === undefined,
+        // A clear-then-load (unmounted container) is a page-0 replacement and
+        // snaps a top-parked reader; a mounted Search prepend keeps its shift.
+        topSnap: usingCache || props.windowStart === undefined,
       };
       return;
     }
@@ -829,7 +837,7 @@ watch(
         anchorTop: anchorTopBefore,
         oldRowTops,
         prevIds: lastVisibleAnchor.prevIds,
-        topSnap: props.windowStart === undefined,
+        topSnap: true,
       });
       return;
     }
@@ -859,14 +867,28 @@ watch(
       // sticky affordance appearing/disappearing.
       if (tryConsumeHighlight()) return;
       const firstOldId = String(prev?.[0]?.id ?? "");
-      const preservedFirst = Array.from(
+      const rowsNow = Array.from(
         el.querySelectorAll<HTMLElement>("[data-message-id]"),
-      ).find((r) => r.dataset.messageId === firstOldId);
-      const oldTop = oldRowTops.get(firstOldId);
-      el.scrollTop =
-        preservedFirst && oldTop !== undefined
-          ? scrollTopBefore + (preservedFirst.offsetTop - oldTop)
-          : scrollTopBefore + heightDelta;
+      );
+      if (rowsNow.some((r) => oldRowTops.has(r.dataset.messageId ?? ""))) {
+        // Same exact -> predecessor policy, anchored on the old first row;
+        // prepend never top-snaps.
+        restoreAnchor(
+          el,
+          {
+            scrollTop: scrollTopBefore,
+            anchorId: firstOldId,
+            anchorTop: oldRowTops.get(firstOldId) ?? 0,
+            oldRowTops,
+            prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+            topSnap: false,
+          },
+          false,
+        );
+      } else {
+        // Whole window changed: the inserted-height delta is the only anchor.
+        el.scrollTop = scrollTopBefore + heightDelta;
+      }
       return;
     }
     // A plain-tab keep-rows replacement changes the first row of a non-empty
@@ -936,5 +958,6 @@ defineExpose({
   focus,
   isFocused,
   captureAnchor: captureVisibleAnchor,
+  markDayReset,
 });
 </script>

@@ -765,6 +765,7 @@ function showNewest() {
 }
 
 let insertSubscribePromise: Promise<void> | null = null;
+let subscriptionFailed = false;
 async function subscribeToInserts(): Promise<void> {
   if (insertUnlisten || !insertMounted) return;
   if (insertSubscribePromise) return insertSubscribePromise;
@@ -777,10 +778,20 @@ async function subscribeToInserts(): Promise<void> {
         pendingCount.value +=
           typeof event.payload === "number" ? event.payload : 1;
       });
-      if (insertMounted) insertUnlisten = stop;
-      else stop();
+      if (insertMounted) {
+        insertUnlisten = stop;
+        // A load may have committed while the listener was down; an insert in
+        // that gap was missed, so invalidate the page and reload it.
+        if (subscriptionFailed) {
+          subscriptionFailed = false;
+          insertEpoch.value += 1;
+          insertPendingGate.value = false;
+          await loadMessages();
+        }
+      } else stop();
     } catch (e) {
       console.error("Failed to subscribe to watch-rule inserts:", e);
+      subscriptionFailed = true;
       // No listener installed: the next load retries. The load still runs so
       // no view hangs on an empty, non-spinning list.
     } finally {

@@ -1213,6 +1213,29 @@ mod tests {
     }
 
     #[test]
+    fn test_get_chat_seek_window_serializes_camel_case_field_names() {
+        // The TS mirror reads hasMore; a snake_case wire field would be
+        // undefined while the direct-struct tests and specta types pass.
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        let id = conn.last_insert_rowid();
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter::default(),
+            "2026-01-01 00:00:01",
+            id,
+        )
+        .unwrap();
+        let json = serde_json::to_value(&window).unwrap();
+        assert!(json.get("rows").is_some());
+        assert!(json.get("total").is_some());
+        assert!(json.get("offset").is_some());
+        assert!(json.get("hasMore").is_some());
+        assert_eq!(json.get("found").and_then(|v| v.as_bool()), Some(true));
+        assert!(json.get("has_more").is_none());
+    }
+
+    #[test]
     fn test_build_fts_match_expr_plain_words() {
         let expr = build_fts_match_expr("hello world").unwrap();
         assert_eq!(expr, r#""hello" "world""#);

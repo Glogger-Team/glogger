@@ -283,10 +283,11 @@ function fetchPage(
   });
 }
 
-/** A paged update cannot lower the header total below rows already rendered —
- *  a non-event purge can shrink the count. A fresh window owns its own total. */
-function commitTotal(total: number, fresh = false): void {
-  pageTotal.value = fresh ? total : Math.max(pageTotal.value ?? 0, total);
+/** The count arrives with its rows: use that snapshot's total directly. A
+ *  max-blend would resurrect a pre-purge total and suppress the boundary check.
+ *  The header already hides a total below the rendered row count. */
+function commitTotal(total: number): void {
+  pageTotal.value = total;
 }
 
 // ─── Results mode ────────────────────────────────────────────────
@@ -316,7 +317,7 @@ async function loadResults(reset: boolean) {
     // An insert during the fetch invalidates the snapshot; finally rebuilds.
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = reset ? page.rows : [...messages.value, ...page.rows];
-    commitTotal(page.total, reset);
+    commitTotal(page.total);
     hasMore.value = page.hasMore;
     insertPending.value = false;
   } catch (e) {
@@ -362,6 +363,7 @@ function backToResults() {
       selfSelectingDay = false;
     });
   }
+  listRef.value?.markDayReset();
   loadResults(true);
 }
 
@@ -432,15 +434,15 @@ async function seekToTarget(
       sortOrder: sortOrder.value,
     });
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    commitTotal(window.total, true);
+    commitTotal(window.total);
     insertPending.value = false;
     messages.value = window.rows;
     offset.value = window.offset;
     hasMore.value = window.hasMore;
     hasNewer.value = window.offset > 0;
     if (!window.found) {
-      // Never leave a highlight armed for a row the window cannot show.
-      jumpTarget = null;
+      // Drop only the highlight token: the centred target must survive so a
+      // later rebuild/refresh/toggle can still re-centre on it.
       jumpTargetId.value = null;
     }
   } catch (e) {
@@ -494,7 +496,7 @@ async function loadDayLogStart() {
   try {
     const page = await fetchPage(bounds, 0);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    commitTotal(page.total, true);
+    commitTotal(page.total);
     insertPending.value = false;
     messages.value = page.rows;
     offset.value = 0;
@@ -677,6 +679,9 @@ watch(
   () => dateNav.activeDay.value,
   (day, prev) => {
     if (day === prev || selfSelectingDay) return;
+    // Mark before the clear-then-load: the arriving window must reset to the
+    // top, not restore the old day's captured anchor.
+    listRef.value?.markDayReset();
     hasNewer.value = false;
     if (day && dayLogMode.value) void loadDayLogStart();
     else reloadResults();
@@ -684,6 +689,7 @@ watch(
 );
 
 let insertSubscribed = false;
+let subscriptionFailed = false;
 let insertSubscribePromise: Promise<void> | null = null;
 /** Subscription can fail (e.g. transient IPC setup). Every load awaits this,
  *  so the retry registration is settled before the load it must precede. */
@@ -709,10 +715,19 @@ async function subscribeToInserts(): Promise<void> {
       if (insertMounted) {
         unlistenInsert = stop;
         insertSubscribed = true;
+        // A page may have loaded while the listener was down: an insert in
+        // that gap was missed, so invalidate the window and reload page 0.
+        if (subscriptionFailed) {
+          subscriptionFailed = false;
+          insertEpoch += 1;
+          insertPending.value = false;
+          await reloadResults();
+        }
       } else stop();
     } catch (e) {
       // The load still proceeds; the next load retries this registration.
       console.error("Failed to subscribe to chat inserts:", e);
+      subscriptionFailed = true;
     } finally {
       insertSubscribePromise = null;
     }

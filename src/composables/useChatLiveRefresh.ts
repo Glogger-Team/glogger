@@ -93,6 +93,9 @@ export function useChatLiveRefresh(options: {
       options.reset(true);
     } else {
       pendingCount.value += count;
+      // A non-live reader keeps its rows, but the gate must not stay latched
+      // forever: run a post-insert flight so a successful page releases it.
+      options.reset(true);
     }
   }
 
@@ -100,6 +103,7 @@ export function useChatLiveRefresh(options: {
   // transient listen() failure is retried on the next load instead of leaving
   // the tab deaf for the whole mount. There is no success-only `ready` latch.
   let subscribeInFlight: Promise<void> | null = null;
+  let subscriptionFailed = false;
   async function subscribe(): Promise<void> {
     if (unlisten || !mounted) return;
     if (subscribeInFlight) return subscribeInFlight;
@@ -112,11 +116,20 @@ export function useChatLiveRefresh(options: {
         });
         if (mounted) {
           unlisten = stop;
+          // A load may have completed while the listener was down; an insert
+          // in that gap was missed and its offset window is stale. Invalidate
+          // it and reload page 0 now that registration finally succeeded.
+          if (subscriptionFailed) {
+            subscriptionFailed = false;
+            insertEpoch.value += 1;
+            options.reset(false);
+          }
         } else {
           stop();
         }
       } catch (e) {
         console.error("Failed to subscribe to chat inserts:", e);
+        subscriptionFailed = true;
         // No listener installed: the next load retries. The load still runs
         // so no view hangs on an empty, non-spinning list.
       } finally {
