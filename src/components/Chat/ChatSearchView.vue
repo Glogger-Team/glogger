@@ -523,6 +523,9 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     const active = document.activeElement;
     if (!active || active === document.body) listRef.value?.focus();
+    // The seek handled focus itself: a later insert rebuild must not re-focus
+    // from body after the user has moved on.
+    pendingFocusRestore = false;
   }
 }
 

@@ -284,7 +284,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import type { ChatMessage } from "../../types/database";
 import MessageWithItemLinks from "./MessageWithItemLinks.vue";
 import ChatHighlighted, { type HighlightTerm } from "./ChatHighlighted.vue";
@@ -589,12 +589,21 @@ function tryConsumeHighlight(): boolean {
 // Returning to a hidden tab restores layout without a Vue activation hook
 // (App.vue uses v-show); re-attempt any still-unconsumed jump highlight.
 let highlightObserver: ResizeObserver | null = null;
-onMounted(() => {
-  const el = messagesContainer.value;
-  if (!el || typeof ResizeObserver === "undefined") return;
+if (typeof ResizeObserver !== "undefined") {
   highlightObserver = new ResizeObserver(() => tryConsumeHighlight());
-  highlightObserver.observe(el);
-});
+}
+// The container only exists in the non-empty branch and remounts on page-0
+// clears; (re)observe whenever the template ref changes, unobserving the old
+// detached element so hidden-tab returns can still re-centre a jump.
+watch(
+  messagesContainer,
+  (el, old) => {
+    if (!highlightObserver) return;
+    if (old) highlightObserver.unobserve(old);
+    if (el) highlightObserver.observe(el);
+  },
+  { flush: "post" },
+);
 onUnmounted(() => highlightObserver?.disconnect());
 
 watch(
@@ -624,6 +633,13 @@ watch(
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
+    // A v-show-hidden tab has no layout: zeroed offsets would yank a scrolled
+    // reader to the top. Leave the position untouched until it becomes visible.
+    if (
+      el.getClientRects().length === 0 ||
+      (typeof el.checkVisibility === "function" && !el.checkVisibility())
+    )
+      return;
     // A day change owns the position: the new window was already reset to its
     // top, and the prepend test below cannot tell a fresh superset window that
     // happens to end on the previous last row from real prepended rows.
@@ -653,9 +669,19 @@ watch(
     const heightDelta = el.scrollHeight - heightBefore;
     if (prepended) {
       // A highlight arriving via a prepend gets the same one-shot centring;
-      // only an untouched anchor shifts with the inserted height.
+      // only an untouched anchor shifts with the inserted height. Measure it
+      // on a preserved row — total scrollHeight also includes the bottom
+      // sticky affordance appearing/disappearing.
       if (tryConsumeHighlight()) return;
-      el.scrollTop = scrollTopBefore + heightDelta;
+      const firstOldId = String(prev?.[0]?.id ?? "");
+      const preservedFirst = Array.from(
+        el.querySelectorAll<HTMLElement>("[data-message-id]"),
+      ).find((r) => r.dataset.messageId === firstOldId);
+      const oldTop = oldRowTops.get(firstOldId);
+      el.scrollTop =
+        preservedFirst && oldTop !== undefined
+          ? scrollTopBefore + (preservedFirst.offsetTop - oldTop)
+          : scrollTopBefore + heightDelta;
       return;
     }
     // A plain-tab keep-rows replacement changes the first row of a non-empty
