@@ -256,6 +256,9 @@ export function useAutoSkillbookWatch() {
       await setSessionRules(rules);
     } catch (e) {
       failed = true;
+      // Ticks during any failing pass (including the exhausted one) must not
+      // reset the retry budget; the pass is still part of that episode.
+      retryPassInFlight = true;
       console.error("[auto-watch] Rebuild failed:", e);
       // Keep the max-wait anchor and retry with bounded backoff so a
       // transient failure cannot drop the pending trigger, but a persistent
@@ -286,9 +289,10 @@ export function useAutoSkillbookWatch() {
       retryPassInFlight = false;
       if (!failed) {
         rebuildRetryCount = 0;
-        // A successful pass owns any timer armed during it: clear before the
-        // max-wait anchor so no stale zero-wait debounce survives.
+        // A trigger that armed a debounce during this pass is still pending:
+        // convert it to a rerun instead of dropping it when clearing the timer.
         if (rebuildTimer !== undefined) {
+          needsRebuild = true;
           clearTimeout(rebuildTimer);
           rebuildTimer = undefined;
         }
