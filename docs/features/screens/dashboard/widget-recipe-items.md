@@ -10,6 +10,8 @@ Shows recipe-teaching items (recipe scrolls, skill books) found in the player's 
 
 Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only Already Known rows show a stack count (`xN`) when the stack is greater than 1; Ready to Learn and Missing Requirements rows do not. The Already Known section adds a per-row one-way hide control and a Show all restore action; Ready to Learn and Missing Requirements are plain lists. A footer counts the distinct recipe item types found across inventory and storage, not the number of copies.
 
+**Legacy prefs migration:** On first load of a character, that identity's settings.json `dashboard.recipe-items-known.hidden:<character>@<server>` keys — both the original raw form and the later `%`/`@`-escaped form — are moved into `recipe_items_hidden`. Migration is idempotent per identity and removes only that identity's keys, so other characters' legacy keys remain untouched until those characters load. The insert uses `INSERT OR IGNORE`, preserving ids already written by the widget.
+
 ## Data flow
 
 1. Calls the `find_recipe_items_in_inventory` Tauri command with the active character/server

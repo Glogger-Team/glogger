@@ -171,6 +171,21 @@ function identityKey(id: Identity): string {
   return `${id.character}@${id.server}`;
 }
 
+/** Mirrors Rust's `escape_identity_part`: escape '%' first, then '@'. */
+function escapeIdentityPart(value: string): string {
+  return value.replace(/%/g, "%25").replace(/@/g, "%40");
+}
+
+/**
+ * Both on-disk key shapes this feature ever wrote for ONE identity: the original
+ * raw key and the later escaped key. Never match other identities' keys.
+ */
+function legacyKeysFor(id: Identity): string[] {
+  const escaped = `${LEGACY_PREFIX}${escapeIdentityPart(id.character)}@${escapeIdentityPart(id.server)}`;
+  const raw = `${LEGACY_PREFIX}${id.character}@${id.server}`;
+  return escaped === raw ? [escaped] : [escaped, raw];
+}
+
 function normalizeHiddenIds(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -185,7 +200,8 @@ const hiddenItemIds = ref<number[]>([]);
 const loading = ref(false);
 const loadedIdentity = ref<Identity | null>(null);
 let loadSeq = 0;
-let legacyMigrated = false;
+// Per-identity: migrating Bob must not consume Alice's still-legacy keys.
+const migratedLegacyIdentities = new Set<string>();
 
 // Collapsed state of the "Already Known" section, persisted app-wide.
 const { prefs: sectionPrefs, update: updateSectionPrefs } =
@@ -252,14 +268,16 @@ function restoreHiddenKnown() {
   void nextTick(() => headingButton.value?.focus());
 }
 
-/** One-time move of legacy settings.json hidden keys into the SQLite table. */
+/**
+ * Move THIS identity's legacy settings.json hidden keys into the SQLite table.
+ * Idempotent per identity; other identities' keys survive for their own load.
+ */
 async function migrateLegacyHidden(identity: Identity) {
-  if (legacyMigrated) return;
-  legacyMigrated = true;
+  const migratedKey = identityKey(identity);
+  if (migratedLegacyIdentities.has(migratedKey)) return;
+  migratedLegacyIdentities.add(migratedKey);
   const prefs = settings.settings.viewPreferences ?? {};
-  const keys = Object.keys(prefs).filter((key) =>
-    key.startsWith(LEGACY_PREFIX),
-  );
+  const keys = legacyKeysFor(identity).filter((key) => key in prefs);
   if (keys.length === 0) return;
   const ids = keys.flatMap((key) =>
     normalizeHiddenIds(
@@ -272,7 +290,9 @@ async function migrateLegacyHidden(identity: Identity) {
       serverName: identity.server,
       itemIds: ids,
     });
-    const remaining = { ...prefs };
+    // Re-read after the await so a concurrent settings change isn't clobbered.
+    // Delete only the keys selected above — never another identity's keys.
+    const remaining = { ...(settings.settings.viewPreferences ?? {}) };
     for (const key of keys) delete remaining[key];
     await settings.updateSettings({ viewPreferences: remaining });
   } catch (e) {
