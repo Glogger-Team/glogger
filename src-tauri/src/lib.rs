@@ -847,7 +847,6 @@ pub fn run() {
             // Recipe Items hidden ids (per-character SQLite)
             db::recipe_items_commands::get_hidden_recipe_item_ids,
             db::recipe_items_commands::set_hidden_recipe_item_ids,
-            db::recipe_items_commands::migrate_all_legacy_hidden_recipe_items,
             // CDN management
             get_cache_status,
             check_cdn_version,

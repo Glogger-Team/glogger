@@ -126,19 +126,8 @@ export const useStartupStore = defineStore("startup", () => {
       );
     });
 
-    // Load settings first, then move the whole legacy hidden-key family into
-    // SQLite before any character lifecycle op can strand it.
+    // Load settings first.
     await settingsStore.initialize();
-    try {
-      const migrated = await invoke<number>(
-        "migrate_all_legacy_hidden_recipe_items",
-      );
-      if (migrated > 0) {
-        log(`Migrated ${migrated} legacy hidden-recipe preference keys`);
-      }
-    } catch (e) {
-      console.error("Legacy hidden-recipe migration failed:", e);
-    }
 
     // Load server list
     try {
