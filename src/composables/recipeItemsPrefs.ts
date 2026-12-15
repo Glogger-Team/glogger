@@ -16,6 +16,7 @@ import {
   flushDeferredViewPrefsTo,
   suspendViewPrefsSaves,
   resumeViewPrefsSaves,
+  suppressViewPrefsSave,
   clearPrefsWriteFailure,
 } from "./useViewPrefs";
 
@@ -200,6 +201,12 @@ export async function completeRecipeItemsPrefsSync(
       clearBlockedOpsForKey(key);
       clearBlockedOpsForIdentities(keys);
       clearDirectSaveFailure();
+    }
+    // A kept entry (failed reapply) must not re-arm under the OLD key — that
+    // would resurrect the prefs entry the backend rename just migrated away.
+    // Leave it inert for an explicit retry instead.
+    if (reapplyAttempted && !reapplySucceeded) {
+      for (const key of keys) suppressViewPrefsSave(key);
     }
     try {
       resumeViewPrefsSaves(!reloaded);

@@ -52,6 +52,14 @@ export function cancelViewPrefsSave(screenKey: string): void {
   _sharedRefs.get(screenKey)?.cancelPendingSave();
 }
 
+/** Leave a kept (failed-reapply) entry inert: no timer under its old key. */
+export function suppressViewPrefsSave(screenKey: string): void {
+  const entry = _sharedRefs.get(screenKey);
+  if (!entry) return;
+  entry.cancelPendingSave();
+  entry.dropDeferredSave();
+}
+
 /**
  * Write every queued view-pref save to disk before a backend character op.
  * Dispatch is sequential (disk ordering must not be left to chance) and every

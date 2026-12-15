@@ -402,8 +402,10 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
 
 /** Wait for all saves already dispatched; false means at least one failed. */
 export async function flushSettingsSaves(): Promise<boolean> {
-  // A blocked gate defers writes by design; it is not a save failure.
-  if (_blockedOps.size > 0) return true;
+  // A blocked gate defers writes by design — but if a direct write is waiting,
+  // it has NOT been persisted. Report failure so prepare aborts instead of
+  // snapshotting the unsaved mutation as a clean baseline.
+  if (_blockedOps.size > 0) return deferredSettingsSave === null;
   let sawFailure = false;
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
