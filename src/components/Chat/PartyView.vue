@@ -27,6 +27,7 @@
       :messages="messages"
       :loading="loading"
       :has-more="hasMore"
+      :append-pending="insertPendingGate"
       :sort-order="sortOrder"
       :date-nav="dateNav"
       @load-more="loadMore"
@@ -87,14 +88,10 @@ async function loadMessages() {
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
     if (epoch !== insertEpoch.value) {
-      // An insert superseded this flight (page-0 or append). Reschedule a
-      // fresh window and keep the loading state honest until it runs.
-      if (reqGuard.isCurrent(generation)) {
-        queueMicrotask(() => {
-          if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
-            reset(true);
-        });
-      }
+      // An insert superseded this flight. Re-fetch at the CURRENT offset:
+      // reset() would clear pendingCount and collapse a multi-page window
+      // to page 0 while the insert is still being processed.
+      if (reqGuard.isCurrent(generation)) loadMessages();
       return;
     }
     if (offset.value === 0) {
@@ -112,13 +109,10 @@ async function loadMessages() {
   } catch (e) {
     console.error("Failed to load messages:", e);
     if (!reqGuard.isCurrent(generation)) return;
-    // Superseded by an insert, or failed during one: reschedule a retry rather
-    // than clearing rows or leaving loading latched behind the pending gate.
+    // Superseded by an insert, or failed during one: retry at the current
+    // offset, preserving rows/offset/pendingCount and the pending pill.
     if (epoch !== insertEpoch.value) {
-      queueMicrotask(() => {
-        if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
-          reset(true);
-      });
+      if (reqGuard.isCurrent(generation)) loadMessages();
       return;
     }
     // Only a page-0 (keep-rows/user reset) failure must clear; a pagination

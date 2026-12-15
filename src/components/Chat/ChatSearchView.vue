@@ -498,7 +498,9 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
     insertPending.value = false;
     messages.value = rows;
     offset.value = start;
-    hasMore.value = start + rows.length < total;
+    // Carry the full-page probe: a stale total from an import between count
+    // and fetch must not strand the tail at an exact-end boundary.
+    hasMore.value = rows.length === LIMIT || start + rows.length < total;
     hasNewer.value = start > 0;
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
@@ -557,7 +559,8 @@ async function loadDayLogStart() {
     insertPending.value = false;
     messages.value = rows;
     offset.value = 0;
-    hasMore.value = rows.length < total;
+    // Same full-page probe as the seek arm: don't trust a stale boundary total.
+    hasMore.value = rows.length === LIMIT || rows.length < total;
     hasNewer.value = false;
   } catch (e) {
     console.error("Failed to load the day log:", e);
@@ -663,7 +666,11 @@ async function loadDayLogNewer() {
     // so using it here would make the next newer load duplicate the block.
     offset.value = start;
     hasNewer.value = start > 0;
-    hasMore.value = offset.value + messages.value.length < dayLogCount.value;
+    // A prepend says nothing about the bottom edge. Keep any true set by a
+    // full-page LIMIT probe (e.g. a More navigation just before this Newer one)
+    // — a stale dayLogCount must never strand rows below the window.
+    hasMore.value =
+      hasMore.value || offset.value + messages.value.length < dayLogCount.value;
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);

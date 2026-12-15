@@ -268,14 +268,17 @@
           Loading messages&#8230;{{ progress }}
         </span>
         <button
-          v-else-if="hasMore"
+          v-else-if="hasMore && !appendPending"
           @click="requestLoadMore"
           class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover hover:text-text-primary transition-all shadow-lg"
           title="More rows below — click, keep scrolling, or hold PageDown"
         >
           &#9660; More messages below{{ progress }}
         </button>
-        <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
+        <span
+          v-else-if="!appendPending"
+          class="bg-surface-base px-2 py-0.5 text-xs text-text-dim"
+        >
           {{ endLabel }}{{ bottomProgress }}
         </span>
       </div>
@@ -300,6 +303,8 @@ const props = defineProps<{
   loading: boolean;
   showChannel?: boolean;
   hasMore?: boolean;
+  /** An insert is pending and appends are gated: hide the inert More button */
+  appendPending?: boolean;
   /** Rows newer than the loaded window exist (set when a day jump lands mid-day) */
   hasNewer?: boolean;
   autoScroll?: boolean;
@@ -408,9 +413,11 @@ const newerLabel = computed(
 const loadedEnd = computed(
   () => (props.windowStart ?? 0) + props.messages.length,
 );
-/** " · 300 of 4,656" when the caller knows the query's total */
+/** " · 300 of 4,656" when the caller knows the query's total. Suppress a
+ *  stale total below the rows in hand (X>Y) on every surface, not just the
+ *  end marker: a non-event import/purge can shrink the total after fetch. */
 const progress = computed(() =>
-  props.windowTotal === undefined
+  props.windowTotal === undefined || loadedEnd.value > props.windowTotal
     ? ""
     : ` · ${loadedEnd.value.toLocaleString()} of ${props.windowTotal.toLocaleString()}`,
 );
@@ -420,15 +427,18 @@ const newerAbove = computed(() => props.windowStart ?? 0);
  *  non-empty. The marker is a neutral note — see `endLabel` on why no count
  *  claim is made from a fetch-time snapshot. */
 const showEnd = computed(
-  () => !props.loading && !props.hasMore && props.messages.length > 0,
+  () =>
+    !props.appendPending &&
+    !props.loading &&
+    !props.hasMore &&
+    props.messages.length > 0,
 );
 /** Plain boundary note. A total is a fetch-time snapshot: bulk import/purge
  *  and other non-live mutations need not emit an insert event, so no caller
  *  can vouch that "All N loaded" is still true. Never claim completeness. */
 const endLabel = "End of the loaded window";
-/** Suppress " · X of Y" on the end marker when X>=Y: X===Y adds no information
- *  and X>Y means the total is a stale snapshot below the rows in hand.
- *  Button/spinner keep the readout once the caller has a fresh count. */
+/** `progress` already drops X>Y everywhere; the end marker additionally drops
+ *  X===Y, which adds no information at a boundary. */
 const bottomProgress = computed(() =>
   props.windowTotal !== undefined && loadedEnd.value >= props.windowTotal
     ? ""
