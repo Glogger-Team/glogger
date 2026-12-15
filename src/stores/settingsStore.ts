@@ -372,6 +372,9 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
     try {
       const backendSettings = toBackendSettings(settings);
       await invoke("save_settings", { settings: backendSettings });
+      // A successful save heals a previous transient failure; the latch must
+      // not outlive the op that hit it.
+      directSaveFailure = false;
       return true;
     } catch (e) {
       console.error("Failed to save settings:", e);
@@ -418,6 +421,17 @@ export function clearBlockedOpsForKey(key: string): void {
     if (storedKey !== key) continue;
     _blockedOps.delete(op);
     _blockedOpKeys.delete(op);
+  }
+}
+export function hasSettingsSaveBlock(): boolean {
+  return _blockedOps.size > 0;
+}
+/** After a clean reload, make the merged state the new compare baseline. */
+export function rebaseSuspendedPrefsSnapshot(
+  prefs: Record<string, Record<string, unknown>>,
+): void {
+  if (settingsSuspensions > 0) {
+    suspendedPrefsSnapshot = structuredClone(prefs);
   }
 }
 
@@ -557,6 +571,9 @@ export const useSettingsStore = defineStore("settings", () => {
       activeCharacterName: fresh.activeCharacterName,
       activeServerName: fresh.activeServerName,
     };
+    // Overlapping lifecycle ops must compare against the state this reload
+    // just installed, not the pre-reload snapshot.
+    rebaseSuspendedPrefsSnapshot(settings.value.viewPreferences);
   }
 
   async function updateSettings(

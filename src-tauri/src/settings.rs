@@ -490,6 +490,28 @@ impl SettingsManager {
         Ok(())
     }
 
+    /// Read-modify-write under one lock: prevents a stale snapshot from
+    /// reverting another writer's committed migration or active identity.
+    pub fn update_with<F>(&self, mutate: F) -> Result<bool, String>
+    where
+        F: FnOnce(&mut AppSettings) -> bool,
+    {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
+        let mut settings = self.settings.read().unwrap().clone();
+        if !mutate(&mut settings) {
+            return Ok(false);
+        }
+        let contents = serde_json::to_string_pretty(&settings)
+            .map_err(|e| format!("Failed to serialize settings: {e}"))?;
+        std::fs::write(&self.settings_path, contents)
+            .map_err(|e| format!("Failed to write settings file: {e}"))?;
+        *self.settings.write().unwrap() = settings;
+        Ok(true)
+    }
+
     /// Get the path to the settings file
     pub fn settings_file_path(&self) -> &PathBuf {
         &self.settings_path

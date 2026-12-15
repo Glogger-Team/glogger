@@ -104,6 +104,7 @@ export async function prepareRecipeItemsPrefsSync(
   } catch (e) {
     _pendingOps.delete(opKey(identities));
     clearPrefsWriteFailure();
+    clearDirectSaveFailure();
     throw e;
   }
   // Deep-clone before gating: direct writers mutate nested arrays in place, and
@@ -136,6 +137,7 @@ export async function completeRecipeItemsPrefsSync(
   _pendingOps.delete(key);
   let warning: string | null = null;
   let reloaded = false;
+  let reapplyAttempted = false;
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
@@ -148,6 +150,7 @@ export async function completeRecipeItemsPrefsSync(
     // An in-window hide/restore must land under the NEW key on rename — not
     // resurrect the old key via the old entry's screen key.
     if (reapplyTargetKey) {
+      reapplyAttempted = true;
       await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
     }
   } catch (e) {
@@ -156,14 +159,18 @@ export async function completeRecipeItemsPrefsSync(
     // Sticky per-op block: an overlapping successful reload cannot clear it.
     blockSettingsSaves(op, key);
   } finally {
-    for (const key of keys) {
-      try {
-        cancelViewPrefsSave(key);
-        _cache.delete(key);
-        evictViewPrefs(key);
-        for (const listener of _evictionListeners) listener(key);
-      } catch (e) {
-        console.error("[recipeItemsPrefs] eviction listener failed:", e);
+    // If the reapply failed, keep the deferred entry: evicting it would drop
+    // the in-window hide/restore that was deliberately left unconsumed.
+    if (!reapplyAttempted) {
+      for (const key of keys) {
+        try {
+          cancelViewPrefsSave(key);
+          _cache.delete(key);
+          evictViewPrefs(key);
+          for (const listener of _evictionListeners) listener(key);
+        } catch (e) {
+          console.error("[recipeItemsPrefs] eviction listener failed:", e);
+        }
       }
     }
     // Always release both refcounts — a failed reload must not strand the gate.

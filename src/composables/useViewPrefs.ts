@@ -1,5 +1,9 @@
 import { ref, type Ref } from "vue";
-import { useSettingsStore, flushSettingsSaves } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  flushSettingsSaves,
+  hasSettingsSaveBlock,
+} from "../stores/settingsStore";
 
 type SharedPrefsEntry = {
   prefs: Ref<any>;
@@ -190,6 +194,12 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     // suspends before this flush lands.
     if (hadTimer && suspensionCount > 0) deferred = true;
     if (suspensionCount > 0) return Promise.resolve();
+    // A blocked gate cannot accept a retry; leave the write deferred until the
+    // reload clears the block, otherwise prepare would deadlock on writeNow.
+    if (hasSettingsSaveBlock()) {
+      deferred = true;
+      return Promise.resolve();
+    }
     // A write that failed earlier left `deferred` set with no timer; retry it.
     if (hadTimer || deferred) return writeNow();
     return Promise.resolve();

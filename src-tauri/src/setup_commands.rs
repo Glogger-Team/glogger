@@ -360,10 +360,12 @@ pub fn set_active_character(
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
 
     // Update settings only after a committed, verified activation.
-    let mut settings = settings_manager.get();
-    settings.active_character_name = Some(character_name);
-    settings.active_server_name = Some(server_name);
-    write_settings_with_retry(&settings_manager, settings).map_err(|e| {
+    write_settings_with_retry(&settings_manager, move |settings| {
+        settings.active_character_name = Some(character_name.clone());
+        settings.active_server_name = Some(server_name.clone());
+        true
+    })
+    .map_err(|e| {
         format!("database activation committed but settings update failed: {e} — retry switching characters")
     })?;
 
@@ -372,9 +374,12 @@ pub fn set_active_character(
 
 #[tauri::command]
 pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
-    let mut settings = settings_manager.get();
-    settings.setup_completed = true;
-    settings_manager.update(settings)
+    settings_manager
+        .update_with(|settings| {
+            settings.setup_completed = true;
+            true
+        })
+        .map(|_| ())
 }
 
 /// Character-scoped tables for the delete/rename lifecycle ops. Every
@@ -526,7 +531,7 @@ pub fn delete_character(
     // installs the stale backend memory as truth.
     apply_delete_settings(&settings_manager, &character_name, &server_name)
         .map_err(|e| {
-            format!("database delete committed but settings cleanup failed: {e}; the character is gone but its view preferences may remain — retry the delete or clear them in Settings")
+            format!("database delete committed but settings cleanup failed: {e}; the delete cannot be retried and there is no in-app settings repair — view preferences may remain stale until a later character operation succeeds")
         })?;
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
@@ -535,14 +540,14 @@ pub fn delete_character(
 
 /// Retry the settings write: a transient failure must not permanently orphan a
 /// committed rename/delete's view preferences. The DB work is already committed.
-fn write_settings_with_retry(
-    settings_manager: &SettingsManager,
-    settings: AppSettings,
-) -> Result<(), String> {
+fn write_settings_with_retry<F>(settings_manager: &SettingsManager, mutate: F) -> Result<(), String>
+where
+    F: Fn(&mut AppSettings) -> bool + Clone,
+{
     let mut last = String::new();
     for attempt in 0..3 {
-        match settings_manager.update(settings.clone()) {
-            Ok(()) => return Ok(()),
+        match settings_manager.update_with(mutate.clone()) {
+            Ok(_) => return Ok(()),
             Err(e) => {
                 last = e;
                 if attempt < 2 {
@@ -559,28 +564,25 @@ fn apply_delete_settings(
     character_name: &str,
     server_name: &str,
 ) -> Result<(), String> {
-    let settings = settings_manager.get();
-    let mut updated = settings.clone();
-    let mut changed = false;
-    if let Some(prefs) = purge_recipe_hidden_view_prefs(
-        settings.view_preferences.as_ref(),
-        character_name,
-        server_name,
-    ) {
-        updated.view_preferences = Some(prefs);
-        changed = true;
-    }
-    if settings.active_character_name.as_deref() == Some(character_name)
-        && settings.active_server_name.as_deref() == Some(server_name)
-    {
-        updated.active_character_name = None;
-        updated.active_server_name = None;
-        changed = true;
-    }
-    if changed {
-        write_settings_with_retry(settings_manager, updated)?;
-    }
-    Ok(())
+    write_settings_with_retry(settings_manager, move |settings| {
+        let mut changed = false;
+        if let Some(prefs) = purge_recipe_hidden_view_prefs(
+            settings.view_preferences.as_ref(),
+            character_name,
+            server_name,
+        ) {
+            settings.view_preferences = Some(prefs);
+            changed = true;
+        }
+        if settings.active_character_name.as_deref() == Some(character_name)
+            && settings.active_server_name.as_deref() == Some(server_name)
+        {
+            settings.active_character_name = None;
+            settings.active_server_name = None;
+            changed = true;
+        }
+        changed
+    })
 }
 
 /// Transaction body of [`delete_character`], split out so tests can run it
@@ -851,31 +853,28 @@ fn apply_rename_settings(
     new_character_name: &str,
     new_server_name: &str,
 ) -> Result<(), String> {
-    let settings = settings_manager.get();
-    let mut updated = settings.clone();
-    let mut changed = false;
-    if settings.active_character_name.as_deref() == Some(character_name)
-        && settings.active_server_name.as_deref() == Some(server_name)
-    {
-        updated.active_character_name = Some(new_character_name.to_string());
-        updated.active_server_name = Some(new_server_name.to_string());
-        changed = true;
-    }
-    // Identity-scoped view prefs follow the rename even for an idle alt.
-    if let Some(prefs) = migrate_recipe_hidden_view_prefs(
-        settings.view_preferences.as_ref(),
-        character_name,
-        server_name,
-        new_character_name,
-        new_server_name,
-    ) {
-        updated.view_preferences = Some(prefs);
-        changed = true;
-    }
-    if changed {
-        write_settings_with_retry(settings_manager, updated)?;
-    }
-    Ok(())
+    write_settings_with_retry(settings_manager, move |settings| {
+        let mut changed = false;
+        if settings.active_character_name.as_deref() == Some(character_name)
+            && settings.active_server_name.as_deref() == Some(server_name)
+        {
+            settings.active_character_name = Some(new_character_name.to_string());
+            settings.active_server_name = Some(new_server_name.to_string());
+            changed = true;
+        }
+        // Identity-scoped view prefs follow the rename even for an idle alt.
+        if let Some(prefs) = migrate_recipe_hidden_view_prefs(
+            settings.view_preferences.as_ref(),
+            character_name,
+            server_name,
+            new_character_name,
+            new_server_name,
+        ) {
+            settings.view_preferences = Some(prefs);
+            changed = true;
+        }
+        changed
+    })
 }
 
 /// Transaction body of [`rename_character`], split out so tests can run it
