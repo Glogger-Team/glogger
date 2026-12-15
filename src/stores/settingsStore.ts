@@ -422,6 +422,19 @@ export const useSettingsStore = defineStore("settings", () => {
     await saveSettings(settings.value);
   }
 
+  /**
+   * Re-read viewPreferences from disk after a backend character rename/delete.
+   * Those commands rewrite the JSON on disk; without this patch the stale
+   * in-memory object would be written back by the next full settings save.
+   */
+  async function reloadViewPreferences() {
+    const fresh = await invoke<AppSettings>("load_settings");
+    settings.value = {
+      ...settings.value,
+      viewPreferences: fresh.viewPreferences ?? {},
+    };
+  }
+
   async function updateSettings(newSettings: Partial<AppSettings>) {
     settings.value = { ...settings.value, ...newSettings };
     if (newSettings.uiFontFamily !== undefined) {
@@ -451,6 +464,7 @@ export const useSettingsStore = defineStore("settings", () => {
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,
+    reloadViewPreferences,
     getPlayerLogPath,
   };
 });

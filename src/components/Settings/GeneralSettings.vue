@@ -390,6 +390,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
+import { evictRecipeItemsHiddenPrefs } from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
 const settingsStore = useSettingsStore();
@@ -727,6 +728,16 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
+    // The backend moved the identity-scoped view prefs on disk. Evict both
+    // cached refs and patch the in-memory copy so the next full settings save
+    // cannot resurrect the old key or clobber the migrated one.
+    evictRecipeItemsHiddenPrefs(target.character_name, target.server_name);
+    evictRecipeItemsHiddenPrefs(newName, newServer);
+    try {
+      await settingsStore.reloadViewPreferences();
+    } catch (reloadErr) {
+      renameWarn.value = `Renamed, but reloading view preferences failed: ${reloadErr instanceof Error ? reloadErr.message : String(reloadErr)} — switch characters to refresh.`;
+    }
     // Same cache invalidation as delete (rows moved identity, not gone):
     // clear cross-character caches + bump generations so in-flight loads
     // drop stale results. Active identity followed the rename backend-side.
@@ -758,7 +769,10 @@ async function doRename() {
         }
       } catch (refreshErr) {
         console.error("Rename committed but state refresh failed:", refreshErr);
-        renameWarn.value = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+        const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+        renameWarn.value = [renameWarn.value, warning]
+          .filter(Boolean)
+          .join(" ");
       }
     }
     renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;

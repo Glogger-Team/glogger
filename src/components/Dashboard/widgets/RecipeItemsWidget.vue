@@ -16,7 +16,6 @@
           type="button"
           class="section-heading mb-1.5 w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
           :aria-expanded="!knownCollapsed"
-          :aria-label="`${knownCollapsed ? 'Expand' : 'Collapse'} Already Known items`"
           @click="toggleKnownCollapsed"
         >
           <span
@@ -123,19 +122,16 @@
 </template>
 
 <script setup lang="ts">
-import {
-  ref,
-  computed,
-  onMounted,
-  onUnmounted,
-  watch,
-  nextTick,
-  type Ref,
-} from "vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
+import {
+  getRecipeHiddenPrefs,
+  onRecipeHiddenPrefsEvicted,
+  recipeItemsPrefsKey,
+} from "../../../composables/recipeItemsPrefs";
 import EmptyState from "../../Shared/EmptyState.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 import ItemInline from "../../Shared/Item/ItemInline.vue";
@@ -163,16 +159,6 @@ interface KnownSectionPrefs {
   collapsed: boolean;
 }
 
-interface HiddenKnownPrefs {
-  [key: string]: unknown;
-  hiddenItemIds: number[];
-}
-
-type HiddenPrefsEntry = {
-  prefs: Ref<HiddenKnownPrefs>;
-  update: (partial: Partial<HiddenKnownPrefs>) => void;
-};
-
 interface Identity {
   character: string;
   server: string;
@@ -187,15 +173,6 @@ function normalizeHiddenIds(value: unknown): number[] {
   return value.filter(
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
-}
-
-// Mirrors escape_identity_part / recipe_hidden_pref_key in setup_commands.rs.
-// A literal '@' or '%' in a name must never forge a key delimiter.
-function escapeIdentityPart(value: string): string {
-  return value.replace(/%/g, "%25").replace(/@/g, "%40");
-}
-function identityKey(id: Identity): string {
-  return `${escapeIdentityPart(id.character)}@${escapeIdentityPart(id.server)}`;
 }
 
 const settings = useSettingsStore();
@@ -224,21 +201,17 @@ function toggleKnownCollapsed() {
   knownCollapsed.value = !knownCollapsed.value;
 }
 
-// Hidden ("kept on purpose") items are persisted per character. useViewPrefs
-// caches shared refs by screen key, so resolve one entry per loaded identity.
-const hiddenPrefsCache = new Map<string, HiddenPrefsEntry>();
-function hiddenPrefsFor(id: Identity): HiddenPrefsEntry {
-  const key = `dashboard.recipe-items-known.hidden:${identityKey(id)}`;
-  let entry = hiddenPrefsCache.get(key);
-  if (!entry) {
-    entry = useViewPrefs<HiddenKnownPrefs>(key, { hiddenItemIds: [] });
-    hiddenPrefsCache.set(key, entry);
-  }
-  return entry;
-}
+// Hidden ("kept on purpose") items are persisted per character. The shared
+// module owns the ref cache so rename/delete can evict it; this generation makes
+// the computed re-resolve even when the evicted identity is loaded again.
+const prefsGeneration = ref(0);
+const stopEvictionListener = onRecipeHiddenPrefsEvicted(() => {
+  prefsGeneration.value++;
+});
 const hiddenPrefs = computed(() => {
+  prefsGeneration.value;
   const id = loadedIdentity.value;
-  return id ? hiddenPrefsFor(id) : null;
+  return id ? getRecipeHiddenPrefs(id.character, id.server) : null;
 });
 const hiddenItemIds = computed((): number[] => {
   const entry = hiddenPrefs.value;
@@ -268,7 +241,9 @@ const restoreButton = ref<HTMLButtonElement | null>(null);
 // identity that loaded the visible rows — no cross-character click can leak.
 function writeHiddenIds(identity: Identity | null, ids: number[]) {
   if (!identity || loadedIdentity.value !== identity) return;
-  hiddenPrefsFor(identity).update({ hiddenItemIds: ids });
+  getRecipeHiddenPrefs(identity.character, identity.server).update({
+    hiddenItemIds: ids,
+  });
 }
 function hideKnownItem(itemId: number) {
   const identity = loadedIdentity.value;
@@ -298,8 +273,10 @@ async function load(showLoading = true) {
   // give this load a sequence so an in-flight response can be discarded.
   if (
     loadedIdentity.value &&
-    identityKey(loadedIdentity.value) !==
-      identityKey({ character: characterName, server: serverName })
+    recipeItemsPrefsKey(
+      loadedIdentity.value.character,
+      loadedIdentity.value.server,
+    ) !== recipeItemsPrefsKey(characterName, serverName)
   ) {
     recipeItems.value = [];
     loadedIdentity.value = null;
@@ -326,7 +303,7 @@ async function load(showLoading = true) {
       return;
     }
     const identity: Identity = { character: characterName, server: serverName };
-    const entry = hiddenPrefsFor(identity);
+    const entry = getRecipeHiddenPrefs(identity.character, identity.server);
     const stored = entry.prefs.value.hiddenItemIds;
     const normalized = normalizeHiddenIds(stored);
     const presentIds = new Set(rows.map((row) => row.item_id));
@@ -384,5 +361,8 @@ watch(
   },
 );
 
-onUnmounted(() => clearTimeout(reloadTimer));
+onUnmounted(() => {
+  clearTimeout(reloadTimer);
+  stopEvictionListener();
+});
 </script>

@@ -135,6 +135,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
+import { evictRecipeItemsHiddenPrefs } from "../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../stores/startupStore";
 
 defineProps<{
@@ -225,6 +226,15 @@ async function doDelete() {
     characterName: char.character_name,
     serverName: char.server_name,
   });
+  // Backend purged this identity's view prefs on disk. Drop cached refs and
+  // patch the in-memory copy so the next full save cannot resurrect the key
+  // when the same name is re-added.
+  evictRecipeItemsHiddenPrefs(char.character_name, char.server_name);
+  try {
+    await settingsStore.reloadViewPreferences();
+  } catch (e) {
+    console.error("[CharacterPicker] delete: view-pref reload failed:", e);
+  }
   // Re-evaluate after the await: a login or switch may have installed a new
   // identity while the delete was in flight — never clobber it.
   const stillActive = isSelected(char);
@@ -268,6 +278,8 @@ async function addCharacter() {
     source: "manual",
   });
 
+  // A re-added name must not inherit cached refs from the deleted character.
+  evictRecipeItemsHiddenPrefs(name, server);
   newName.value = "";
   newServer.value = "";
   showAdd.value = false;
