@@ -650,12 +650,29 @@ async function loadDayLogNewer() {
         .then((total) => {
           if (generation !== searchGeneration || epoch !== insertEpoch) return;
           dayLogCount.value = total;
+          // A non-event purge can put the whole window past the new total:
+          // re-arming Newer there would loop forever on short fetches.
+          if (total <= offset.value) {
+            void loadDayLogStart();
+            return;
+          }
           hasMore.value = offset.value + messages.value.length < total;
           // The short fetch may have been transient: re-arm Newer so the user
           // can retry instead of losing the older rows permanently.
           hasNewer.value = offset.value > 0;
         })
         .catch((e) => console.error("Failed to recount the day log:", e));
+      return;
+    }
+    // A full block must butt against the old window: its last row is the
+    // window's old first row. A non-event purge/import can shift indices so a
+    // full-length block covers the wrong rows; committing it would gap or
+    // duplicate. Rebuild the window deliberately instead.
+    if (
+      String(rows[rows.length - 1]?.id ?? "") !==
+      String(messages.value[0]?.id ?? "")
+    ) {
+      void loadDayLogStart();
       return;
     }
     messages.value = [...rows, ...messages.value];

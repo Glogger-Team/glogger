@@ -174,10 +174,10 @@ async function loadMessages() {
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
     if (epoch !== insertEpoch.value) {
-      // An insert superseded this flight. Re-fetch at the CURRENT offset:
-      // reset() would clear pendingCount and collapse a multi-page window
-      // to page 0 while the insert is still being processed.
-      if (reqGuard.isCurrent(generation)) loadMessages();
+      // An insert shifted every index in the current window. Reload page 0
+      // deliberately (keeping rows/pendingCount/gate) — re-fetching at the
+      // stale pre-insert offset would append duplicated rows.
+      if (reqGuard.isCurrent(generation)) reloadWindowAfterInsert();
       return;
     }
     if (offset.value === 0) {
@@ -195,10 +195,10 @@ async function loadMessages() {
   } catch (e) {
     console.error("Failed to load messages:", e);
     if (!reqGuard.isCurrent(generation)) return;
-    // Superseded by an insert, or failed during one: retry at the current
-    // offset, preserving rows/offset/pendingCount and the pending pill.
+    // Superseded by an insert, or failed during one: reload a consistent
+    // window at page 0, preserving pendingCount and the pending pill.
     if (epoch !== insertEpoch.value) {
-      if (reqGuard.isCurrent(generation)) loadMessages();
+      if (reqGuard.isCurrent(generation)) reloadWindowAfterInsert();
       return;
     }
     // Only a page-0 (keep-rows/user reset) failure must clear; a pagination
@@ -209,6 +209,14 @@ async function loadMessages() {
     if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
       loading.value = false;
   }
+}
+
+/** An insert shifted every index in the current window. Restart deliberately
+ *  at page 0 — keeping rows, pendingCount and the gate intact — rather than
+ *  re-fetching at the stale pre-insert offset, which would append duplicates. */
+function reloadWindowAfterInsert() {
+  offset.value = 0;
+  loadMessages();
 }
 
 function loadMore() {
