@@ -30,6 +30,20 @@ import type { ArmorType } from "../types/buildPlanner";
 import type { SkillInfo } from "../types/gameData/skills";
 import type { ItemInfo } from "../types/gameData/items";
 
+/** Why a remembered slot could not be auto-filled into a new build. */
+export type RememberedGearSkipReason =
+  "no-remembered" | "no-candidate" | "ambiguous-type" | "augment-uncertain";
+
+export interface RememberedGearSkip {
+  slotId: string;
+  reason: RememberedGearSkipReason;
+}
+
+export interface RememberedGearApplyResult {
+  applied: number;
+  skipped: RememberedGearSkip[];
+}
+
 export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   // ── State ─────────────────────────────────────────────────────────────────
 
@@ -53,6 +67,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const loadingCpRecipes = ref(false);
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6);
+  /** Slots the create flow could not auto-fill from remembered gear. */
+  const rememberedGearSkipped = ref<RememberedGearSkip[]>([]);
+  /** Token bumped by the create flow to ask the UI to open the gear picker. */
+  const pendingGearPrompt = ref<number | null>(null);
 
   // Incremented whenever the active character changes, so in-flight loads from
   // the previous identity are discarded instead of overwriting the new one.
@@ -258,10 +276,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
-  /** Drop all per-character state synchronously on a character switch. */
-  function clearForCharacter() {
-    generation++;
-    presets.value = [];
+  /** Drop every piece of state tied to the active preset (not the preset list). */
+  function clearActivePresetState() {
     activePreset.value = null;
     presetMods.value = [];
     slotItems.value = [];
@@ -274,6 +290,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     loadingPowers.value = false;
+    rememberedGearSkipped.value = [];
+    pendingGearPrompt.value = null;
+  }
+
+  /** Drop all per-character state synchronously on a character switch. */
+  function clearForCharacter() {
+    generation++;
+    presets.value = [];
+    clearActivePresetState();
   }
 
   async function loadCombatSkills() {
@@ -313,7 +338,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const preset = presets.value.find((p) => p.id === id);
     if (preset) await selectPreset(preset);
     // New presets start empty; reuse the confirmed loadout instead of asking again.
-    await autoApplyRememberedGear(id);
+    const gear = await autoApplyRememberedGear(id);
+    if (gear.skipped.length > 0) {
+      rememberedGearSkipped.value = gear.skipped;
+      pendingGearPrompt.value = (pendingGearPrompt.value ?? 0) + 1;
+    }
     return id;
   }
 
@@ -402,17 +431,22 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function deletePreset(id: number) {
+    const generationAtStart = generation;
+    const oldIndex = presets.value.findIndex((p) => p.id === id);
     await invoke("delete_build_preset", { presetId: id });
-    if (activePreset.value?.id === id) {
-      activePreset.value = null;
-      presetMods.value = [];
-      slotItems.value = [];
-      presetAbilities.value = [];
-      selectedSlot.value = null;
-      activeBar.value = null;
-      slotPowers.value = [];
-    }
+    if (!isCurrent(generationAtStart)) return;
+    const wasActive = activePreset.value?.id === id;
+    if (wasActive) clearActivePresetState();
     await loadPresets();
+    if (!isCurrent(generationAtStart)) return;
+    // Deleting the active build used to blank the tab even with builds left:
+    // the selector lives inside the active-preset branch and unmounted. Keep
+    // the tab usable by selecting the next (or first) remaining build. When
+    // none remain, the empty state's "+ New Build" button is the recovery path.
+    if ((wasActive || !activePreset.value) && presets.value.length > 0) {
+      const next = presets.value[oldIndex] ?? presets.value[0];
+      if (next) await selectPreset(next);
+    }
   }
 
   async function selectSlot(slotId: string) {
@@ -843,15 +877,22 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     });
   }
 
-  /** Reuse the last confirmed loadout for a newly created preset, without the picker. */
-  async function autoApplyRememberedGear(presetId: number): Promise<void> {
+  /**
+   * Reuse the last confirmed loadout for a newly created preset, without the
+   * picker. Every slot we cannot safely reuse is reported with a reason so the
+   * caller can surface a notice and open the picker instead of failing silently.
+   */
+  async function autoApplyRememberedGear(
+    presetId: number,
+  ): Promise<RememberedGearApplyResult> {
     const generationAtStart = generation;
+    const empty: RememberedGearApplyResult = { applied: 0, skipped: [] };
     if (
       !isCurrent(generationAtStart, presetId) ||
       slotItems.value.length > 0 ||
       presetMods.value.length > 0
     )
-      return;
+      return empty;
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates();
       if (
@@ -860,16 +901,42 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetMods.value.length > 0 ||
         reason !== null
       )
-        return;
+        return empty;
       const selections: EquippedSelection[] = [];
+      const skipped: RememberedGearSkip[] = [];
       for (const slot of slots) {
         const itemId = remembered[slot.equip_slot];
-        if (itemId === undefined) continue;
+        if (itemId === undefined) {
+          skipped.push({ slotId: slot.equip_slot, reason: "no-remembered" });
+          continue;
+        }
         // type_id is not unique in the report; reuse only an unambiguous,
-        // confidently classified item. Ambiguous slots stay in the picker.
+        // confidently classified item. Everything else goes back to the picker.
         const matches = slot.candidates.filter((c) => c.item_id === itemId);
-        if (matches.length !== 1 || matches[0].augment_uncertain) continue;
+        if (matches.length === 0) {
+          skipped.push({ slotId: slot.equip_slot, reason: "no-candidate" });
+          continue;
+        }
+        if (matches.length > 1) {
+          skipped.push({ slotId: slot.equip_slot, reason: "ambiguous-type" });
+          continue;
+        }
+        if (matches[0].augment_uncertain) {
+          skipped.push({
+            slotId: slot.equip_slot,
+            reason: "augment-uncertain",
+          });
+          continue;
+        }
         selections.push({ equip_slot: slot.equip_slot, item: matches[0] });
+      }
+      // A remembered slot absent from `slots` has no candidates left in the
+      // latest report at all — report it too rather than dropping it silently.
+      const candidateSlotIds = new Set(slots.map((s) => s.equip_slot));
+      for (const slotId of Object.keys(remembered)) {
+        if (!candidateSlotIds.has(slotId)) {
+          skipped.push({ slotId, reason: "no-candidate" });
+        }
       }
       if (
         selections.length > 0 &&
@@ -879,8 +946,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       ) {
         await applyEquippedGear(selections);
       }
+      return { applied: selections.length, skipped };
     } catch (e) {
       console.warn("[buildPlanner] Could not reuse remembered gear:", e);
+      return empty;
     }
   }
 
@@ -1174,6 +1243,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes,
     loadingCpRecipes,
     sidebarSlotCount,
+    rememberedGearSkipped,
+    pendingGearPrompt,
     // Computed
     selectedSlotMods,
     selectedSlotCpRecipes,

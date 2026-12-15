@@ -79,6 +79,14 @@
       >
     </div>
 
+    <!-- Auto-fill from remembered gear skipped some slots; the picker is open. -->
+    <div
+      v-if="skippedGearNotice"
+      class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 leading-snug shrink-0"
+    >
+      {{ skippedGearNotice }}
+    </div>
+
     <!-- Set Defaults (collapsible) -->
     <div v-if="store.activePreset" class="shrink-0">
       <button
@@ -266,7 +274,11 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
-import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import {
+  useBuildPlannerStore,
+  type RememberedGearSkip,
+  type RememberedGearSkipReason,
+} from "../../../stores/buildPlannerStore";
 import { EQUIPMENT_SLOTS, RARITY_DEFS } from "../../../types/buildPlanner";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -336,8 +348,43 @@ const exportMessage = ref("");
 const importError = ref("");
 const equipMessage = ref("");
 const equipError = ref(false);
+const skippedGearNotice = ref("");
+
+const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
+  "no-remembered": "no saved pick",
+  "no-candidate": "not in report",
+  "ambiguous-type": "multiple copies",
+  "augment-uncertain": "augment unclear",
+};
+
+function gearNotice(skipped: RememberedGearSkip[]): string {
+  const labelFor = (id: string) =>
+    EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id;
+  const shown = skipped
+    .slice(0, 3)
+    .map((s) => `${labelFor(s.slotId)} — ${skipReasonLabels[s.reason]}`);
+  const extra = skipped.length > 3 ? ` +${skipped.length - 3} more` : "";
+  return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. Review in the picker.`;
+}
+
+// A newly created build may not be able to reuse every remembered slot (a type
+// id can match several owned copies, or its augment/imbue was unclear). The
+// store reports those slots; surface a short notice and open the already
+// pre-filled picker so the user can choose instead of inheriting empty slots.
+watch(
+  () => store.pendingGearPrompt,
+  (token) => {
+    if (token === null) return;
+    store.pendingGearPrompt = null; // consume so a later mount doesn't reopen it
+    if (!store.activePreset) return;
+    skippedGearNotice.value = gearNotice(store.rememberedGearSkipped);
+    void openImportEquipped();
+  },
+  { immediate: true },
+);
 
 function onPresetChange(val: string) {
+  skippedGearNotice.value = "";
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
   if (preset) store.selectPreset(preset);
@@ -390,6 +437,7 @@ async function handleImport(code: string) {
 
 async function handleDelete() {
   if (!store.activePreset) return;
+  skippedGearNotice.value = "";
   await store.deletePreset(store.activePreset.id);
 }
 
@@ -427,6 +475,7 @@ async function openImportEquipped() {
 async function handleImportEquipped(selections: EquippedSelection[]) {
   equipMessage.value = "";
   equipError.value = false;
+  skippedGearNotice.value = "";
   try {
     const count = await store.applyEquippedGear(selections);
     equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;

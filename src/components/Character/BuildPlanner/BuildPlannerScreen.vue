@@ -11,10 +11,9 @@
     >
       <EmptyState
         primary="No build selected"
-        secondary="Create a new build or select an existing one above."
+        secondary="Create a new build to start planning."
       />
       <button
-        v-if="store.presets.length === 0"
         class="px-3 py-1.5 text-sm bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30"
         @click="showCreate = true"
       >
