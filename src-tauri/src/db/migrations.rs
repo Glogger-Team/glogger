@@ -586,6 +586,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 108)?;
     }
 
+    if current_version < 109 {
+        migration_v109_hidden_recipe_items(conn)?;
+        super::record_migration(conn, 109)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5253,6 +5258,24 @@ fn migration_v108_remembered_build_gear(conn: &Connection) -> Result<()> {
     )
 }
 
+/// Migration V109: per-character "kept on purpose" recipe item ids.
+/// Stored in SQLite (like build_remembered_gear) so the existing rename/delete
+/// lifecycle carries them with the character identity; legacy settings.json
+/// viewPreferences keys are migrated once by the frontend.
+fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS recipe_items_hidden (
+             character_name TEXT NOT NULL,
+             server_name TEXT NOT NULL,
+             item_id INTEGER NOT NULL,
+             updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+             PRIMARY KEY (character_name, server_name, item_id)
+         );
+         CREATE INDEX IF NOT EXISTS idx_recipe_items_hidden_identity
+             ON recipe_items_hidden (character_name, server_name);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5716,13 +5739,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            108,
+            109,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 108);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 109);
     }
 
     #[test]
@@ -5864,7 +5887,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 108, "migration chain head");
+        assert_eq!(head, 109, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5927,7 +5950,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 108, "migration chain head");
+        assert_eq!(head, 109, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[

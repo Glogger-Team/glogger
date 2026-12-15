@@ -359,187 +359,17 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
-const _savesInFlight = new Set<Promise<boolean>>();
-// Set by the store so failed direct saves can be retried from module scope.
-let settingsGetter: (() => AppSettings) | null = null;
-// Last state known to be on disk; used as compare baseline when a direct write
-// is pending under a block (live store contains an unpersisted mutation).
-let lastPersistedPrefs: Record<string, Record<string, unknown>> | null = null;
-
-export function getPersistedViewPreferences(): Record<
-  string,
-  Record<string, unknown>
-> {
-  return lastPersistedPrefs ?? settingsGetter?.().viewPreferences ?? {};
-}
-// A direct save can fail and settle before a later drain; latch it so prepare
-// cannot baseline an unsaved mutation as if it were persisted.
-let directSaveFailure = false;
-let directFailureSeq = 0;
-export function clearDirectSaveFailure(): void {
-  directFailureSeq++;
-  directSaveFailure = false;
-}
-
-async function saveSettings(settings: AppSettings): Promise<boolean> {
-  const seqAtStart = directFailureSeq;
-  const saving = (async () => {
-    try {
-      const backendSettings = toBackendSettings(settings);
-      await invoke("save_settings", { settings: backendSettings });
-      // Only a success newer than the failure may clear the latch; a slow
-      // earlier success settling later must not erase a later failure.
-      if (directFailureSeq === seqAtStart) directSaveFailure = false;
-      lastPersistedPrefs = structuredClone(settings.viewPreferences);
-      return true;
-    } catch (e) {
-      console.error("Failed to save settings:", e);
-      directFailureSeq++;
-      directSaveFailure = true;
-      // Record a retry slot just like blocked/suspended writes.
-      if (settingsGetter) {
-        deferredSettingsSave = () => saveSettings(settingsGetter!());
-      }
-      return false;
-    }
-  })();
-  _savesInFlight.add(saving);
+async function saveSettings(settings: AppSettings): Promise<void> {
   try {
-    return await saving;
-  } finally {
-    _savesInFlight.delete(saving);
+    const backendSettings = toBackendSettings(settings);
+    await invoke("save_settings", { settings: backendSettings });
+  } catch (e) {
+    console.error("Failed to save settings:", e);
   }
-}
-
-/** Wait for all saves already dispatched; false means at least one failed. */
-export async function flushSettingsSaves(): Promise<boolean> {
-  // A blocked gate defers writes by design. If a direct write is pending it is
-  // NOT persisted, so report failure; prepare continues past this specific
-  // failure (see hasBlockedDeferredWrite) and complete retries the slot.
-  if (_blockedOps.size > 0) return deferredSettingsSave === null;
-  let sawFailure = false;
-  while (_savesInFlight.size > 0) {
-    const results = await Promise.all([..._savesInFlight]);
-    if (results.some((ok) => !ok)) sawFailure = true;
-  }
-  if (
-    deferredSettingsSave &&
-    settingsSuspensions === 0 &&
-    _blockedOps.size === 0
-  ) {
-    const pending = deferredSettingsSave;
-    deferredSettingsSave = null;
-    // A successful retry heals the earlier in-flight failure too.
-    sawFailure = !(await pending());
-    // The retry IPC can dispatch another direct save; drain until quiescent.
-    while (_savesInFlight.size > 0) {
-      const results = await Promise.all([..._savesInFlight]);
-      if (results.some((ok) => !ok)) sawFailure = true;
-    }
-  }
-  // Report the FINAL state: a successful deferred retry clears the latch.
-  return !sawFailure && !directSaveFailure;
-}
-
-// A failed post-lifecycle reload leaves the store stale. Never write that state
-// back. Blocks are keyed by the failing op for per-op unblock; any successful
-// reload makes the store authoritative and clears all blocks (including ones
-// keyed to a deleted identity that can never be re-operated).
-const _blockedOps = new Set<symbol>();
-// op -> the SAME joined opKey used at block time; reconciliation uses this key.
-const _blockedOpKeys = new Map<symbol, string>();
-export function blockSettingsSaves(op: symbol, key: string): void {
-  _blockedOps.add(op);
-  _blockedOpKeys.set(op, key);
-}
-/** Only the op whose reload succeeded is unblocked; other failed ops stay blocked. */
-export function unblockSettingsSaves(op: symbol): void {
-  _blockedOps.delete(op);
-  _blockedOpKeys.delete(op);
-}
-/** Reconcile failed ops recorded under this exact joined key. */
-export function clearBlockedOpsForKey(key: string): void {
-  for (const [op, storedKey] of [..._blockedOpKeys]) {
-    if (storedKey !== key) continue;
-    _blockedOps.delete(op);
-    _blockedOpKeys.delete(op);
-  }
-}
-/** A successful op clears failed ops for any identity it supersedes. */
-export function clearBlockedOpsForIdentities(keys: string[]): void {
-  for (const [op, storedKey] of [..._blockedOpKeys]) {
-    let storedPrefs: string[];
-    try {
-      storedPrefs = JSON.parse(storedKey) as string[];
-    } catch {
-      continue;
-    }
-    if (storedPrefs.some((prefKey) => keys.includes(prefKey))) {
-      _blockedOps.delete(op);
-      _blockedOpKeys.delete(op);
-    }
-  }
-}
-/** A successful reload makes the store authoritative — clear every block. */
-export function clearAllBlockedOps(): void {
-  _blockedOps.clear();
-  _blockedOpKeys.clear();
-}
-export function hasSettingsSaveBlock(): boolean {
-  return _blockedOps.size > 0;
-}
-/** A blocked direct write is held in the slot; it is not yet persisted. */
-export function hasBlockedDeferredWrite(): boolean {
-  return _blockedOps.size > 0 && deferredSettingsSave !== null;
-}
-/** After a clean reload, baseline on backend state (caller passes fresh prefs). */
-export function rebaseSuspendedPrefsSnapshot(
-  prefs: Record<string, Record<string, unknown>>,
-): void {
-  if (settingsSuspensions > 0) {
-    suspendedPrefsSnapshot = structuredClone(prefs);
-  }
-}
-
-// Character lifecycle ops rewrite settings on the backend. No save of any kind
-// may land between that write and the frontend reload — including direct
-// updateSettings callers that bypass useViewPrefs. Suspension is refcounted for
-// overlapping lifecycle ops; a deferred save rebuilds from the live store.
-let settingsSuspensions = 0;
-let deferredSettingsSave: (() => Promise<boolean>) | null = null;
-let suspendedPrefsSnapshot: Record<string, Record<string, unknown>> | null =
-  null;
-
-export function suspendSettingsSaves(
-  snapshot: Record<string, Record<string, unknown>>,
-): void {
-  settingsSuspensions++;
-  if (settingsSuspensions === 1) suspendedPrefsSnapshot = snapshot;
-}
-
-export async function resumeSettingsSaves(
-  discardDeferred = false,
-): Promise<void> {
-  settingsSuspensions = Math.max(0, settingsSuspensions - 1);
-  if (settingsSuspensions > 0) return;
-  // A still-blocked gate must not receive the pending write; keep the slot.
-  if (_blockedOps.size > 0) return;
-  const pending = discardDeferred ? null : deferredSettingsSave;
-  // Clear before awaiting: a concurrent failing save during the IPC can set a
-  // newer retry slot, which must survive this resume.
-  deferredSettingsSave = null;
-  let saved = true;
-  if (pending) saved = await pending();
-  if (!saved) {
-    if (!deferredSettingsSave) deferredSettingsSave = pending;
-    throw new Error("deferred settings save failed");
-  }
-  if (!deferredSettingsSave) suspendedPrefsSnapshot = null;
 }
 
 export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
-  settingsGetter = () => settings.value;
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
 
@@ -561,7 +391,6 @@ export const useSettingsStore = defineStore("settings", () => {
     const loaded = await loadSettings();
     if (!loaded) return;
     settings.value = { ...getDefaultSettings(), ...loaded };
-    lastPersistedPrefs = structuredClone(loaded.viewPreferences);
     applyFontFamily(settings.value.uiFontFamily);
     applyFontSize(settings.value.uiFontSize);
     applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
@@ -576,28 +405,9 @@ export const useSettingsStore = defineStore("settings", () => {
     }
   }
 
-  // One gate for every settings save — including direct viewPreferences
-  // writers that never call useViewPrefs. Deferred saves are rebuilt from the
-  // live store on resume so they cannot replay a stale snapshot.
-  async function persistSettings(): Promise<boolean> {
-    if (_blockedOps.size > 0) {
-      // Mark the direct write deferred like a gated useViewPrefs write, so the
-      // next prepare can retry it instead of baselining an unsaved mutation.
-      deferredSettingsSave = () => persistSettings();
-      return false;
-    }
-    if (settingsSuspensions > 0) {
-      // Route the resumed save through the gate: a still-blocked op must not
-      // persist its stale store via a direct saveSettings call.
-      deferredSettingsSave = () => persistSettings();
-      return true;
-    }
-    return await saveSettings(settings.value);
-  }
-
   async function updateLogFilePath(path: string) {
     settings.value.logFilePath = path;
-    await persistSettings();
+    await saveSettings(settings.value);
   }
 
   async function updateGameDataPath(path: string) {
@@ -609,57 +419,10 @@ export const useSettingsStore = defineStore("settings", () => {
       settings.value.logFilePath =
         path + settings.value.logFilePath.slice(oldPath.length);
     }
-    await persistSettings();
+    await saveSettings(settings.value);
   }
 
-  /**
-   * Re-read viewPreferences AND the active identity from disk after a backend
-   * character rename/delete/add. Those commands rewrite settings on disk; a
-   * deferred save resumed below must not persist the pre-op identity.
-   */
-  async function reloadViewPreferences() {
-    // The Tauri payload is snake_case; run it through the same converter as
-    // initialize() so we never patch the store with an empty camelCase read.
-    const fresh = fromBackendSettings(
-      await invoke<BackendSettings>("load_settings"),
-    );
-    // Backend-owned keys are authoritative (including keys it just purged),
-    // but direct viewPreferences writes made during suspension must survive:
-    // merge back only the keys that actually changed since the suspend snapshot.
-    const merged = { ...fresh.viewPreferences };
-    if (settingsSuspensions > 0 && suspendedPrefsSnapshot) {
-      // A key deleted during suspension must not resurrect from the fresh copy.
-      for (const key of Object.keys(suspendedPrefsSnapshot)) {
-        if (!(key in settings.value.viewPreferences)) delete merged[key];
-      }
-      for (const [key, value] of Object.entries(
-        settings.value.viewPreferences,
-      )) {
-        if (
-          JSON.stringify(value) !== JSON.stringify(suspendedPrefsSnapshot[key])
-        ) {
-          merged[key] = value;
-        }
-      }
-    }
-    settings.value = {
-      ...settings.value,
-      viewPreferences: merged,
-      activeCharacterName: fresh.activeCharacterName,
-      activeServerName: fresh.activeServerName,
-    };
-    // Overlapping lifecycle ops must compare against the state this reload
-    // just installed, not the pre-reload snapshot.
-    // Baseline on backend state, not the merged object that may include
-    // direct writes still waiting for resume.
-    lastPersistedPrefs = structuredClone(fresh.viewPreferences);
-    rebaseSuspendedPrefsSnapshot(fresh.viewPreferences);
-  }
-
-  async function updateSettings(
-    newSettings: Partial<AppSettings>,
-    forceWrite = false,
-  ): Promise<boolean> {
+  async function updateSettings(newSettings: Partial<AppSettings>) {
     settings.value = { ...settings.value, ...newSettings };
     if (newSettings.uiFontFamily !== undefined) {
       applyFontFamily(settings.value.uiFontFamily);
@@ -673,9 +436,7 @@ export const useSettingsStore = defineStore("settings", () => {
     if (newSettings.uiScale !== undefined) {
       applyUiScale(settings.value.uiScale);
     }
-    // A post-reload reapply must reach disk even though the gate is still held.
-    if (forceWrite) return await saveSettings(settings.value);
-    return await persistSettings();
+    await saveSettings(settings.value);
   }
 
   function getPlayerLogPath(): string {
@@ -690,7 +451,6 @@ export const useSettingsStore = defineStore("settings", () => {
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,
-    reloadViewPreferences,
     getPlayerLogPath,
   };
 });

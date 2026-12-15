@@ -4,7 +4,7 @@
 
 Shows recipe-teaching items (recipe scrolls, skill books) found in the player's inventory and storage, classified by learnability:
 
-- **Already Known** — all recipes bestowed by the item are already learned. Shown with a green "safe to sell" label. These are duplicates and can be safely sold or traded, but some are kept on purpose. This section is collapsible (state persisted), and each row has a one-way "hide" control that removes it from the list. Hidden items are tracked by `item_id` under a key that includes the active character and server, and can be restored together with the "N hidden · Show all" action (also reachable while collapsed); the heading counts only visible rows.
+- **Already Known** — all recipes bestowed by the item are already learned. Shown with a green "safe to sell" label. These are duplicates and can be safely sold or traded, but some are kept on purpose. This section is collapsible (state persisted), and each row has a one-way "hide" control that removes it from the list. Hidden items are tracked by `item_id` in the per-character `recipe_items_hidden` SQLite table (v109), so the existing character rename/delete lifecycle carries them with the identity and no settings.json view-preferences save gating is involved. They can be restored together with the "N hidden · Show all" action (also reachable while collapsed); the heading counts only visible rows.
 - **Ready to Learn** — the player hasn't learned the recipes yet but meets all skill requirements. Shown with a blue "can learn" label.
 - **Missing Requirements** — the player doesn't meet the skill prerequisites. Each entry lists the unmet skills with current/required levels (e.g. "Toolcrafting 12/25").
 

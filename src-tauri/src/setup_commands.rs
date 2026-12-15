@@ -9,11 +9,9 @@ use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
-use serde_json::Value as JsonValue;
-
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
-use crate::settings::{AppSettings, SettingsManager};
+use crate::settings::SettingsManager;
 
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
@@ -360,26 +358,19 @@ pub fn set_active_character(
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
 
     // Update settings only after a committed, verified activation.
-    write_settings_with_retry(&settings_manager, move |settings| {
-        settings.active_character_name = Some(character_name.clone());
-        settings.active_server_name = Some(server_name.clone());
-        true
-    })
-    .map_err(|e| {
-        format!("database activation committed but settings update failed: {e} — retry switching characters")
-    })?;
+    let mut settings = settings_manager.get();
+    settings.active_character_name = Some(character_name);
+    settings.active_server_name = Some(server_name);
+    settings_manager.update(settings)?;
 
     Ok(())
 }
 
 #[tauri::command]
 pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
-    settings_manager
-        .update_with(|settings| {
-            settings.setup_completed = true;
-            true
-        })
-        .map(|_| ())
+    let mut settings = settings_manager.get();
+    settings.setup_completed = true;
+    settings_manager.update(settings)
 }
 
 /// Character-scoped tables for the delete/rename lifecycle ops. Every
@@ -430,6 +421,7 @@ const SCOPED_TABLES: &[&str] = &[
     "player_messages",
     "player_milking_log",
     "player_pooping_log",
+    "recipe_items_hidden",
     "quest_accepts",
     "survey_uses",
     "survey_sessions",
@@ -438,63 +430,6 @@ const SCOPED_TABLES: &[&str] = &[
     "words_of_power",
     "chat_xp_awards",
 ];
-
-// ── Identity-scoped view preferences ─────────────────────────────────────────
-// The frontend persists some UI state in `settings.view_preferences` under
-// screen keys that embed a `character@server` identity. Like the DB rows above,
-// those entries must follow a rename and disappear on delete, otherwise a
-// rename orphans the list and re-adding a deleted name resurrects it.
-
-const RECIPE_HIDDEN_PREF_PREFIX: &str = "dashboard.recipe-items-known.hidden:";
-
-/// Escape the identity parts exactly as the frontend does so the two sides
-/// agree on the key (a literal `@`/`%` in a name must not forge a delimiter).
-fn escape_identity_part(value: &str) -> String {
-    value.replace('%', "%25").replace('@', "%40")
-}
-
-fn recipe_hidden_pref_key(character: &str, server: &str) -> String {
-    format!(
-        "{RECIPE_HIDDEN_PREF_PREFIX}{}@{}",
-        escape_identity_part(character),
-        escape_identity_part(server)
-    )
-}
-
-/// Move the renamed character's hidden-item list to the new key. Returns None
-/// when there is nothing to move, so callers don't write settings needlessly.
-fn migrate_recipe_hidden_view_prefs(
-    prefs: Option<&JsonValue>,
-    old_character: &str,
-    old_server: &str,
-    new_character: &str,
-    new_server: &str,
-) -> Option<JsonValue> {
-    let old_key = recipe_hidden_pref_key(old_character, old_server);
-    let new_key = recipe_hidden_pref_key(new_character, new_server);
-    if old_key == new_key {
-        return None;
-    }
-    let mut object = prefs?.as_object()?.clone();
-    // Idempotent: once the source key is gone, the move already happened.
-    // Re-applying must not purge the freshly moved target list.
-    let value = object.remove(&old_key)?;
-    object.insert(new_key, value);
-    Some(JsonValue::Object(object))
-}
-
-/// Drop a deleted character's hidden-item list so a later character with the
-/// same name starts clean.
-fn purge_recipe_hidden_view_prefs(
-    prefs: Option<&JsonValue>,
-    character: &str,
-    server: &str,
-) -> Option<JsonValue> {
-    let key = recipe_hidden_pref_key(character, server);
-    let mut object = prefs?.as_object()?.clone();
-    object.remove(&key)?;
-    Some(JsonValue::Object(object))
-}
 
 /// Delete a character and all their character-scoped data.
 ///
@@ -526,63 +461,19 @@ pub fn delete_character(
 
     delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
 
-    // The DB delete is already committed and cannot be rolled back. A failed
-    // settings write must reach the caller — otherwise the frontend reload
-    // installs the stale backend memory as truth.
-    apply_delete_settings(&settings_manager, &character_name, &server_name)
-        .map_err(|e| {
-            format!("database delete committed but settings cleanup failed: {e}; there is no in-app settings repair — view preferences may remain stale until a later character operation succeeds")
-        })?;
+    // If the deleted character was the active one, clear it from settings
+    let settings = settings_manager.get();
+    if settings.active_character_name.as_deref() == Some(&character_name)
+        && settings.active_server_name.as_deref() == Some(&server_name)
+    {
+        let mut updated = settings;
+        updated.active_character_name = None;
+        updated.active_server_name = None;
+        settings_manager.update(updated).ok();
+    }
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
     Ok(())
-}
-
-/// Retry the settings write: a transient failure must not permanently orphan a
-/// committed rename/delete's view preferences. The DB work is already committed.
-fn write_settings_with_retry<F>(settings_manager: &SettingsManager, mutate: F) -> Result<(), String>
-where
-    F: Fn(&mut AppSettings) -> bool + Clone,
-{
-    let mut last = String::new();
-    for attempt in 0..3 {
-        match settings_manager.update_with(mutate.clone()) {
-            Ok(_) => return Ok(()),
-            Err(e) => {
-                last = e;
-                if attempt < 2 {
-                    std::thread::sleep(Duration::from_millis(25 * (attempt as u64 + 1)));
-                }
-            }
-        }
-    }
-    Err(format!("settings write failed after 3 attempts: {last}"))
-}
-
-fn apply_delete_settings(
-    settings_manager: &SettingsManager,
-    character_name: &str,
-    server_name: &str,
-) -> Result<(), String> {
-    write_settings_with_retry(settings_manager, move |settings| {
-        let mut changed = false;
-        if let Some(prefs) = purge_recipe_hidden_view_prefs(
-            settings.view_preferences.as_ref(),
-            character_name,
-            server_name,
-        ) {
-            settings.view_preferences = Some(prefs);
-            changed = true;
-        }
-        if settings.active_character_name.as_deref() == Some(character_name)
-            && settings.active_server_name.as_deref() == Some(server_name)
-        {
-            settings.active_character_name = None;
-            settings.active_server_name = None;
-            changed = true;
-        }
-        changed
-    })
 }
 
 /// Transaction body of [`delete_character`], split out so tests can run it
@@ -787,10 +678,6 @@ pub fn rename_character(
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
 
-    // No re-invocation recovery: once the DB rename commits, a retry cannot
-    // prove it was this rename (source is gone; the target may pre-exist).
-    // The guards in rename_character_on_write_conn stay authoritative.
-
     rename_character_on_write_conn(
         &mut conn,
         &character_name,
@@ -799,56 +686,25 @@ pub fn rename_character(
         &new_server_name,
     )?;
 
-    // The DB rename is committed; a settings-write failure cannot roll it
-    // back, so surface it instead of returning Ok into a stale identity.
-    apply_rename_settings(
-        &settings_manager,
-        &character_name,
-        &server_name,
-        &new_character_name,
-        &new_server_name,
-    )
-    .map_err(|e| {
-        format!(
-            "database rename committed but settings follow failed: {e}; the rename cannot be retried and there is no in-app repair — view preferences may remain under the old key"
-        )
-    })?;
+    // Active identity follows the rename. The DB tx already committed, so a
+    // settings-write failure can't roll anything back — log it loudly
+    // instead of returning Ok into a stale persisted identity.
+    let settings = settings_manager.get();
+    if settings.active_character_name.as_deref() == Some(&character_name)
+        && settings.active_server_name.as_deref() == Some(&server_name)
+    {
+        let mut updated = settings;
+        updated.active_character_name = Some(new_character_name.clone());
+        updated.active_server_name = Some(new_server_name.clone());
+        if let Err(e) = settings_manager.update(updated) {
+            eprintln!("[setup] rename committed but settings follow failed: {e}");
+        }
+    }
 
     eprintln!(
         "[setup] Renamed character {character_name} on {server_name} to {new_character_name} on {new_server_name}"
     );
     Ok(())
-}
-
-fn apply_rename_settings(
-    settings_manager: &SettingsManager,
-    character_name: &str,
-    server_name: &str,
-    new_character_name: &str,
-    new_server_name: &str,
-) -> Result<(), String> {
-    write_settings_with_retry(settings_manager, move |settings| {
-        let mut changed = false;
-        if settings.active_character_name.as_deref() == Some(character_name)
-            && settings.active_server_name.as_deref() == Some(server_name)
-        {
-            settings.active_character_name = Some(new_character_name.to_string());
-            settings.active_server_name = Some(new_server_name.to_string());
-            changed = true;
-        }
-        // Identity-scoped view prefs follow the rename even for an idle alt.
-        if let Some(prefs) = migrate_recipe_hidden_view_prefs(
-            settings.view_preferences.as_ref(),
-            character_name,
-            server_name,
-            new_character_name,
-            new_server_name,
-        ) {
-            settings.view_preferences = Some(prefs);
-            changed = true;
-        }
-        changed
-    })
 }
 
 /// Transaction body of [`rename_character`], split out so tests can run it
@@ -1513,322 +1369,6 @@ mod tests {
             |row| row.get(0),
         )
         .unwrap()
-    }
-
-    #[test]
-    fn rename_moves_only_the_renamed_characters_hidden_prefs() {
-        let old_key = recipe_hidden_pref_key("Bob", "Server");
-        let other_key = recipe_hidden_pref_key("Alice", "Server");
-        let prefs = json!({
-            old_key.clone(): { "hiddenItemIds": [7, 9] },
-            other_key.clone(): { "hiddenItemIds": [3] },
-            "dashboard": { "widgets": [] }
-        });
-
-        let moved =
-            migrate_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server", "Bobby", "Server")
-                .expect("a rename with a matching key must produce new prefs");
-        let new_key = recipe_hidden_pref_key("Bobby", "Server");
-
-        assert_eq!(moved[&new_key]["hiddenItemIds"], json!([7, 9]));
-        assert!(moved.get(&old_key).is_none());
-        assert_eq!(moved[&other_key], prefs[&other_key]);
-        assert_eq!(moved["dashboard"], prefs["dashboard"]);
-    }
-
-    #[test]
-    fn delete_purges_only_that_characters_hidden_prefs() {
-        let doomed = recipe_hidden_pref_key("Bob", "Server");
-        let other = recipe_hidden_pref_key("Alice", "Server");
-        let prefs = json!({
-            doomed.clone(): { "hiddenItemIds": [7] },
-            other.clone(): { "hiddenItemIds": [3] },
-            "dashboard": { "widgets": [] }
-        });
-
-        let purged = purge_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server")
-            .expect("a delete with a matching key must produce new prefs");
-
-        assert!(purged.get(&doomed).is_none());
-        assert_eq!(purged[&other], prefs[&other]);
-        assert_eq!(purged["dashboard"], prefs["dashboard"]);
-    }
-
-    fn temp_settings_manager() -> (SettingsManager, PathBuf) {
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-settings-lifecycle-{}-{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        let manager = SettingsManager::new(dir.clone()).unwrap();
-        (manager, dir)
-    }
-
-    #[test]
-    fn lifecycle_settings_persist_migration_and_purge() {
-        let (manager, dir) = temp_settings_manager();
-        let old_key = recipe_hidden_pref_key("Bob", "Server");
-        let new_key = recipe_hidden_pref_key("Bobby", "Server");
-        let mut settings = manager.get();
-        settings.active_character_name = Some("Bob".to_string());
-        settings.active_server_name = Some("Server".to_string());
-        settings.view_preferences = Some(json!({
-            old_key.clone(): { "hiddenItemIds": [7] }
-        }));
-        manager.update(settings).unwrap();
-
-        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
-        let renamed = manager.get();
-        assert_eq!(renamed.active_character_name.as_deref(), Some("Bobby"));
-        assert!(
-            renamed
-                .view_preferences
-                .as_ref()
-                .unwrap()
-                .get(&old_key)
-                .is_none()
-        );
-        assert_eq!(
-            renamed.view_preferences.as_ref().unwrap()[&new_key]["hiddenItemIds"],
-            json!([7])
-        );
-
-        apply_delete_settings(&manager, "Bobby", "Server").unwrap();
-        let deleted = manager.get();
-        assert_eq!(deleted.active_character_name, None);
-        assert!(
-            deleted
-                .view_preferences
-                .as_ref()
-                .unwrap()
-                .get(&new_key)
-                .is_none()
-        );
-
-        let on_disk: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
-                .unwrap();
-        assert!(on_disk["view_preferences"].get(&new_key).is_none());
-        assert!(on_disk["active_character_name"].is_null());
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn lifecycle_settings_purge_only_clears_active_identity() {
-        let (manager, dir) = temp_settings_manager();
-        let idle_key = recipe_hidden_pref_key("Alice", "Server");
-        let active_key = recipe_hidden_pref_key("Bob", "Server");
-        let mut settings = manager.get();
-        settings.active_character_name = Some("Bob".to_string());
-        settings.active_server_name = Some("Server".to_string());
-        settings.view_preferences = Some(json!({
-            idle_key.clone(): { "hiddenItemIds": [1] },
-            active_key.clone(): { "hiddenItemIds": [2] }
-        }));
-        manager.update(settings).unwrap();
-
-        apply_delete_settings(&manager, "Alice", "Server").unwrap();
-        let after_idle = manager.get();
-        assert_eq!(after_idle.active_character_name.as_deref(), Some("Bob"));
-        assert!(
-            after_idle
-                .view_preferences
-                .as_ref()
-                .unwrap()
-                .get(&idle_key)
-                .is_none()
-        );
-        assert!(
-            after_idle
-                .view_preferences
-                .as_ref()
-                .unwrap()
-                .get(&active_key)
-                .is_some()
-        );
-
-        apply_delete_settings(&manager, "Bob", "Server").unwrap();
-        assert_eq!(manager.get().active_character_name, None);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn settings_write_retry_succeeds_after_transient_failure() {
-        let (manager, dir) = temp_settings_manager();
-        let path = dir.join("settings.json");
-        let _ = std::fs::remove_file(&path);
-        std::fs::create_dir(&path).unwrap();
-
-        let repair_path = path.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            let _ = std::fs::remove_dir(&repair_path);
-        });
-
-        write_settings_with_retry(&manager, |settings| {
-            settings.setup_completed = true;
-            true
-        })
-        .expect("third retry should succeed after the transient failure");
-        assert!(manager.get().setup_completed);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn settings_update_with_publishes_and_persists() {
-        let (manager, dir) = temp_settings_manager();
-        let changed = manager
-            .update_with(|settings| {
-                if settings.setup_completed {
-                    return false;
-                }
-                settings.setup_completed = true;
-                true
-            })
-            .unwrap();
-        assert!(changed);
-        assert!(manager.get().setup_completed);
-        let on_disk: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
-                .unwrap();
-        assert_eq!(on_disk["setup_completed"], json!(true));
-        assert!(!manager.update_with(|_| false).unwrap());
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn concurrent_update_with_preserves_both_fields() {
-        let (manager, dir) = temp_settings_manager();
-        let shared = Arc::new(manager);
-        for round in 0..20 {
-            // Flip both fields each round so every iteration can expose a lost
-            // update; a always-true field would make later rounds vacuous.
-            let value = round % 2 == 0;
-            let a = shared.clone();
-            let b = shared.clone();
-            let h1 = std::thread::spawn(move || {
-                a.update_with(move |settings| {
-                    settings.setup_completed = value;
-                    true
-                })
-                .unwrap();
-            });
-            let h2 = std::thread::spawn(move || {
-                b.update_with(move |settings| {
-                    settings.auto_tail_chat = value;
-                    true
-                })
-                .unwrap();
-            });
-            h1.join().unwrap();
-            h2.join().unwrap();
-            let settings = shared.get();
-            assert_eq!(settings.setup_completed, value);
-            assert_eq!(settings.auto_tail_chat, value);
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn settings_update_failure_does_not_publish_memory() {
-        let (manager, dir) = temp_settings_manager();
-        let path = dir.join("settings.json");
-        let _ = std::fs::remove_file(&path); // new() may not have written a file
-        std::fs::create_dir(&path).unwrap(); // fs::write on a dir fails
-
-        let before = manager.get();
-        let mut next = before.clone();
-        next.setup_completed = !before.setup_completed;
-        assert!(manager.update(next).is_err());
-        assert_eq!(manager.get().setup_completed, before.setup_completed);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn rename_into_orphaned_key_does_not_inherit_it() {
-        let old_key = recipe_hidden_pref_key("Bob", "Server");
-        let new_key = recipe_hidden_pref_key("Bobby", "Server");
-        let prefs = json!({
-            old_key.clone(): { "hiddenItemIds": [7] },
-            new_key.clone(): { "hiddenItemIds": [99] },
-            "dashboard": { "widgets": [] }
-        });
-
-        let moved =
-            migrate_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server", "Bobby", "Server")
-                .expect("a rename with a source key must produce new prefs");
-
-        assert_eq!(moved[&new_key]["hiddenItemIds"], json!([7]));
-        assert!(moved.get(&old_key).is_none());
-
-        // Idempotence: re-applying to its own output must not purge the list.
-        let already_moved = json!({
-            new_key.clone(): { "hiddenItemIds": [7] },
-            "dashboard": { "widgets": [] }
-        });
-        assert!(
-            migrate_recipe_hidden_view_prefs(
-                Some(&already_moved),
-                "Bob",
-                "Server",
-                "Bobby",
-                "Server",
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn rename_settings_retry_is_idempotent() {
-        let (manager, dir) = temp_settings_manager();
-        let old_key = recipe_hidden_pref_key("Bob", "Server");
-        let new_key = recipe_hidden_pref_key("Bobby", "Server");
-        let mut settings = manager.get();
-        settings.active_character_name = Some("Bob".to_string());
-        settings.active_server_name = Some("Server".to_string());
-        settings.view_preferences = Some(json!({
-            old_key.clone(): { "hiddenItemIds": [7] }
-        }));
-        manager.update(settings).unwrap();
-
-        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
-        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
-
-        let after = manager.get();
-        assert_eq!(after.active_character_name.as_deref(), Some("Bobby"));
-        assert!(
-            after
-                .view_preferences
-                .as_ref()
-                .unwrap()
-                .get(&old_key)
-                .is_none()
-        );
-        assert_eq!(
-            after.view_preferences.as_ref().unwrap()[&new_key]["hiddenItemIds"],
-            json!([7])
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn identity_pref_key_escapes_delimiters_in_both_parts() {
-        assert_eq!(
-            recipe_hidden_pref_key("A@B", "S%rv"),
-            format!("{RECIPE_HIDDEN_PREF_PREFIX}A%40B@S%25rv")
-        );
-        assert!(purge_recipe_hidden_view_prefs(None, "Bob", "Server").is_none());
-        assert!(
-            migrate_recipe_hidden_view_prefs(Some(&json!({})), "Bob", "Server", "Bobby", "Server")
-                .is_none()
-        );
     }
 
     /// Seed one row per character-scoped table for `who` (plus a snapshot

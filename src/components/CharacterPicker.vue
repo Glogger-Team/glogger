@@ -152,11 +152,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
-import {
-  prepareRecipeItemsPrefsSync,
-  completeRecipeItemsPrefsSync,
-  recipeItemsPrefsKey,
-} from "../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../stores/startupStore";
 
 defineProps<{
@@ -252,15 +247,10 @@ async function doDelete() {
 
   const char = deleteTarget.value;
   prefsWarning.value = "";
-  let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
   let stillActive = false;
   try {
-    await prepareRecipeItemsPrefsSync([
-      { character: char.character_name, server: char.server_name },
-    ]);
-    prepared = true;
     await invoke("delete_character", {
       characterName: char.character_name,
       serverName: char.server_name,
@@ -283,17 +273,8 @@ async function doDelete() {
     } else {
       prefsWarning.value = `Delete failed: ${message}`;
     }
-  } finally {
-    const warning = prepared
-      ? await completeRecipeItemsPrefsSync([
-          { character: char.character_name, server: char.server_name },
-        ])
-      : null;
-    if (warning && succeeded) {
-      prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
-    }
   }
-  // The finally reload may have synced a login/switch. Only clear when the
+  // The backend may have synced a login/switch. Only clear when the
   // active identity is still the deleted character (or already cleared).
   // Recheck the live identity (name + server), not the catch-time snapshot.
   const activeIsDeleted =
@@ -345,13 +326,9 @@ async function addCharacter() {
     server: settingsStore.settings.activeServerName,
   };
   prefsWarning.value = "";
-  let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
-  let prefsFailed = false;
   try {
-    await prepareRecipeItemsPrefsSync([{ character: name, server }]);
-    prepared = true;
     await invoke("save_user_character", {
       characterName: name,
       serverName: server,
@@ -374,22 +351,7 @@ async function addCharacter() {
     } else {
       prefsWarning.value = `Add failed: ${message}`;
     }
-  } finally {
-    const warning = prepared
-      ? await completeRecipeItemsPrefsSync(
-          [{ character: name, server }],
-          succeeded || dbCommitted
-            ? recipeItemsPrefsKey(name, server)
-            : undefined,
-        )
-      : null;
-    if (warning && succeeded) {
-      prefsFailed = true;
-      prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
-    }
   }
-  // A failed reload did not sync the backend identity; compensate under both
-  // the committed-failure and succeeded-but-reload-failed paths.
   // Old-or-new exact pairs (plus a cleared identity), mirroring rename/delete.
   // A normal alt-add starts with a pre-existing active character, which must
   // also be eligible for compensation when the reload failed.
@@ -401,7 +363,7 @@ async function addCharacter() {
     ((previous.character !== null || previous.server !== null) &&
       settingsStore.settings.activeCharacterName === previous.character &&
       settingsStore.settings.activeServerName === previous.server);
-  if ((dbCommitted || (succeeded && prefsFailed)) && activeIsAdded) {
+  if (dbCommitted && activeIsAdded) {
     settingsStore.settings.activeCharacterName = name;
     settingsStore.settings.activeServerName = server;
   }

@@ -390,11 +390,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
-import {
-  prepareRecipeItemsPrefsSync,
-  completeRecipeItemsPrefsSync,
-  recipeItemsPrefsKey,
-} from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
 // Structured backend prefixes, not a substring match on interpolated names.
@@ -729,19 +724,9 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
-  const prefsIdentities = [
-    { character: target.character_name, server: target.server_name },
-    { character: newName, server: newServer },
-  ];
-  let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
-  let prefsFailed = false;
   try {
-    // Both prepare and the backend op sit inside the try: a throw cannot
-    // strand the suspension or leave renameBusy set.
-    await prepareRecipeItemsPrefsSync(prefsIdentities);
-    prepared = true;
     await invoke("rename_character", {
       characterName: target.character_name,
       serverName: target.server_name,
@@ -761,21 +746,6 @@ async function doRename() {
     } else {
       renameError.value = message;
     }
-  } finally {
-    const prefsWarning = prepared
-      ? await completeRecipeItemsPrefsSync(
-          prefsIdentities,
-          // Reapply across keys only when the rename actually committed.
-          succeeded || dbCommitted
-            ? recipeItemsPrefsKey(newName, newServer)
-            : undefined,
-        )
-      : null;
-    if (prefsWarning && succeeded) {
-      prefsFailed = true;
-      const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
-      renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
-    }
   }
   // Only compensate when the active identity is still the renamed character
   // (stale old name or already the new name). A header switch/login that
@@ -785,7 +755,7 @@ async function doRename() {
       settingsStore.settings.activeServerName === target.server_name) ||
     (settingsStore.settings.activeCharacterName === newName &&
       settingsStore.settings.activeServerName === newServer);
-  if ((dbCommitted || (succeeded && prefsFailed)) && activeIsRename) {
+  if (dbCommitted && activeIsRename) {
     settingsStore.settings.activeCharacterName = newName;
     settingsStore.settings.activeServerName = newServer;
   }

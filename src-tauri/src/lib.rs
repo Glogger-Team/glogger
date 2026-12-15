@@ -844,6 +844,10 @@ pub fn run() {
             db::arena_commands::get_blood_target_cmd,
             db::arena_commands::get_warden_alerts_cmd,
             db::arena_commands::backfill_arena_from_chat_logs,
+            // Recipe Items hidden ids (per-character SQLite)
+            db::recipe_items_commands::get_hidden_recipe_item_ids,
+            db::recipe_items_commands::set_hidden_recipe_item_ids,
+            db::recipe_items_commands::migrate_legacy_hidden_recipe_items,
             // CDN management
             get_cache_status,
             check_cdn_version,
