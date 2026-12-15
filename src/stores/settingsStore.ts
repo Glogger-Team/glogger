@@ -391,13 +391,14 @@ export async function flushSettingsSaves(): Promise<boolean> {
 }
 
 // A failed post-lifecycle reload leaves the store stale. Never write that state
-// back; unblock only after a successful reload (or app restart).
-let settingsSavesBlocked = false;
-export function blockSettingsSaves(): void {
-  settingsSavesBlocked = true;
+// back. Blocks are keyed by the failing op so an overlapping successful reload
+// cannot clear another op's block.
+const _blockedOps = new Set<symbol>();
+export function blockSettingsSaves(op: symbol): void {
+  _blockedOps.add(op);
 }
-export function unblockSettingsSaves(): void {
-  settingsSavesBlocked = false;
+export function unblockSettingsSaves(op: symbol): void {
+  _blockedOps.delete(op);
 }
 
 // Character lifecycle ops rewrite settings on the backend. No save of any kind
@@ -468,7 +469,7 @@ export const useSettingsStore = defineStore("settings", () => {
   // writers that never call useViewPrefs. Deferred saves are rebuilt from the
   // live store on resume so they cannot replay a stale snapshot.
   async function persistSettings(): Promise<boolean> {
-    if (settingsSavesBlocked) return false;
+    if (_blockedOps.size > 0) return false;
     if (settingsSuspensions > 0) {
       deferredSettingsSave = () => saveSettings(settings.value);
       return true;

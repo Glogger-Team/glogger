@@ -13,7 +13,7 @@ use serde_json::Value as JsonValue;
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
-use crate::settings::SettingsManager;
+use crate::settings::{AppSettings, SettingsManager};
 
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
@@ -363,7 +363,9 @@ pub fn set_active_character(
     let mut settings = settings_manager.get();
     settings.active_character_name = Some(character_name);
     settings.active_server_name = Some(server_name);
-    settings_manager.update(settings)?;
+    settings_manager.update(settings).map_err(|e| {
+        format!("database activation committed but settings update failed: {e} — retry switching characters")
+    })?;
 
     Ok(())
 }
@@ -530,11 +532,32 @@ pub fn delete_character(
     // installs the stale backend memory as truth.
     apply_delete_settings(&settings_manager, &character_name, &server_name)
         .map_err(|e| {
-            format!("database delete committed but settings cleanup failed: {e} — restart the app to refresh")
+            format!("database delete committed but settings cleanup failed: {e}; the character is gone but its view preferences may remain — retry the delete or clear them in Settings")
         })?;
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
     Ok(())
+}
+
+/// Retry the settings write: a transient failure must not permanently orphan a
+/// committed rename/delete's view preferences. The DB work is already committed.
+fn write_settings_with_retry(
+    settings_manager: &SettingsManager,
+    settings: AppSettings,
+) -> Result<(), String> {
+    let mut last = String::new();
+    for attempt in 0..3 {
+        match settings_manager.update(settings.clone()) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = e;
+                if attempt < 2 {
+                    std::thread::sleep(Duration::from_millis(25 * (attempt as u64 + 1)));
+                }
+            }
+        }
+    }
+    Err(format!("settings write failed after 3 attempts: {last}"))
 }
 
 fn apply_delete_settings(
@@ -561,7 +584,7 @@ fn apply_delete_settings(
         changed = true;
     }
     if changed {
-        settings_manager.update(updated)?;
+        write_settings_with_retry(settings_manager, updated)?;
     }
     Ok(())
 }
@@ -787,7 +810,7 @@ pub fn rename_character(
     )
     .map_err(|e| {
         format!(
-            "database rename committed but settings follow failed: {e} — restart the app to refresh"
+            "database rename committed but settings follow failed: {e}; the new identity exists in the database but view preferences may remain under the old key"
         )
     })?;
 
@@ -826,7 +849,7 @@ fn apply_rename_settings(
         changed = true;
     }
     if changed {
-        settings_manager.update(updated)?;
+        write_settings_with_retry(settings_manager, updated)?;
     }
     Ok(())
 }

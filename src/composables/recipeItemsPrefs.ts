@@ -10,7 +10,7 @@ import {
   evictViewPrefs,
   cancelViewPrefsSave,
   flushViewPrefsSaves,
-  flushDeferredViewPrefsSaves,
+  flushDeferredViewPrefsTo,
   suspendViewPrefsSaves,
   resumeViewPrefsSaves,
 } from "./useViewPrefs";
@@ -107,23 +107,26 @@ export async function prepareRecipeItemsPrefsSync(): Promise<void> {
  */
 export async function completeRecipeItemsPrefsSync(
   identities: Identity[],
-  reapplyDeferred = false,
+  reapplyTargetKey?: string,
 ): Promise<string | null> {
   const keys = identities.flatMap(keysFor);
+  const op = Symbol("recipe-prefs-reload");
   let warning: string | null = null;
   let reloaded = false;
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
-    // In-window hide/restore on the target identity is applied against the
-    // fresh store before eviction, rather than dropped with the old ref.
-    if (reapplyDeferred) await flushDeferredViewPrefsSaves(keys);
-    unblockSettingsSaves();
+    // An in-window hide/restore must land under the NEW key on rename — not
+    // resurrect the old key via the old entry's screen key.
+    if (reapplyTargetKey) {
+      await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
+    }
+    unblockSettingsSaves(op);
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
-    // Never write the stale store back. Refcounts are still released below.
-    blockSettingsSaves();
+    // Sticky per-op block: an overlapping successful reload cannot clear it.
+    blockSettingsSaves(op);
   } finally {
     for (const key of keys) {
       try {

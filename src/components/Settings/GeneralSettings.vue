@@ -393,6 +393,7 @@ import { useCharacterStore } from "../../stores/characterStore";
 import {
   prepareRecipeItemsPrefsSync,
   completeRecipeItemsPrefsSync,
+  recipeItemsPrefsKey,
 } from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
@@ -730,6 +731,7 @@ async function doRename() {
   ];
   let prepared = false;
   let succeeded = false;
+  let dbCommitted = false;
   try {
     // Both prepare and the backend op sit inside the try: a throw cannot
     // strand the suspension or leave renameBusy set.
@@ -743,13 +745,23 @@ async function doRename() {
     });
     succeeded = true;
   } catch (e) {
-    renameError.value = e instanceof Error ? e.message : String(e);
-    if (/settings/i.test(renameError.value)) {
-      renameWarn.value = renameError.value;
+    const message = e instanceof Error ? e.message : String(e);
+    if (/committed/i.test(message)) {
+      // DB rename landed; compensate for the failed settings write and keep the
+      // committed-state cleanup below.
+      dbCommitted = true;
+      settingsStore.settings.activeCharacterName = newName;
+      settingsStore.settings.activeServerName = newServer;
+      renameWarn.value = `Renamed in the database, but settings could not be updated: ${message}`;
+    } else {
+      renameError.value = message;
     }
   } finally {
     const prefsWarning = prepared
-      ? await completeRecipeItemsPrefsSync(prefsIdentities, true)
+      ? await completeRecipeItemsPrefsSync(
+          prefsIdentities,
+          recipeItemsPrefsKey(newName, newServer),
+        )
       : null;
     if (prefsWarning && succeeded) {
       const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
@@ -757,7 +769,7 @@ async function doRename() {
     }
     renameBusy.value = false;
   }
-  if (!succeeded) return;
+  if (!succeeded && !dbCommitted) return;
 
   // Recheck after prepare/rename/complete: a header switch or game login during
   // the awaits may have installed a different active identity. The reload has

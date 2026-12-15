@@ -8,7 +8,7 @@ type SharedPrefsEntry = {
   flushPendingSave: () => Promise<void>;
   resumeDeferredSave: () => void;
   dropDeferredSave: () => void;
-  flushDeferredForced: () => Promise<void>;
+  takeDeferred: () => any | null;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -58,13 +58,23 @@ export async function flushViewPrefsSaves(): Promise<void> {
   if (!(await flushSettingsSaves())) throw new Error("settings save failed");
 }
 
-/** Reapply an in-window deferred update against the freshly reloaded store. */
-export async function flushDeferredViewPrefsSaves(
+/**
+ * Reapply an in-window deferred update against the freshly reloaded store,
+ * writing it under `targetKey` rather than the entry's own (possibly old) key.
+ */
+export async function flushDeferredViewPrefsTo(
   screenKeys: string[],
+  targetKey: string,
 ): Promise<void> {
+  const store = useSettingsStore();
   for (const key of screenKeys) {
-    const entry = _sharedRefs.get(key);
-    if (entry) await entry.flushDeferredForced();
+    const snapshot = _sharedRefs.get(key)?.takeDeferred();
+    if (!snapshot) continue;
+    const allPrefs = { ...(store.settings.viewPreferences ?? {}) };
+    allPrefs[targetKey] = { ...snapshot };
+    if (!(await store.updateSettings({ viewPreferences: allPrefs }))) {
+      throw new Error("settings save failed");
+    }
   }
 }
 
@@ -165,10 +175,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
-  async function flushDeferredForced() {
-    if (!deferred) return;
+  function takeDeferred(): any | null {
+    if (!deferred) return null;
     deferred = false;
-    await writeNow();
+    return { ...prefs.value };
   }
 
   _sharedRefs.set(screenKey, {
@@ -178,7 +188,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     flushPendingSave,
     resumeDeferredSave,
     dropDeferredSave,
-    flushDeferredForced,
+    takeDeferred,
   });
 
   return { prefs, update };

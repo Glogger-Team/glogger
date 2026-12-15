@@ -155,6 +155,7 @@ import { useCharacterStore } from "../stores/characterStore";
 import {
   prepareRecipeItemsPrefsSync,
   completeRecipeItemsPrefsSync,
+  recipeItemsPrefsKey,
 } from "../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../stores/startupStore";
 
@@ -248,6 +249,7 @@ async function doDelete() {
   prefsWarning.value = "";
   let prepared = false;
   let succeeded = false;
+  let dbCommitted = false;
   let stillActive = false;
   try {
     await prepareRecipeItemsPrefsSync();
@@ -265,7 +267,16 @@ async function doDelete() {
       settingsStore.settings.activeServerName = null;
     }
   } catch (e) {
-    prefsWarning.value = `Delete failed: ${e instanceof Error ? e.message : String(e)}`;
+    const message = e instanceof Error ? e.message : String(e);
+    if (/committed/i.test(message)) {
+      dbCommitted = true;
+      stillActive = isSelected(char);
+      settingsStore.settings.activeCharacterName = null;
+      settingsStore.settings.activeServerName = null;
+      prefsWarning.value = `Deleted in the database, but settings cleanup failed: ${message}`;
+    } else {
+      prefsWarning.value = `Delete failed: ${message}`;
+    }
   } finally {
     const warning = prepared
       ? await completeRecipeItemsPrefsSync([
@@ -277,7 +288,7 @@ async function doDelete() {
     }
     prefsBusy.value = false;
   }
-  if (!succeeded) return;
+  if (!succeeded && !dbCommitted) return;
 
   deleteTarget.value = null;
   // Deleted character's rows are gone from both report tables — clear both
@@ -312,6 +323,7 @@ async function addCharacter() {
   prefsWarning.value = "";
   let prepared = false;
   let succeeded = false;
+  let dbCommitted = false;
   try {
     await prepareRecipeItemsPrefsSync();
     prepared = true;
@@ -328,17 +340,28 @@ async function addCharacter() {
     });
     succeeded = true;
   } catch (e) {
-    prefsWarning.value = `Add failed: ${e instanceof Error ? e.message : String(e)}`;
+    const message = e instanceof Error ? e.message : String(e);
+    if (/committed/i.test(message)) {
+      dbCommitted = true;
+      settingsStore.settings.activeCharacterName = name;
+      settingsStore.settings.activeServerName = server;
+      prefsWarning.value = `Added in the database, but settings could not be updated: ${message}`;
+    } else {
+      prefsWarning.value = `Add failed: ${message}`;
+    }
   } finally {
     const warning = prepared
-      ? await completeRecipeItemsPrefsSync([{ character: name, server }], true)
+      ? await completeRecipeItemsPrefsSync(
+          [{ character: name, server }],
+          recipeItemsPrefsKey(name, server),
+        )
       : null;
     if (warning && succeeded) {
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
   }
-  if (!succeeded) return;
+  if (!succeeded && !dbCommitted) return;
 
   // The reload above already synced the backend's active identity — no
   // post-completion mutation that could replay a pre-op identity.
