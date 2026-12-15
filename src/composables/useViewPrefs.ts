@@ -91,7 +91,7 @@ export async function flushDeferredViewPrefsTo(
     if (!snapshot) continue;
     const allPrefs = { ...(store.settings.viewPreferences ?? {}) };
     allPrefs[targetKey] = { ...snapshot };
-    if (!(await store.updateSettings({ viewPreferences: allPrefs }))) {
+    if (!(await store.updateSettings({ viewPreferences: allPrefs }, true))) {
       throw new Error("settings save failed");
     }
     // Consume only after the save succeeds, so a failed reapply keeps the
@@ -152,6 +152,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
       throw new Error(writeFailure);
     }
     writeFailure = null;
+    deferred = false;
   }
 
   // Clearing the timer must not discard a deferred update: a second prepare()

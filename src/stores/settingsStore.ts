@@ -360,6 +360,12 @@ async function loadSettings(): Promise<AppSettings | null> {
 }
 
 const _savesInFlight = new Set<Promise<boolean>>();
+// A direct save can fail and settle before a later drain; latch it so prepare
+// cannot baseline an unsaved mutation as if it were persisted.
+let directSaveFailure = false;
+export function clearDirectSaveFailure(): void {
+  directSaveFailure = false;
+}
 
 async function saveSettings(settings: AppSettings): Promise<boolean> {
   const saving = (async () => {
@@ -369,6 +375,7 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
       return true;
     } catch (e) {
       console.error("Failed to save settings:", e);
+      directSaveFailure = true;
       return false;
     }
   })();
@@ -382,7 +389,7 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
 
 /** Wait for all saves already dispatched; false means at least one failed. */
 export async function flushSettingsSaves(): Promise<boolean> {
-  let allOk = true;
+  let allOk = !directSaveFailure;
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
     if (results.some((ok) => !ok)) allOk = false;
@@ -394,24 +401,23 @@ export async function flushSettingsSaves(): Promise<boolean> {
 // back. Blocks are keyed by the failing op so an overlapping successful reload
 // cannot clear another op's block.
 const _blockedOps = new Set<symbol>();
-const _blockedByKey = new Map<string, Set<symbol>>();
+// op -> the SAME joined opKey used at block time; reconciliation uses this key.
+const _blockedOpKeys = new Map<symbol, string>();
 export function blockSettingsSaves(op: symbol, key: string): void {
   _blockedOps.add(op);
-  const ops = _blockedByKey.get(key) ?? new Set<symbol>();
-  ops.add(op);
-  _blockedByKey.set(key, ops);
+  _blockedOpKeys.set(op, key);
 }
 /** Only the op whose reload succeeded is unblocked; other failed ops stay blocked. */
 export function unblockSettingsSaves(op: symbol): void {
   _blockedOps.delete(op);
+  _blockedOpKeys.delete(op);
 }
-/** Reconcile previously failed ops for identities that now reloaded cleanly. */
-export function clearBlockedOpsForKeys(keys: string[]): void {
-  for (const key of keys) {
-    const ops = _blockedByKey.get(key);
-    if (!ops) continue;
-    for (const op of ops) _blockedOps.delete(op);
-    _blockedByKey.delete(key);
+/** Reconcile failed ops recorded under this exact joined key. */
+export function clearBlockedOpsForKey(key: string): void {
+  for (const [op, storedKey] of [..._blockedOpKeys]) {
+    if (storedKey !== key) continue;
+    _blockedOps.delete(op);
+    _blockedOpKeys.delete(op);
   }
 }
 
@@ -437,11 +443,14 @@ export async function resumeSettingsSaves(
   settingsSuspensions = Math.max(0, settingsSuspensions - 1);
   if (settingsSuspensions > 0) return;
   const pending = discardDeferred ? null : deferredSettingsSave;
-  deferredSettingsSave = null;
-  suspendedPrefsSnapshot = null;
-  if (pending && !(await pending())) {
-    throw new Error("deferred settings save failed");
+  let saved = true;
+  if (pending) saved = await pending();
+  // Keep the snapshot/slot on failure so the state can be retried.
+  if (saved) {
+    deferredSettingsSave = null;
+    suspendedPrefsSnapshot = null;
   }
+  if (!saved) throw new Error("deferred settings save failed");
 }
 
 export const useSettingsStore = defineStore("settings", () => {
@@ -552,6 +561,7 @@ export const useSettingsStore = defineStore("settings", () => {
 
   async function updateSettings(
     newSettings: Partial<AppSettings>,
+    forceWrite = false,
   ): Promise<boolean> {
     settings.value = { ...settings.value, ...newSettings };
     if (newSettings.uiFontFamily !== undefined) {
@@ -566,6 +576,8 @@ export const useSettingsStore = defineStore("settings", () => {
     if (newSettings.uiScale !== undefined) {
       applyUiScale(settings.value.uiScale);
     }
+    // A post-reload reapply must reach disk even though the gate is still held.
+    if (forceWrite) return await saveSettings(settings.value);
     return await persistSettings();
   }
 

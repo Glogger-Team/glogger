@@ -363,7 +363,7 @@ pub fn set_active_character(
     let mut settings = settings_manager.get();
     settings.active_character_name = Some(character_name);
     settings.active_server_name = Some(server_name);
-    settings_manager.update(settings).map_err(|e| {
+    write_settings_with_retry(&settings_manager, settings).map_err(|e| {
         format!("database activation committed but settings update failed: {e} — retry switching characters")
     })?;
 
@@ -785,6 +785,36 @@ pub fn rename_character(
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
 
+    // Recovery for a rename whose DB commit succeeded but whose settings write
+    // failed: a re-invocation cannot pass the source-exists guard, so repair
+    // only the settings follow (migrate is idempotent).
+    let source_rows: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![character_name, server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Query failed: {e}"))?;
+    let target_rows: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![new_character_name, new_server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Query failed: {e}"))?;
+    if source_rows == 0 && target_rows > 0 {
+        return apply_rename_settings(
+            &settings_manager,
+            &character_name,
+            &server_name,
+            &new_character_name,
+            &new_server_name,
+        )
+        .map_err(|e| {
+            format!("rename was already committed; settings follow still failed: {e} — retry this rename to repair settings")
+        });
+    }
+
     rename_character_on_write_conn(
         &mut conn,
         &character_name,
@@ -804,7 +834,7 @@ pub fn rename_character(
     )
     .map_err(|e| {
         format!(
-            "database rename committed but settings follow failed: {e}; the new identity exists in the database but view preferences may remain under the old key"
+            "database rename committed but settings follow failed: {e}; retry this rename to repair settings (the source row is now gone, view preferences may remain under the old key)"
         )
     })?;
 
@@ -1701,6 +1731,39 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn rename_settings_retry_is_idempotent() {
+        let (manager, dir) = temp_settings_manager();
+        let old_key = recipe_hidden_pref_key("Bob", "Server");
+        let new_key = recipe_hidden_pref_key("Bobby", "Server");
+        let mut settings = manager.get();
+        settings.active_character_name = Some("Bob".to_string());
+        settings.active_server_name = Some("Server".to_string());
+        settings.view_preferences = Some(json!({
+            old_key.clone(): { "hiddenItemIds": [7] }
+        }));
+        manager.update(settings).unwrap();
+
+        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
+        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
+
+        let after = manager.get();
+        assert_eq!(after.active_character_name.as_deref(), Some("Bobby"));
+        assert!(
+            after
+                .view_preferences
+                .as_ref()
+                .unwrap()
+                .get(&old_key)
+                .is_none()
+        );
+        assert_eq!(
+            after.view_preferences.as_ref().unwrap()[&new_key]["hiddenItemIds"],
+            json!([7])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

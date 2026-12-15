@@ -4,7 +4,8 @@ import {
   resumeSettingsSaves,
   blockSettingsSaves,
   unblockSettingsSaves,
-  clearBlockedOpsForKeys,
+  clearBlockedOpsForKey,
+  clearDirectSaveFailure,
 } from "../stores/settingsStore";
 import {
   useViewPrefs,
@@ -101,6 +102,7 @@ export async function prepareRecipeItemsPrefsSync(
   try {
     await flushViewPrefsSaves();
   } catch (e) {
+    _pendingOps.delete(opKey(identities));
     clearPrefsWriteFailure();
     throw e;
   }
@@ -140,8 +142,9 @@ export async function completeRecipeItemsPrefsSync(
     // Unblock BEFORE reapplying: a prior failed op's block must not make the
     // reapply save throw with the deferred snapshot already consumed.
     unblockSettingsSaves(op);
-    clearBlockedOpsForKeys(keys);
+    clearBlockedOpsForKey(key);
     clearPrefsWriteFailure();
+    clearDirectSaveFailure();
     // An in-window hide/restore must land under the NEW key on rename — not
     // resurrect the old key via the old entry's screen key.
     if (reapplyTargetKey) {
