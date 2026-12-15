@@ -284,6 +284,13 @@ export interface ChatMessage {
   item_links?: ChatItemLink[];
 }
 
+/** Mirrors `chat_commands::ChatPage`: rows and total from one read snapshot. */
+export interface ChatPage {
+  rows: ChatMessage[];
+  total: number;
+  hasMore: boolean;
+}
+
 export interface ChatFilter extends Record<string, unknown> {
   channel?: string | null;
   sender?: string | null;
