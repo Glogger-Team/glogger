@@ -21,7 +21,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   const settingsStore = useSettingsStore();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let retries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let generation = 0;
   const maxRetries = 2;
 
   // Read existing prefs or use defaults
@@ -30,30 +31,43 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const initial = { ...defaults, ...(stored ?? {}) } as T;
   const prefs = ref(initial) as Ref<T>;
 
-  function saveNow() {
+  function clearTimers() {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (retryTimer) clearTimeout(retryTimer);
+    debounceTimer = null;
+    retryTimer = null;
+  }
+
+  // Retries are scoped to one update generation: a newer click invalidates
+  // both timers and its own sequence, so counters cannot burn across updates.
+  function saveNow(gen: number, retries: number) {
+    if (gen !== generation) return;
     void settingsStore
       .updateViewPrefs(screenKey, { ...prefs.value })
       .catch((e) => {
+        if (gen !== generation) return;
         if (retries < maxRetries) {
-          retries++;
-          debounceTimer = setTimeout(saveNow, 500 * retries);
+          if (retryTimer) clearTimeout(retryTimer);
+          const next = retries + 1;
+          retryTimer = setTimeout(() => saveNow(gen, next), 500 * next);
         } else {
-          // Re-arming exhausted: surface the failure so the unsaved prefs are
-          // not silently left as saved for the rest of the session.
-          settingsStore.lastSaveError = `Could not save ${screenKey} preferences: ${e instanceof Error ? e.message : String(e)}`;
-          console.error("view-pref save failed after retries:", e);
+          console.error(
+            `Could not save ${screenKey} preferences after ${maxRetries} retries:`,
+            e,
+          );
         }
       });
   }
 
   function update(partial: Partial<T>) {
     prefs.value = { ...prefs.value, ...partial };
-    retries = 0;
+    generation++;
+    clearTimers();
+    const gen = generation;
 
     // Debounced save to avoid write storms. Only this key's value is carried;
     // on a CAS retry it is rebased onto the fresh map for that one key.
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(saveNow, 500);
+    debounceTimer = setTimeout(() => saveNow(gen, 0), 500);
   }
 
   _sharedRefs.set(screenKey, { prefs, update });

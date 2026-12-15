@@ -667,27 +667,40 @@ function surfaceSaveFailure(e: unknown, revert?: () => void) {
   console.error("settings save failed:", e);
 }
 
+/** Per-field sequence so a late failure/success cannot clobber a newer toggle. */
+const saveSequences = new Map<string, number>();
+
 /** Fire-and-forget settings save: revert the flipped local and show the error. */
 function persist(partial: Partial<AppSettings>, revert?: () => void) {
+  const key = Object.keys(partial)[0] ?? "default";
+  const seq = (saveSequences.get(key) ?? 0) + 1;
+  saveSequences.set(key, seq);
+  const current = () => saveSequences.get(key) === seq;
   void settingsStore
     .updateSettings(partial)
     .then(() => {
-      settingsError.value = "";
+      if (current()) settingsError.value = "";
     })
-    .catch((e) => surfaceSaveFailure(e, revert));
+    .catch((e) => {
+      if (current()) surfaceSaveFailure(e, revert);
+    });
 }
 
 /** Awaited settings save for path handlers, with the same failure contract. */
+let pathSeq = 0;
+
 async function savePath(
   operation: () => Promise<void>,
   revert?: () => void,
 ): Promise<boolean> {
+  const seq = ++pathSeq;
+  const current = () => pathSeq === seq;
   try {
     await operation();
-    settingsError.value = "";
+    if (current()) settingsError.value = "";
     return true;
   } catch (e) {
-    prefsWarningForPaths(e, revert);
+    if (current()) prefsWarningForPaths(e, revert);
     return false;
   }
 }

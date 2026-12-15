@@ -203,11 +203,27 @@ export const useStartupStore = defineStore("startup", () => {
    *  Used by the setup wizard where completeSetup() triggers startup separately. */
   async function setActiveCharacter(characterName: string, serverName: string) {
     log(`Character selected: ${characterName} on ${serverName}`);
-    await invoke("set_active_character", { characterName, serverName });
-
     const settingsStore = useSettingsStore();
-    settingsStore.settings.activeCharacterName = characterName;
-    settingsStore.settings.activeServerName = serverName;
+    try {
+      // Install what the backend committed, not local intent at a stale revision.
+      const backend = await invoke<BackendSettings>("set_active_character", {
+        characterName,
+        serverName,
+      });
+      settingsStore.installFromBackend(backend);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (!message.includes("[settings-follow]")) throw e;
+      // DB activation committed; re-read authoritative settings so the click
+      // does not silently die with frontend/backend identity diverged.
+      await settingsStore.reloadFromBackend().catch((reloadErr) => {
+        console.error("backend settings reload failed:", reloadErr);
+      });
+      log(
+        `Character selected in the database, but settings follow-up failed: ${message}`,
+      );
+      console.error("set_active_character settings follow-up failed:", e);
+    }
   }
 
   /** Set active character and immediately run the full startup sequence.

@@ -363,6 +363,29 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
+/** Fields whose value changed from the snapshot — a per-key delta for CAS replay. */
+function deltaFrom<T>(
+  snapshot: T | undefined,
+  value: T,
+): Record<string, unknown> {
+  if (
+    typeof snapshot !== "object" ||
+    snapshot === null ||
+    typeof value !== "object" ||
+    value === null
+  ) {
+    return value as Record<string, unknown>;
+  }
+  const before = snapshot as Record<string, unknown>;
+  const delta: Record<string, unknown> = {};
+  for (const [field, next] of Object.entries(value)) {
+    if (JSON.stringify(before[field]) !== JSON.stringify(next)) {
+      delta[field] = next;
+    }
+  }
+  return delta;
+}
+
 type SaveResult =
   | { ok: true; settings: AppSettings }
   | { ok: false; stale: AppSettings | null; message: string };
@@ -400,7 +423,6 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
-  const lastSaveError = ref("");
 
   // Initialize settings on store creation.
   //
@@ -476,12 +498,18 @@ export const useSettingsStore = defineStore("settings", () => {
     key: string,
     value: T | ((current: T | undefined) => T),
   ) {
+    const snapshot = settings.value.viewPreferences[key] as T | undefined;
     await persistWithRebase((current) => {
       const existing = current.viewPreferences[key] as T | undefined;
       const next =
         typeof value === "function"
           ? (value as (c: T | undefined) => T)(existing)
-          : value;
+          : // Value form: replay only fields changed since our snapshot, so a
+            // concurrent writer's other fields of this same key survive.
+            {
+              ...(existing ?? {}),
+              ...deltaFrom(snapshot, value),
+            };
       return {
         ...current,
         viewPreferences: { ...current.viewPreferences, [key]: next },
@@ -499,7 +527,6 @@ export const useSettingsStore = defineStore("settings", () => {
       const result = await saveSettings(mutate(base));
       if (result.ok) {
         installIfNewer(result.settings);
-        lastSaveError.value = "";
         return result.settings;
       }
       if (result.stale && attempt < maxAttempts - 1) {
@@ -508,7 +535,7 @@ export const useSettingsStore = defineStore("settings", () => {
       }
       throw new Error(
         result.stale
-          ? `settings still changing after ${maxAttempts} rebases; retry the operation (${result.message})`
+          ? `settings still changing after ${maxAttempts - 1} rebases; retry the operation`
           : result.message,
       );
     }
@@ -546,7 +573,6 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
-    lastSaveError,
     initialize,
     installFromBackend,
     reloadFromBackend,

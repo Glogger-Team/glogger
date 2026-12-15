@@ -269,6 +269,8 @@ async function retryRefresh() {
     // Re-check the authoritative identity before clearing a divergence warning.
     await settingsStore.reloadFromBackend();
     await loadCharacters();
+    // Match switch/add/delete: clear stale session rows before re-seeding.
+    gameStateStore.clearSessionForCharacter();
     await refreshActiveSession();
     if (!warningTarget || identityMatches(warningTarget)) {
       warningTarget = null;
@@ -357,6 +359,10 @@ async function doDelete() {
   // Derive from the pre-op identity; after installFromBackend it is already
   // cleared, so a post-op check would always be false (dead branch).
   const deletedWasActive = isSelected(char);
+  const previousIdentity = {
+    character: settingsStore.settings.activeCharacterName,
+    server: settingsStore.settings.activeServerName,
+  };
   prefsWarning.value = "";
   warningTarget = null;
   let backendDone = false;
@@ -400,9 +406,7 @@ async function doDelete() {
     if (isSettingsFollowFailure(message)) {
       await handleFollowFailure(
         message,
-        deletedWasActive
-          ? { character: null, server: null }
-          : { character: char.character_name, server: char.server_name },
+        deletedWasActive ? { character: null, server: null } : previousIdentity,
         "Delete",
       );
     } else {

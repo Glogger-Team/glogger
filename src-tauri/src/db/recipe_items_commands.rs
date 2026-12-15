@@ -45,6 +45,24 @@ fn set_hidden_in_conn(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+    // Validate inside the write transaction so a concurrent delete/creation
+    // cannot make a reader-then-writer check stale, and reject bad ids.
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM user_characters
+              WHERE character_name = ?1 AND server_name = ?2)",
+            rusqlite::params![character_name, server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to look up character: {e}"))?;
+    if !exists {
+        return Err(format!(
+            "Unknown character: {character_name} on {server_name}"
+        ));
+    }
+    if item_ids.iter().any(|id| *id < 0) {
+        return Err("hidden item ids must be non-negative".to_string());
+    }
     tx.execute(
         "DELETE FROM recipe_items_hidden WHERE character_name = ?1 AND server_name = ?2",
         rusqlite::params![character_name, server_name],
@@ -84,22 +102,7 @@ pub fn set_hidden_recipe_item_ids(
     item_ids: Vec<i64>,
 ) -> Result<(), String> {
     validate_identity(&character_name, &server_name)?;
-    // No orphan rows: a hidden list may only exist for a known character, or a
-    // later rename into that identity would silently merge its ids.
-    let reader = db.get().map_err(|e| e.to_string())?;
-    let exists: bool = reader
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM user_characters
-              WHERE character_name = ?1 AND server_name = ?2)",
-            rusqlite::params![character_name, server_name],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Failed to look up character: {e}"))?;
-    if !exists {
-        return Err(format!(
-            "Unknown character: {character_name} on {server_name}"
-        ));
-    }
+    // Existence and id validation happen inside set_hidden_in_conn's write tx.
     let mut conn = db.get_write().map_err(|e| e.to_string())?;
     set_hidden_in_conn(&mut conn, &character_name, &server_name, &item_ids)
 }
@@ -112,6 +115,19 @@ mod tests {
     fn setup() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::migrations::run_migrations(&conn, None).unwrap();
+        for (character, server) in [
+            ("Alice", "Server"),
+            ("Bob", "Server"),
+            ("Alice", "Dreva"),
+            ("Alice", "Sergorn"),
+        ] {
+            conn.execute(
+                "INSERT INTO user_characters (character_name, server_name, source)
+                 VALUES (?1, ?2, 'manual')",
+                rusqlite::params![character, server],
+            )
+            .unwrap();
+        }
         conn
     }
 
@@ -146,16 +162,28 @@ mod tests {
         let mut conn = setup();
         conn.execute_batch(
             "CREATE TRIGGER fail_bad_item BEFORE INSERT ON recipe_items_hidden
-             WHEN NEW.item_id = -1 BEGIN SELECT RAISE(ABORT, 'bad item'); END;",
+             WHEN NEW.item_id = 2 BEGIN SELECT RAISE(ABORT, 'bad item'); END;",
         )
         .unwrap();
-        let result = set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, -1, 2]);
+        let result = set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, 2, 3]);
         assert!(result.is_err());
         assert!(
             get_hidden_in_conn(&conn, "Alice", "Server")
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn negative_item_ids_are_rejected() {
+        let mut conn = setup();
+        assert!(set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, -1]).is_err());
+    }
+
+    #[test]
+    fn unknown_identity_is_rejected() {
+        let mut conn = setup();
+        assert!(set_hidden_in_conn(&mut conn, "Nobody", "Server", &[1]).is_err());
     }
 
     #[test]

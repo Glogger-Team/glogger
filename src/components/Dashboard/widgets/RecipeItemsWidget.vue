@@ -364,7 +364,7 @@ async function persistHiddenIds(
   hiddenItemIds.value = ids;
   lastFailedOp = null;
   saveError.value = "";
-  void nextTick(() => focusControl(restoreButton.value));
+  void nextTick(() => focusControl(restoreButton.value ?? headingButton.value));
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */

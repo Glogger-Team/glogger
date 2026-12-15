@@ -535,12 +535,15 @@ impl SettingsManager {
             .write_lock
             .lock()
             .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
-        let mut settings = self.settings.read().unwrap().clone();
-        if expected_revision.is_some_and(|expected| expected != settings.revision) {
-            return Err(stale_revision_error(&settings));
+        let original = self.settings.read().unwrap().clone();
+        if expected_revision.is_some_and(|expected| expected != original.revision) {
+            return Err(stale_revision_error(&original));
         }
+        let mut settings = original.clone();
         if !mutate(&mut settings) {
-            return Ok(settings);
+            // Return the untouched snapshot: the closure may have mutated its
+            // copy before deciding to abort, and nothing was written.
+            return Ok(original);
         }
         settings.revision = settings.revision.saturating_add(1);
         let contents = serde_json::to_string_pretty(&settings)
@@ -856,6 +859,22 @@ mod tests {
         assert_eq!(written.revision, 1);
         assert!(manager.get().setup_completed);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn update_with_abort_returns_untouched_snapshot() {
+        let (_dir, manager) = temp_manager("abort");
+        let before = manager.get();
+        let returned = manager
+            .update_with(None, |settings| {
+                settings.setup_completed = true;
+                false
+            })
+            .unwrap();
+        assert_eq!(returned.revision, before.revision);
+        assert!(!returned.setup_completed);
+        assert_eq!(manager.get().revision, before.revision);
+        assert!(!manager.get().setup_completed);
     }
 
     #[test]
