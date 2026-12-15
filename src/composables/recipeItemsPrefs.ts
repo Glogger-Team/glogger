@@ -4,6 +4,7 @@ import {
   resumeSettingsSaves,
   blockSettingsSaves,
   unblockSettingsSaves,
+  clearBlockedOpsForKeys,
 } from "../stores/settingsStore";
 import {
   useViewPrefs,
@@ -38,6 +39,13 @@ type HiddenPrefsEntry = ReturnType<typeof useViewPrefs<HiddenKnownPrefs>>;
 
 const _cache = new Map<string, HiddenPrefsEntry>();
 const _evictionListeners = new Set<(key: string) => void>();
+// The block symbol is minted in prepare and consumed by the matching complete;
+// a fresh Symbol in complete would never unblock a failed op.
+const _pendingOps = new Map<string, symbol>();
+
+function opKey(identities: Identity[]): string {
+  return identities.flatMap(keysFor).join("|");
+}
 
 function escapeIdentityPart(value: string): string {
   return value.replace(/%/g, "%25").replace(/@/g, "%40");
@@ -82,7 +90,10 @@ export function onRecipeHiddenPrefsEvicted(
  * backend op and the subsequent reload finish — a save built from the old
  * snapshot would resurrect a purged key or re-spread the old identity.
  */
-export async function prepareRecipeItemsPrefsSync(): Promise<void> {
+export async function prepareRecipeItemsPrefsSync(
+  identities: Identity[],
+): Promise<void> {
+  _pendingOps.set(opKey(identities), Symbol("recipe-prefs-op"));
   // Flush while writes are still allowed, THEN snapshot: a just-flushed hide
   // is backend state at reload and must not look like an in-window change.
   // A latched failure must not outlive this op: the caller skips complete when
@@ -118,7 +129,9 @@ export async function completeRecipeItemsPrefsSync(
   reapplyTargetKey?: string,
 ): Promise<string | null> {
   const keys = identities.flatMap(keysFor);
-  const op = Symbol("recipe-prefs-reload");
+  const key = opKey(identities);
+  const op = _pendingOps.get(key) ?? Symbol("recipe-prefs-op");
+  _pendingOps.delete(key);
   let warning: string | null = null;
   let reloaded = false;
   try {
@@ -127,6 +140,7 @@ export async function completeRecipeItemsPrefsSync(
     // Unblock BEFORE reapplying: a prior failed op's block must not make the
     // reapply save throw with the deferred snapshot already consumed.
     unblockSettingsSaves(op);
+    clearBlockedOpsForKeys(keys);
     clearPrefsWriteFailure();
     // An in-window hide/restore must land under the NEW key on rename — not
     // resurrect the old key via the old entry's screen key.
@@ -137,7 +151,7 @@ export async function completeRecipeItemsPrefsSync(
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
     // Sticky per-op block: an overlapping successful reload cannot clear it.
-    blockSettingsSaves(op);
+    blockSettingsSaves(op, key);
   } finally {
     for (const key of keys) {
       try {

@@ -394,12 +394,25 @@ export async function flushSettingsSaves(): Promise<boolean> {
 // back. Blocks are keyed by the failing op so an overlapping successful reload
 // cannot clear another op's block.
 const _blockedOps = new Set<symbol>();
-export function blockSettingsSaves(op: symbol): void {
+const _blockedByKey = new Map<string, Set<symbol>>();
+export function blockSettingsSaves(op: symbol, key: string): void {
   _blockedOps.add(op);
+  const ops = _blockedByKey.get(key) ?? new Set<symbol>();
+  ops.add(op);
+  _blockedByKey.set(key, ops);
 }
 /** Only the op whose reload succeeded is unblocked; other failed ops stay blocked. */
 export function unblockSettingsSaves(op: symbol): void {
   _blockedOps.delete(op);
+}
+/** Reconcile previously failed ops for identities that now reloaded cleanly. */
+export function clearBlockedOpsForKeys(keys: string[]): void {
+  for (const key of keys) {
+    const ops = _blockedByKey.get(key);
+    if (!ops) continue;
+    for (const op of ops) _blockedOps.delete(op);
+    _blockedByKey.delete(key);
+  }
 }
 
 // Character lifecycle ops rewrite settings on the backend. No save of any kind

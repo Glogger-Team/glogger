@@ -735,7 +735,7 @@ async function doRename() {
   try {
     // Both prepare and the backend op sit inside the try: a throw cannot
     // strand the suspension or leave renameBusy set.
-    await prepareRecipeItemsPrefsSync();
+    await prepareRecipeItemsPrefsSync(prefsIdentities);
     prepared = true;
     await invoke("rename_character", {
       characterName: target.character_name,
@@ -774,8 +774,10 @@ async function doRename() {
   // (stale old name or already the new name). A header switch/login that
   // installed a third identity during the awaits must not be overwritten.
   const activeIsRename =
-    settingsStore.settings.activeCharacterName === target.character_name ||
-    settingsStore.settings.activeCharacterName === newName;
+    (settingsStore.settings.activeCharacterName === target.character_name &&
+      settingsStore.settings.activeServerName === target.server_name) ||
+    (settingsStore.settings.activeCharacterName === newName &&
+      settingsStore.settings.activeServerName === newServer);
   if (dbCommitted && activeIsRename) {
     settingsStore.settings.activeCharacterName = newName;
     settingsStore.settings.activeServerName = newServer;

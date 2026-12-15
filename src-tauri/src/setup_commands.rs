@@ -471,16 +471,10 @@ fn migrate_recipe_hidden_view_prefs(
         return None;
     }
     let mut object = prefs?.as_object()?.clone();
-    let moved = object.remove(&old_key);
-    // The target can be an orphan from a previously deleted character. Never
-    // let the renamed identity inherit it: overwrite it with the moved list, or
-    // purge it when the source had no list of its own.
-    let orphan = object.remove(&new_key);
-    if let Some(value) = moved {
-        object.insert(new_key, value);
-    } else {
-        orphan?;
-    }
+    // Idempotent: once the source key is gone, the move already happened.
+    // Re-applying must not purge the freshly moved target list.
+    let value = object.remove(&old_key)?;
+    object.insert(new_key, value);
     Some(JsonValue::Object(object))
 }
 
@@ -1692,21 +1686,21 @@ mod tests {
         assert_eq!(moved[&new_key]["hiddenItemIds"], json!([7]));
         assert!(moved.get(&old_key).is_none());
 
-        // With no source list, the orphaned target is purged rather than kept.
-        let orphan_only = json!({
-            new_key.clone(): { "hiddenItemIds": [99] },
+        // Idempotence: re-applying to its own output must not purge the list.
+        let already_moved = json!({
+            new_key.clone(): { "hiddenItemIds": [7] },
             "dashboard": { "widgets": [] }
         });
-        let cleaned = migrate_recipe_hidden_view_prefs(
-            Some(&orphan_only),
-            "Bob",
-            "Server",
-            "Bobby",
-            "Server",
-        )
-        .expect("an orphaned target must produce cleaned prefs");
-        assert!(cleaned.get(&new_key).is_none());
-        assert_eq!(cleaned["dashboard"], orphan_only["dashboard"]);
+        assert!(
+            migrate_recipe_hidden_view_prefs(
+                Some(&already_moved),
+                "Bob",
+                "Server",
+                "Bobby",
+                "Server",
+            )
+            .is_none()
+        );
     }
 
     #[test]

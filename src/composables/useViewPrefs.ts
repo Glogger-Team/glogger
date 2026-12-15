@@ -8,7 +8,8 @@ type SharedPrefsEntry = {
   flushPendingSave: () => Promise<void>;
   resumeDeferredSave: () => void;
   dropDeferredSave: () => void;
-  takeDeferred: () => any | null;
+  peekDeferred: () => any | null;
+  consumeDeferred: () => void;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -85,13 +86,17 @@ export async function flushDeferredViewPrefsTo(
 ): Promise<void> {
   const store = useSettingsStore();
   for (const key of screenKeys) {
-    const snapshot = _sharedRefs.get(key)?.takeDeferred();
+    const entry = _sharedRefs.get(key);
+    const snapshot = entry?.peekDeferred();
     if (!snapshot) continue;
     const allPrefs = { ...(store.settings.viewPreferences ?? {}) };
     allPrefs[targetKey] = { ...snapshot };
     if (!(await store.updateSettings({ viewPreferences: allPrefs }))) {
       throw new Error("settings save failed");
     }
+    // Consume only after the save succeeds, so a failed reapply keeps the
+    // deferred update for the next attempt instead of losing the hide.
+    entry?.consumeDeferred();
   }
 }
 
@@ -142,8 +147,11 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     _inFlight.add(saving);
     if (!(await saving)) {
       writeFailure = writeFailure ?? "settings save failed";
+      // Preserve the pending change so the next prepare can retry it.
+      deferred = true;
       throw new Error(writeFailure);
     }
+    writeFailure = null;
   }
 
   // Clearing the timer must not discard a deferred update: a second prepare()
@@ -180,8 +188,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     // A timer-only pending write must survive an overlapping prepare() that
     // suspends before this flush lands.
     if (hadTimer && suspensionCount > 0) deferred = true;
-    if (!hadTimer || suspensionCount > 0) return Promise.resolve();
-    return writeNow();
+    if (suspensionCount > 0) return Promise.resolve();
+    // A write that failed earlier left `deferred` set with no timer; retry it.
+    if (hadTimer || deferred) return writeNow();
+    return Promise.resolve();
   }
 
   function resumeDeferredSave() {
@@ -195,10 +205,12 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
-  function takeDeferred(): any | null {
-    if (!deferred) return null;
+  function peekDeferred(): any | null {
+    return deferred ? { ...prefs.value } : null;
+  }
+
+  function consumeDeferred(): void {
     deferred = false;
-    return { ...prefs.value };
   }
 
   _sharedRefs.set(screenKey, {
@@ -208,7 +220,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     flushPendingSave,
     resumeDeferredSave,
     dropDeferredSave,
-    takeDeferred,
+    peekDeferred,
+    consumeDeferred,
   });
 
   return { prefs, update };

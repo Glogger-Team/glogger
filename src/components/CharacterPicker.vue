@@ -252,7 +252,9 @@ async function doDelete() {
   let dbCommitted = false;
   let stillActive = false;
   try {
-    await prepareRecipeItemsPrefsSync();
+    await prepareRecipeItemsPrefsSync([
+      { character: char.character_name, server: char.server_name },
+    ]);
     prepared = true;
     await invoke("delete_character", {
       characterName: char.character_name,
@@ -289,8 +291,9 @@ async function doDelete() {
   }
   // The finally reload may have synced a login/switch. Only clear when the
   // active identity is still the deleted character (or already cleared).
+  // Recheck the live identity (name + server), not the catch-time snapshot.
   const activeIsDeleted =
-    stillActive || !settingsStore.settings.activeCharacterName;
+    isSelected(char) || !settingsStore.settings.activeCharacterName;
   if (dbCommitted && activeIsDeleted) {
     settingsStore.settings.activeCharacterName = null;
     settingsStore.settings.activeServerName = null;
@@ -331,8 +334,9 @@ async function addCharacter() {
   let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
+  let prefsFailed = false;
   try {
-    await prepareRecipeItemsPrefsSync();
+    await prepareRecipeItemsPrefsSync([{ character: name, server }]);
     prepared = true;
     await invoke("save_user_character", {
       characterName: name,
@@ -364,14 +368,18 @@ async function addCharacter() {
         )
       : null;
     if (warning && succeeded) {
+      prefsFailed = true;
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
   }
+  // A failed reload did not sync the backend identity; compensate under both
+  // the committed-failure and succeeded-but-reload-failed paths.
   const activeIsAdded =
     settingsStore.settings.activeCharacterName === null ||
-    settingsStore.settings.activeCharacterName === name;
-  if (dbCommitted && activeIsAdded) {
+    (settingsStore.settings.activeCharacterName === name &&
+      settingsStore.settings.activeServerName === server);
+  if ((dbCommitted || (succeeded && prefsFailed)) && activeIsAdded) {
     settingsStore.settings.activeCharacterName = name;
     settingsStore.settings.activeServerName = server;
   }
