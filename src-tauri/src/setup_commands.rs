@@ -32,6 +32,40 @@ where
     app.emit("game-state-updated", vec!["skills"]).ok();
 }
 
+/// Runtime-generic body of the poll import path: a duplicate re-import must
+/// not emit, a fresh import does. Kept separate from the file-discovery
+/// command so both behaviors are executable in tests.
+pub(crate) fn import_latest_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    file_path: &str,
+    character_name: &str,
+) -> Result<Option<crate::db::character_commands::ImportResult>, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
+    let result =
+        crate::db::character_commands::import_character_report_internal(db, file_path, cdn)?;
+    if result.was_duplicate {
+        return Ok(None);
+    }
+    startup_log!("Imported character report for {}", character_name);
+    emit_skills_updated(app);
+    Ok(Some(result))
+}
+
+/// Runtime-generic tail of the account-wide import: emit exactly once and
+/// only when at least one fresh report landed (duplicates leave imported=0).
+pub(crate) fn emit_skills_if_any<R: tauri::Runtime>(app: &AppHandle<R>, imported: u32)
+where
+    AppHandle<R>: Emitter<R>,
+{
+    if imported > 0 {
+        emit_skills_updated(app);
+    }
+}
+
 // ── Response Types ──────────────────────────────────────────────────────────
 
 #[derive(Serialize, specta::Type)]
@@ -968,17 +1002,7 @@ pub fn import_latest_report_for_character(
     };
 
     let file_path_str = file_path.to_string_lossy().to_string();
-    let result =
-        crate::db::character_commands::import_character_report_internal(&db, &file_path_str, &cdn)?;
-
-    // If it was a duplicate, return None (already imported)
-    if result.was_duplicate {
-        return Ok(None);
-    }
-
-    startup_log!("Imported character report for {}", character_name);
-    emit_skills_updated(&app);
-    Ok(Some(result))
+    import_latest_with_app(&db, &cdn, &app, &file_path_str, &character_name)
 }
 
 /// Import the latest Character_*.json report for every character on a given server.
@@ -1082,8 +1106,8 @@ pub fn import_reports_for_server(
             imported,
             server_name
         );
-        emit_skills_updated(&app);
     }
+    emit_skills_if_any(&app, imported);
 
     Ok(imported)
 }

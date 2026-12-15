@@ -20,7 +20,7 @@ use std::sync::{Arc, RwLock};
 use tauri::State;
 
 use crate::cdn_commands::GameDataState;
-use crate::game_data::{GameData, SkillbookInfo, UNSATISFIABLE_LEVEL};
+use crate::game_data::{GameData, SkillbookInfo};
 use crate::settings::{ConditionMatch, WatchCondition, WatchNotifyConfig, WatchRule};
 
 /// In-memory session set of auto-generated skillbook rules. Managed Tauri
@@ -183,16 +183,18 @@ pub fn apply_dismissals(
 
 /// Drop books the character cannot use yet: a book's `required_level` must not
 /// exceed their current level for that skill key. Books reached through an
-/// explicit future-skill pick bypass the gate (`future_keys`).
+/// explicit future-skill pick bypass only the *level* comparison
+/// (`future_keys`) — not the unusable-requirement check below.
 ///
-/// Two fail-closed branches, both logged: an unusable requirement
-/// ([`UNSATISFIABLE_LEVEL`]: ambiguous multi-key `SkillReqs`, non-integer or
-/// out-of-range value) and — defensively — a requirement with no matching
-/// level entry. The latter is unreachable through `suggest_inner` by
-/// construction: books come from an index bucket keyed by their canonical
-/// `skill`, and levels are keyed by the same resolve-or-raw fallback. The log
-/// stays so any future change to either side cannot silently fail open.
-/// Books with `required_level == 0` genuinely have no requirement and are kept.
+/// An unusable requirement (`UNSATISFIABLE_LEVEL`: ambiguous multi-key
+/// `SkillReqs`, non-integer/out-of-range value or empty object) is dropped in
+/// **every** mode, including future picks: no honest skill-level pair exists,
+/// so there is nothing to bypass. A negative level is treated as unusable.
+/// A requirement with no matching level entry is also dropped and logged
+/// defensively; through `suggest_inner` that is unreachable by construction
+/// (books come from an index bucket keyed by their canonical `skill`, and
+/// levels are keyed by the same resolve-or-raw fallback). Books with
+/// `required_level == 0` genuinely have no requirement and are kept.
 pub fn apply_level_gate(
     books: Vec<SkillbookInfo>,
     levels: &HashMap<String, i32>,
@@ -201,15 +203,17 @@ pub fn apply_level_gate(
     books
         .into_iter()
         .filter(|book| {
-            if future_keys.contains(&book.skill) {
-                return true;
-            }
-            if book.required_level == UNSATISFIABLE_LEVEL {
+            // Fail closed before the future bypass: an ambiguous requirement
+            // cannot be satisfied by any skill level, explicit pick or not.
+            if book.required_level < 0 {
                 eprintln!(
                     "[auto-skillbook] book '{}' has an unusable SkillReqs requirement; skipping",
                     book.name
                 );
                 return false;
+            }
+            if future_keys.contains(&book.skill) {
+                return true;
             }
             match levels.get(&book.skill) {
                 Some(&level) => book.required_level <= level,
@@ -407,6 +411,33 @@ mod specta_bindings_tests {
 
     /// Freshness pin: the checked-in `src/types/skillbookWatch.specta.ts`
     /// must equal what `export_bindings` derives from `SkillWatchInput`.
+    /// Specta pins the element shape, not command argument names. This source
+    /// pin closes that gap: renaming `skills` (Rust param or TS payload key)
+    /// would otherwise pass specta freshness and vue-tsc but break at runtime.
+    #[test]
+    fn suggest_command_argument_names_are_pinned() {
+        const CFG_TEST: &str = concat!("#[cfg(", "test)]");
+        const SKILLS_PARAM: &str = concat!("skills: Vec<", "SkillWatchInput>,");
+        let src = include_str!("skillbook_watch.rs");
+        let parts: Vec<&str> = src.split(CFG_TEST).collect();
+        assert_eq!(
+            parts.len(),
+            4,
+            "cfg(test) markers must exist exactly thrice"
+        );
+        assert_eq!(
+            parts[0].matches(SKILLS_PARAM).count(),
+            1,
+            "command parameter must stay named skills"
+        );
+        let ts = include_str!("../../src/composables/useAutoSkillbookWatch.ts");
+        assert_eq!(
+            ts.lines().filter(|line| line.trim() == "skills,").count(),
+            1,
+            "invoke payload must keep the skills key"
+        );
+    }
+
     #[test]
     fn test_skillbook_watch_specta_bindings_are_fresh() {
         let fresh = export_bindings().expect("specta export failed");
@@ -429,6 +460,7 @@ mod specta_bindings_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_data::UNSATISFIABLE_LEVEL;
 
     fn fixture_books() -> Vec<SkillbookInfo> {
         vec![
@@ -810,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn unusable_requirement_fails_closed_but_future_pick_bypasses() {
+    fn unusable_requirement_fails_closed_in_every_mode() {
         let data = stub_data_with_required_level(UNSATISFIABLE_LEVEL);
         let mut args = suggest_args();
         // Trained mode: no honest single skill-level pair exists, so the
@@ -820,9 +852,13 @@ mod tests {
             suggest_with(&data, &args).is_empty(),
             "unusable SkillReqs must never fire in trained mode"
         );
-        // Explicit future pick still bypasses, even for an unusable requirement.
+        // Future picks bypass the level comparison only; an unusable
+        // requirement has no honest pair to bypass, so it stays dropped.
         args.skills = vec![future("Sword")];
-        assert_eq!(suggest_with(&data, &args).len(), 1);
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "unusable SkillReqs must never fire in future-pick mode"
+        );
     }
 
     #[test]

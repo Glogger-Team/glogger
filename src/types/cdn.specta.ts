@@ -644,9 +644,9 @@ export type SkillbookInfo = {
 	 *  Minimum skill level required to use the book (the value of the single
 	 *  `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
 	 *  requirement. [`UNSATISFIABLE_LEVEL`] means the requirement could not be
-	 *  honored unambiguously (multi-key object, non-integer or out-of-range
-	 *  value): the level gate drops such a book, an explicit future pick
-	 *  still bypasses.
+	 *  honored unambiguously (multi-key or empty object, non-integer or
+	 *  out-of-range value): the level gate drops it in every mode, including
+	 *  explicit future picks.
 	 */
 	required_level: number,
 };

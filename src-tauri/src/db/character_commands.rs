@@ -1130,6 +1130,18 @@ mod tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
+    // Assembled markers cannot be found by a source scan of this test file.
+    const TESTS: &str = concat!("mod ", "tests {");
+    const POLL_FN: &str = concat!("pub fn ", "import_latest_report_for_character(");
+    const ACCOUNT_FN: &str = concat!("pub fn ", "import_reports_for_server(");
+    const INVENTORY_FN: &str = concat!("pub fn ", "import_latest_inventory_for_character(");
+    const POLL_HELPER: &str = concat!("pub(crate) fn ", "import_latest_with_app<");
+    const ANY_HELPER: &str = concat!("pub(crate) fn ", "emit_skills_if_any<");
+    const MANUAL_FN: &str = concat!("pub fn ", "import_character_report(");
+    const INTERNAL_FN: &str = concat!("pub fn ", "import_character_report_internal(");
+    const SAVED_FN: &str = concat!("fn ", "import_report_saved(");
+    const STATS_FN: &str = concat!("fn ", "ingest_report_stats(");
+
     /// Unique temp dir per call: `SystemTime` nanos repeat when parallel tests
     /// start in the same tick, so a bare-nanos dir let two helpers share one
     /// path — files from one test leaked into another's scan.
@@ -1221,35 +1233,107 @@ mod tests {
         assert!(domains.iter().any(|d| d == "skills"));
     }
 
-    /// Count production emitters only and anchor each one inside its own
-    /// fresh-import branch, so moving an emit into a dup arm or a later
-    /// function fails. Needles also appear in this test, hence the
-    /// production-only slices (coordinator has no `mod tests`, so its slice
-    /// is anchored to the importer function and its first Ok arm instead).
+    /// A boundary marker must actually exist: `.split(m).next()` alone would
+    /// return the whole source when `m` is deleted, keeping the pin green.
+    fn production_before<'a>(src: &'a str, marker: &str, label: &str) -> &'a str {
+        let parts: Vec<&'a str> = src.split(marker).collect();
+        assert_eq!(parts.len(), 2, "{label} boundary must exist exactly once");
+        parts[0]
+    }
+
+    /// A fake call in a comment must not satisfy the pin.
+    fn code_only(src: &str) -> String {
+        src.lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Production slices are bounded by code markers, and emit guards are
+    /// anchored to their fresh-import arms. Behavioral duplicate tests live
+    /// beside this pin for the poll, account-wide and manual paths.
     #[test]
     fn report_import_call_sites_emit_skills_domain() {
-        let setup = include_str!("../setup_commands.rs")
-            .split("mod tests {")
-            .next()
-            .expect("tests module");
-        let manual = include_str!("character_commands.rs")
-            .split("mod tests {")
-            .next()
-            .expect("tests module");
-        let coordinator = include_str!("../coordinator.rs");
+        let setup = code_only(production_before(
+            include_str!("../setup_commands.rs"),
+            TESTS,
+            "setup tests",
+        ));
+        let manual = code_only(production_before(
+            include_str!("character_commands.rs"),
+            TESTS,
+            "manual tests",
+        ));
+        let coordinator = code_only(include_str!("../coordinator.rs"));
 
-        assert_eq!(
-            setup.matches("emit_skills_updated(&app)").count(),
-            2,
-            "poll and account-wide import paths must both emit"
-        );
-        let manual_fn = manual
-            .split("pub fn import_character_report(")
-            .nth(1)
-            .expect("manual importer")
-            .split("/// Internal import logic")
+        // Commands must delegate to the emitting helpers.
+        let poll_fn = production_before(&setup, ACCOUNT_FN, "poll importer boundary")
+            .rsplit(POLL_FN)
             .next()
-            .expect("manual importer boundary");
+            .expect("poll importer");
+        assert_eq!(
+            poll_fn
+                .matches("import_latest_with_app(&db, &cdn, &app, &file_path_str, &character_name)")
+                .count(),
+            1,
+            "poll command must call the emitting helper"
+        );
+        let account_fn = production_before(&setup, INVENTORY_FN, "account importer boundary")
+            .rsplit(ACCOUNT_FN)
+            .next()
+            .expect("account importer");
+        assert_eq!(
+            account_fn
+                .matches("emit_skills_if_any(&app, imported)")
+                .count(),
+            1,
+            "account-wide command must call the emitting helper"
+        );
+
+        // Poll helper: emit sits after the duplicate return, before its return.
+        let poll_helper = production_before(&setup, ANY_HELPER, "poll helper boundary")
+            .rsplit(POLL_HELPER)
+            .next()
+            .expect("poll helper");
+        let dup_guard = poll_helper
+            .find("if result.was_duplicate {")
+            .expect("poll duplicate guard");
+        let dup_return = dup_guard
+            + poll_helper[dup_guard..]
+                .find("return Ok(None);")
+                .expect("poll duplicate return");
+        let poll_emit = poll_helper
+            .find("emit_skills_updated(app)")
+            .expect("poll helper emit");
+        let fresh_return = poll_helper
+            .find("Ok(Some(result))")
+            .expect("poll helper return");
+        assert!(
+            !poll_helper[dup_guard..dup_return].contains("emit_skills_updated"),
+            "poll emit must not sit in the duplicate arm"
+        );
+        assert!(
+            dup_return < poll_emit && poll_emit < fresh_return,
+            "poll emit must sit between the duplicate return and fresh return"
+        );
+
+        // Account helper: emit only behind imported > 0.
+        let account_helper = setup.split(ANY_HELPER).nth(1).expect("account emit helper");
+        assert!(
+            account_helper.contains("if imported > 0 {"),
+            "account helper must suppress emit on zero fresh imports"
+        );
+        assert_eq!(
+            account_helper.matches("emit_skills_updated(app)").count(),
+            1,
+            "account helper must emit exactly once"
+        );
+
+        // Manual wrapper: same guard + close anchoring, code only.
+        let manual_fn = production_before(&manual, INTERNAL_FN, "manual importer boundary")
+            .rsplit(MANUAL_FN)
+            .next()
+            .expect("manual importer");
         assert_eq!(
             manual_fn.matches("emit_skills_updated(app)").count(),
             1,
@@ -1262,87 +1346,30 @@ mod tests {
             1,
             "command must use the emitting helper"
         );
-
-        // Poll path: emitter must sit after the duplicate short-circuit and
-        // before the fresh-import return, both inside this function only.
-        let poll_fn = setup
-            .split("pub fn import_latest_report_for_character(")
-            .nth(1)
-            .expect("poll importer")
-            .split("/// Import the latest Character_*.json report for every character")
-            .next()
-            .expect("poll importer boundary");
-        let dup_guard = poll_fn
-            .find("if result.was_duplicate {")
-            .expect("poll duplicate guard");
-        let dup_return = dup_guard
-            + poll_fn[dup_guard..]
-                .find("return Ok(None);")
-                .expect("poll duplicate return");
-        let poll_emit = poll_fn
-            .find("emit_skills_updated(&app)")
-            .expect("poll emit inside function");
-        let fresh_return = poll_fn.find("Ok(Some(result))").expect("poll fresh return");
-        assert!(
-            !poll_fn[dup_guard..dup_return].contains("emit_skills_updated"),
-            "poll emit must not sit in the duplicate arm"
-        );
-        assert!(
-            dup_return < poll_emit && poll_emit < fresh_return,
-            "poll emit must sit between the duplicate return and fresh return"
-        );
-
-        // Account-wide path: emitter must follow the fresh arm and the
-        // `imported > 0` guard, and precede `Ok(imported)`, in this function.
-        let account_fn = setup
-            .split("pub fn import_reports_for_server(")
-            .nth(1)
-            .expect("account-wide importer")
-            .split("/// Find the latest *_items_*.json inventory report file")
-            .next()
-            .expect("account importer boundary");
-        let fresh_arm = "Ok(result) if !result.was_duplicate => {";
-        let fresh_start = account_fn.find(fresh_arm).expect("account fresh arm");
-        let fresh_end = fresh_start
-            + account_fn[fresh_start..]
-                .split("Ok(_) => {}")
-                .next()
-                .expect("account fresh arm end")
-                .len();
-        let imported_guard = account_fn
-            .find("if imported > 0 {")
-            .expect("imported guard");
-        let account_emit = account_fn
-            .find("emit_skills_updated(&app)")
-            .expect("account emit inside function");
-        let account_return = account_fn.find("    Ok(imported)").expect("account return");
-        let guard_close = imported_guard
-            + account_fn[imported_guard..]
+        let guard = manual_fn
+            .find("if !result.was_duplicate {")
+            .expect("manual fresh-import guard");
+        let manual_emit = manual_fn
+            .find("emit_skills_updated(app)")
+            .expect("manual emit");
+        let ok = guard
+            + manual_fn[guard..]
+                .find("    Ok(result)")
+                .expect("manual return");
+        let guard_close = guard
+            + manual_fn[guard..]
                 .find("    }")
-                .expect("account guard close");
+                .expect("manual guard close");
         assert!(
-            !account_fn[fresh_start..fresh_end].contains("emit_skills_updated"),
-            "account emit must not sit in the per-report match arms"
-        );
-        assert!(
-            fresh_end < imported_guard
-                && imported_guard < account_emit
-                && account_emit < guard_close
-                && guard_close < account_return,
-            "account emit must sit inside the imported > 0 guard, after fresh imports"
+            guard < manual_emit && manual_emit < guard_close && guard_close < ok,
+            "manual emit must stay inside the fresh-import guard"
         );
 
-        // Fourth production importer: anchor the fresh guard, the emit call,
-        // the event name and the domain vec, all inside the Character arm and
-        // before its duplicate arm. A guard flip, dup-arm move, event rename
-        // or boundary deletion must fail this pin.
-        let coord_fn = coordinator
-            .split("fn import_report_saved")
-            .nth(1)
-            .expect("report-saved importer")
-            .split("/// Parse structured stats")
+        // Fourth production importer: inline Coordinator emit, code only.
+        let coord_fn = production_before(&coordinator, STATS_FN, "report-saved importer boundary")
+            .rsplit(SAVED_FN)
             .next()
-            .expect("report-saved importer boundary");
+            .expect("report-saved importer");
         let coord_guard = "Ok(r) if !r.was_duplicate => {";
         let guard_start = coord_fn.find(coord_guard).expect("coordinator fresh guard");
         let dup_start = guard_start
@@ -1374,26 +1401,59 @@ mod tests {
             !fresh.contains("ReportKind::Items"),
             "coordinator fresh slice must not bleed into the Items arm"
         );
+    }
 
-        // Manual wrapper: emitter must stay in the fresh-import guard.
-        let guard = manual_fn
-            .find("if !result.was_duplicate {")
-            .expect("manual fresh-import guard");
-        let manual_emit = manual_fn
-            .find("emit_skills_updated(app)")
-            .expect("manual emit");
-        let ok = guard
-            + manual_fn[guard..]
-                .find("    Ok(result)")
-                .expect("manual return");
-        let guard_close = guard
-            + manual_fn[guard..]
-                .find("    }")
-                .expect("manual guard close");
+    #[test]
+    fn poll_import_duplicate_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        let db = pool();
+        let cdn = empty_game_data();
+        let first =
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
+                .expect("first poll import");
+        assert!(first.is_some());
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh poll import emits");
+        assert!(domains.iter().any(|d| d == "skills"));
+        // Second import is a duplicate: no second emit.
+        let second =
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
+                .expect("duplicate poll import");
+        assert!(second.is_none());
         assert!(
-            guard < manual_emit && manual_emit < guard_close && guard_close < ok,
-            "manual emit must stay inside the fresh-import guard"
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "duplicate poll import must not emit"
         );
+    }
+
+    #[test]
+    fn account_import_zero_fresh_reports_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        crate::setup_commands::emit_skills_if_any(handle, 0);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "zero fresh imports must not emit"
+        );
+        crate::setup_commands::emit_skills_if_any(handle, 1);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh account import emits");
+        assert!(domains.iter().any(|d| d == "skills"));
     }
 
     #[test]
