@@ -6,6 +6,7 @@ import {
   unblockSettingsSaves,
   clearBlockedOpsForKey,
   clearBlockedOpsForIdentities,
+  clearAllBlockedOps,
   clearDirectSaveFailure,
   hasBlockedDeferredWrite,
   getPersistedViewPreferences,
@@ -160,6 +161,9 @@ export async function completeRecipeItemsPrefsSync(
     unblockSettingsSaves(op);
     clearBlockedOpsForKey(key);
     clearBlockedOpsForIdentities(keys);
+    // Any clean reload means the store is authoritative again. A block keyed
+    // to a deleted/non-reoperable identity must not freeze saves forever.
+    clearAllBlockedOps();
     clearPrefsWriteFailure();
     clearDirectSaveFailure();
     // An in-window hide/restore must land under the NEW key on rename — not

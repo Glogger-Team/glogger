@@ -479,6 +479,11 @@ export function clearBlockedOpsForIdentities(keys: string[]): void {
     }
   }
 }
+/** A successful reload makes the store authoritative — clear every block. */
+export function clearAllBlockedOps(): void {
+  _blockedOps.clear();
+  _blockedOpKeys.clear();
+}
 export function hasSettingsSaveBlock(): boolean {
   return _blockedOps.size > 0;
 }

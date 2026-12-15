@@ -214,6 +214,7 @@ async function toggleDropdown() {
 }
 
 async function switchTo(char: UserCharacter) {
+  if (prefsBusy.value) return;
   if (isSelected(char)) {
     open.value = false;
     return;
@@ -291,7 +292,6 @@ async function doDelete() {
     if (warning && succeeded) {
       prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
-    prefsBusy.value = false;
   }
   // The finally reload may have synced a login/switch. Only clear when the
   // active identity is still the deleted character (or already cleared).
@@ -304,7 +304,10 @@ async function doDelete() {
     settingsStore.settings.activeCharacterName = null;
     settingsStore.settings.activeServerName = null;
   }
-  if (!succeeded && !dbCommitted) return;
+  if (!succeeded && !dbCommitted) {
+    prefsBusy.value = false;
+    return;
+  }
 
   deleteTarget.value = null;
   // Deleted character's rows are gone from both report tables — clear both
@@ -328,6 +331,7 @@ async function doDelete() {
   // Reopen the picker
   await loadCharacters();
   open.value = true;
+  prefsBusy.value = false;
 }
 
 async function addCharacter() {
@@ -383,7 +387,6 @@ async function addCharacter() {
       prefsFailed = true;
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
-    prefsBusy.value = false;
   }
   // A failed reload did not sync the backend identity; compensate under both
   // the committed-failure and succeeded-but-reload-failed paths.
@@ -402,7 +405,10 @@ async function addCharacter() {
     settingsStore.settings.activeCharacterName = name;
     settingsStore.settings.activeServerName = server;
   }
-  if (!succeeded && !dbCommitted) return;
+  if (!succeeded && !dbCommitted) {
+    prefsBusy.value = false;
+    return;
+  }
 
   // The reload above already synced the backend's active identity — no
   // post-completion mutation that could replay a pre-op identity.
@@ -419,6 +425,7 @@ async function addCharacter() {
   await gameStateStore.reloadCombatAndDeathsForCharacter();
 
   open.value = false;
+  prefsBusy.value = false;
 }
 
 // Close dropdown on outside click

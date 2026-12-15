@@ -3,6 +3,7 @@ import {
   useSettingsStore,
   flushSettingsSaves,
   hasSettingsSaveBlock,
+  hasBlockedDeferredWrite,
 } from "../stores/settingsStore";
 
 type SharedPrefsEntry = {
@@ -25,6 +26,8 @@ const _sharedRefs = new Map<string, SharedPrefsEntry>();
 // writes are tracked so prepare() can wait for a timer that already fired.
 let suspensionCount = 0;
 const _inFlight = new Set<Promise<boolean>>();
+// Per-entry state at prepare time, used to reapply only the user's delta.
+const _baselines = new Map<string, any>();
 // Latch failures from settled writes too: a save can fail and leave the set
 // before a later drain observes it. prepare() must abort on any failed write.
 let writeFailure: string | null = null;
@@ -57,6 +60,8 @@ export function cancelViewPrefsSave(screenKey: string): void {
 export function suppressViewPrefsSave(screenKey: string): void {
   const entry = _sharedRefs.get(screenKey);
   if (!entry) return;
+  // Already consumed on a successful reapply — nothing left to suppress.
+  if (!entry.peekDeferred()) return;
   entry.cancelPendingSave();
   entry.suppress();
 }
@@ -72,9 +77,13 @@ export async function flushViewPrefsSaves(): Promise<void> {
   // drain those too before the backend rewrites settings. A failed save is a
   // hard stop — the lifecycle op must not proceed on an unsaved prefs state.
   if (!(await flushSettingsSaves())) {
-    writeFailureSeq++;
-    writeFailure = writeFailure ?? "settings save failed";
-    throw new Error(writeFailure);
+    // A blocked pending write is safely deferred; still convert entry timers to
+    // deferred state instead of aborting before the entry loop.
+    if (!hasBlockedDeferredWrite()) {
+      writeFailureSeq++;
+      writeFailure = writeFailure ?? "settings save failed";
+      throw new Error(writeFailure);
+    }
   }
   for (const entry of [..._sharedRefs.values()]) {
     await entry.flushPendingSave();
@@ -118,7 +127,12 @@ export async function flushDeferredViewPrefsTo(
     const snapshot = entry?.peekDeferred();
     if (!snapshot) continue;
     const allPrefs = { ...(store.settings.viewPreferences ?? {}) };
-    allPrefs[targetKey] = { ...snapshot };
+    // Merge the delta into the target's current value; never replace it with a
+    // full snapshot taken before the backend migration.
+    allPrefs[targetKey] = {
+      ...(allPrefs[targetKey] ?? {}),
+      ...snapshot,
+    };
     if (!(await store.updateSettings({ viewPreferences: allPrefs }, true))) {
       throw new Error("settings save failed");
     }
@@ -130,6 +144,9 @@ export async function flushDeferredViewPrefsTo(
 
 export function suspendViewPrefsSaves(): void {
   suspensionCount++;
+  for (const [key, entry] of _sharedRefs) {
+    _baselines.set(key, { ...entry.prefs.value });
+  }
 }
 
 /** Hold writes during the backend op; deferred saves re-arm against fresh prefs. */
@@ -254,11 +271,21 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   // Only used when a reload failed and re-arming would write a stale snapshot.
   function dropDeferredSave() {
+    // Suppressed entries retain a peekable snapshot for explicit retry.
+    if (suppressed) return;
     deferred = false;
   }
 
   function peekDeferred(): any | null {
-    return deferred ? { ...prefs.value } : null;
+    if (!deferred) return null;
+    // Delta only: a stale full snapshot must never overwrite a migrated key.
+    const base = _baselines.get(screenKey) ?? {};
+    const delta = Object.fromEntries(
+      Object.entries(prefs.value).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(base[key]),
+      ),
+    );
+    return Object.keys(delta).length > 0 ? delta : null;
   }
 
   function consumeDeferred(): void {
