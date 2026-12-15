@@ -78,8 +78,8 @@
           <span class="font-semibold text-accent-gold">{{
             dateNav.activeDay.value
           }}</span>
-          <span v-if="dayLogCount > 0">
-            — {{ dayLogCount.toLocaleString() }} messages</span
+          <span v-if="windowTotal !== undefined && windowTotal > 0">
+            — {{ windowTotal.toLocaleString() }} messages</span
           >
         </span>
         <button
@@ -92,11 +92,11 @@
 
       <!-- Result count -->
       <div
-        v-else-if="resultCount !== null"
+        v-else-if="windowTotal !== undefined"
         class="mt-2 text-xs text-text-muted"
       >
-        {{ resultCount.toLocaleString() }} matching message{{
-          resultCount === 1 ? "" : "s"
+        {{ windowTotal.toLocaleString() }} matching message{{
+          windowTotal === 1 ? "" : "s"
         }}
         {{
           dateNav.activeDay.value
@@ -217,11 +217,34 @@ function fetchPage(
   });
 }
 
+/** Re-fetch the total after an insert. Only a successful count clears
+ *  insertPending — a page of rows alone cannot prove the old total fresh. */
+async function recount(
+  generation: number,
+  countGeneration: number,
+  dayLog: boolean,
+): Promise<void> {
+  try {
+    const filter = dayLog ? dateNav.filterParams() : resultFilter();
+    const n = await invoke<number>("count_chat_messages", filter);
+    if (generation !== searchGeneration || countGeneration !== queryGeneration)
+      return;
+    if (dayLog) dayLogCount.value = n;
+    else resultCount.value = n;
+    hasMore.value = offset.value + messages.value.length < n;
+    insertPending.value = false;
+  } catch (e) {
+    console.error("Failed to recount messages:", e);
+  }
+}
+
 // ─── Results mode ────────────────────────────────────────────────
 
 async function loadResults(reset: boolean) {
   loading.value = true;
-  insertPending.value = false;
+  // Keep the pending flag until a count arrives: rows alone cannot refresh a
+  // snapshot total that an insert invalidated.
+  const wasPending = insertPending.value;
   if (reset) {
     offset.value = 0;
     resultCount.value = null;
@@ -248,15 +271,10 @@ async function loadResults(reset: boolean) {
       known !== null
         ? offset.value + messages.value.length < known
         : rows.length === LIMIT;
-    if (reset) {
-      // Count over the full filter (no limit/offset)
-      invoke<number>("count_chat_messages", filter)
-        .then((n) => {
-          if (countGeneration !== queryGeneration) return;
-          resultCount.value = n;
-          hasMore.value = offset.value + messages.value.length < n;
-        })
-        .catch((e) => console.error("Failed to count messages:", e));
+    if (reset || wasPending) {
+      // Count over the full filter (no limit/offset); a page after an insert
+      // must recount before the old total can be shown again.
+      void recount(generation, countGeneration, false);
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
@@ -330,7 +348,7 @@ async function seekToTarget(msg: ChatMessage) {
   dayLogCount.value = 0;
   hasNewer.value = false;
   hasMore.value = true;
-  insertPending.value = false;
+  // Pending stays set until this window's own count lands (below).
   // New day-log query: retire any in-flight results count before issuing this
   // window's own counts, so a late count cannot set hasMore for this window.
   ++queryGeneration;
@@ -365,6 +383,7 @@ async function seekToTarget(msg: ChatMessage) {
     const rows = await fetchPage(bounds, start);
     if (generation !== searchGeneration) return;
     dayLogCount.value = total;
+    insertPending.value = false;
     messages.value = rows;
     offset.value = start;
     hasMore.value = start + rows.length < total;
@@ -391,7 +410,7 @@ async function loadDayLogStart() {
   dayLogCount.value = 0;
   hasNewer.value = false;
   hasMore.value = true;
-  insertPending.value = false;
+  // Pending stays set until this day's count lands (below).
   // New day-log query: retire the previous query's count lease as above.
   ++queryGeneration;
   const generation = ++searchGeneration;
@@ -402,6 +421,7 @@ async function loadDayLogStart() {
     ]);
     if (generation !== searchGeneration) return;
     dayLogCount.value = total;
+    insertPending.value = false;
     messages.value = rows;
     offset.value = 0;
     hasMore.value = rows.length < total;
@@ -417,13 +437,14 @@ async function loadDayLogMore() {
   const bounds = dateNav.filterParams();
   const start = offset.value + messages.value.length;
   loading.value = true;
-  insertPending.value = false;
+  const wasPending = insertPending.value;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start);
     if (generation !== searchGeneration) return;
     messages.value = [...messages.value, ...rows];
     hasMore.value = rows.length > 0 && start + rows.length < dayLogCount.value;
+    if (wasPending) void recount(generation, queryGeneration, true);
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
@@ -441,7 +462,7 @@ async function loadDayLogNewer() {
   const missing = offset.value - start;
   if (missing <= 0) return;
   loading.value = true;
-  insertPending.value = false;
+  const wasPending = insertPending.value;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start, missing);
@@ -453,7 +474,10 @@ async function loadDayLogNewer() {
       offset.value = start;
     }
     hasNewer.value = rows.length > 0 && start > 0;
-    hasMore.value = start + messages.value.length < dayLogCount.value;
+    // Use the actual first row index: an empty/short prepend leaves `start`
+    // behind the window and would spuriously claim more rows are available.
+    hasMore.value = offset.value + messages.value.length < dayLogCount.value;
+    if (wasPending) void recount(generation, queryGeneration, true);
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {

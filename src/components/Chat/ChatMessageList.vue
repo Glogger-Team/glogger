@@ -273,10 +273,7 @@
         >
           &#9660; More messages below{{ progress }}
         </button>
-        <span
-          v-else
-          class="pointer-events-auto bg-surface-base px-2 py-0.5 text-xs text-text-dim"
-        >
+        <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
           {{ endLabel }}{{ bottomProgress }}
         </span>
       </div>
@@ -433,13 +430,16 @@ const endLabel = computed(() => {
   }
   return "End of the loaded window";
 });
-/** Suppress " · X of Y" on the end marker when X===Y (including the whole-
- *  window label); the button/spinner keep the readout as intended. */
-const bottomProgress = computed(() =>
-  wholeWindow.value || loadedEnd.value === props.windowTotal
-    ? ""
-    : progress.value,
-);
+/** Suppress " · X of Y" on the end marker when X>=Y: X===Y is already in the
+ *  label, and X>Y means the total is a stale snapshot. Button/spinner keep
+ *  the readout once the caller has a fresh count. */
+const bottomProgress = computed(() => {
+  if (wholeWindow.value) return "";
+  if (props.windowTotal !== undefined && loadedEnd.value >= props.windowTotal) {
+    return "";
+  }
+  return progress.value;
+});
 
 function requestLoadMore() {
   if (props.loading || !props.hasMore) return;
