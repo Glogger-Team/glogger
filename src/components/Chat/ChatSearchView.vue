@@ -186,6 +186,8 @@ let insertMounted = true;
 let unlistenInsert: UnlistenFn | null = null;
 let rebuildQueued = false;
 let rebuildSeq = 0;
+/** Only the newest count flight for a query/epoch may commit its total. */
+let recountSeq = 0;
 /** Set only while the list is actually mounted and focused (at insert time),
  *  never sampled during a rebuild when the container is unmounted. */
 let pendingFocusRestore = false;
@@ -207,6 +209,7 @@ function scheduleRebuild(): void {
     if (seq !== rebuildSeq) return;
     if (pendingFocusRestore) {
       await nextTick();
+      if (seq !== rebuildSeq) return;
       if (listRef.value?.isFocused()) {
         pendingFocusRestore = false;
       } else {
@@ -215,6 +218,7 @@ function scheduleRebuild(): void {
           // Decide here, when rows have remounted, not at queue time.
           listRef.value?.focus();
           await nextTick();
+          if (seq !== rebuildSeq) return;
           // Never leave the flag latched: a later insert must not steal focus
           // from wherever the user moved after a no-op focus() attempt.
           pendingFocusRestore = false;
@@ -234,7 +238,7 @@ function releasePendingOnFailure(generation: number, epoch: number): void {
   }
 }
 /** While an insert is pending the snapshot total no longer describes the
- *  window, so neither progress nor the "All N" claim may use it. */
+ *  window, so its progress readout is hidden until a fresh count arrives. */
 const windowTotal = computed(() =>
   insertPending.value
     ? undefined
@@ -278,9 +282,12 @@ async function recount(
   filter: ChatFilter,
 ): Promise<void> {
   const epoch = insertEpoch;
+  const seq = ++recountSeq;
   try {
     const n = await invoke<number>("count_chat_messages", filter);
-    if (countGeneration !== queryGeneration) return;
+    // A later count for the same query/epoch supersedes this one: never let
+    // an older flight commit a total or clear the pending latch.
+    if (seq !== recountSeq || countGeneration !== queryGeneration) return;
     if (epoch !== insertEpoch) {
       scheduleRebuild();
       return;
@@ -289,6 +296,7 @@ async function recount(
     hasMore.value = offset.value + messages.value.length < n;
     insertPending.value = false;
   } catch (e) {
+    if (seq !== recountSeq) return;
     console.error("Failed to recount messages:", e);
     // Only this query/window may react to its own failed count: a stale
     // failure must not re-enable More on a different window.
@@ -499,6 +507,7 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
   // while the seek was in flight (e.g. the live search box).
   if (focusList && generation === searchGeneration && epoch === insertEpoch) {
     await nextTick();
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     const active = document.activeElement;
     if (!active || active === document.body) listRef.value?.focus();
   }
@@ -609,17 +618,25 @@ async function loadDayLogNewer() {
   try {
     const rows = await fetchPage(bounds, start, missing);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
-    // An empty prepend must not move the window start backwards: the next
-    // newer fetch would then re-request rows already held and duplicate them.
-    if (rows.length > 0) {
-      messages.value = [...rows, ...messages.value];
-      offset.value = start;
+    if (rows.length === 0) {
+      // Empty prepend: never move offset backwards. Recount instead of
+      // trusting a stale-high total to decide hasMore/hasNewer.
+      hasNewer.value = false;
+      void invoke<number>("count_chat_messages", bounds)
+        .then((total) => {
+          if (generation !== searchGeneration || epoch !== insertEpoch) return;
+          dayLogCount.value = total;
+          hasMore.value = offset.value + messages.value.length < total;
+        })
+        .catch((e) => console.error("Failed to recount the day log:", e));
+      return;
     }
-    hasNewer.value = rows.length > 0 && start > 0;
-    // Use the actual first row index: an empty/short prepend leaves `start`
-    // behind the window and would spuriously claim more rows are available.
+    messages.value = [...rows, ...messages.value];
+    // A short prepend holds fewer than `missing` rows: the first row actually
+    // in hand is start + rows.length, not `start`.
+    offset.value = start + rows.length;
+    hasNewer.value = start > 0;
     hasMore.value = offset.value + messages.value.length < dayLogCount.value;
-    // Inserts are intercepted by loadNewer() before this loader runs.
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
@@ -730,10 +747,14 @@ watch(
 );
 
 let insertSubscribed = false;
+let insertSubscribing = false;
 /** Subscription can fail (e.g. transient IPC setup). Retry on every refresh,
  *  so the view does not stay deaf and stale for the rest of the session. */
 async function subscribeToInserts(): Promise<void> {
-  if (insertSubscribed || !insertMounted) return;
+  // Set the in-flight guard synchronously: two overlapping refresh() calls
+  // must not both register and leak the first listener.
+  if (insertSubscribed || insertSubscribing || !insertMounted) return;
+  insertSubscribing = true;
   try {
     const stop = await listen<number>("chat-messages-inserted", () => {
       // Any insert (matching or not — the payload is only a count) invalidates
@@ -754,6 +775,8 @@ async function subscribeToInserts(): Promise<void> {
   } catch (e) {
     // Initial load still starts; refresh() retries on the next rebuild.
     console.error("Failed to subscribe to chat inserts:", e);
+  } finally {
+    insertSubscribing = false;
   }
 }
 

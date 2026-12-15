@@ -265,7 +265,7 @@
           <span
             class="w-3.5 h-3.5 border-2 border-border-default border-t-accent-gold rounded-full animate-spin"
           ></span>
-          Loading more messages&#8230;{{ progress }}
+          Loading messages&#8230;{{ progress }}
         </span>
         <button
           v-else-if="hasMore"
