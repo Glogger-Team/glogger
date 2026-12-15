@@ -8,6 +8,7 @@ import {
   clearBlockedOpsForIdentities,
   clearDirectSaveFailure,
   hasBlockedDeferredWrite,
+  getPersistedViewPreferences,
 } from "../stores/settingsStore";
 import {
   useViewPrefs,
@@ -116,13 +117,16 @@ export async function prepareRecipeItemsPrefsSync(
   }
   // Deep-clone before gating: direct writers mutate nested arrays in place, and
   // a clone throw must happen before either suspension refcount is taken.
+  // Under a blocked pending write the live store contains an unsaved mutation;
+  // baseline on the last persisted state so the reload merge preserves it.
+  const baseline = hasBlockedDeferredWrite()
+    ? getPersistedViewPreferences()
+    : useSettingsStore().settings.viewPreferences;
   const snapshot = Object.fromEntries(
-    Object.entries(useSettingsStore().settings.viewPreferences).map(
-      ([key, value]) => [
-        key,
-        JSON.parse(JSON.stringify(value)) as Record<string, unknown>,
-      ],
-    ),
+    Object.entries(baseline).map(([key, value]) => [
+      key,
+      JSON.parse(JSON.stringify(value)) as Record<string, unknown>,
+    ]),
   );
   // Only register the op after the snapshot is safely built.
   _pendingOps.set(opKey(identities), Symbol("recipe-prefs-op"));

@@ -175,6 +175,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // Always built at write time from the live store, never from a captured
   // snapshot: a backend rename/delete may have changed viewPreferences since.
   async function writeNow(): Promise<void> {
+    // A suppressed (failed-reapply) entry must never write under its old key.
+    if (suppressed) return;
     const failureSeq = writeFailureSeq;
     const deferredAtStart = deferredSeq;
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
@@ -207,6 +209,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     cancelPendingSave();
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
+      if (suppressed) return;
       if (suspensionCount > 0) {
         markDeferred();
         return;
@@ -225,6 +228,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   }
 
   function flushPendingSave(): Promise<void> {
+    if (suppressed) return Promise.resolve();
     const hadTimer = debounceTimer !== null;
     cancelPendingSave();
     // A timer-only pending write must survive an overlapping prepare() that
@@ -263,7 +267,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   function suppress(): void {
     suppressed = true;
-    deferred = false;
+    // Keep the deferred snapshot peekable so a later reapply under the NEW key
+    // can retry it; no timer/write path can consume it while suppressed.
   }
 
   _sharedRefs.set(screenKey, {

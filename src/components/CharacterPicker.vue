@@ -395,7 +395,7 @@ async function addCharacter() {
       settingsStore.settings.activeServerName === null) ||
     (settingsStore.settings.activeCharacterName === name &&
       settingsStore.settings.activeServerName === server) ||
-    (previous.character !== null &&
+    ((previous.character !== null || previous.server !== null) &&
       settingsStore.settings.activeCharacterName === previous.character &&
       settingsStore.settings.activeServerName === previous.server);
   if ((dbCommitted || (succeeded && prefsFailed)) && activeIsAdded) {

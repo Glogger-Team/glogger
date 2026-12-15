@@ -776,7 +776,6 @@ async function doRename() {
       const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
       renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
     }
-    renameBusy.value = false;
   }
   // Only compensate when the active identity is still the renamed character
   // (stale old name or already the new name). A header switch/login that
@@ -790,7 +789,10 @@ async function doRename() {
     settingsStore.settings.activeCharacterName = newName;
     settingsStore.settings.activeServerName = newServer;
   }
-  if (!succeeded && !dbCommitted) return;
+  if (!succeeded && !dbCommitted) {
+    renameBusy.value = false;
+    return;
+  }
 
   // Recheck after prepare/rename/complete: a header switch or game login during
   // the awaits may have installed a different active identity. The reload has
@@ -831,6 +833,8 @@ async function doRename() {
   renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
   renameTarget.value = null;
   await loadCharacters();
+  // Keep the form disabled through the whole tail (compensation/session reload).
+  renameBusy.value = false;
 }
 
 onMounted(loadCharacters);

@@ -362,6 +362,16 @@ async function loadSettings(): Promise<AppSettings | null> {
 const _savesInFlight = new Set<Promise<boolean>>();
 // Set by the store so failed direct saves can be retried from module scope.
 let settingsGetter: (() => AppSettings) | null = null;
+// Last state known to be on disk; used as compare baseline when a direct write
+// is pending under a block (live store contains an unpersisted mutation).
+let lastPersistedPrefs: Record<string, Record<string, unknown>> | null = null;
+
+export function getPersistedViewPreferences(): Record<
+  string,
+  Record<string, unknown>
+> {
+  return lastPersistedPrefs ?? settingsGetter?.().viewPreferences ?? {};
+}
 // A direct save can fail and settle before a later drain; latch it so prepare
 // cannot baseline an unsaved mutation as if it were persisted.
 let directSaveFailure = false;
@@ -380,6 +390,7 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
       // Only a success newer than the failure may clear the latch; a slow
       // earlier success settling later must not erase a later failure.
       if (directFailureSeq === seqAtStart) directSaveFailure = false;
+      lastPersistedPrefs = structuredClone(settings.viewPreferences);
       return true;
     } catch (e) {
       console.error("Failed to save settings:", e);
@@ -420,6 +431,11 @@ export async function flushSettingsSaves(): Promise<boolean> {
     deferredSettingsSave = null;
     // A successful retry heals the earlier in-flight failure too.
     sawFailure = !(await pending());
+    // The retry IPC can dispatch another direct save; drain until quiescent.
+    while (_savesInFlight.size > 0) {
+      const results = await Promise.all([..._savesInFlight]);
+      if (results.some((ok) => !ok)) sawFailure = true;
+    }
   }
   // Report the FINAL state: a successful deferred retry clears the latch.
   return !sawFailure && !directSaveFailure;
@@ -629,6 +645,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // just installed, not the pre-reload snapshot.
     // Baseline on backend state, not the merged object that may include
     // direct writes still waiting for resume.
+    lastPersistedPrefs = structuredClone(fresh.viewPreferences);
     rebaseSuspendedPrefsSnapshot(fresh.viewPreferences);
   }
 
