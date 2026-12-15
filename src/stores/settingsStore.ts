@@ -402,10 +402,11 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
 
 /** Wait for all saves already dispatched; false means at least one failed. */
 export async function flushSettingsSaves(): Promise<boolean> {
-  // A blocked gate defers writes by design — but if a direct write is waiting,
-  // it has NOT been persisted. Report failure so prepare aborts instead of
-  // snapshotting the unsaved mutation as a clean baseline.
-  if (_blockedOps.size > 0) return deferredSettingsSave === null;
+  // A blocked gate defers writes by design, including a pending direct save.
+  // It is safely held in the slot and retried by complete's resume, so it must
+  // NOT make prepare abort — aborting would skip the only unblock call site
+  // and wedge all saves until restart.
+  if (_blockedOps.size > 0) return true;
   let sawFailure = false;
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
@@ -414,7 +415,8 @@ export async function flushSettingsSaves(): Promise<boolean> {
   if (deferredSettingsSave && settingsSuspensions === 0) {
     const pending = deferredSettingsSave;
     deferredSettingsSave = null;
-    if (!(await pending())) sawFailure = true;
+    // A successful retry heals the earlier in-flight failure too.
+    sawFailure = !(await pending());
   }
   // Report the FINAL state: a successful deferred retry clears the latch.
   return !sawFailure && !directSaveFailure;
@@ -494,14 +496,16 @@ export async function resumeSettingsSaves(
   // A still-blocked gate must not receive the pending write; keep the slot.
   if (_blockedOps.size > 0) return;
   const pending = discardDeferred ? null : deferredSettingsSave;
+  // Clear before awaiting: a concurrent failing save during the IPC can set a
+  // newer retry slot, which must survive this resume.
+  deferredSettingsSave = null;
   let saved = true;
   if (pending) saved = await pending();
-  // Keep the snapshot/slot on failure so the state can be retried.
-  if (saved) {
-    deferredSettingsSave = null;
-    suspendedPrefsSnapshot = null;
+  if (!saved) {
+    if (!deferredSettingsSave) deferredSettingsSave = pending;
+    throw new Error("deferred settings save failed");
   }
-  if (!saved) throw new Error("deferred settings save failed");
+  if (!deferredSettingsSave) suspendedPrefsSnapshot = null;
 }
 
 export const useSettingsStore = defineStore("settings", () => {
