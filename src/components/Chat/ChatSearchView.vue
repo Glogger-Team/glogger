@@ -421,6 +421,9 @@ function backToResults() {
 /** Open the clicked entry inside its day's log, centred so the rows on both
  *  sides are the real neighbours rather than a fixed ±N sample. */
 async function onMessageClick(msg: ChatMessage) {
+  // The click originates in the list; record it before clearing rows, since an
+  // insert arriving mid-seek samples focus while the container is unmounted.
+  if (listRef.value?.isFocused()) pendingFocusRestore = true;
   if (!dayLogMode.value) preJumpDay = dateNav.activeDay.value;
   const day = dateNav.dayOf(msg.timestamp);
   dayLogMode.value = true;

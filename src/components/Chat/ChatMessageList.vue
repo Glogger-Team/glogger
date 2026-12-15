@@ -284,7 +284,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import type { ChatMessage } from "../../types/database";
 import MessageWithItemLinks from "./MessageWithItemLinks.vue";
 import ChatHighlighted, { type HighlightTerm } from "./ChatHighlighted.vue";
@@ -565,9 +565,18 @@ function tryConsumeHighlight(): boolean {
     return false;
   }
   const target = highlightEl.value;
+  const container = messagesContainer.value;
+  // A v-show-hidden tab has no layout: scrollIntoView there is a no-op. Keep
+  // the token unconsumed so it can centre when the tab becomes visible again.
+  const hasLayout =
+    !!container &&
+    container.getClientRects().length > 0 &&
+    (typeof container.checkVisibility !== "function" ||
+      container.checkVisibility());
   if (
+    hasLayout &&
     target?.isConnected &&
-    messagesContainer.value?.contains(target) &&
+    container.contains(target) &&
     target.dataset.messageId === String(props.highlightId)
   ) {
     target.scrollIntoView({ block: "center" });
@@ -576,6 +585,17 @@ function tryConsumeHighlight(): boolean {
   }
   return false;
 }
+
+// Returning to a hidden tab restores layout without a Vue activation hook
+// (App.vue uses v-show); re-attempt any still-unconsumed jump highlight.
+let highlightObserver: ResizeObserver | null = null;
+onMounted(() => {
+  const el = messagesContainer.value;
+  if (!el || typeof ResizeObserver === "undefined") return;
+  highlightObserver = new ResizeObserver(() => tryConsumeHighlight());
+  highlightObserver.observe(el);
+});
+onUnmounted(() => highlightObserver?.disconnect());
 
 watch(
   () => props.messages,
