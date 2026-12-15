@@ -413,11 +413,11 @@ const newerLabel = computed(
 const loadedEnd = computed(
   () => (props.windowStart ?? 0) + props.messages.length,
 );
-/** " · 300 of 4,656" when the caller knows the query's total. Suppress a
- *  stale total below the rows in hand (X>Y) on every surface, not just the
- *  end marker: a non-event import/purge can shrink the total after fetch. */
+/** " · 300 of 4,656" when the caller knows the query's total. Suppress it on
+ *  every surface once the loaded count reaches the total: X===Y adds nothing
+ *  on an exact-end page, and X>Y is a stale snapshot after a non-event import. */
 const progress = computed(() =>
-  props.windowTotal === undefined || loadedEnd.value > props.windowTotal
+  props.windowTotal === undefined || loadedEnd.value >= props.windowTotal
     ? ""
     : ` · ${loadedEnd.value.toLocaleString()} of ${props.windowTotal.toLocaleString()}`,
 );
@@ -437,16 +437,11 @@ const showEnd = computed(
  *  and other non-live mutations need not emit an insert event, so no caller
  *  can vouch that "All N loaded" is still true. Never claim completeness. */
 const endLabel = "End of the loaded window";
-/** `progress` already drops X>Y everywhere; the end marker additionally drops
- *  X===Y, which adds no information at a boundary. */
-const bottomProgress = computed(() =>
-  props.windowTotal !== undefined && loadedEnd.value >= props.windowTotal
-    ? ""
-    : progress.value,
-);
+/** The end marker uses the same suppressed readout as button and spinner. */
+const bottomProgress = computed(() => progress.value);
 
 function requestLoadMore() {
-  if (props.loading || !props.hasMore) return;
+  if (props.loading || !props.hasMore || props.appendPending) return;
   loadMoreEmitted = true;
   lastRequest.value = "more";
   emit("load-more");
@@ -463,6 +458,25 @@ function onScroll() {
   if (!messagesContainer.value) return;
 
   const el = messagesContainer.value;
+
+  // Cache a real anchor while the list has layout: a live replacement during a
+  // v-show-hidden visit can only be re-anchored from a previously visible read.
+  if (isVisible(el)) {
+    const rows = Array.from(
+      el.querySelectorAll<HTMLElement>("[data-message-id]"),
+    );
+    const anchorRow =
+      rows.find((r) => r.offsetTop >= el.scrollTop) ?? rows[rows.length - 1];
+    lastVisibleAnchor = {
+      scrollTop: el.scrollTop,
+      anchorId: anchorRow?.dataset.messageId,
+      anchorTop: anchorRow?.offsetTop ?? el.scrollTop,
+      oldRowTops: new Map(
+        rows.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
+      ),
+      prevIds: new Set(rows.map((r) => r.dataset.messageId ?? "")),
+    };
+  }
 
   // Show "Jump to Present" when scrolled more than 300px from the top
   showJumpToPresent.value = el.scrollTop > 300;
@@ -596,11 +610,82 @@ function tryConsumeHighlight(): boolean {
   return false;
 }
 
+/** v-show hides with display:none, where offsetTop/scrollTop read zero. The
+ *  last visible reading is the only valid anchor a hidden replacement can use. */
+function isVisible(el: HTMLElement): boolean {
+  return (
+    el.getClientRects().length > 0 &&
+    (typeof el.checkVisibility !== "function" || el.checkVisibility())
+  );
+}
+
+type AnchorSnapshot = {
+  scrollTop: number;
+  anchorId?: string;
+  anchorTop: number;
+  oldRowTops: Map<string, number>;
+  prevIds: Set<string>;
+};
+let lastVisibleAnchor: AnchorSnapshot = {
+  scrollTop: 0,
+  anchorTop: 0,
+  oldRowTops: new Map(),
+  prevIds: new Set(),
+};
+// A replacement while the tab is v-show-hidden is applied on reveal instead of
+// discarded, so a returning reader keeps their place in the loaded history.
+let deferredAnchor: AnchorSnapshot | null = null;
+let deferredDayReset = false;
+
+function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
+  const rows = Array.from(
+    el.querySelectorAll<HTMLElement>("[data-message-id]"),
+  );
+  if (s.anchorId) {
+    const anchor = rows.find((r) => r.dataset.messageId === s.anchorId);
+    if (anchor) {
+      el.scrollTop = s.scrollTop + (anchor.offsetTop - s.anchorTop);
+      return;
+    }
+  }
+  const candidates = rows.filter((r) =>
+    s.prevIds.has(r.dataset.messageId ?? ""),
+  );
+  const atOrAbove = candidates.filter(
+    (r) => (s.oldRowTops.get(r.dataset.messageId ?? "") ?? 0) <= s.scrollTop,
+  );
+  const preserved = atOrAbove[atOrAbove.length - 1] ?? candidates[0];
+  if (!preserved) return;
+  const id = preserved.dataset.messageId ?? "";
+  el.scrollTop =
+    s.scrollTop +
+    (preserved.offsetTop - (s.oldRowTops.get(id) ?? preserved.offsetTop));
+}
+
 // Returning to a hidden tab restores layout without a Vue activation hook
-// (App.vue uses v-show); re-attempt any still-unconsumed jump highlight.
+// (App.vue uses v-show); re-attempt a still-unconsumed jump highlight, then
+// replay a replacement anchor that was deferred while the tab had no layout.
 let highlightObserver: ResizeObserver | null = null;
 if (typeof ResizeObserver !== "undefined") {
-  highlightObserver = new ResizeObserver(() => tryConsumeHighlight());
+  highlightObserver = new ResizeObserver(() => {
+    if (tryConsumeHighlight()) {
+      deferredAnchor = null;
+      deferredDayReset = false;
+      return;
+    }
+    const el = messagesContainer.value;
+    if (!el || !isVisible(el)) return;
+    if (deferredDayReset) {
+      deferredDayReset = false;
+      deferredAnchor = null;
+      el.scrollTop = 0;
+      return;
+    }
+    const snapshot = deferredAnchor;
+    if (!snapshot) return;
+    deferredAnchor = null;
+    applyDeferredAnchor(snapshot, el);
+  });
 }
 // The container only exists in the non-empty branch and remounts on page-0
 // clears; (re)observe whenever the template ref changes, unobserving the old
@@ -619,45 +704,63 @@ onUnmounted(() => highlightObserver?.disconnect());
 watch(
   () => props.messages,
   async (next, prev) => {
-    // Pre-flush: the DOM still holds the previous rows here, so this is the
-    // height to re-anchor against when rows arrive above the window.
-    const heightBefore = messagesContainer.value?.scrollHeight ?? 0;
-    const scrollTopBefore = messagesContainer.value?.scrollTop ?? 0;
+    // Pre-flush: the DOM still holds the previous rows here. A hidden tab has
+    // no layout (display:none), so use the last visible reading rather than
+    // the zeroed offsets it would report.
+    const before = messagesContainer.value;
+    const hiddenBefore = !!before && !isVisible(before);
+    const heightBefore = hiddenBefore ? 0 : (before?.scrollHeight ?? 0);
+    const scrollTopBefore = hiddenBefore
+      ? lastVisibleAnchor.scrollTop
+      : (before?.scrollTop ?? 0);
     // Remember the row currently at the viewport top so a replacement can
     // re-anchor on that exact message after the new rows render.
     const rowsBefore = Array.from(
-      messagesContainer.value?.querySelectorAll<HTMLElement>(
-        "[data-message-id]",
-      ) ?? [],
+      before?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
     );
     const anchorRow =
       rowsBefore.find((r) => r.offsetTop >= scrollTopBefore) ??
       rowsBefore[rowsBefore.length - 1];
-    const anchorId = anchorRow?.dataset.messageId;
-    const anchorTopBefore = anchorRow?.offsetTop ?? scrollTopBefore;
+    const anchorId = hiddenBefore
+      ? lastVisibleAnchor.anchorId
+      : anchorRow?.dataset.messageId;
+    const anchorTopBefore = hiddenBefore
+      ? (lastVisibleAnchor.oldRowTops.get(anchorId ?? "") ??
+        lastVisibleAnchor.anchorTop)
+      : (anchorRow?.offsetTop ?? scrollTopBefore);
     // Capture every row's pre-render offset so a preserved predecessor can
     // give the exact inserted height (including heterogeneous row heights).
-    const oldRowTops = new Map(
-      rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
-    );
+    const oldRowTops = hiddenBefore
+      ? lastVisibleAnchor.oldRowTops
+      : new Map(
+          rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
+        );
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
-    const hidden =
-      el.getClientRects().length === 0 ||
-      (typeof el.checkVisibility === "function" && !el.checkVisibility());
+    const hidden = !isVisible(el);
     // Consume a day-reset before the visibility guard: a hidden tab must not
     // carry the flag into a later messages change after the user re-scrolls.
     // A day change owns the position; the prepend test below cannot tell a
     // fresh superset window ending on the previous last row from a prepend.
     if (dayResetPending) {
       dayResetPending = false;
-      if (!hidden) el.scrollTop = 0;
+      if (hidden) deferredDayReset = true;
+      else el.scrollTop = 0;
       return;
     }
-    // A v-show-hidden tab has no layout: zeroed offsets would yank a scrolled
-    // reader to the top. Leave the position untouched until it becomes visible.
-    if (hidden) return;
+    // A v-show-hidden tab has no layout: applying zeroed offsets now would
+    // yank a scrolled reader. Defer the replacement anchor to the reveal path.
+    if (hidden) {
+      deferredAnchor = {
+        scrollTop: scrollTopBefore,
+        anchorId,
+        anchorTop: anchorTopBefore,
+        oldRowTops,
+        prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+      };
+      return;
+    }
     // Prepend (rows above the window) keeps the last row and grows the list;
     // a plain append keeps the first row. Anything else is a fresh window.
     // The container carries `overflow-anchor: none` on purpose: Chromium's own
@@ -729,7 +832,7 @@ watch(
         const newRows = Array.from(
           el.querySelectorAll<HTMLElement>("[data-message-id]"),
         );
-        const preserved = rowsBefore.find((oldRow) => {
+        const candidates = rowsBefore.filter((oldRow) => {
           const id = oldRow.dataset.messageId;
           return (
             !!id &&
@@ -737,6 +840,14 @@ watch(
             newRows.some((n) => n.dataset.messageId === id)
           );
         });
+        // The nearest preserved predecessor at/above the viewport top, not
+        // the first row of the list: it carries the exact inserted height.
+        const atOrAbove = candidates.filter(
+          (row) =>
+            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <=
+            scrollTopBefore,
+        );
+        const preserved = atOrAbove[atOrAbove.length - 1] ?? candidates[0];
         const pid = preserved?.dataset.messageId;
         const newPreserved = pid
           ? newRows.find((n) => n.dataset.messageId === pid)

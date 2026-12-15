@@ -664,12 +664,24 @@ async function loadDayLogNewer() {
         .catch((e) => console.error("Failed to recount the day log:", e));
       return;
     }
-    // The block [start, offset) is fetched by index against the same filter,
-    // so a full-length result (the guard above) is already contiguous with the
-    // window: rows[last] is at offset-1 and messages[0] at offset — adjacent,
-    // never the same row. An id-equality check here could never pass and reset
-    // the window on every successful load, losing the centred day-log context.
-    messages.value = [...rows, ...messages.value];
+    // A full-length block can still cover shifted rows after a non-event
+    // import/purge (no insert event fires). Validate by id, not by index: the
+    // last fetched row must be strictly older than the window's first row, and
+    // no fetched id may already be in the window. An adjacency-equality check
+    // here can never pass — rows[last] is at offset-1, messages[0] at offset.
+    const windowIds = new Set(messages.value.map((m) => m.id));
+    const deduped = rows.filter((r) => !windowIds.has(r.id));
+    const firstId = messages.value[0]?.id;
+    if (
+      firstId !== undefined &&
+      rows.length > 0 &&
+      !(rows[rows.length - 1].id < firstId)
+    ) {
+      void loadDayLogStart();
+      return;
+    }
+    if (deduped.length === 0) return;
+    messages.value = [...deduped, ...messages.value];
     // fetchPage(bounds, start, missing) returned the full block [start, offset)
     // — the rows immediately ABOVE the old window. After prepending, the first
     // row in hand is at `start`, regardless of the block's size. start + rows

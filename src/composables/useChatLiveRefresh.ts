@@ -96,14 +96,28 @@ export function useChatLiveRefresh(options: {
     }
   }
 
+  // Plain tabs must not start their first load until the listener is installed:
+  // an insert in that window would otherwise never bump this view's epoch.
+  let signalReady!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    signalReady = resolve;
+  });
   onMounted(async () => {
-    const stop = await listen<number>("chat-messages-inserted", (event) => {
-      void handleInsert(typeof event.payload === "number" ? event.payload : 1);
-    });
-    if (mounted) {
-      unlisten = stop;
-    } else {
-      stop();
+    try {
+      const stop = await listen<number>("chat-messages-inserted", (event) => {
+        void handleInsert(
+          typeof event.payload === "number" ? event.payload : 1,
+        );
+      });
+      if (mounted) {
+        unlisten = stop;
+      } else {
+        stop();
+      }
+    } catch (e) {
+      console.error("Failed to subscribe to chat inserts:", e);
+    } finally {
+      signalReady();
     }
   });
 
@@ -112,5 +126,5 @@ export function useChatLiveRefresh(options: {
     if (unlisten) unlisten();
   });
 
-  return { pendingCount, showNewest, insertEpoch, insertPendingGate };
+  return { pendingCount, showNewest, insertEpoch, insertPendingGate, ready };
 }

@@ -389,6 +389,14 @@
                   {{ selectedRule ? selectedRule.name : "Select a Watch Rule" }}
                 </h2>
                 <button
+                  v-if="pendingCount > 0"
+                  @click="showNewest"
+                  class="px-3 h-9 bg-surface-elevated border border-accent-gold rounded text-accent-gold text-sm font-medium cursor-pointer transition-all flex items-center hover:bg-border-default"
+                  title="Show new messages"
+                >
+                  ↓ {{ pendingCount }} new
+                </button>
+                <button
                   v-if="selectedRule"
                   @click="refreshMessages"
                   :disabled="loading"
@@ -402,6 +410,7 @@
                 :messages="messages"
                 :loading="loading"
                 :has-more="hasMore"
+                :append-pending="insertPendingGate"
                 show-channel
                 @load-more="loadMore"
               />
@@ -568,8 +577,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
   pendingWatchwordAlertId,
@@ -645,6 +655,14 @@ const hasMore = ref(true);
 const offset = ref(0);
 const LIMIT = 100;
 
+// A live insert shifts rule-message offsets. Supersede in-flight loads and gate
+// appends until a post-insert flight commits, as the plain chat tabs do.
+const insertEpoch = ref(0);
+const insertPendingGate = ref(false);
+const pendingCount = ref(0);
+let insertUnlisten: UnlistenFn | null = null;
+let insertMounted = false;
+
 const rules = computed(() => settingsStore.settings.watchRules);
 const selectedRule = computed(
   () => rules.value.find((r) => r.id === selectedRuleId.value) ?? null,
@@ -664,6 +682,7 @@ async function loadMessages() {
 
   loading.value = true;
   const generation = reqGuard.begin();
+  const epoch = insertEpoch.value;
   try {
     const newMessages = await invoke<ChatMessage[]>("get_watch_rule_messages", {
       ruleId: selectedRuleId.value,
@@ -672,6 +691,11 @@ async function loadMessages() {
     });
 
     if (!reqGuard.isCurrent(generation)) return;
+    // An insert shifted indices: never commit rows fetched at the old offset.
+    if (epoch !== insertEpoch.value) {
+      recoverAfterInsert();
+      return;
+    }
 
     if (offset.value === 0) {
       messages.value = newMessages;
@@ -681,24 +705,66 @@ async function loadMessages() {
 
     hasMore.value = newMessages.length === LIMIT;
     offset.value += newMessages.length;
+    insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load watch rule messages:", e);
+    if (reqGuard.isCurrent(generation) && epoch !== insertEpoch.value)
+      recoverAfterInsert();
   } finally {
-    if (reqGuard.isCurrent(generation)) loading.value = false;
+    if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
+      loading.value = false;
   }
 }
 
+/** An insert superseded a flight: keep a loaded window and let the pending
+ *  pill carry the new rows; only a blank window needs a deliberate reload. */
+function recoverAfterInsert() {
+  if (messages.value.length === 0) {
+    offset.value = 0;
+    loadMessages();
+    return;
+  }
+  loading.value = false;
+}
+
 function loadMore() {
-  if (loading.value) return;
+  if (loading.value || insertPendingGate.value) return;
   loadMessages();
 }
 
 function refreshMessages() {
+  pendingCount.value = 0;
   messages.value = [];
   offset.value = 0;
   hasMore.value = true;
   loadMessages();
 }
+
+function showNewest() {
+  refreshMessages();
+}
+
+onMounted(async () => {
+  insertMounted = true;
+  try {
+    const stop = await listen<number>("chat-messages-inserted", (event) => {
+      if (!insertMounted) return;
+      insertEpoch.value += 1;
+      insertPendingGate.value = true;
+      pendingCount.value +=
+        typeof event.payload === "number" ? event.payload : 1;
+    });
+    if (insertMounted) insertUnlisten = stop;
+    else stop();
+  } catch (e) {
+    console.error("Failed to subscribe to watch-rule inserts:", e);
+  }
+});
+
+onUnmounted(() => {
+  insertMounted = false;
+  insertUnlisten?.();
+});
 
 // ── Rule CRUD state ─────────────────────────────────────────────
 

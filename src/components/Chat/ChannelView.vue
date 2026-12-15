@@ -101,7 +101,7 @@ const searchText = ref("");
 const sortOrder = ref<"asc" | "desc">("desc");
 const LIMIT = 100;
 
-const { pendingCount, showNewest, insertEpoch, insertPendingGate } =
+const { pendingCount, showNewest, insertEpoch, insertPendingGate, ready } =
   useChatLiveRefresh({
     sortOrder,
     hasOlderPages,
@@ -270,7 +270,8 @@ watch(
   },
 );
 
-onMounted(() => {
+onMounted(async () => {
+  await ready;
   dateNav.loadDays();
   loadChannels();
 });

@@ -58,6 +58,9 @@ replaced this path. Current shape in [ChatMessageList.vue](../../src/components/
 - A `dayResetPending` flag hands the position to the `messages` watcher on the next window arrival, so
   the parent's late `messages` assignment can no longer re-clamp a reset that fired against the old
   scroll height — which is the failure this item described.
+- A replacement landing while its tab is `v-show`-hidden is deferred, not discarded: the last visible
+  `scrollTop` and first row id are cached on scroll and replayed by the container's `ResizeObserver`
+  on reveal, so a reader returning to the tab keeps their place instead of landing unanchored.
 
 Items below are kept for reference only; re-verify live before touching this path again (the app has
 no test for it). The "no scroll fight" constraint still holds and is now enforced by that flag.
