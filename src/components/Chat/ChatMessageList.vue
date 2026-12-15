@@ -145,6 +145,7 @@
           <div
             v-for="msg in group.messages"
             :key="msg.id"
+            :data-message-id="msg.id"
             class="flex mb-1"
             :class="msg.from_player ? 'justify-end' : 'justify-start'"
           >
@@ -200,6 +201,7 @@
           <div
             v-for="msg in group.messages"
             :key="msg.id"
+            :data-message-id="msg.id"
             :ref="
               (el) => {
                 if (highlightId === msg.id) highlightEl = el as HTMLElement;
@@ -552,6 +554,18 @@ watch(
     // height to re-anchor against when rows arrive above the window.
     const heightBefore = messagesContainer.value?.scrollHeight ?? 0;
     const scrollTopBefore = messagesContainer.value?.scrollTop ?? 0;
+    // Remember the row currently at the viewport top so a replacement can
+    // re-anchor on that exact message after the new rows render.
+    const rowsBefore = Array.from(
+      messagesContainer.value?.querySelectorAll<HTMLElement>(
+        "[data-message-id]",
+      ) ?? [],
+    );
+    const anchorRow =
+      rowsBefore.find((r) => r.offsetTop >= scrollTopBefore) ??
+      rowsBefore[rowsBefore.length - 1];
+    const anchorId = anchorRow?.dataset.messageId;
+    const anchorTopBefore = anchorRow?.offsetTop ?? scrollTopBefore;
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
@@ -603,10 +617,28 @@ watch(
         el.scrollTop = wasAtTail ? el.scrollHeight : scrollTopBefore;
       } else {
         // Desc puts newest rows at the top, where live-head followers sit.
-        // Never yank a reader who is further down; shift them by the height
-        // inserted above instead.
-        el.scrollTop =
-          scrollTopBefore < 200 ? 0 : scrollTopBefore + heightDelta;
+        if (scrollTopBefore < 200) {
+          el.scrollTop = 0;
+          return;
+        }
+        // Shift by the height inserted at the TOP only — a full page also
+        // drops tail rows below the reader, which must not move them.
+        // Re-anchor on the preserved row that was at the viewport top; if it
+        // was dropped, fall back to inserted count × old average row height.
+        const newAnchor = anchorId
+          ? Array.from(
+              el.querySelectorAll<HTMLElement>("[data-message-id]"),
+            ).find((r) => r.dataset.messageId === anchorId)
+          : undefined;
+        let shift: number;
+        if (newAnchor) {
+          shift = newAnchor.offsetTop - anchorTopBefore;
+        } else {
+          const prevIds = new Set((prev ?? []).map((m) => m.id));
+          const inserted = next.filter((m) => !prevIds.has(m.id)).length;
+          shift = (heightBefore / Math.max(1, prev?.length ?? 0)) * inserted;
+        }
+        el.scrollTop = scrollTopBefore + shift;
       }
       return;
     }

@@ -201,6 +201,9 @@ function scheduleRebuild(): void {
     if (!insertMounted || generation !== searchGeneration) return;
     // An automatic rebuild must not pull focus away from the live search box.
     await refresh(false);
+    // A second insert may have superseded this rebuild while it was in flight:
+    // leave the newer callback's restore flag alone.
+    if (generation !== searchGeneration) return;
     if (pendingFocusRestore) {
       await nextTick();
       if (listRef.value?.isFocused()) {
