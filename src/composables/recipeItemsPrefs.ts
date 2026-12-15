@@ -2,12 +2,15 @@ import {
   useSettingsStore,
   suspendSettingsSaves,
   resumeSettingsSaves,
+  blockSettingsSaves,
+  unblockSettingsSaves,
 } from "../stores/settingsStore";
 import {
   useViewPrefs,
   evictViewPrefs,
   cancelViewPrefsSave,
   flushViewPrefsSaves,
+  flushDeferredViewPrefsSaves,
   suspendViewPrefsSaves,
   resumeViewPrefsSaves,
 } from "./useViewPrefs";
@@ -82,7 +85,16 @@ export async function prepareRecipeItemsPrefsSync(): Promise<void> {
   // Flush while writes are still allowed, THEN snapshot: a just-flushed hide
   // is backend state at reload and must not look like an in-window change.
   await flushViewPrefsSaves();
-  const snapshot = useSettingsStore().settings.viewPreferences;
+  // Deep-clone before gating: direct writers mutate nested arrays in place, and
+  // a clone throw must happen before either suspension refcount is taken.
+  const snapshot = Object.fromEntries(
+    Object.entries(useSettingsStore().settings.viewPreferences).map(
+      ([key, value]) => [
+        key,
+        JSON.parse(JSON.stringify(value)) as Record<string, unknown>,
+      ],
+    ),
+  );
   suspendViewPrefsSaves();
   suspendSettingsSaves(snapshot);
 }
@@ -95,6 +107,7 @@ export async function prepareRecipeItemsPrefsSync(): Promise<void> {
  */
 export async function completeRecipeItemsPrefsSync(
   identities: Identity[],
+  reapplyDeferred = false,
 ): Promise<string | null> {
   const keys = identities.flatMap(keysFor);
   let warning: string | null = null;
@@ -102,9 +115,15 @@ export async function completeRecipeItemsPrefsSync(
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
+    // In-window hide/restore on the target identity is applied against the
+    // fresh store before eviction, rather than dropped with the old ref.
+    if (reapplyDeferred) await flushDeferredViewPrefsSaves(keys);
+    unblockSettingsSaves();
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
+    // Never write the stale store back. Refcounts are still released below.
+    blockSettingsSaves();
   } finally {
     for (const key of keys) {
       try {
@@ -116,11 +135,13 @@ export async function completeRecipeItemsPrefsSync(
         console.error("[recipeItemsPrefs] eviction listener failed:", e);
       }
     }
-    // Always release both refcounts — a failed reload must not leave the gate
-    // closed for the session. On failure, drop deferred writes instead of
-    // re-arming them against a stale store; the warning is still returned.
-    resumeViewPrefsSaves(!reloaded);
-    await resumeSettingsSaves(!reloaded);
+    // Always release both refcounts — a failed reload must not strand the gate.
+    try {
+      resumeViewPrefsSaves(!reloaded);
+      await resumeSettingsSaves(!reloaded);
+    } catch (e) {
+      console.error("[recipeItemsPrefs] gate release failed:", e);
+    }
   }
   return warning;
 }

@@ -744,9 +744,12 @@ async function doRename() {
     succeeded = true;
   } catch (e) {
     renameError.value = e instanceof Error ? e.message : String(e);
+    if (/settings/i.test(renameError.value)) {
+      renameWarn.value = renameError.value;
+    }
   } finally {
     const prefsWarning = prepared
-      ? await completeRecipeItemsPrefsSync(prefsIdentities)
+      ? await completeRecipeItemsPrefsSync(prefsIdentities, true)
       : null;
     if (prefsWarning && succeeded) {
       const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;

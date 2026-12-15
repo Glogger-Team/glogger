@@ -264,6 +264,8 @@ async function doDelete() {
       settingsStore.settings.activeCharacterName = null;
       settingsStore.settings.activeServerName = null;
     }
+  } catch (e) {
+    prefsWarning.value = `Delete failed: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     const warning = prepared
       ? await completeRecipeItemsPrefsSync([
@@ -275,6 +277,7 @@ async function doDelete() {
     }
     prefsBusy.value = false;
   }
+  if (!succeeded) return;
 
   deleteTarget.value = null;
   // Deleted character's rows are gone from both report tables — clear both
@@ -317,22 +320,25 @@ async function addCharacter() {
       serverName: server,
       source: "manual",
     });
-    // Backend switch happens inside the gated window; the frontend identity
-    // mutation below waits until complete has reloaded/evicted prefs.
+    // Backend switch happens inside the gated window; complete's reload then
+    // syncs the frontend identity.
     await invoke("set_active_character", {
       characterName: name,
       serverName: server,
     });
     succeeded = true;
+  } catch (e) {
+    prefsWarning.value = `Add failed: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     const warning = prepared
-      ? await completeRecipeItemsPrefsSync([{ character: name, server }])
+      ? await completeRecipeItemsPrefsSync([{ character: name, server }], true)
       : null;
     if (warning && succeeded) {
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
   }
+  if (!succeeded) return;
 
   // The reload above already synced the backend's active identity — no
   // post-completion mutation that could replay a pre-op identity.

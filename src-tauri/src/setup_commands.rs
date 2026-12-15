@@ -525,32 +525,44 @@ pub fn delete_character(
 
     delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
 
-    // Purge identity-scoped view prefs and (if active) clear the active identity
-    // in one settings write. The DB delete already committed, so a settings
-    // failure cannot roll anything back — log it instead of silently ignoring it.
+    // The DB delete is already committed and cannot be rolled back. A failed
+    // settings write must reach the caller — otherwise the frontend reload
+    // installs the stale backend memory as truth.
+    apply_delete_settings(&settings_manager, &character_name, &server_name)
+        .map_err(|e| {
+            format!("database delete committed but settings cleanup failed: {e} — restart the app to refresh")
+        })?;
+
+    eprintln!("[setup] Deleted character {character_name} on {server_name}");
+    Ok(())
+}
+
+fn apply_delete_settings(
+    settings_manager: &SettingsManager,
+    character_name: &str,
+    server_name: &str,
+) -> Result<(), String> {
     let settings = settings_manager.get();
     let mut updated = settings.clone();
     let mut changed = false;
     if let Some(prefs) = purge_recipe_hidden_view_prefs(
         settings.view_preferences.as_ref(),
-        &character_name,
-        &server_name,
+        character_name,
+        server_name,
     ) {
         updated.view_preferences = Some(prefs);
         changed = true;
     }
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
+    if settings.active_character_name.as_deref() == Some(character_name)
+        && settings.active_server_name.as_deref() == Some(server_name)
     {
         updated.active_character_name = None;
         updated.active_server_name = None;
         changed = true;
     }
-    if changed && let Err(e) = settings_manager.update(updated) {
-        eprintln!("[setup] delete committed but settings cleanup failed: {e}");
+    if changed {
+        settings_manager.update(updated)?;
     }
-
-    eprintln!("[setup] Deleted character {character_name} on {server_name}");
     Ok(())
 }
 
@@ -764,37 +776,58 @@ pub fn rename_character(
         &new_server_name,
     )?;
 
-    // Active identity follows the rename. The DB tx already committed, so a
-    // settings-write failure can't roll anything back — log it loudly
-    // instead of returning Ok into a stale persisted identity.
+    // The DB rename is committed; a settings-write failure cannot roll it
+    // back, so surface it instead of returning Ok into a stale identity.
+    apply_rename_settings(
+        &settings_manager,
+        &character_name,
+        &server_name,
+        &new_character_name,
+        &new_server_name,
+    )
+    .map_err(|e| {
+        format!(
+            "database rename committed but settings follow failed: {e} — restart the app to refresh"
+        )
+    })?;
+
+    eprintln!(
+        "[setup] Renamed character {character_name} on {server_name} to {new_character_name} on {new_server_name}"
+    );
+    Ok(())
+}
+
+fn apply_rename_settings(
+    settings_manager: &SettingsManager,
+    character_name: &str,
+    server_name: &str,
+    new_character_name: &str,
+    new_server_name: &str,
+) -> Result<(), String> {
     let settings = settings_manager.get();
     let mut updated = settings.clone();
     let mut changed = false;
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
+    if settings.active_character_name.as_deref() == Some(character_name)
+        && settings.active_server_name.as_deref() == Some(server_name)
     {
-        updated.active_character_name = Some(new_character_name.clone());
-        updated.active_server_name = Some(new_server_name.clone());
+        updated.active_character_name = Some(new_character_name.to_string());
+        updated.active_server_name = Some(new_server_name.to_string());
         changed = true;
     }
     // Identity-scoped view prefs follow the rename even for an idle alt.
     if let Some(prefs) = migrate_recipe_hidden_view_prefs(
         settings.view_preferences.as_ref(),
-        &character_name,
-        &server_name,
-        &new_character_name,
-        &new_server_name,
+        character_name,
+        server_name,
+        new_character_name,
+        new_server_name,
     ) {
         updated.view_preferences = Some(prefs);
         changed = true;
     }
-    if changed && let Err(e) = settings_manager.update(updated) {
-        eprintln!("[setup] rename committed but settings follow failed: {e}");
+    if changed {
+        settings_manager.update(updated)?;
     }
-
-    eprintln!(
-        "[setup] Renamed character {character_name} on {server_name} to {new_character_name} on {new_server_name}"
-    );
     Ok(())
 }
 
@@ -1499,6 +1532,124 @@ mod tests {
         assert!(purged.get(&doomed).is_none());
         assert_eq!(purged[&other], prefs[&other]);
         assert_eq!(purged["dashboard"], prefs["dashboard"]);
+    }
+
+    fn temp_settings_manager() -> (SettingsManager, PathBuf) {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-settings-lifecycle-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manager = SettingsManager::new(dir.clone()).unwrap();
+        (manager, dir)
+    }
+
+    #[test]
+    fn lifecycle_settings_persist_migration_and_purge() {
+        let (manager, dir) = temp_settings_manager();
+        let old_key = recipe_hidden_pref_key("Bob", "Server");
+        let new_key = recipe_hidden_pref_key("Bobby", "Server");
+        let mut settings = manager.get();
+        settings.active_character_name = Some("Bob".to_string());
+        settings.active_server_name = Some("Server".to_string());
+        settings.view_preferences = Some(json!({
+            old_key.clone(): { "hiddenItemIds": [7] }
+        }));
+        manager.update(settings).unwrap();
+
+        apply_rename_settings(&manager, "Bob", "Server", "Bobby", "Server").unwrap();
+        let renamed = manager.get();
+        assert_eq!(renamed.active_character_name.as_deref(), Some("Bobby"));
+        assert!(
+            renamed
+                .view_preferences
+                .as_ref()
+                .unwrap()
+                .get(&old_key)
+                .is_none()
+        );
+        assert_eq!(
+            renamed.view_preferences.as_ref().unwrap()[&new_key]["hiddenItemIds"],
+            json!([7])
+        );
+
+        apply_delete_settings(&manager, "Bobby", "Server").unwrap();
+        let deleted = manager.get();
+        assert_eq!(deleted.active_character_name, None);
+        assert!(
+            deleted
+                .view_preferences
+                .as_ref()
+                .unwrap()
+                .get(&new_key)
+                .is_none()
+        );
+
+        let on_disk: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
+                .unwrap();
+        assert!(on_disk["view_preferences"].get(&new_key).is_none());
+        assert!(on_disk["active_character_name"].is_null());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lifecycle_settings_purge_only_clears_active_identity() {
+        let (manager, dir) = temp_settings_manager();
+        let idle_key = recipe_hidden_pref_key("Alice", "Server");
+        let active_key = recipe_hidden_pref_key("Bob", "Server");
+        let mut settings = manager.get();
+        settings.active_character_name = Some("Bob".to_string());
+        settings.active_server_name = Some("Server".to_string());
+        settings.view_preferences = Some(json!({
+            idle_key.clone(): { "hiddenItemIds": [1] },
+            active_key.clone(): { "hiddenItemIds": [2] }
+        }));
+        manager.update(settings).unwrap();
+
+        apply_delete_settings(&manager, "Alice", "Server").unwrap();
+        let after_idle = manager.get();
+        assert_eq!(after_idle.active_character_name.as_deref(), Some("Bob"));
+        assert!(
+            after_idle
+                .view_preferences
+                .as_ref()
+                .unwrap()
+                .get(&idle_key)
+                .is_none()
+        );
+        assert!(
+            after_idle
+                .view_preferences
+                .as_ref()
+                .unwrap()
+                .get(&active_key)
+                .is_some()
+        );
+
+        apply_delete_settings(&manager, "Bob", "Server").unwrap();
+        assert_eq!(manager.get().active_character_name, None);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_update_failure_does_not_publish_memory() {
+        let (manager, dir) = temp_settings_manager();
+        let path = dir.join("settings.json");
+        let _ = std::fs::remove_file(&path); // new() may not have written a file
+        std::fs::create_dir(&path).unwrap(); // fs::write on a dir fails
+
+        let before = manager.get();
+        let mut next = before.clone();
+        next.setup_completed = !before.setup_completed;
+        assert!(manager.update(next).is_err());
+        assert_eq!(manager.get().setup_completed, before.setup_completed);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -8,6 +8,7 @@ type SharedPrefsEntry = {
   flushPendingSave: () => Promise<void>;
   resumeDeferredSave: () => void;
   dropDeferredSave: () => void;
+  flushDeferredForced: () => Promise<void>;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -17,7 +18,7 @@ const _sharedRefs = new Map<string, SharedPrefsEntry>();
 // refcounted so overlapping ops cannot resume each other early, and in-flight
 // writes are tracked so prepare() can wait for a timer that already fired.
 let suspensionCount = 0;
-const _inFlight = new Set<Promise<void>>();
+const _inFlight = new Set<Promise<boolean>>();
 
 /**
  * Drop a cached ref so the next useViewPrefs call re-reads persisted settings.
@@ -43,8 +44,9 @@ export function cancelViewPrefsSave(screenKey: string): void {
  */
 export async function flushViewPrefsSaves(): Promise<void> {
   // Direct settings writers can dispatch a save without a useViewPrefs timer;
-  // drain those too before the backend rewrites settings.
-  await flushSettingsSaves();
+  // drain those too before the backend rewrites settings. A failed save is a
+  // hard stop — the lifecycle op must not proceed on an unsaved prefs state.
+  if (!(await flushSettingsSaves())) throw new Error("settings save failed");
   for (const entry of [..._sharedRefs.values()]) {
     await entry.flushPendingSave();
   }
@@ -53,7 +55,17 @@ export async function flushViewPrefsSaves(): Promise<void> {
   }
   // Entry flush awaits can let a direct writer dispatch a fresh save; re-drain
   // so nothing stale is in flight when the backend op starts.
-  await flushSettingsSaves();
+  if (!(await flushSettingsSaves())) throw new Error("settings save failed");
+}
+
+/** Reapply an in-window deferred update against the freshly reloaded store. */
+export async function flushDeferredViewPrefsSaves(
+  screenKeys: string[],
+): Promise<void> {
+  for (const key of screenKeys) {
+    const entry = _sharedRefs.get(key);
+    if (entry) await entry.flushDeferredForced();
+  }
 }
 
 export function suspendViewPrefsSaves(): void {
@@ -94,14 +106,14 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   // Always built at write time from the live store, never from a captured
   // snapshot: a backend rename/delete may have changed viewPreferences since.
-  function writeNow(): Promise<void> {
+  async function writeNow(): Promise<void> {
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
     allPrefs[screenKey] = { ...prefs.value };
     const saving = settingsStore
       .updateSettings({ viewPreferences: allPrefs })
       .finally(() => _inFlight.delete(saving));
     _inFlight.add(saving);
-    return saving;
+    if (!(await saving)) throw new Error("settings save failed");
   }
 
   // Clearing the timer must not discard a deferred update: a second prepare()
@@ -119,7 +131,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         deferred = true;
         return;
       }
-      void writeNow();
+      void writeNow().catch((e) => console.error("view prefs save failed:", e));
     }, 500);
   }
 
@@ -153,6 +165,12 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
+  async function flushDeferredForced() {
+    if (!deferred) return;
+    deferred = false;
+    await writeNow();
+  }
+
   _sharedRefs.set(screenKey, {
     prefs,
     update,
@@ -160,6 +178,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     flushPendingSave,
     resumeDeferredSave,
     dropDeferredSave,
+    flushDeferredForced,
   });
 
   return { prefs, update };

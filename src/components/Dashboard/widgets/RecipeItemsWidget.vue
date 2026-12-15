@@ -316,16 +316,11 @@ async function load(showLoading = true) {
     const identity: Identity = { character: characterName, server: serverName };
     const entry = getRecipeHiddenPrefs(identity.character, identity.server);
     const stored = entry.prefs.value.hiddenItemIds;
-    const normalized = normalizeHiddenIds(stored);
-    // An empty successful row set is not proof that an item is gone — it can be
-    // a partially loaded inventory. Never persist a wipe on that signal.
-    if (rows.length > 0) {
-      const presentIds = new Set(rows.map((row) => row.item_id));
-      const pruned = normalized.filter((id) => presentIds.has(id));
-      if (!Array.isArray(stored) || pruned.length !== normalized.length) {
-        entry.update({ hiddenItemIds: pruned });
-      }
-    } else if (!Array.isArray(stored)) {
+    // A row snapshot can be partial (catch-up replay, DB lag, skipped rows), so
+    // absence here is NOT proof an item is gone. Keep hidden ids untouched and
+    // let the UI naturally show only what is present; "Show all" is the only
+    // explicit reset. Only repair a malformed stored shape.
+    if (!Array.isArray(stored)) {
       entry.update({ hiddenItemIds: [] });
     }
     loadedIdentity.value = identity;
