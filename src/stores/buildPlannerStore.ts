@@ -378,6 +378,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     skillSecondary?: string,
   ) {
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const characterId = getCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("create_build_preset", {
@@ -397,7 +398,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await loadPresets();
     if (!isCurrent(generationAtStart) || characterId !== getCharacterId())
       return id;
-    if (activePreset.value?.id === activeAtStart) {
+    if (
+      selectSeqAtStart === selectSeq &&
+      activePreset.value?.id === activeAtStart
+    ) {
       const preset = presets.value.find((p) => p.id === id);
       if (preset) await selectPreset(preset);
     }
@@ -426,11 +430,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     // Reports are queued, never replaced: a second create cannot drop the
     // first build's report (M1). A prompt for a deleted build is not armed.
-    if (
-      gear.skipped.length > 0 &&
-      characterId === getCharacterId() &&
-      presets.value.some((p) => p.id === id)
-    ) {
+    if (gear.skipped.length > 0 && presets.value.some((p) => p.id === id)) {
       gearPromptQueue.value.push({
         presetId: id,
         characterId,
@@ -518,9 +518,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     slotCpRecipes.value = [];
     // One IPC round-trip reads preset + all children from one snapshot; the
     // per-select sequence still guards the commit against A→B→A (CHANGE 1).
-    const full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
-      presetId: preset.id,
-    });
+    let full: BuildPresetFull | null;
+    try {
+      full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
+        presetId: preset.id,
+      });
+    } catch (e) {
+      console.warn("[buildPlanner] Aggregate read failed:", e);
+      full = null;
+    }
     if (
       !isCurrent(generationAtStart, preset.id) ||
       !isSelectCurrent(selectSeqAtStart, preset.id)
@@ -668,9 +674,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       console.error("[buildPlanner] Failed to load slot powers:", e);
       if (stillCurrent()) slotPowers.value = [];
     } finally {
-      // Clear the flag even if the slot was toggled off mid-load; the commit
-      // above is still slot-keyed, but the flag is only preset-scoped (LOW).
-      if (isCurrent(generationAtStart, presetId)) loadingPowers.value = false;
+      // The flag is global: always clear it, even on a superseded load.
+      loadingPowers.value = false;
     }
   }
 
@@ -1331,10 +1336,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       if (!stillCurrent()) return;
       availableCpRecipes.value = recipes;
     } finally {
-      // Slot changes must not leave this flag stuck; only the commit is
-      // slot-keyed (LOW).
-      if (isCurrent(generationAtStart, presetId))
-        loadingCpRecipes.value = false;
+      // The flag is global: always clear it, even on a superseded load.
+      loadingCpRecipes.value = false;
     }
   }
 

@@ -177,11 +177,10 @@ export function useGearImportFlow() {
     const consume = () => {
       if (stillOurs()) store.pendingGearPrompt = null;
     };
-    if (
-      prompt.skipped.length === 0 ||
-      prompt.characterId !== store.characterId ||
-      !stillOurs()
-    ) {
+    // A report for another character stays queued until that character is
+    // active again; dropping it would contradict "every slot is reported".
+    if (prompt.characterId !== store.characterId) return;
+    if (prompt.skipped.length === 0 || !stillOurs()) {
       consume();
       return;
     }
@@ -230,9 +229,9 @@ export function useGearImportFlow() {
       return;
     }
     if (guardBlocked) {
-      // Picker already open/in flight, not a fetch failure: do not consume,
-      // and allow the close/fetch watcher to retry this prompt.
-      handledKey = "";
+      // Picker already open/in flight: keep the prompt armed but withdraw the
+      // "Review in the picker" notice until the retry watcher opens one.
+      clearNotice();
       return;
     }
     if (!opened) {
@@ -313,6 +312,7 @@ export function useGearImportFlow() {
       void handlePrompt(waiting);
   }
   watch([showPicker, loading], retryPrompt);
+  watch(() => store.characterId, retryPrompt);
   return {
     showPicker,
     loading,

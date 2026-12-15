@@ -2041,6 +2041,17 @@ mod remembered_gear_tests {
         let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
         assert_eq!(result.applied, 1);
         assert!(result.skipped.is_empty());
+        let (item_id, item_name, item_level): (i64, String, i32) = conn
+            .query_row(
+                "SELECT item_id, item_name, slot_level FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(item_id, 42);
+        assert_eq!(item_name, "Helm");
+        assert_eq!(item_level, 90);
         let mods: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM build_preset_mods WHERE preset_id = 1 AND power_name = 'IcePower'",
