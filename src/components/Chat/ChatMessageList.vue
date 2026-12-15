@@ -558,6 +558,25 @@ function formatSender(msg: ChatMessage): string {
   return msg.sender || "Unknown";
 }
 
+/** Consume a fresh jump highlight once, but only after its exact row is
+ *  rendered and attached — a missed/short seek window must keep the token. */
+function tryConsumeHighlight(): boolean {
+  if (!props.highlightId || props.highlightId === consumedHighlightId) {
+    return false;
+  }
+  const target = highlightEl.value;
+  if (
+    target?.isConnected &&
+    messagesContainer.value?.contains(target) &&
+    target.dataset.messageId === String(props.highlightId)
+  ) {
+    target.scrollIntoView({ block: "center" });
+    consumedHighlightId = props.highlightId;
+    return true;
+  }
+  return false;
+}
+
 watch(
   () => props.messages,
   async (next, prev) => {
@@ -577,6 +596,11 @@ watch(
       rowsBefore[rowsBefore.length - 1];
     const anchorId = anchorRow?.dataset.messageId;
     const anchorTopBefore = anchorRow?.offsetTop ?? scrollTopBefore;
+    // Capture every row's pre-render offset so a preserved predecessor can
+    // give the exact inserted height (including heterogeneous row heights).
+    const oldRowTops = new Map(
+      rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
+    );
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
@@ -608,6 +632,9 @@ watch(
       next[next.length - 1]?.id === prev[prev.length - 1]?.id;
     const heightDelta = el.scrollHeight - heightBefore;
     if (prepended) {
+      // A highlight arriving via a prepend gets the same one-shot centring;
+      // only an untouched anchor shifts with the inserted height.
+      if (tryConsumeHighlight()) return;
       el.scrollTop = scrollTopBefore + heightDelta;
       return;
     }
@@ -628,8 +655,8 @@ watch(
       }
       // Shift by the height inserted at the TOP only — a full page also drops
       // tail rows below the reader, which must not move them. Re-anchor on the
-      // preserved row that was at the viewport top; if it was dropped, fall
-      // back to inserted count × old average row height.
+      // preserved row that was at the viewport top; if it was dropped, use a
+      // preserved predecessor's exact offset delta (see below).
       const newAnchor = anchorId
         ? Array.from(
             el.querySelectorAll<HTMLElement>("[data-message-id]"),
@@ -639,9 +666,32 @@ watch(
       if (newAnchor) {
         shift = newAnchor.offsetTop - anchorTopBefore;
       } else {
-        const prevIds = new Set((prev ?? []).map((m) => m.id));
-        const inserted = next.filter((m) => !prevIds.has(m.id)).length;
-        shift = (heightBefore / Math.max(1, prev?.length ?? 0)) * inserted;
+        // The viewport-top row was dropped. Use the nearest preserved row's
+        // exact offset delta (real inserted height, any row heights); if the
+        // whole window changed, no anchor survives and a top reset is honest.
+        const prevIds = new Set((prev ?? []).map((m) => String(m.id)));
+        const newRows = Array.from(
+          el.querySelectorAll<HTMLElement>("[data-message-id]"),
+        );
+        const preserved = rowsBefore.find((oldRow) => {
+          const id = oldRow.dataset.messageId;
+          return (
+            !!id &&
+            prevIds.has(id) &&
+            newRows.some((n) => n.dataset.messageId === id)
+          );
+        });
+        const pid = preserved?.dataset.messageId;
+        const newPreserved = pid
+          ? newRows.find((n) => n.dataset.messageId === pid)
+          : undefined;
+        if (!preserved || !newPreserved) {
+          el.scrollTop = 0;
+          return;
+        }
+        shift =
+          newPreserved.offsetTop -
+          (oldRowTops.get(pid!) ?? preserved.offsetTop);
       }
       el.scrollTop = scrollTopBefore + shift;
       return;
@@ -650,20 +700,9 @@ watch(
       el.scrollTop = el.scrollHeight;
       return;
     }
-    if (props.highlightId && props.highlightId !== consumedHighlightId) {
-      // Instant, not smooth: a smooth scroll fires intermediate scroll events
-      // (scrollTop < 200 on the way up) that would trip the top edge auto-loader
-      // and prepend a page right out from under the row being scrolled to.
-      // Consume only after the row is actually rendered, so pre-render changes
-      // can retry, but later appends with the same highlight never re-centre.
-      const target = highlightEl.value;
-      // The row may have unmounted under a changed/short-window highlight; a
-      // detached element must not consume the seek without a real scroll.
-      if (target?.isConnected && messagesContainer.value?.contains(target)) {
-        target.scrollIntoView({ block: "center" });
-        consumedHighlightId = props.highlightId;
-      }
-    }
+    // Instant, not smooth: a smooth scroll fires intermediate scroll events
+    // (scrollTop < 200 on the way up) that would trip the top edge auto-loader.
+    tryConsumeHighlight();
   },
 );
 

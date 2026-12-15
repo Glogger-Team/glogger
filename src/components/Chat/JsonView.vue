@@ -50,7 +50,10 @@ import type { ChatMessage, ChatFilter } from "../../types/database";
 import ChatMessageList from "./ChatMessageList.vue";
 import { useChatDateNav } from "../../composables/useChatDateNav";
 import { useChatRequestGuard } from "../../composables/useChatRequestGuard";
-import { useChatLiveRefresh } from "../../composables/useChatLiveRefresh";
+import {
+  useChatLiveRefresh,
+  chatInsertEpoch,
+} from "../../composables/useChatLiveRefresh";
 
 const dateNav = useChatDateNav("only");
 const reqGuard = useChatRequestGuard();
@@ -77,6 +80,7 @@ async function loadMessages() {
   loading.value = true;
   const generation = reqGuard.begin();
   const wasAppend = offset.value > 0;
+  const epoch = chatInsertEpoch.value;
   try {
     const filter: ChatFilter = {
       ...dateNav.filterParams(),
@@ -93,6 +97,9 @@ async function loadMessages() {
     );
 
     if (!reqGuard.isCurrent(generation)) return;
+    // An insert invalidates the fetched window's indices: never commit rows or
+    // advance offset from a flight that started before that insert.
+    if (epoch !== chatInsertEpoch.value) return;
     if (offset.value === 0) {
       messages.value = newMessages;
     } else {

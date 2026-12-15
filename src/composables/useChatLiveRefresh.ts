@@ -1,6 +1,11 @@
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+/** Bumped at the very start of every insert batch (before the async day-list
+ *  refresh and live-head classification) so an in-flight plain-view append can
+ *  never commit against indices shifted by that insert. */
+export const chatInsertEpoch = ref(0);
+
 /**
  * Live-refresh hook for the chat message tabs.
  *
@@ -71,6 +76,8 @@ export function useChatLiveRefresh(options: {
   }
 
   async function handleInsert(count: number): Promise<void> {
+    // Supersede every in-flight load before the async classification window.
+    chatInsertEpoch.value += 1;
     try {
       await options.dateNav.loadDays();
     } catch {

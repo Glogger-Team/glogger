@@ -230,6 +230,9 @@ function scheduleRebuild(): void {
         }
       }
     }
+    // A failed rebuild never reaches the focus branches: do not leave the
+    // restore flag latched into a later insert.
+    if (seq === rebuildSeq) pendingFocusRestore = false;
   });
 }
 /** A failed load must release the pending latch: otherwise loading stays true
@@ -320,6 +323,8 @@ async function recount(
 // ─── Results mode ────────────────────────────────────────────────
 
 async function loadResults(reset: boolean) {
+  // The common reload path also retries a failed insert subscription.
+  if (!insertSubscribed) void subscribeToInserts();
   loading.value = true;
   // Keep the pending flag until a count arrives: rows alone cannot refresh a
   // snapshot total that an insert invalidated.
@@ -632,6 +637,9 @@ async function loadDayLogNewer() {
           if (generation !== searchGeneration || epoch !== insertEpoch) return;
           dayLogCount.value = total;
           hasMore.value = offset.value + messages.value.length < total;
+          // The empty fetch may have been transient: re-arm Newer so the user
+          // can retry instead of losing the older rows permanently.
+          hasNewer.value = offset.value > 0;
         })
         .catch((e) => console.error("Failed to recount the day log:", e));
       return;
