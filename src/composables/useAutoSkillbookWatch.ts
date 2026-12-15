@@ -35,7 +35,6 @@ const REBUILD_MAX_RETRIES = 3;
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
 let backoffArmed = false;
-let retryPassInFlight = false;
 let rebuildRetryCount = 0;
 let needsRebuild = false;
 
@@ -256,9 +255,6 @@ export function useAutoSkillbookWatch() {
       await setSessionRules(rules);
     } catch (e) {
       failed = true;
-      // Ticks during any failing pass (including the exhausted one) must not
-      // reset the retry budget; the pass is still part of that episode.
-      retryPassInFlight = true;
       console.error("[auto-watch] Rebuild failed:", e);
       // Keep the max-wait anchor and retry with bounded backoff so a
       // transient failure cannot drop the pending trigger, but a persistent
@@ -277,7 +273,6 @@ export function useAutoSkillbookWatch() {
         rebuildTimer = setTimeout(() => {
           rebuildTimer = undefined;
           backoffArmed = false;
-          retryPassInFlight = true;
           void rebuildAutoWatch();
         }, wait);
       } else {
@@ -286,7 +281,6 @@ export function useAutoSkillbookWatch() {
       }
     } finally {
       rebuilding.value = false;
-      retryPassInFlight = false;
       if (!failed) {
         rebuildRetryCount = 0;
         // A trigger that armed a debounce during this pass is still pending:
@@ -312,17 +306,31 @@ export function useAutoSkillbookWatch() {
    * the 750 ms tail, but the gated set still refreshes within 3 s of the first
    * pending trigger.
    */
-  function scheduleRebuild(): void {
-    if (backoffArmed || retryPassInFlight) {
-      // Ticks inside a failing episode (including the backoff retry pass)
-      // must not reset the retry budget or arm a competing debounce; the
-      // retry rebuild reads fresh state.
+  function scheduleRebuild(newEpisode = false): void {
+    if (newEpisode) {
+      // Only an explicit user-control change can start a fresh episode.
+      if (rebuildTimer !== undefined) {
+        clearTimeout(rebuildTimer);
+        rebuildTimer = undefined;
+      }
+      backoffArmed = false;
+      rebuildRetryCount = 0;
+      firstPendingAt = 0;
+      needsRebuild = false;
+    }
+    if (backoffArmed) {
+      // Backoff owns the episode; never cancel its timer.
+      needsRebuild = true;
+      return;
+    }
+    if (rebuildRetryCount > 0) {
+      // A failing episode is active whenever the retry counter is nonzero —
+      // including its exhausted follow-up. Ticks must not reset that budget
+      // or arm a competing debounce; the in-flight pass reads fresh state.
       needsRebuild = true;
       return;
     }
     const now = Date.now();
-    // No failing episode is active: this is a new trigger with a fresh budget.
-    rebuildRetryCount = 0;
     if (firstPendingAt === 0) firstPendingAt = now;
     clearTimeout(rebuildTimer);
     const remaining = REBUILD_MAX_WAIT_MS - (now - firstPendingAt);
@@ -359,7 +367,7 @@ export function useAutoSkillbookWatch() {
         install.listenerRetryTimer = undefined;
       }
       // A late attach may have missed imports while controls-only; rebuild.
-      if (lateAttach) scheduleRebuild();
+      if (lateAttach) scheduleRebuild(true);
     } catch (e) {
       console.error("[auto-watch] Failed to register skills listener:", e);
       if (install.listenerRetryCount < LISTENER_MAX_RETRIES) {
@@ -409,7 +417,7 @@ export function useAutoSkillbookWatch() {
             settingsStore.settings.watchRules,
             prefs.value.futureSkills,
           ],
-          () => scheduleRebuild(),
+          () => scheduleRebuild(true),
           { deep: true },
         );
         install.controlsWatchInstalled = true;
