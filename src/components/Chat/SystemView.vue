@@ -42,11 +42,7 @@ import type { ChatMessage, ChatFilter } from "../../types/database";
 import ChatMessageList from "./ChatMessageList.vue";
 import { useChatDateNav } from "../../composables/useChatDateNav";
 import { useChatRequestGuard } from "../../composables/useChatRequestGuard";
-import {
-  useChatLiveRefresh,
-  chatInsertEpoch,
-  chatInsertPending,
-} from "../../composables/useChatLiveRefresh";
+import { useChatLiveRefresh } from "../../composables/useChatLiveRefresh";
 
 const dateNav = useChatDateNav("exclude");
 const reqGuard = useChatRequestGuard();
@@ -59,18 +55,19 @@ const hasOlderPages = ref(false);
 const sortOrder = ref<"asc" | "desc">("desc");
 const LIMIT = 100;
 
-const { pendingCount, showNewest } = useChatLiveRefresh({
-  sortOrder,
-  hasOlderPages,
-  dateNav,
-  reset,
-});
+const { pendingCount, showNewest, insertEpoch, insertPendingGate } =
+  useChatLiveRefresh({
+    sortOrder,
+    hasOlderPages,
+    dateNav,
+    reset,
+  });
 
 async function loadMessages() {
   loading.value = true;
   const generation = reqGuard.begin();
   const wasAppend = offset.value > 0;
-  const epoch = chatInsertEpoch.value;
+  const epoch = insertEpoch.value;
   try {
     const filter: ChatFilter = {
       ...dateNav.filterParams(),
@@ -89,7 +86,7 @@ async function loadMessages() {
     if (!reqGuard.isCurrent(generation)) return;
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
-    if (epoch !== chatInsertEpoch.value) return;
+    if (epoch !== insertEpoch.value) return;
     if (offset.value === 0) {
       messages.value = newMessages;
     } else {
@@ -100,7 +97,7 @@ async function loadMessages() {
     offset.value += newMessages.length;
     if (wasAppend) hasOlderPages.value = true;
     // A post-insert flight has refreshed the window: appends may resume.
-    if (epoch === chatInsertEpoch.value) chatInsertPending.value = false;
+    if (epoch === insertEpoch.value) insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load messages:", e);
     // A failed keep-rows refresh must not leave stale rows looking like a
@@ -109,13 +106,16 @@ async function loadMessages() {
     // failure keeps loaded pages and the unadvanced offset for retry.
     if (reqGuard.isCurrent(generation) && offset.value === 0)
       messages.value = [];
+    // A failed post-insert flight must release the More gate too.
+    if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
+      insertPendingGate.value = false;
   } finally {
     if (reqGuard.isCurrent(generation)) loading.value = false;
   }
 }
 
 function loadMore() {
-  if (loading.value || chatInsertPending.value) return;
+  if (loading.value || insertPendingGate.value) return;
   // hasOlderPages is set only after a successful append (see loadMessages).
   loadMessages();
 }

@@ -824,8 +824,11 @@ function deleteRule(id: number) {
 
   if (selectedRuleId.value === id) {
     selectedRuleId.value = null;
-    // Supersede any in-flight load so the deleted rule's rows cannot repopulate.
+    // Supersede any in-flight load so the deleted rule's rows cannot
+    // repopulate; its generation-gated finally will never run, so clear
+    // loading here instead of latching the spinner.
     reqGuard.begin();
+    loading.value = false;
     messages.value = [];
     offset.value = 0;
     hasMore.value = true;

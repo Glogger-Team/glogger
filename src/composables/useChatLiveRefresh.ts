@@ -1,14 +1,6 @@
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** Bumped at the very start of every insert batch (before the async day-list
- *  refresh and live-head classification) so an in-flight plain-view append can
- *  never commit against indices shifted by that insert. */
-export const chatInsertEpoch = ref(0);
-/** Set at insert time so a plain view's More cannot append against a stale
- *  offset; cleared by that view once a flight starting after the insert commits. */
-export const chatInsertPending = ref(false);
-
 /**
  * Live-refresh hook for the chat message tabs.
  *
@@ -46,6 +38,10 @@ export function useChatLiveRefresh(options: {
   onInsert?: () => void;
 }) {
   const pendingCount = ref(0);
+  // Per-view instance state: each mounted tab marks its own pending/epoch on
+  // the shared event and clears only after its own post-insert flight commits.
+  const insertEpoch = ref(0);
+  const insertPendingGate = ref(false);
   let unlisten: UnlistenFn | null = null;
   let mounted = true;
 
@@ -81,8 +77,8 @@ export function useChatLiveRefresh(options: {
   async function handleInsert(count: number): Promise<void> {
     // Supersede every in-flight load before the async classification window,
     // and block appends until a post-insert flight has committed.
-    chatInsertEpoch.value += 1;
-    chatInsertPending.value = true;
+    insertEpoch.value += 1;
+    insertPendingGate.value = true;
     try {
       await options.dateNav.loadDays();
     } catch {
@@ -116,5 +112,5 @@ export function useChatLiveRefresh(options: {
     if (unlisten) unlisten();
   });
 
-  return { pendingCount, showNewest };
+  return { pendingCount, showNewest, insertEpoch, insertPendingGate };
 }
