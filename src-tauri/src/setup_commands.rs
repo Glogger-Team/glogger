@@ -308,63 +308,69 @@ pub fn set_active_character(
     character_name: String,
     server_name: String,
 ) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
+    {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
 
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
-    // Existence gate first: the clear-all below is destructive, so a typo'd
-    // name must fail with the flags untouched rather than deactivating
-    // every character and committing a no-op SET.
-    let exists: bool = tx
+        // Existence gate first: the clear-all below is destructive, so a typo'd
+        // name must fail with the flags untouched rather than deactivating
+        // every character and committing a no-op SET.
+        let exists: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM user_characters WHERE character_name = ?1 AND server_name = ?2)",
             rusqlite::params![character_name, server_name],
             |row| row.get(0),
         )
         .map_err(|e| format!("Failed to look up character: {e}"))?;
-    if !exists {
-        drop(tx); // rollback: no rows touched yet, but be explicit
-        return Err(format!(
-            "Unknown character: {character_name} on {server_name}"
-        ));
-    }
+        if !exists {
+            drop(tx); // rollback: no rows touched yet, but be explicit
+            return Err(format!(
+                "Unknown character: {character_name} on {server_name}"
+            ));
+        }
 
-    // Clear all active flags
-    tx.execute("UPDATE user_characters SET is_active = 0", [])
-        .map_err(|e| format!("Failed to clear active flags: {e}"))?;
+        // Clear all active flags
+        tx.execute("UPDATE user_characters SET is_active = 0", [])
+            .map_err(|e| format!("Failed to clear active flags: {e}"))?;
 
-    // Set the selected character as active. `exists` was just verified, so
-    // rows == 1 is expected; treat anything else as a race and roll back
-    // rather than committing a flag-less state or writing settings.
-    let rows = tx
-        .execute(
-            "UPDATE user_characters SET is_active = 1, updated_at = CURRENT_TIMESTAMP
+        // Set the selected character as active. `exists` was just verified, so
+        // rows == 1 is expected; treat anything else as a race and roll back
+        // rather than committing a flag-less state or writing settings.
+        let rows = tx
+            .execute(
+                "UPDATE user_characters SET is_active = 1, updated_at = CURRENT_TIMESTAMP
          WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![character_name, server_name],
-        )
-        .map_err(|e| format!("Failed to set active character: {e}"))?;
-    if rows != 1 {
-        drop(tx); // rollback
-        return Err(format!(
-            "Failed to set active character: {character_name} on {server_name} (updated {rows} rows)"
-        ));
-    }
+                rusqlite::params![character_name, server_name],
+            )
+            .map_err(|e| format!("Failed to set active character: {e}"))?;
+        if rows != 1 {
+            drop(tx); // rollback
+            return Err(format!(
+                "Failed to set active character: {character_name} on {server_name} (updated {rows} rows)"
+            ));
+        }
 
-    tx.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit transaction: {e}"))?;
+    } // release the DB writer before any settings disk write
 
     // Update settings only after a committed, verified activation, under the
     // same lock as every other settings writer so a stale snapshot cannot
     // revert another writer's committed identity.
-    settings_manager.update_with(move |settings| {
-        settings.active_character_name = Some(character_name);
-        settings.active_server_name = Some(server_name);
-        true
-    })?;
+    settings_manager
+        .update_with(move |settings| {
+            settings.active_character_name = Some(character_name);
+            settings.active_server_name = Some(server_name);
+            true
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB activation committed but settings update failed: {e}")
+        })?;
 
     Ok(())
 }
@@ -483,7 +489,11 @@ pub fn delete_character(
             false
         }
     }) {
-        eprintln!("[setup] delete committed but settings cleanup failed: {e}");
+        // The DB delete is committed; surface the follow failure so the UI
+        // cannot report an unqualified success over a stale identity.
+        return Err(format!(
+            "[settings-follow] DB delete committed but settings cleanup failed: {e}"
+        ));
     }
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
@@ -719,7 +729,11 @@ pub fn rename_character(
             false
         }
     }) {
-        eprintln!("[setup] rename committed but settings follow failed: {e}");
+        // The DB rename is committed; surface the follow failure instead of
+        // returning Ok into a stale persisted identity.
+        return Err(format!(
+            "[settings-follow] DB rename committed but settings follow failed: {e}"
+        ));
     }
 
     eprintln!(

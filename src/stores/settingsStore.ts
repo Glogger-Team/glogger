@@ -2,6 +2,12 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { WatchRule } from "../types/database";
+import {
+  flushSettingsSaves,
+  isSettingsSaveSuspended,
+  resumeSettingsSaves,
+  suspendSettingsSaves,
+} from "../composables/settingsSaveGate";
 
 export interface AppSettings {
   logFilePath: string;
@@ -360,6 +366,9 @@ async function loadSettings(): Promise<AppSettings | null> {
 }
 
 async function saveSettings(settings: AppSettings): Promise<void> {
+  // A lifecycle invoke commits backend state; a full-object save still in
+  // flight from before it must not overwrite that state.
+  if (isSettingsSaveSuspended()) return;
   try {
     const backendSettings = toBackendSettings(settings);
     await invoke("save_settings", { settings: backendSettings });
@@ -381,15 +390,15 @@ export const useSettingsStore = defineStore("settings", () => {
   // the end of the catch-up poll), and startup then keys the character and
   // game-state loads on it — without the re-read the UI would stay on the
   // pre-catch-up selection.
-  async function initialize(force = false) {
-    if (isLoaded.value && !force) return;
+  async function initialize(force = false): Promise<boolean> {
+    if (isLoaded.value && !force) return true;
 
     // A failed read is `null`: keep whatever is loaded — on the forced re-read
     // that is the splash-phase copy — instead of replacing it with defaults,
     // which a later full-object `save_settings` would then persist. `isLoaded`
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
-    if (!loaded) return;
+    if (!loaded) return false;
     settings.value = { ...getDefaultSettings(), ...loaded };
     applyFontFamily(settings.value.uiFontFamily);
     applyFontSize(settings.value.uiFontSize);
@@ -402,6 +411,38 @@ export const useSettingsStore = defineStore("settings", () => {
       settingsFilePath.value = await invoke<string>("get_settings_file_path");
     } catch (e) {
       console.error("Failed to get settings file path:", e);
+    }
+    return true;
+  }
+
+  /**
+   * Minimal lifecycle gate: flush pending saves, suspend new ones, run the
+   * backend op, re-read the backend identity, then resume. Callers mirror the
+   * reloaded store instead of their own intent, so a third identity installed
+   * mid-await is neither clobbered nor reverted by a late save.
+   */
+  async function runLifecycleInvoke<T>(
+    op: () => Promise<T>,
+  ): Promise<{ result: T; reloaded: boolean }> {
+    await flushSettingsSaves();
+    suspendSettingsSaves();
+    try {
+      let result: T | undefined;
+      let failure: unknown;
+      let failed = false;
+      try {
+        result = await op();
+      } catch (e) {
+        failure = e;
+        failed = true;
+      }
+      // Reload even after a failure: the DB may have committed before the
+      // settings-follow step failed, and memory must agree with disk.
+      const reloaded = await initialize(true);
+      if (failed) throw failure;
+      return { result: result as T, reloaded };
+    } finally {
+      resumeSettingsSaves();
     }
   }
 
@@ -448,6 +489,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settingsFilePath,
     isLoaded,
     initialize,
+    runLifecycleInvoke,
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,

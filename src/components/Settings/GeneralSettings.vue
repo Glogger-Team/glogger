@@ -722,30 +722,39 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
+  let committed = false;
   try {
-    await invoke("rename_character", {
-      characterName: target.character_name,
-      serverName: target.server_name,
-      newCharacterName: newName,
-      newServerName: newServer,
-    });
+    // Flush -> suspend -> commit -> reload identity -> resume, so no stale
+    // full-object save can overwrite the committed rename.
+    await settingsStore.runLifecycleInvoke(() =>
+      invoke("rename_character", {
+        characterName: target.character_name,
+        serverName: target.server_name,
+        newCharacterName: newName,
+        newServerName: newServer,
+      }),
+    );
+    committed = true;
   } catch (e) {
-    renameError.value = e instanceof Error ? e.message : String(e);
+    const message = e instanceof Error ? e.message : String(e);
+    if (message.includes("[settings-follow]")) {
+      // DB rename committed — the gate still reloaded the backend identity.
+      committed = true;
+      renameWarn.value = `Renamed in the database, but follow-up failed: ${message}`;
+    } else {
+      renameError.value = message;
+      renameBusy.value = false;
+      return;
+    }
+  }
+  if (!committed) {
     renameBusy.value = false;
     return;
   }
 
   try {
-    // The rename committed in the backend. Sync the frontend active identity
-    // here — no settings reload happens on this path. A third identity
-    // installed by a header switch/game login during the await is left alone.
-    const wasActive =
-      settingsStore.settings.activeCharacterName === target.character_name &&
-      settingsStore.settings.activeServerName === target.server_name;
-    if (wasActive) {
-      settingsStore.settings.activeCharacterName = newName;
-      settingsStore.settings.activeServerName = newServer;
-    }
+    // The gate reloaded the backend identity — mirror it rather than assigning
+    // the intended new name, so a third identity mid-await is not clobbered.
     const renamedIsActive =
       settingsStore.settings.activeCharacterName === newName &&
       settingsStore.settings.activeServerName === newServer;

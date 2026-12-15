@@ -167,6 +167,10 @@ defineProps<{
   isActive: boolean;
 }>();
 
+// Backend marks a DB op that committed but whose settings follow-up failed.
+const isSettingsFollowFailure = (message: string): boolean =>
+  message.includes("[settings-follow]");
+
 const settingsStore = useSettingsStore();
 const gameStateStore = useGameStateStore();
 const characterStore = useCharacterStore();
@@ -240,7 +244,9 @@ async function toggleDropdown() {
   deleteTarget.value = null;
   showAdd.value = false;
   prefsWarning.value = "";
-  await loadCharacters();
+  if (!(await loadCharacters())) {
+    prefsWarning.value = "Could not refresh the character list.";
+  }
   open.value = true;
 }
 
@@ -257,18 +263,16 @@ async function switchTo(char: UserCharacter) {
   prefsWarning.value = "";
   let backendDone = false;
   try {
-    await invoke("set_active_character", {
-      characterName: char.character_name,
-      serverName: char.server_name,
-    });
+    // Flush -> suspend -> commit -> reload identity -> resume. The store now
+    // mirrors whatever the backend committed, including a third identity
+    // installed mid-await; we never assign our own intent here.
+    await settingsStore.runLifecycleInvoke(() =>
+      invoke("set_active_character", {
+        characterName: char.character_name,
+        serverName: char.server_name,
+      }),
+    );
     backendDone = true;
-
-    // set_active_character commits the target unconditionally, so mirror it
-    // here too. A third identity arriving mid-await must not leave frontend
-    // and settings.json disagreeing; the guard belongs in the backend, not
-    // in a frontend snapshot taken before the commit.
-    settingsStore.settings.activeCharacterName = char.character_name;
-    settingsStore.settings.activeServerName = char.server_name;
 
     gameStateStore.clearSessionForCharacter();
     await refreshActiveSession();
@@ -276,9 +280,10 @@ async function switchTo(char: UserCharacter) {
     open.value = false;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value = backendDone
-      ? `Switched, but state refresh failed: ${message}`
-      : `Switch failed: ${message}`;
+    prefsWarning.value =
+      backendDone || isSettingsFollowFailure(message)
+        ? `Switched in the database, but follow-up failed: ${message}`
+        : `Switch failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }
@@ -299,10 +304,12 @@ async function doDelete() {
   // One try/finally spans both phases: an early backend failure must not
   // bypass the only finally that clears prefsBusy.
   try {
-    await invoke("delete_character", {
-      characterName: char.character_name,
-      serverName: char.server_name,
-    });
+    await settingsStore.runLifecycleInvoke(() =>
+      invoke("delete_character", {
+        characterName: char.character_name,
+        serverName: char.server_name,
+      }),
+    );
     backendDone = true;
 
     // Clear the deleted identity only if it is still active — a login/switch
@@ -331,9 +338,10 @@ async function doDelete() {
     open.value = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value = backendDone
-      ? `Deleted, but state refresh failed: ${message}`
-      : `Delete failed: ${message}`;
+    prefsWarning.value =
+      backendDone || isSettingsFollowFailure(message)
+        ? `Deleted in the database, but follow-up failed: ${message}`
+        : `Delete failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }
@@ -350,21 +358,21 @@ async function addCharacter() {
   // One try/finally spans both phases so a first-phase failure cannot skip
   // the busy-flag clear.
   try {
-    await invoke("save_user_character", {
-      characterName: name,
-      serverName: server,
-      source: "manual",
-    });
-    await invoke("set_active_character", {
-      characterName: name,
-      serverName: server,
+    await settingsStore.runLifecycleInvoke(async () => {
+      await invoke("save_user_character", {
+        characterName: name,
+        serverName: server,
+        source: "manual",
+      });
+      await invoke("set_active_character", {
+        characterName: name,
+        serverName: server,
+      });
     });
     backendDone = true;
 
-    // The backend switch is unconditional; mirror it here so frontend and
-    // settings.json cannot diverge when a third identity lands mid-await.
-    settingsStore.settings.activeCharacterName = name;
-    settingsStore.settings.activeServerName = server;
+    // The gate reloaded the backend identity; a third identity installed
+    // mid-await is already reflected in the store, so no local assignment.
     newName.value = "";
     newServer.value = "";
     showAdd.value = false;
@@ -375,9 +383,10 @@ async function addCharacter() {
     open.value = false;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    prefsWarning.value = backendDone
-      ? `Added, but state refresh failed: ${message}`
-      : `Add failed: ${message}`;
+    prefsWarning.value =
+      backendDone || isSettingsFollowFailure(message)
+        ? `Added in the database, but follow-up failed: ${message}`
+        : `Add failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }

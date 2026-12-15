@@ -747,6 +747,38 @@ mod tests {
         assert_eq!(s.player_log_archive_max_files, 20);
         assert_eq!(s.player_log_archive_max_mb, 512);
     }
+
+    /// A settings.json path that is a directory makes every disk write fail.
+    /// Both writers must fail without publishing the mutation to memory, so a
+    /// later full-object save cannot resurrect state the backend never wrote.
+    #[test]
+    fn failed_disk_write_does_not_publish_memory() {
+        let dir =
+            std::env::temp_dir().join(format!("glogger-settings-write-pin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Construct while settings.json is absent (defaults), then make the
+        // path a directory so every subsequent disk write fails.
+        let manager = SettingsManager::new(dir.clone()).unwrap();
+        std::fs::create_dir(dir.join("settings.json")).unwrap();
+        let before = manager.get();
+
+        assert!(
+            manager
+                .update_with(|settings| {
+                    settings.setup_completed = true;
+                    true
+                })
+                .is_err()
+        );
+        assert_eq!(manager.get().setup_completed, before.setup_completed);
+
+        let mut full = manager.get();
+        full.setup_completed = true;
+        assert!(manager.update(full).is_err());
+        assert_eq!(manager.get().setup_completed, before.setup_completed);
+
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
 
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
