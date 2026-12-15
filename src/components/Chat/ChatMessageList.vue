@@ -617,12 +617,16 @@ type AnchorSnapshot = {
   anchorTop: number;
   oldRowTops: Map<string, number>;
   prevIds: Set<string>;
+  /** Plain-tab replacements snap a top-parked reader to 0; Search prepends
+   *  shift-anchor instead, so the snapshot carries the policy at capture. */
+  topSnap: boolean;
 };
 let lastVisibleAnchor: AnchorSnapshot = {
   scrollTop: 0,
   anchorTop: 0,
   oldRowTops: new Map(),
   prevIds: new Set(),
+  topSnap: true,
 };
 /** Refresh the cache from the actual DOM, not only on scroll: a tab can be
  *  hidden before any scroll event, leaving the cache empty at replacement. */
@@ -642,6 +646,7 @@ function captureVisibleAnchor(): void {
       rows.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
     ),
     prevIds: new Set(rows.map((r) => r.dataset.messageId ?? "")),
+    topSnap: props.windowStart === undefined,
   };
 }
 // A replacement while the tab is v-show-hidden is applied on reveal instead of
@@ -649,10 +654,18 @@ function captureVisibleAnchor(): void {
 let deferredAnchor: AnchorSnapshot | null = null;
 let deferredDayReset = false;
 
-function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
-  // Re-anchor on the captured row, matching the visible prepend/replace paths.
-  // A blanket top-reset here would discard the reader's row when a Newer page
-  // arrives while the tab is hidden; only a wholesale change resets below.
+/** One restore policy for clear-then-load, hidden reveal and visible replace:
+ *  exact row, then preserved predecessor, then top only on a wholesale change.
+ *  A top-parked plain-tab replacement snaps to 0; Search prepends shift. */
+function restoreAnchor(
+  el: HTMLElement,
+  s: AnchorSnapshot,
+  topSnap = s.topSnap,
+): void {
+  if (topSnap && s.scrollTop < 200) {
+    el.scrollTop = 0;
+    return;
+  }
   const rows = Array.from(
     el.querySelectorAll<HTMLElement>("[data-message-id]"),
   );
@@ -687,6 +700,10 @@ function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
   el.scrollTop =
     s.scrollTop +
     (preserved.offsetTop - (s.oldRowTops.get(id) ?? preserved.offsetTop));
+}
+
+function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
+  restoreAnchor(el, s);
 }
 
 // Returning to a hidden tab restores layout without a Vue activation hook
@@ -798,20 +815,23 @@ watch(
         // Search's clear-then-load rebuild leaves the prev prop empty; the
         // onScroll cache holds the ids that were actually visible at hide.
         prevIds: lastVisibleAnchor.prevIds,
+        topSnap: props.windowStart === undefined,
       };
       return;
     }
     // Clear-then-load: the cached anchor was captured before the container
-    // unmounted. Restore it on the arriving window when that row survives —
-    // otherwise fall through to the normal fresh-window behavior.
-    if (usingCache && anchorId) {
-      const restored = Array.from(
-        el.querySelectorAll<HTMLElement>("[data-message-id]"),
-      ).find((r) => r.dataset.messageId === anchorId);
-      if (restored) {
-        el.scrollTop = scrollTopBefore + (restored.offsetTop - anchorTopBefore);
-        return;
-      }
+    // unmounted. Use the same exact -> predecessor -> top policy as the other
+    // paths, so a dropped anchor row still keeps the reader's place.
+    if (usingCache) {
+      restoreAnchor(el, {
+        scrollTop: scrollTopBefore,
+        anchorId,
+        anchorTop: anchorTopBefore,
+        oldRowTops,
+        prevIds: lastVisibleAnchor.prevIds,
+        topSnap: props.windowStart === undefined,
+      });
+      return;
     }
     // Prepend (rows above the window) keeps the last row and grows the list;
     // a plain append keeps the first row. Anything else is a fresh window.
@@ -859,71 +879,21 @@ watch(
       next.length > 0 &&
       next[0]?.id !== prev[0]?.id;
     if (replaced) {
-      // Desc puts newest rows at the top, where live-head followers sit.
-      if (scrollTopBefore < 200) {
-        el.scrollTop = 0;
-        return;
-      }
-      // Shift by the height inserted at the TOP only — a full page also drops
-      // tail rows below the reader, which must not move them. Re-anchor on the
-      // preserved row that was at the viewport top; if it was dropped, use a
-      // preserved predecessor's exact offset delta (see below).
-      const newAnchor = anchorId
-        ? Array.from(
-            el.querySelectorAll<HTMLElement>("[data-message-id]"),
-          ).find((r) => r.dataset.messageId === anchorId)
-        : undefined;
-      let shift: number;
-      if (newAnchor) {
-        shift = newAnchor.offsetTop - anchorTopBefore;
-      } else {
-        // The viewport-top row was dropped. Use the nearest preserved row's
-        // exact offset delta (real inserted height, any row heights); if the
-        // whole window changed, no anchor survives and a top reset is honest.
-        const prevIds = new Set((prev ?? []).map((m) => String(m.id)));
-        const newRows = Array.from(
-          el.querySelectorAll<HTMLElement>("[data-message-id]"),
-        );
-        const candidates = rowsBefore.filter((oldRow) => {
-          const id = oldRow.dataset.messageId;
-          return (
-            !!id &&
-            prevIds.has(id) &&
-            newRows.some((n) => n.dataset.messageId === id)
-          );
-        });
-        // The nearest preserved predecessor at/above the viewport top, not
-        // the first row of the list: it carries the exact inserted height.
-        const atOrAbove = candidates.filter(
-          (row) =>
-            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <=
-            scrollTopBefore,
-        );
-        // No row was above the viewport: take the one nearest it from below —
-        // the smallest oldTop, not the bottommost row or the list's first row.
-        const nearestBelow = candidates.reduce<HTMLElement | undefined>(
-          (best, row) =>
-            !best ||
-            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <
-              (oldRowTops.get(best.dataset.messageId ?? "") ?? best.offsetTop)
-              ? row
-              : best,
-          undefined,
-        );
-        const preserved = atOrAbove[atOrAbove.length - 1] ?? nearestBelow;
-        const pid = preserved?.dataset.messageId;
-        const newPreserved = pid
-          ? newRows.find((n) => n.dataset.messageId === pid)
-          : undefined;
-        if (!preserved || !newPreserved) {
-          el.scrollTop = 0;
-          return;
-        }
-        shift =
-          newPreserved.offsetTop -
-          (oldRowTops.get(pid!) ?? preserved.offsetTop);
-      }
-      el.scrollTop = scrollTopBefore + shift;
+      // Same policy as the deferred and clear-then-load paths: a top-parked
+      // follower snaps to 0, otherwise exact row -> preserved predecessor ->
+      // top only if the whole window changed.
+      restoreAnchor(
+        el,
+        {
+          scrollTop: scrollTopBefore,
+          anchorId,
+          anchorTop: anchorTopBefore,
+          oldRowTops,
+          prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+          topSnap: true,
+        },
+        true,
+      );
       return;
     }
     if (props.autoScroll) {
