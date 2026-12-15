@@ -50,9 +50,9 @@ pub struct SkillbookInfo {
     pub item_id: u32,
     /// Display name (appears in chat links as `[Item: <name>]`).
     pub name: String,
-    /// Skill key from the item's `SkillReqs` (e.g. `Unarmed`,
-    /// `BattleChemistry`); the level gate matches this key against the
-    /// player's current level for that skill.
+    /// Skill key for the level gate: the `SkillReqs` key when present, otherwise
+    /// the bestowed ability's skill (or `Unknown` when that is unknown).
+    /// The gate matches this key against the player's current level.
     pub skill: String,
     /// Bestowed ability internal name (item `BestowAbility` field).
     pub ability: String,
@@ -2253,7 +2253,7 @@ mod tests {
     }
 
     #[test]
-    fn skillbook_canonical_key_precedence_matches_resolve_skill() {
+    fn skillbook_canonical_key_precedence_is_order_independent() {
         use serde_json::json;
         let items: HashMap<u32, items::ItemInfo> = [
             (1, skillbook_item(1, Some(json!({"Sword": 7})))),
