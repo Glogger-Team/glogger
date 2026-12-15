@@ -33,13 +33,10 @@ import type { ItemInfo } from "../types/gameData/items";
 
 /** Why a remembered slot could not be auto-filled into a new build. */
 export type RememberedGearSkipReason =
-  | "no-remembered"
   | "no-candidate"
   | "ambiguous-type"
   | "augment-uncertain"
   | "apply-failed"
-  | "fetch-failed"
-  | "switched-away"
   | "unknown";
 
 /** Monotonic prompt ids: retiring a prompt must not reset the sequence (L2). */
@@ -101,10 +98,19 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const sidebarSlotCount = ref(6);
   /** Queued create-flow reports: a second create must not drop the first (M1). */
   const gearPromptQueue = ref<RememberedGearPrompt[]>([]);
-  /** Head of the queue; consume by token so the right entry is removed. */
-  const pendingGearPrompt = computed<RememberedGearPrompt | null>(
-    () => gearPromptQueue.value[0] ?? null,
-  );
+  /** First queued report actionable for the active character/build: a retained
+   * prompt for another identity must never head-block a later one (B11 M2). */
+  const pendingGearPrompt = computed<RememberedGearPrompt | null>(() => {
+    const character = getCharacterId();
+    const presetId = activePreset.value?.id;
+    return (
+      gearPromptQueue.value.find(
+        (p) =>
+          p.characterId === character &&
+          (presetId === undefined || p.presetId === presetId),
+      ) ?? null
+    );
+  });
 
   function consumeGearPrompt(token: number) {
     gearPromptQueue.value = gearPromptQueue.value.filter(
@@ -366,6 +372,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     loadingPowers.value = false;
+    presetLoadError.value = false;
   }
 
   /** Drop all per-character state synchronously on a character switch. */
@@ -454,6 +461,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       activePreset.value?.id === id &&
       isCurrent(generationAtStart, id) &&
+      selectSeqAtStart === selectSeq &&
       characterId === getCharacterId()
     ) {
       const refreshed = presets.value.find((p) => p.id === id);
@@ -565,7 +573,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       console.warn("[buildPlanner] Aggregate read failed:", e);
       full = null;
       readFailed = true;
-      presetLoadError.value = true;
+      // A late failure from a superseded build must not poison a healthy one.
+      if (
+        isCurrent(generationAtStart, preset.id) &&
+        isSelectCurrent(selectSeqAtStart, preset.id)
+      )
+        presetLoadError.value = true;
     }
     if (
       !isCurrent(generationAtStart, preset.id) ||
@@ -579,6 +592,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       void loadPresets();
       return;
     }
+    presetLoadError.value = false;
     activePreset.value = full.preset;
     presetMods.value = full.mods;
     slotItems.value = full.slot_items;
@@ -597,7 +611,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
-    if (!activePreset.value) return;
+    if (!activePreset.value || !writable()) return;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
@@ -802,6 +816,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     internalName: string,
   ): Promise<{ ok: boolean; reason?: string }> {
     if (!activePreset.value) return { ok: false, reason: "no-preset" };
+    if (!writable()) return { ok: false, reason: "load-failed" };
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
@@ -999,7 +1014,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     isCrafted?: boolean,
     isMasterwork?: boolean,
   ) {
-    if (!activePreset.value) return;
+    if (!activePreset.value || !writable()) return;
     const existingItem = getSlotItem(slotId);
     // Slot-specific default rarity (Belt→Uncommon, Racial→Common) wins over the
     // preset target so capped slots don't get saved with an impossible rarity.
@@ -1042,7 +1057,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       slot_skill_secondary?: string | null;
     },
   ) {
-    if (!activePreset.value) return;
+    if (!activePreset.value || !writable()) return;
     // Capture the target identity before the awaits so an A→B→A interlude
     // cannot write the placeholder under the new preset id (M2).
     const presetId = activePreset.value.id;
@@ -1139,7 +1154,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function rememberEquippedGear(
     selections: EquippedSelection[],
   ): Promise<void> {
-    if (selections.length === 0) return;
+    if (selections.length === 0 || !writable()) return;
     const remember: RememberedGearInput[] = selections.map(
       ({ equip_slot, item }) => ({ equip_slot, item }),
     );
@@ -1259,7 +1274,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Clear the base item for a specific slot */
   async function clearSlotItem(slotId?: string) {
-    if (!activePreset.value) return;
+    if (!activePreset.value || !writable()) return;
     const slot = slotId ?? selectedSlot.value;
     if (!slot) return;
     await invoke("clear_build_preset_slot_item", {
@@ -1381,10 +1396,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     loadingCpRecipes.value = true;
     cpRecipeLoads++;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value?.id;
     const slotId = selectedSlot.value;
     const stillCurrent = () =>
-      isCurrent(generationAtStart, presetId) && selectedSlot.value === slotId;
+      isCurrent(generationAtStart, presetId) &&
+      isSelectCurrent(selectSeqAtStart, presetId) &&
+      selectedSlot.value === slotId;
     try {
       const recipes = await invoke<CpRecipeOption[]>(
         "get_cp_recipes_for_slot",

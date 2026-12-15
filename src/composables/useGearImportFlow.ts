@@ -17,13 +17,10 @@ export type GearImportPhase =
 type PromptIdentity = { presetId: number; characterId: string; token: number };
 
 const REASON_LABELS: Record<RememberedGearSkipReason, string> = {
-  "no-remembered": "no saved pick",
   "no-candidate": "not in report",
   "ambiguous-type": "multiple copies",
   "augment-uncertain": "augment unclear",
   "apply-failed": "apply failed — recheck",
-  "fetch-failed": "gear report unavailable",
-  "switched-away": "review after switching back",
   unknown: "unrecognized reason — review manually",
 };
 
@@ -125,7 +122,10 @@ export function useGearImportFlow() {
     let opened = false;
     try {
       const result = await store.fetchEquippedCandidates();
-      if (result.reason === "no-character") {
+      if (result.reason === "no-preset") {
+        error.value = true;
+        message.value = "Select a build before importing equipped gear.";
+      } else if (result.reason === "no-character") {
         error.value = true;
         message.value = "No active character selected.";
       } else if (result.reason === "no-gear") {
@@ -200,22 +200,36 @@ export function useGearImportFlow() {
       skipped.value.length > 0 &&
       outstanding.value.length === 0
     ) {
+      // Mirror the post-fetch sibling: a consumed prompt must not leave a
+      // session that can resurrect the notice when a slot is later cleared.
       consume();
+      clearNotice();
+      phase.value = "done";
       return;
     }
     const key = `${token}:${prompt.presetId}`;
     if (handledKey === key) return;
+    // Compute the guard BEFORE assigning session state (B11 M1): a prompt
+    // arriving during a manual picker load/open must not be inherited by
+    // that manual confirm. Retry re-enters once the blocker clears.
+    const guardBlocked = showPicker.value || loading.value;
+    if (guardBlocked) {
+      noticeSuppressed.value = true;
+      handledKey = "";
+      return;
+    }
     handledKey = key;
 
     skipped.value = prompt.skipped;
     noticePresetId.value = prompt.presetId;
+    // The pending path owns the notice; unsuppress the mount/switch default.
+    noticeSuppressed.value = false;
     identity = {
       presetId: prompt.presetId,
       characterId: prompt.characterId,
       token,
     };
     phase.value = "prompting";
-    const guardBlocked = showPicker.value || loading.value;
     const opened = await openPicker();
 
     if (store.pendingGearPrompt && !stillOurs()) {
@@ -250,14 +264,6 @@ export function useGearImportFlow() {
       consume();
       clearNotice();
       phase.value = "done";
-      return;
-    }
-    if (guardBlocked) {
-      // Picker already open/in flight: keep the prompt armed and keep this
-      // session's skipped/identity intact; only suppress the notice and release
-      // the handled key so the retry watcher can re-enter (B10 LOW).
-      noticeSuppressed.value = true;
-      handledKey = "";
       return;
     }
     if (!opened) {
@@ -317,8 +323,9 @@ export function useGearImportFlow() {
   watch(
     () => store.activePreset?.id ?? null,
     (id) => {
-      // A picker opened for one build must not apply to another (M1).
-      if (showPicker.value) showPicker.value = false;
+      // A picker opened for one build must not apply to another (M1); route
+      // through setPickerOpen so its session is disarmed too (B11 LOW).
+      if (showPicker.value) setPickerOpen(false);
       // Suppress the notice on a switch away/back without wiping an in-flight
       // session's identity or handled key (B10 LOW).
       noticeSuppressed.value = id !== noticePresetId.value;

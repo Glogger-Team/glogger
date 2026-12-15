@@ -12,28 +12,32 @@
       />
       <div class="flex items-center gap-2">
         <button
-          class="px-2 py-1 text-xs bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30 shrink-0"
+          class="px-2 py-1 text-xs bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showCreate = true"
         >
           + New
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
+          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showRename = true"
         >
           Rename
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
+          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showClone = true"
         >
           Clone
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-red-900/20 border border-red-700/40 text-red-400 rounded cursor-pointer hover:bg-red-900/30 shrink-0"
+          class="px-1.5 py-1 text-xs bg-red-900/20 border border-red-700/40 text-red-400 rounded cursor-pointer hover:bg-red-900/30 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showDelete = true"
         >
           Del
@@ -59,7 +63,7 @@
       <button
         v-if="store.activePreset"
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover disabled:opacity-50 disabled:cursor-wait"
-        :disabled="importingEquipped"
+        :disabled="importingEquipped || store.presetLoadError"
         title="Fill slots from your character's equipped gear (latest items report)"
         @click="openImportEquipped()"
       >
@@ -131,7 +135,8 @@
             :value="store.activePreset.target_level"
             min="1"
             max="125"
-            class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary w-12 text-center"
+            :disabled="store.presetLoadError"
+            class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary w-12 text-center disabled:opacity-50"
             @change="onLevelChange"
           />
         </div>
@@ -426,21 +431,25 @@ async function handleDelete() {
 }
 
 async function onRarityChange(val: string) {
+  if (store.presetLoadError) return;
   await store.updatePreset({ target_rarity: val });
   await store.onBuildParamsChanged();
 }
 
 async function onPrimarySkillChange(val: string) {
+  if (store.presetLoadError) return;
   await store.updatePreset({ skill_primary: val || null });
   await store.onBuildParamsChanged();
 }
 
 async function onSecondarySkillChange(val: string) {
+  if (store.presetLoadError) return;
   await store.updatePreset({ skill_secondary: val || null });
   await store.onBuildParamsChanged();
 }
 
 async function onLevelChange(e: Event) {
+  if (store.presetLoadError) return;
   const val = Number((e.target as HTMLInputElement).value);
   if (val >= 1 && val <= 125) {
     await store.updatePreset({ target_level: val });

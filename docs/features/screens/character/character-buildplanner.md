@@ -119,8 +119,8 @@ Frontend access via `get_tsys_ability_map` Tauri command (batch lookup, O(1) per
 
 Components live in `src/components/Character/BuildPlanner/`; the one composable is in `src/composables/`:
 
-| Component | Purpose |
-|-----------|---------|
+| Component / composable | Purpose |
+|-------------------------|---------|
 | `BuildPlannerScreen.vue` | Top-level: PaneLayout with left/center/right panels |
 | `BuildCompleteness.vue` | "X/10 slots, X/Y mods, X/3 bars" progress in header |
 | `PaperDollLayout.vue` | Left pane: build selector, defaults (rarity/level), paper doll grid, ability bars |
