@@ -1016,6 +1016,21 @@ pub fn import_reports_for_server(
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {
+    import_reports_for_server_with_app(&db, &cdn, &app, &settings_manager, &server_name)
+}
+
+/// Runtime-generic body of the account-wide command so a mock app can drive
+/// the real import loop and its duplicate suppression in tests.
+pub(crate) fn import_reports_for_server_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    settings_manager: &Arc<SettingsManager>,
+    server_name: &str,
+) -> Result<u32, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1077,9 +1092,9 @@ pub fn import_reports_for_server(
     for (character, (_, file_path)) in &best_per_character {
         let file_path_str = file_path.to_string_lossy().to_string();
         match crate::db::character_commands::import_character_report_internal(
-            &db,
+            db,
             &file_path_str,
-            &cdn,
+            cdn,
         ) {
             Ok(result) if !result.was_duplicate => {
                 startup_log!(
@@ -1107,7 +1122,7 @@ pub fn import_reports_for_server(
             server_name
         );
     }
-    emit_skills_if_any(&app, imported);
+    emit_skills_if_any(app, imported);
 
     Ok(imported)
 }

@@ -34,6 +34,27 @@ macro_rules! startup_log {
     };
 }
 
+/// Domain batch emitted after a fresh Character report import. Kept as a
+/// free function so a mock app can pin the payload in tests.
+pub(crate) fn emit_character_report_domains<R: Runtime>(app: &AppHandle<R>)
+where
+    AppHandle<R>: Emitter<R>,
+{
+    app.emit(
+        "game-state-updated",
+        vec![
+            "skills",
+            "recipes",
+            "favor",
+            "vendor",
+            "currencies",
+            "storage",
+            "currency_estimate",
+        ],
+    )
+    .ok();
+}
+
 /// Status of the coordinator. Watcher activity is tracked separately via the
 /// watcher `Option` fields; there is no cross-operation lock (see the
 /// pool-is-the-lock invariant in `db/mod.rs`).
@@ -1854,20 +1875,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     &self.game_data,
                 ) {
                     Ok(r) if !r.was_duplicate => {
-                        self.app_handle
-                            .emit(
-                                "game-state-updated",
-                                vec![
-                                    "skills",
-                                    "recipes",
-                                    "favor",
-                                    "vendor",
-                                    "currencies",
-                                    "storage",
-                                    "currency_estimate",
-                                ],
-                            )
-                            .ok();
+                        emit_character_report_domains(&self.app_handle);
                     }
                     Ok(_) => {}
                     Err(e) => eprintln!(

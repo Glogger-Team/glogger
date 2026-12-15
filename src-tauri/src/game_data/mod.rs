@@ -1330,7 +1330,8 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
         // pairing (strictest value + arbitrary key under-gates the other
         // skill), and a present but unparseable value is not "no requirement":
         // both are reported and marked UNSATISFIABLE so the gate fails closed.
-        // Only an absent/empty `SkillReqs` means genuinely no requirement.
+        // Only an absent `SkillReqs` means genuinely no requirement; an empty
+        // object is present-but-unusable and is marked UNSATISFIABLE below.
         let fallback_skill = || {
             ability_skill_by_internal
                 .get(ability)
@@ -2201,8 +2202,10 @@ mod tests {
     }
 
     /// Run the real CDN fixture through `build_all_indices` and check the
-    /// gate invariant on the *indexed* books, not just on raw SkillReqs keys:
-    /// a mutant storing the raw key while bucketing canonically must fail.
+    /// gate invariant on the *indexed* books: stored key equals bucket, key is
+    /// a live internal name, and required level matches the fixture. Every
+    /// fixture key is already canonical, so the raw-vs-canonical mutation is
+    /// killed by the synthetic display/numeric-key test instead.
     #[test]
     fn real_cdn_skillbook_keys_are_single_and_canonical() {
         let items = items::parse(include_str!("../../../docs/CDN-full-examples/items.json"))

@@ -1125,6 +1125,9 @@ fn seed_game_state_from_snapshot(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
+    use crate::settings::SettingsManager;
+    use std::path::Path;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tauri::{Listener, Manager};
 
@@ -1133,7 +1136,8 @@ mod tests {
     // Assembled markers cannot be found by a source scan of this test file.
     const TESTS: &str = concat!("mod ", "tests {");
     const POLL_FN: &str = concat!("pub fn ", "import_latest_report_for_character(");
-    const ACCOUNT_FN: &str = concat!("pub fn ", "import_reports_for_server(");
+    const ACCOUNT_FN: &str = concat!("pub(crate) fn ", "import_reports_for_server_with_app<");
+    const ACCOUNT_CMD: &str = concat!("pub fn ", "import_reports_for_server(");
     const INVENTORY_FN: &str = concat!("pub fn ", "import_latest_inventory_for_character(");
     const POLL_HELPER: &str = concat!("pub(crate) fn ", "import_latest_with_app<");
     const ANY_HELPER: &str = concat!("pub(crate) fn ", "emit_skills_if_any<");
@@ -1141,6 +1145,7 @@ mod tests {
     const INTERNAL_FN: &str = concat!("pub fn ", "import_character_report_internal(");
     const SAVED_FN: &str = concat!("fn ", "import_report_saved(");
     const STATS_FN: &str = concat!("fn ", "ingest_report_stats(");
+    const COORD_EMIT: &str = concat!("pub(crate) fn ", "emit_character_report_domains<");
 
     /// Unique temp dir per call: `SystemTime` nanos repeat when parallel tests
     /// start in the same tick, so a bare-nanos dir let two helpers share one
@@ -1241,12 +1246,60 @@ mod tests {
         parts[0]
     }
 
-    /// A fake call in a comment must not satisfy the pin.
+    /// Strip line comments (including trailing), block comments and keep
+    /// string literals intact: a fake emit in any comment must not satisfy
+    /// the source pin.
     fn code_only(src: &str) -> String {
-        src.lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut out = String::with_capacity(src.len());
+        let mut chars = src.chars().peekable();
+        let mut in_line = false;
+        let mut in_block = false;
+        let mut in_string = false;
+        let mut escaped = false;
+        while let Some(c) = chars.next() {
+            if in_line {
+                if c == '\n' {
+                    in_line = false;
+                    out.push(c);
+                }
+                continue;
+            }
+            if in_block {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    in_block = false;
+                    out.push(' ');
+                } else if c == '\n' {
+                    out.push(c);
+                }
+                continue;
+            }
+            if in_string {
+                out.push(c);
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            if c == '/' && chars.peek() == Some(&'/') {
+                chars.next();
+                in_line = true;
+            } else if c == '/' && chars.peek() == Some(&'*') {
+                chars.next();
+                in_block = true;
+                out.push(' ');
+            } else {
+                if c == '"' {
+                    in_string = true;
+                }
+                out.push(c);
+            }
+        }
+        out
     }
 
     /// Production slices are bounded by code markers, and emit guards are
@@ -1267,7 +1320,7 @@ mod tests {
         let coordinator = code_only(include_str!("../coordinator.rs"));
 
         // Commands must delegate to the emitting helpers.
-        let poll_fn = production_before(&setup, ACCOUNT_FN, "poll importer boundary")
+        let poll_fn = production_before(&setup, ACCOUNT_CMD, "poll importer boundary")
             .rsplit(POLL_FN)
             .next()
             .expect("poll importer");
@@ -1278,16 +1331,43 @@ mod tests {
             1,
             "poll command must call the emitting helper"
         );
-        let account_fn = production_before(&setup, INVENTORY_FN, "account importer boundary")
+        let account_cmd = production_before(&setup, INVENTORY_FN, "account importer boundary")
+            .rsplit(ACCOUNT_CMD)
+            .next()
+            .expect("account command");
+        assert_eq!(
+            account_cmd
+                .matches("import_reports_for_server_with_app(&db, &cdn, &app, &settings_manager, &server_name)")
+                .count(),
+            1,
+            "account command must call the emitting helper"
+        );
+        let account_fn = production_before(&setup, INVENTORY_FN, "account helper boundary")
             .rsplit(ACCOUNT_FN)
             .next()
             .expect("account importer");
         assert_eq!(
             account_fn
-                .matches("emit_skills_if_any(&app, imported)")
+                .matches("emit_skills_if_any(app, imported)")
                 .count(),
             1,
-            "account-wide command must call the emitting helper"
+            "account-wide helper must call the emitting helper"
+        );
+        let loop_start = account_fn
+            .find("for (character, (_, file_path)) in &best_per_character {")
+            .expect("account import loop");
+        let imported_guard = account_fn
+            .find("if imported > 0 {")
+            .expect("account imported guard");
+        let helper_call = account_fn
+            .find("emit_skills_if_any(app, imported)")
+            .expect("account helper call");
+        let account_end = account_fn.find("    Ok(imported)").expect("account return");
+        assert!(
+            loop_start < imported_guard
+                && imported_guard < helper_call
+                && helper_call < account_end,
+            "account emit must sit after the import loop and before Ok(imported)"
         );
 
         // Poll helper: emit sits after the duplicate return, before its return.
@@ -1378,15 +1458,25 @@ mod tests {
                 .expect("coordinator duplicate arm");
         let fresh = &coord_fn[guard_start..dup_start];
         assert_eq!(
-            fresh.matches(".emit(").count(),
+            fresh
+                .matches("emit_character_report_domains(&self.app_handle)")
+                .count(),
             1,
-            "coordinator fresh arm must hold exactly one emit"
+            "coordinator fresh arm must call the emitting helper"
         );
         assert!(
-            fresh.contains("\"game-state-updated\""),
+            !fresh.contains("ReportKind::Items"),
+            "coordinator fresh slice must not bleed into the Items arm"
+        );
+        let coord_helper = coordinator
+            .split(COORD_EMIT)
+            .nth(1)
+            .expect("coordinator emit helper");
+        assert!(
+            coord_helper.contains("\"game-state-updated\""),
             "coordinator emit must target game-state-updated"
         );
-        let domains = fresh
+        let domains = coord_helper
             .split("vec![")
             .nth(1)
             .expect("emit domain vec")
@@ -1396,10 +1486,6 @@ mod tests {
         assert!(
             domains.contains("\"skills\""),
             "coordinator ReportSaved emit vec must contain the skills domain"
-        );
-        assert!(
-            !fresh.contains("ReportKind::Items"),
-            "coordinator fresh slice must not bleed into the Items arm"
         );
     }
 
@@ -1454,6 +1540,90 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh account import emits");
         assert!(domains.iter().any(|d| d == "skills"));
+    }
+
+    #[test]
+    fn coordinator_character_report_domains_include_skills() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        crate::coordinator::emit_character_report_domains(handle);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("coordinator emitted a domain batch");
+        assert!(domains.iter().any(|d| d == "skills"));
+    }
+
+    fn account_report_dir() -> std::path::PathBuf {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-account-import-{}-{}",
+            std::process::id(),
+            n
+        ));
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        std::fs::copy(
+            Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/Character_TestPlayer_Dreva.json"
+            )),
+            dir.join("Reports").join("Character_TestPlayer_Dreva.json"),
+        )
+        .expect("fixture copy");
+        dir
+    }
+
+    #[test]
+    fn account_import_command_duplicate_suppresses_emit() {
+        let dir = account_report_dir();
+        let app = tauri::test::mock_app();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+
+        let first = crate::setup_commands::import_reports_for_server_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            &app.state::<Arc<SettingsManager>>(),
+            "Dreva",
+        )
+        .expect("first account import");
+        assert_eq!(first, 1, "fixture has one fresh character report");
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh account import emits");
+        assert!(domains.iter().any(|d| d == "skills"));
+
+        let second = crate::setup_commands::import_reports_for_server_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            &app.state::<Arc<SettingsManager>>(),
+            "Dreva",
+        )
+        .expect("duplicate account import");
+        assert_eq!(second, 0, "re-import is a duplicate");
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "duplicate account import must not emit"
+        );
     }
 
     #[test]
