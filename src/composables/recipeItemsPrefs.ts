@@ -79,10 +79,10 @@ export function onRecipeHiddenPrefsEvicted(
  * snapshot would resurrect a purged key or re-spread the old identity.
  */
 export async function prepareRecipeItemsPrefsSync(): Promise<void> {
-  // Flush while writes are still allowed, then gate BOTH the useViewPrefs
-  // timers and every other settings-save caller for the backend-op window.
-  const snapshot = useSettingsStore().settings.viewPreferences;
+  // Flush while writes are still allowed, THEN snapshot: a just-flushed hide
+  // is backend state at reload and must not look like an in-window change.
   await flushViewPrefsSaves();
+  const snapshot = useSettingsStore().settings.viewPreferences;
   suspendViewPrefsSaves();
   suspendSettingsSaves(snapshot);
 }

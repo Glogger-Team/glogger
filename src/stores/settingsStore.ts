@@ -398,7 +398,16 @@ export function suspendSettingsSaves(
   snapshot: Record<string, Record<string, unknown>>,
 ): void {
   settingsSuspensions++;
-  if (settingsSuspensions === 1) suspendedPrefsSnapshot = { ...snapshot };
+  if (settingsSuspensions === 1) {
+    // Deep clone: direct writers mutate nested arrays (pins, favorites) in
+    // place, so a shallow copy would compare equal and drop their changes.
+    suspendedPrefsSnapshot = Object.fromEntries(
+      Object.entries(snapshot).map(([key, value]) => [
+        key,
+        JSON.parse(JSON.stringify(value)) as Record<string, unknown>,
+      ]),
+    );
+  }
 }
 
 export async function resumeSettingsSaves(
@@ -478,9 +487,9 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   /**
-   * Re-read viewPreferences from disk after a backend character rename/delete.
-   * Those commands rewrite the JSON on disk; without this patch the stale
-   * in-memory object would be written back by the next full settings save.
+   * Re-read viewPreferences AND the active identity from disk after a backend
+   * character rename/delete/add. Those commands rewrite settings on disk; a
+   * deferred save resumed below must not persist the pre-op identity.
    */
   async function reloadViewPreferences() {
     // The Tauri payload is snake_case; run it through the same converter as
@@ -503,7 +512,12 @@ export const useSettingsStore = defineStore("settings", () => {
         }
       }
     }
-    settings.value = { ...settings.value, viewPreferences: merged };
+    settings.value = {
+      ...settings.value,
+      viewPreferences: merged,
+      activeCharacterName: fresh.activeCharacterName,
+      activeServerName: fresh.activeServerName,
+    };
   }
 
   async function updateSettings(newSettings: Partial<AppSettings>) {

@@ -51,6 +51,9 @@ export async function flushViewPrefsSaves(): Promise<void> {
   while (_inFlight.size > 0) {
     await Promise.all([..._inFlight]);
   }
+  // Entry flush awaits can let a direct writer dispatch a fresh save; re-drain
+  // so nothing stale is in flight when the backend op starts.
+  await flushSettingsSaves();
 }
 
 export function suspendViewPrefsSaves(): void {
@@ -132,6 +135,9 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function flushPendingSave(): Promise<void> {
     const hadTimer = debounceTimer !== null;
     cancelPendingSave();
+    // A timer-only pending write must survive an overlapping prepare() that
+    // suspends before this flush lands.
+    if (hadTimer && suspensionCount > 0) deferred = true;
     if (!hadTimer || suspensionCount > 0) return Promise.resolve();
     return writeNow();
   }

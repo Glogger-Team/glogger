@@ -728,7 +728,6 @@ async function doRename() {
     { character: target.character_name, server: target.server_name },
     { character: newName, server: newServer },
   ];
-  const wasActive = isActive(target);
   let prepared = false;
   let succeeded = false;
   try {
@@ -757,12 +756,13 @@ async function doRename() {
   }
   if (!succeeded) return;
 
-  // Identity mutation happens AFTER prefs are reloaded/evicted, so the widget's
-  // debounced load cannot create a default-empty entry for the new name.
-  if (wasActive) {
-    settingsStore.settings.activeCharacterName = newName;
-    settingsStore.settings.activeServerName = newServer;
-  }
+  // Recheck after prepare/rename/complete: a header switch or game login during
+  // the awaits may have installed a different active identity. The reload has
+  // already synced the backend identity — don't clobber it, and don't follow a
+  // post-completion mutation that would replay a pre-op identity.
+  const renamedIsActive =
+    settingsStore.settings.activeCharacterName === newName &&
+    settingsStore.settings.activeServerName === newServer;
   // Same cache invalidation as delete (rows moved identity, not gone):
   // clear cross-character caches + bump generations so in-flight loads
   // drop stale results. Session reload only when the renamed character is
@@ -773,7 +773,7 @@ async function doRename() {
   characterStore.allCharacterWorkOrders = [];
   characterStore.allCharacterWorkOrdersLoaded = false;
   characterStore.allCharacterWorkOrdersGeneration++;
-  if (wasActive) {
+  if (renamedIsActive) {
     // The DB rename already committed — a refresh failure must not
     // masquerade as a failed rename. loadAll reports false when it
     // skipped or failed internally (it logs and swallows), so check

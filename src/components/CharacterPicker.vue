@@ -287,13 +287,14 @@ async function doDelete() {
   characterStore.allCharacterWorkOrders = [];
   characterStore.allCharacterWorkOrdersLoaded = false;
   characterStore.allCharacterWorkOrdersGeneration++;
-  // The deleted character's session state is gone with its rows: when it was
-  // still active after the delete await, clear session/live/combat/deaths
-  // under the (now null) identity. The generation bump drops any in-flight
-  // loadDeaths for it. Uses the post-await snapshot (not a fresh check —
-  // settings are already nulled above, and not the pre-await state, so a
-  // login/switch that landed mid-delete keeps its fresh state).
-  if (stillActive) gameStateStore.clearSessionForCharacter();
+  // The deleted character's session state is gone with its rows; the generation
+  // bump drops any in-flight loadDeaths for it. The reload cleared the active
+  // identity for a deleted active character.
+  // A login during completion would have installed a different one; only clear
+  // the deleted character's session when no replacement identity appeared.
+  if (stillActive && !settingsStore.settings.activeCharacterName) {
+    gameStateStore.clearSessionForCharacter();
+  }
   // Reopen the picker
   await loadCharacters();
   open.value = true;
@@ -333,8 +334,8 @@ async function addCharacter() {
     prefsBusy.value = false;
   }
 
-  settingsStore.settings.activeCharacterName = name;
-  settingsStore.settings.activeServerName = server;
+  // The reload above already synced the backend's active identity — no
+  // post-completion mutation that could replay a pre-op identity.
   newName.value = "";
   newServer.value = "";
   showAdd.value = false;
