@@ -32,7 +32,14 @@ import type { ItemInfo } from "../types/gameData/items";
 
 /** Why a remembered slot could not be auto-filled into a new build. */
 export type RememberedGearSkipReason =
-  "no-remembered" | "no-candidate" | "ambiguous-type" | "augment-uncertain";
+  | "no-remembered"
+  | "no-candidate"
+  | "ambiguous-type"
+  | "augment-uncertain"
+  | "apply-failed";
+
+/** Monotonic prompt ids: retiring a prompt must not reset the sequence (L2). */
+let gearPromptSeq = 0;
 
 export interface RememberedGearSkip {
   slotId: string;
@@ -362,7 +369,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       pendingGearPrompt.value = {
         presetId: id,
         characterId,
-        token: (pendingGearPrompt.value?.token ?? 0) + 1,
+        token: ++gearPromptSeq,
         skipped: gear.skipped,
       };
     }
@@ -459,6 +466,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function deletePreset(id: number) {
     const generationAtStart = generation;
+    const characterAtStart = getCharacterId();
+    const wasActive = activePreset.value?.id === id;
     // Capture a successor by id before the reload: the backend orders by
     // updated_at with no tiebreaker, so a positional lookup is not stable (L2).
     const before = presets.value;
@@ -470,15 +479,20 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           ? before[oldIndex - 1].id
           : null;
     await invoke("delete_build_preset", { presetId: id });
-    if (!isCurrent(generationAtStart)) return;
-    if (activePreset.value?.id === id) clearActivePresetState();
+    if (!isCurrent(generationAtStart) || characterAtStart !== getCharacterId())
+      return;
+    if (wasActive) clearActivePresetState();
     // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
     const generationAfterClear = generation;
     await loadPresets();
-    if (!isCurrent(generationAfterClear)) return;
-    // Fill only the void we created. If the user selected a build while the
-    // delete was in flight, that choice wins (M2).
-    if (!activePreset.value && presets.value.length > 0) {
+    if (
+      !isCurrent(generationAfterClear) ||
+      characterAtStart !== getCharacterId()
+    )
+      return;
+    // Fill only the void we created: a no-active delete (oldIndex === -1) or a
+    // selection made while the delete was in flight must not auto-select (L1).
+    if (wasActive && !activePreset.value && presets.value.length > 0) {
       const next =
         presets.value.find((p) => p.id === successorId) ?? presets.value[0];
       await selectPreset(next);
@@ -507,6 +521,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     loadingPowers.value = true;
     const generationAtStart = generation;
+    const presetId = activePreset.value.id;
     try {
       const level = getSlotLevel(selectedSlot.value);
       const powers = await invoke<SlotTsysPower[]>("get_tsys_powers_for_slot", {
@@ -515,13 +530,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         equipSlot: selectedSlot.value,
         targetLevel: level,
       });
-      if (!isCurrent(generationAtStart)) return;
+      if (!isCurrent(generationAtStart, presetId)) return;
       slotPowers.value = powers;
     } catch (e) {
       console.error("[buildPlanner] Failed to load slot powers:", e);
-      if (isCurrent(generationAtStart)) slotPowers.value = [];
+      if (isCurrent(generationAtStart, presetId)) slotPowers.value = [];
     } finally {
-      if (isCurrent(generationAtStart)) loadingPowers.value = false;
+      if (isCurrent(generationAtStart, presetId)) loadingPowers.value = false;
     }
   }
 
@@ -736,6 +751,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
   async function resolveSlotItemData() {
     const generationAtStart = generation;
+    const presetId = activePreset.value?.id;
     const resolved: Record<string, ItemInfo> = {};
     for (const si of slotItems.value) {
       if (si.item_id === 0) continue;
@@ -750,7 +766,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
-    if (!isCurrent(generationAtStart)) return;
+    if (!isCurrent(generationAtStart, presetId)) return;
     resolvedSlotItems.value = resolved;
   }
 
@@ -922,14 +938,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presetId: number,
   ): Promise<RememberedGearApplyResult> {
     const generationAtStart = generation;
+    const characterId = getCharacterId();
     const skipped: RememberedGearSkip[] = [];
-    let applied = 0;
+    const selections: EquippedSelection[] = [];
+    const appliedSlots = new Set<string>();
+    let completed = false;
+    let attempted = false;
     if (
       !isCurrent(generationAtStart, presetId) ||
       slotItems.value.length > 0 ||
       presetMods.value.length > 0
     )
-      return { applied, skipped };
+      return { applied: 0, skipped };
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates();
       if (
@@ -940,8 +960,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // no-candidate instead of dropping them silently (L4).
         (reason !== null && reason !== "no-gear")
       )
-        return { applied, skipped };
-      const selections: EquippedSelection[] = [];
+        return { applied: 0, skipped };
       for (const slot of slots) {
         const itemId = remembered[slot.equip_slot];
         if (itemId === undefined) {
@@ -982,15 +1001,36 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         slotItems.value.length === 0 &&
         presetMods.value.length === 0
       ) {
-        applied = await applyEquippedGear(selections);
+        attempted = true;
+        await applyEquippedGear(
+          selections,
+          { presetId, characterId },
+          (slotId) => appliedSlots.add(slotId),
+          () => {
+            completed = true;
+          },
+        );
       }
     } catch (e) {
-      // A throw between slot-item writes and the mods write leaves a half
-      // applied preset. Keep whatever skips we collected so the picker still
-      // opens instead of reporting "applied 0 / skipped none" (L3).
+      // Writes commit one slot at a time before the mods write, so a throw can
+      // leave a partially applied build. The progress callbacks preserve the
+      // exact slots that landed (M1).
       console.warn("[buildPlanner] Could not reuse remembered gear:", e);
     }
-    return { applied, skipped };
+    if (attempted && (!completed || appliedSlots.size < selections.length)) {
+      // Re-prompt every selection that did not fully land rather than silently
+      // reporting applied 0 / skipped none.
+      const reported = new Set(skipped.map((s) => s.slotId));
+      for (const selection of selections) {
+        if (!reported.has(selection.equip_slot)) {
+          skipped.push({
+            slotId: selection.equip_slot,
+            reason: "apply-failed",
+          });
+        }
+      }
+    }
+    return { applied: appliedSlots.size, skipped };
   }
 
   /**
@@ -998,14 +1038,28 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * the base item (id, name, level, rarity, crafted flag) and replaces that slot's
    * mods with the item's TSys powers plus any imbued augment. Slots the user left
    * unselected are untouched. Returns the number of slots applied.
+   *
+   * `expectedIdentity` binds a UI-held prompt to the preset/character that
+   * armed it (L3); progress callbacks let the auto-apply path report a partial
+   * write instead of a false zero (M1).
    */
   async function applyEquippedGear(
     selections: EquippedSelection[],
+    expectedIdentity?: { presetId: number; characterId: string },
+    onSlotApplied?: (slotId: string) => void,
+    onComplete?: () => void,
   ): Promise<number> {
     if (!activePreset.value || selections.length === 0) return 0;
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
-    if (!isCurrent(generationAtStart, presetId)) return 0;
+    const characterAtStart = getCharacterId();
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      (expectedIdentity &&
+        (expectedIdentity.presetId !== presetId ||
+          expectedIdentity.characterId !== characterAtStart))
+    )
+      return 0;
     const targetSlots = new Set(selections.map((s) => s.equip_slot));
     // Snapshot before the awaits: a preset switch mid-apply must not read the
     // new preset's masterwork flags for writes targeting the captured preset.
@@ -1055,11 +1109,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
               : false,
         },
       });
+      onSlotApplied?.(equip_slot);
     }
 
     await invoke("set_build_preset_mods", { presetId, mods: newMods });
+    onComplete?.();
     // Remembering is best-effort: the preset itself was already written.
-    if (generation === generationAtStart) {
+    if (
+      generation === generationAtStart &&
+      getCharacterId() === characterAtStart
+    ) {
       try {
         await rememberEquippedGear(selections);
       } catch (e) {
@@ -1196,6 +1255,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     loadingCpRecipes.value = true;
     const generationAtStart = generation;
+    const presetId = activePreset.value?.id;
     try {
       const recipes = await invoke<CpRecipeOption[]>(
         "get_cp_recipes_for_slot",
@@ -1203,10 +1263,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           equipSlot: selectedSlot.value,
         },
       );
-      if (!isCurrent(generationAtStart)) return;
+      if (!isCurrent(generationAtStart, presetId)) return;
       availableCpRecipes.value = recipes;
     } finally {
-      if (isCurrent(generationAtStart)) loadingCpRecipes.value = false;
+      if (isCurrent(generationAtStart, presetId))
+        loadingCpRecipes.value = false;
     }
   }
 

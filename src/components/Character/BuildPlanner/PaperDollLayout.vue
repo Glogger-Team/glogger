@@ -352,12 +352,18 @@ const equipError = ref(false);
 const skippedSlots = ref<RememberedGearSkip[]>([]);
 /** Build the notice belongs to, so a preset switch retires it (M3). */
 const noticePresetId = ref<number | null>(null);
+/** Identity a confirmed picker loadout must still match at apply time (L3). */
+const activePromptIdentity = ref<{
+  presetId: number;
+  characterId: string;
+} | null>(null);
 
 const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "no-remembered": "no saved pick",
   "no-candidate": "not in report",
   "ambiguous-type": "multiple copies",
   "augment-uncertain": "augment unclear",
+  "apply-failed": "apply failed — recheck",
 };
 
 function gearNotice(skipped: RememberedGearSkip[]): string {
@@ -372,14 +378,21 @@ function gearNotice(skipped: RememberedGearSkip[]): string {
 
 // Reconcile against the live slot items: a slot the user has since filled (via
 // the picker or the paper doll) is no longer outstanding (L6).
-const outstandingSkips = computed(() =>
-  skippedSlots.value.filter(
+const outstandingSkips = computed(() => {
+  // selectPreset swaps activePreset before slotItems reloads; without this
+  // self-guard the notice cross-filters another build's items (L4).
+  if (
+    noticePresetId.value === null ||
+    noticePresetId.value !== store.activePreset?.id
+  )
+    return [];
+  return skippedSlots.value.filter(
     (s) =>
       !store.slotItems.some(
         (si) => si.equip_slot === s.slotId && si.item_id !== 0,
       ),
-  ),
-);
+  );
+});
 const skippedGearNotice = computed(() =>
   outstandingSkips.value.length > 0 ? gearNotice(outstandingSkips.value) : "",
 );
@@ -387,6 +400,7 @@ const skippedGearNotice = computed(() =>
 function clearGearNotice() {
   skippedSlots.value = [];
   noticePresetId.value = null;
+  activePromptIdentity.value = null;
 }
 
 // Every preset switch — manual selector, create, clone, import, delete — must
@@ -407,21 +421,36 @@ watch(
   () => store.pendingGearPrompt,
   async (prompt) => {
     if (!prompt) return;
-    if (
-      prompt.skipped.length === 0 ||
-      prompt.presetId !== store.activePreset?.id ||
-      prompt.characterId !== store.characterId
-    ) {
-      store.pendingGearPrompt = null;
+    const token = prompt.token;
+    const stillOurs = () => store.pendingGearPrompt?.token === token;
+    const identityMatches = () =>
+      prompt.skipped.length > 0 &&
+      prompt.presetId === store.activePreset?.id &&
+      prompt.characterId === store.characterId;
+    // Only ever consume our own token: a newer prompt must survive (M3).
+    const consume = () => {
+      if (stillOurs()) store.pendingGearPrompt = null;
+    };
+    if (!identityMatches()) {
+      consume();
       return;
     }
-    // Surface the notice even if there is no gear to pick from (L4); only the
-    // token consumption waits on a successful open (L7).
+    // Notice and apply identity are keyed to this preset; the L4 guard keeps
+    // the notice off another build while its items are still reloading.
     skippedSlots.value = prompt.skipped;
     noticePresetId.value = prompt.presetId;
-    const opened = await openImportEquipped();
-    if (!opened) return; // token stays: never consume a guard no-op (L7)
-    store.pendingGearPrompt = null;
+    activePromptIdentity.value = {
+      presetId: prompt.presetId,
+      characterId: prompt.characterId,
+    };
+    await openImportEquipped();
+    // A preset/character switch or a newer prompt during the fetch must not
+    // report under the wrong build or consume the newer token (M3).
+    if (!stillOurs() || !identityMatches()) return;
+    // Terminal outcomes all consume the token — including a failed fetch,
+    // a guard no-op and an empty skip list — so a remount cannot resurrect it
+    // (M4). Whether the picker opened only affects the visible message.
+    consume();
   },
   { immediate: true },
 );
@@ -529,12 +558,16 @@ async function handleImportEquipped(selections: EquippedSelection[]) {
   equipError.value = false;
   // Leave skippedSlots intact: the computed notice drops slots now filled (L6).
   try {
-    const count = await store.applyEquippedGear(selections);
+    const count = await store.applyEquippedGear(
+      selections,
+      activePromptIdentity.value ?? undefined,
+    );
     equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
   } catch (e) {
     equipError.value = true;
     equipMessage.value = `Import failed: ${e}`;
   } finally {
+    activePromptIdentity.value = null;
     setTimeout(() => {
       equipMessage.value = "";
     }, 5000);
