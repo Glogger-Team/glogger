@@ -457,9 +457,18 @@ async function handleGearPrompt(prompt: RememberedGearPrompt) {
     presetId: prompt.presetId,
     characterId: prompt.characterId,
   };
+  // Arm as soon as a prompt-driven confirm is outstanding, including when the
+  // picker was already open/in flight; otherwise a preset switch during that
+  // fetch disarms the guard and a stale confirm applies to the wrong build.
+  gearPromptAwaitingConfirm.value = true;
   const pickerWasOpen = showImportEquipped.value;
   const opened = await openImportEquipped();
-  if (store.pendingGearPrompt && !stillOurs()) return;
+  if (store.pendingGearPrompt && !stillOurs()) {
+    if (opened) showImportEquipped.value = false;
+    activePromptIdentity.value = null;
+    gearPromptAwaitingConfirm.value = false;
+    return;
+  }
   if (
     !stillOurs() ||
     prompt.presetId !== store.activePreset?.id ||
@@ -478,7 +487,6 @@ async function handleGearPrompt(prompt: RememberedGearPrompt) {
     gearPromptAwaitingConfirm.value = false;
   } else {
     gearPickerUnavailable.value = false;
-    if (opened) gearPromptAwaitingConfirm.value = true;
   }
   consume();
 }
@@ -501,6 +509,22 @@ watch(
     if (prompt) void handleGearPrompt(prompt);
   },
   { immediate: true },
+);
+
+// Sentinel skips have no matching slot item, so reconcile them when a new
+// item lands on the build the notice belongs to (LOW).
+watch(
+  () => store.slotItems.length,
+  (count, previous) => {
+    if (
+      count > previous &&
+      noticePresetId.value === store.activePreset?.id &&
+      skippedSlots.value.some((s) => s.slotId === "" || s.slotId === "mods")
+    )
+      skippedSlots.value = skippedSlots.value.filter(
+        (s) => s.slotId !== "" && s.slotId !== "mods",
+      );
+  },
 );
 
 // Cancel or confirm closes the picker; a later manual picker must start with
@@ -603,6 +627,7 @@ async function openImportEquipped(): Promise<boolean> {
       equipCandidates.value = result.slots;
       equipRemembered.value = result.remembered;
       showImportEquipped.value = true;
+      gearPickerUnavailable.value = false;
       opened = true;
     }
   } catch (e) {

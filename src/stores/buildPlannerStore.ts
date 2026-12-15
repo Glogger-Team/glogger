@@ -390,10 +390,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const gear = await autoApplyRememberedGear(id, true);
     // A switch during the apply leaves the report keyed to the created build;
     // it is shown when that build is selected again, not dropped (M2).
+    // Character identity is the arm gate; a delete-active generation bump must
+    // not drop a switched-away report, and an earlier pending report wins over
+    // a second create (LOWs).
     if (
       gear.skipped.length > 0 &&
-      generationAtStart === generation &&
-      characterId === getCharacterId()
+      characterId === getCharacterId() &&
+      !pendingGearPrompt.value
     ) {
       pendingGearPrompt.value = {
         presetId: id,
@@ -540,12 +543,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presets.value = presets.value.filter((p) => p.id !== id);
     const stillActive = activePreset.value?.id === id;
     const otherPrompt = pendingGearPrompt.value;
-    if (stillActive)
-      clearActivePresetState(
-        otherPrompt && otherPrompt.presetId !== id
-          ? otherPrompt.presetId
-          : undefined,
-      );
+    const keepPromptId =
+      otherPrompt && otherPrompt.presetId !== id
+        ? otherPrompt.presetId
+        : undefined;
+    // A prompt for a deleted build is meaningless even when that build was
+    // not active (LOW).
+    if (otherPrompt?.presetId === id) pendingGearPrompt.value = null;
+    if (stillActive) clearActivePresetState(keepPromptId);
     // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
     const generationAfterClear = generation;
     await loadPresets();
@@ -779,6 +784,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetId = presetIdOverride ?? activePreset.value?.id;
     if (presetId === undefined) return;
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const modsInput: BuildPresetModInput[] = presetMods.value.map((m) => ({
       equip_slot: m.equip_slot,
       power_name: m.power_name,
@@ -794,7 +800,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const mods = await invoke<BuildPresetMod[]>("get_build_preset_mods", {
       presetId,
     });
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     presetMods.value = mods;
   }
 
@@ -813,6 +823,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
       "get_build_preset_slot_items",
@@ -820,9 +831,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     slotItems.value = items;
-    await resolveSlotItemData();
+    await resolveSlotItemData(selectSeqAtStart);
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
@@ -1104,16 +1119,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       // exact slots that landed (M1).
       console.warn("[buildPlanner] Could not reuse remembered gear:", e);
     }
-    if (attempted && !completed) {
-      // The slot-item writes may all have landed but the mods write failed;
-      // report that once instead of claiming every slot applied (LOW).
-      skipped.push({ slotId: "mods", reason: "apply-failed" });
-    } else if (attempted && appliedSlots.size < selections.length) {
-      // Re-prompt only slots whose write did not land; slots that did land are
-      // not double-reported as failed (L2).
-      const reported = new Set(skipped.map((s) => s.slotId));
+    if (attempted) {
+      // Report exactly the selections whose slot write did not land, or whose
+      // mods write did not land (a failed mods write leaves every selection
+      // incomplete). appliedSlots is the authoritative landed set.
       for (const selection of selections) {
-        if (!reported.has(selection.equip_slot)) {
+        if (!appliedSlots.has(selection.equip_slot) || !completed) {
           skipped.push({
             slotId: selection.equip_slot,
             reason: "apply-failed",
@@ -1121,7 +1132,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         }
       }
     }
-    return { applied: appliedSlots.size, skipped };
+    return { applied: completed ? appliedSlots.size : 0, skipped };
   }
 
   /**
