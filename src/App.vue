@@ -23,13 +23,6 @@
     <!-- Main app -->
     <template v-else-if="startup.phase === 'ready'">
       <div class="flex-1 flex flex-col min-h-0 overflow-hidden">
-        <div
-          v-if="settingsStore.saveError"
-          class="px-3 py-1 text-[11px] text-amber-400"
-          role="alert"
-        >
-          {{ settingsStore.saveError }}
-        </div>
         <MenuBar
           ref="menuBarRef"
           :currentView="currentView"
@@ -43,6 +36,15 @@
           class="flex-1 flex flex-col p-4 min-h-0 transition-[padding] duration-250 ease-out"
           :style="{ paddingTop: `${menuHeight}px` }"
         >
+          <!-- Inside the menu-padded content: the fixed opaque MenuBar would
+               cover an in-flow banner placed before it. -->
+          <div
+            v-if="settingsStore.saveError"
+            class="mb-2 text-[11px] text-amber-400"
+            role="alert"
+          >
+            {{ settingsStore.saveError }}
+          </div>
           <div class="flex-1 min-h-0">
             <div
               v-if="visited.has('dashboard')"
@@ -268,7 +270,6 @@ const APP_VIEWS: AppView[] = [
   "crafting",
   "economics",
   "chat",
-  "data-browser",
   "search",
   "settings",
 ];

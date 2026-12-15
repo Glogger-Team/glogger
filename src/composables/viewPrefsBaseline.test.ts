@@ -1,6 +1,7 @@
 /**
- * Regression pin: a first-ever save of a viewPrefs key must not throw when
- * neither the baseline nor live settings holds that key.
+ * Regression pins for the detached viewPrefs baseline helpers: absent keys
+ * must not throw (the first-ever-save case) and copies must be detached from
+ * source arrays mutated in place.
  * Run: `node --test src/composables/viewPrefsBaseline.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)

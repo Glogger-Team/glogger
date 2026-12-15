@@ -59,7 +59,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     void settingsStore
       .updateViewPrefs(screenKey, { ...prefs.value }, () => gen === generation)
       .then(() => {
-        if (gen === generation) settledGeneration = gen;
+        if (gen !== generation) return;
+        settledGeneration = gen;
+        // A later successful save resolves the previously surfaced failure.
+        settingsStore.saveError = "";
       })
       .catch((e) => {
         if (gen !== generation) return;

@@ -445,8 +445,8 @@ async function addCharacter() {
     });
     settingsStore.installFromBackend(backend);
 
-    // The backend switch is authoritative; a third identity installed mid-await
-    // is already reflected in the store, so no local assignment.
+    // The backend result is installed only when newer; if a third identity
+    // arrived mid-await, the store keeps that newer state — no local assignment.
     newName.value = "";
     newServer.value = "";
     showAdd.value = false;

@@ -240,8 +240,8 @@ export const useStartupStore = defineStore("startup", () => {
           "Could not install the backend settings snapshot after follow failure",
         );
       }
-      // A forced reload can be rejected at an equal revision even when the
-      // identity already matches — convergence is about identity, not reload.
+      // The forced reload installs the authoritative file snapshot regardless
+      // of revision; convergence still means the identity actually matches.
       const converged =
         settingsStore.settings.activeCharacterName === characterName &&
         settingsStore.settings.activeServerName === serverName;

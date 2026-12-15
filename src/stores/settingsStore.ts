@@ -619,8 +619,13 @@ export const useSettingsStore = defineStore("settings", () => {
       saveError.value = "";
       return true;
     } catch (e) {
-      saveError.value = `Settings could not be saved: ${e instanceof Error ? e.message : String(e)}`;
-      console.error("settings save failed:", e);
+      const message = e instanceof Error ? e.message : String(e);
+      // Supersession means the backend accepted the write; only a real save
+      // failure deserves the visible error banner.
+      if (!message.includes("superseded")) {
+        saveError.value = `Settings could not be saved: ${message}`;
+        console.error("settings save failed:", e);
+      }
       return false;
     }
   }
