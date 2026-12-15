@@ -179,6 +179,9 @@ let searchGeneration = 0;
 /** An insert arrived after the current window was fetched: totals are stale
  *  and more rows may exist, so drop the exhausted facts until the next load. */
 const insertPending = ref(false);
+/** Bumped on every insert; an in-flight count/row fetch that started before it
+ *  must not apply stale totals or clear the pending flag. */
+let insertEpoch = 0;
 let insertMounted = true;
 let unlistenInsert: UnlistenFn | null = null;
 /** While an insert is pending the snapshot total no longer describes the
@@ -217,18 +220,22 @@ function fetchPage(
   });
 }
 
-/** Re-fetch the total after an insert. Only a successful count clears
- *  insertPending — a page of rows alone cannot prove the old total fresh. */
+/** Re-fetch the total for a captured query/filter. Results counts are per
+ *  query, so an ordinary page start must not cancel the only in-flight count;
+ *  day-log counts are per window and keep the searchGeneration lease. An
+ *  insert during flight invalidates the snapshot and leaves pending set. */
 async function recount(
   generation: number,
   countGeneration: number,
+  filter: ChatFilter,
   dayLog: boolean,
 ): Promise<void> {
+  const epoch = insertEpoch;
   try {
-    const filter = dayLog ? dateNav.filterParams() : resultFilter();
     const n = await invoke<number>("count_chat_messages", filter);
-    if (generation !== searchGeneration || countGeneration !== queryGeneration)
-      return;
+    if (countGeneration !== queryGeneration) return;
+    if (dayLog && generation !== searchGeneration) return;
+    if (epoch !== insertEpoch) return;
     if (dayLog) dayLogCount.value = n;
     else resultCount.value = n;
     hasMore.value = offset.value + messages.value.length < n;
@@ -245,6 +252,7 @@ async function loadResults(reset: boolean) {
   // Keep the pending flag until a count arrives: rows alone cannot refresh a
   // snapshot total that an insert invalidated.
   const wasPending = insertPending.value;
+  const epoch = insertEpoch;
   if (reset) {
     offset.value = 0;
     resultCount.value = null;
@@ -262,7 +270,9 @@ async function loadResults(reset: boolean) {
   const filter = resultFilter();
   try {
     const rows = await fetchPage(filter, start);
-    if (generation !== searchGeneration) return;
+    // An insert during the fetch shifts desc indices — discard those rows and
+    // let the next More rebuild the window from scratch.
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = reset ? rows : [...messages.value, ...rows];
     // The known total, when we have it, is authoritative for the end-of-window
     // state — `rows.length === LIMIT` keeps "more below" on a full last page.
@@ -271,10 +281,11 @@ async function loadResults(reset: boolean) {
       known !== null
         ? offset.value + messages.value.length < known
         : rows.length === LIMIT;
-    if (reset || wasPending) {
-      // Count over the full filter (no limit/offset); a page after an insert
-      // must recount before the old total can be shown again.
-      void recount(generation, countGeneration, false);
+    if (reset || wasPending || resultCount.value === null) {
+      // Count over the captured filter (no limit/offset); a page start does
+      // not cancel the only in-flight count for this query, and a query with
+      // no count yet must re-issue one on its next page.
+      void recount(generation, countGeneration, filter, false);
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
@@ -351,6 +362,7 @@ async function seekToTarget(msg: ChatMessage) {
   // Pending stays set until this window's own count lands (below).
   // New day-log query: retire any in-flight results count before issuing this
   // window's own counts, so a late count cannot set hasMore for this window.
+  const epoch = insertEpoch;
   ++queryGeneration;
   const generation = ++searchGeneration;
   try {
@@ -370,7 +382,7 @@ async function seekToTarget(msg: ChatMessage) {
         endTime: msg.timestamp,
       }),
     ]);
-    if (generation !== searchGeneration) return;
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     const runSpan = Math.max(1, Math.min(group, LIMIT));
     const runStart = sortOrder.value === "desc" ? total - upTo : upTo - group;
     const start = Math.max(
@@ -381,7 +393,7 @@ async function seekToTarget(msg: ChatMessage) {
       ),
     );
     const rows = await fetchPage(bounds, start);
-    if (generation !== searchGeneration) return;
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     dayLogCount.value = total;
     insertPending.value = false;
     messages.value = rows;
@@ -412,6 +424,7 @@ async function loadDayLogStart() {
   hasMore.value = true;
   // Pending stays set until this day's count lands (below).
   // New day-log query: retire the previous query's count lease as above.
+  const epoch = insertEpoch;
   ++queryGeneration;
   const generation = ++searchGeneration;
   try {
@@ -419,7 +432,7 @@ async function loadDayLogStart() {
       fetchPage(bounds, 0),
       invoke<number>("count_chat_messages", { ...bounds }),
     ]);
-    if (generation !== searchGeneration) return;
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     dayLogCount.value = total;
     insertPending.value = false;
     messages.value = rows;
@@ -438,13 +451,14 @@ async function loadDayLogMore() {
   const start = offset.value + messages.value.length;
   loading.value = true;
   const wasPending = insertPending.value;
+  const epoch = insertEpoch;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start);
-    if (generation !== searchGeneration) return;
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = [...messages.value, ...rows];
     hasMore.value = rows.length > 0 && start + rows.length < dayLogCount.value;
-    if (wasPending) void recount(generation, queryGeneration, true);
+    if (wasPending) void recount(generation, queryGeneration, bounds, true);
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
@@ -463,10 +477,11 @@ async function loadDayLogNewer() {
   if (missing <= 0) return;
   loading.value = true;
   const wasPending = insertPending.value;
+  const epoch = insertEpoch;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start, missing);
-    if (generation !== searchGeneration) return;
+    if (generation !== searchGeneration || epoch !== insertEpoch) return;
     // An empty prepend must not move the window start backwards: the next
     // newer fetch would then re-request rows already held and duplicate them.
     if (rows.length > 0) {
@@ -477,7 +492,7 @@ async function loadDayLogNewer() {
     // Use the actual first row index: an empty/short prepend leaves `start`
     // behind the window and would spuriously claim more rows are available.
     hasMore.value = offset.value + messages.value.length < dayLogCount.value;
-    if (wasPending) void recount(generation, queryGeneration, true);
+    if (wasPending) void recount(generation, queryGeneration, bounds, true);
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
@@ -489,12 +504,22 @@ async function loadDayLogNewer() {
 
 function loadMore() {
   if (loading.value) return;
+  // A matching insert under desc shifts every index: appending from the old
+  // offset duplicates a boundary row (and prepending can gap), so rebuild.
+  if (insertPending.value) {
+    refresh();
+    return;
+  }
   if (dayLogMode.value) void loadDayLogMore();
   else void loadResults(false);
 }
 
 function loadNewer() {
   if (loading.value || !dayLogMode.value) return;
+  if (insertPending.value) {
+    refresh();
+    return;
+  }
   void loadDayLogNewer();
 }
 
@@ -574,8 +599,10 @@ onMounted(async () => {
   dateNav.loadDays();
   nextTick(() => searchInput.value?.focus());
   const stop = await listen<number>("chat-messages-inserted", () => {
-    // A fresh row can land behind the snapshot totals; re-enable More and
-    // drop the whole-window claim until the next fetch (loads clear this).
+    // A matching insert shifts desc indices and invalidates both the snapshot
+    // total and row bookkeeping. Drop the All claim, invalidate in-flight work
+    // via the epoch, and make the next More rebuild the window from scratch.
+    insertEpoch += 1;
     insertPending.value = true;
   });
   if (insertMounted) unlistenInsert = stop;
