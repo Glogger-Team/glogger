@@ -683,6 +683,9 @@ pub fn run() {
                 let version = current_version.clone();
                 settings_manager
                     .update_with(None, move |settings| {
+                        if settings.last_app_version == version {
+                            return false;
+                        }
                         settings.last_app_version = version;
                         true
                     })

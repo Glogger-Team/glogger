@@ -545,7 +545,8 @@ impl SettingsManager {
             // copy before deciding to abort, and nothing was written.
             return Ok(original);
         }
-        settings.revision = settings.revision.saturating_add(1);
+        // Derive from the original snapshot, not a closure-mutated value.
+        settings.revision = original.revision.saturating_add(1);
         let contents = serde_json::to_string_pretty(&settings)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
         std::fs::write(&self.settings_path, contents)

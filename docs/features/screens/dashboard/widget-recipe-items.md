@@ -17,7 +17,7 @@ Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only A
 3. For each item with a `BestowRecipes` field, resolves recipe internal names via `GameData::resolve_recipe()`
 4. Checks each resolved recipe ID against `game_state_recipes` (row existence marks it known; `completion_count` is 0 on learn)
 5. Checks item `SkillReqs` against `game_state_skills` for unmet requirements
-6. Results sorted: known first, then learnable, then missing requirements, alphabetical within each group
+6. Results sorted: known first, then learnable, then missing requirements, alphabetical by item name within the learnable and missing-requirements groups (Already Known keeps learnability order)
 
 Reloads automatically on a debounced fingerprint change: sorted inventory `item:count` pairs, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
 

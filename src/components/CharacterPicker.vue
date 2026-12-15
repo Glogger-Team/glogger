@@ -389,18 +389,17 @@ async function doDelete() {
     characterStore.allCharacterWorkOrders = [];
     characterStore.allCharacterWorkOrdersLoaded = false;
     characterStore.allCharacterWorkOrdersGeneration++;
-    if (!(await loadCharacters())) {
-      throw new Error("character list reload did not complete");
-    }
-    // Derive from the installed backend identity, not the pre-op flag: a
-    // character activated mid-delete leaves an empty identity after install,
-    // and its session still needs clearing.
+    // Clear before the throwing list reload: a failed reload must not leave the
+    // deleted character's session rendered under the cleared identity.
     if (
       !settingsStore.settings.activeCharacterName &&
       !settingsStore.settings.activeServerName
     ) {
       gameStateStore.clearSessionForCharacter();
       await refreshActiveSession();
+    }
+    if (!(await loadCharacters())) {
+      throw new Error("character list reload did not complete");
     }
     open.value = true;
   } catch (e) {

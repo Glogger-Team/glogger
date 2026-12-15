@@ -189,6 +189,20 @@ mod tests {
     }
 
     #[test]
+    fn adopted_identity_with_inventory_rows_is_accepted() {
+        let mut conn = setup();
+        conn.execute(
+            "INSERT INTO game_state_inventory
+                (character_name,server_name,instance_id,item_name,item_type_id,stack_size,slot_index,last_confirmed_at,source)
+             VALUES ('Adopted','Server',7,'Sword',1,1,0,'2026-01-01','log')",
+            [],
+        )
+        .unwrap();
+        assert!(set_hidden_in_conn(&mut conn, "Adopted", "Server", &[1]).is_ok());
+        assert_eq!(get_hidden_in_conn(&conn, "Adopted", "Server").unwrap(), [1]);
+    }
+
+    #[test]
     fn blank_identity_is_rejected() {
         assert!(validate_identity("", "Server").is_err());
         assert!(validate_identity("Alice", "  ").is_err());

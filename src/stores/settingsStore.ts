@@ -2,6 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { WatchRule } from "../types/database";
+import { baselineFor, deepCopy } from "../composables/viewPrefsBaseline";
 export interface AppSettings {
   revision: number;
   logFilePath: string;
@@ -366,10 +367,6 @@ async function loadSettings(): Promise<AppSettings | null> {
 /** Detached persisted baseline per viewPrefs key, captured at load/install. */
 const viewPrefBaselines = new Map<string, unknown>();
 
-function deepCopy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
 function seedViewPrefBaselines(settings: AppSettings) {
   viewPrefBaselines.clear();
   for (const [key, value] of Object.entries(settings.viewPreferences ?? {})) {
@@ -391,8 +388,15 @@ function deltaFrom<T>(
     return value as Record<string, unknown>;
   }
   const before = snapshot as Record<string, unknown>;
+  const after = value as Record<string, unknown>;
   const delta: Record<string, unknown> = {};
-  for (const [field, next] of Object.entries(value)) {
+  // Union, not caller-only: a field removed from the value is an intentional
+  // deletion and must be replayed as undefined, not resurrected from baseline.
+  for (const field of new Set([
+    ...Object.keys(before),
+    ...Object.keys(after),
+  ])) {
+    const next = after[field];
     if (JSON.stringify(before[field]) !== JSON.stringify(next)) {
       delta[field] = next;
     }
@@ -476,8 +480,9 @@ export const useSettingsStore = defineStore("settings", () => {
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
     if (!loaded) return false;
-    installIfNewer({ ...getDefaultSettings(), ...loaded });
-    seedViewPrefBaselines(settings.value);
+    if (installIfNewer({ ...getDefaultSettings(), ...loaded })) {
+      seedViewPrefBaselines(settings.value);
+    }
 
     // Get settings file path for user reference
     try {
@@ -513,16 +518,15 @@ export const useSettingsStore = defineStore("settings", () => {
   async function updateViewPrefs<T extends Record<string, unknown>>(
     key: string,
     value: T | ((current: T | undefined) => T),
+    isCurrent: () => boolean = () => true,
   ) {
     // Use the persisted baseline captured at load/install, not a copy of the
     // live store: sibling stores mutate aliased arrays in place right after
     // load(), so a save-entry copy would already contain their change and the
     // CAS rebase would see an empty delta and drop it.
-    const snapshot = (
-      viewPrefBaselines.has(key)
-        ? deepCopy(viewPrefBaselines.get(key))
-        : deepCopy(settings.value.viewPreferences[key])
-    ) as T | undefined;
+    const snapshot = viewPrefBaselines.has(key)
+      ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
+      : baselineFor<T>(settings.value.viewPreferences, key);
     await persistWithRebase((current) => {
       const existing = current.viewPreferences[key] as T | undefined;
       const next =
@@ -538,20 +542,28 @@ export const useSettingsStore = defineStore("settings", () => {
         ...current,
         viewPreferences: { ...current.viewPreferences, [key]: next },
       };
-    });
+    }, isCurrent);
   }
 
   /** Save a mutation, rebasing on fresh settings until writes quiesce (capped). */
   async function persistWithRebase(
     mutate: (current: AppSettings) => AppSettings,
+    isCurrent: () => boolean = () => true,
   ): Promise<AppSettings> {
     const maxAttempts = 5;
     let base = settings.value;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      // A newer click invalidates this sequence: stop before issuing a write
+      // with older field values, and again before installing the response.
+      if (!isCurrent()) throw new Error("settings save superseded");
       const result = await saveSettings(mutate(base));
+      if (!isCurrent()) throw new Error("settings save superseded");
       if (result.ok) {
-        installIfNewer(result.settings);
-        seedViewPrefBaselines(result.settings);
+        // Only a successful write that was actually installed is the new
+        // persisted baseline; a rejected install must leave the old one.
+        if (installIfNewer(result.settings)) {
+          seedViewPrefBaselines(result.settings);
+        }
         return result.settings;
       }
       if (result.stale && attempt < maxAttempts - 1) {

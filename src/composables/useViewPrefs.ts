@@ -23,6 +23,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
+  let settledGeneration = 0;
   const maxRetries = 2;
 
   // Read existing prefs or use defaults
@@ -36,7 +37,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   watch(
     () => settingsStore.isLoaded,
     (loaded) => {
-      if (!loaded) return;
+      // A pre-load update is still pending: its generation must win.
+      if (!loaded || settledGeneration !== generation) return;
       const persisted = settingsStore.settings.viewPreferences?.[screenKey] as
         Partial<T> | undefined;
       prefs.value = { ...defaults, ...(persisted ?? {}) } as T;
@@ -55,7 +57,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   function saveNow(gen: number, retries: number) {
     if (gen !== generation) return;
     void settingsStore
-      .updateViewPrefs(screenKey, { ...prefs.value })
+      .updateViewPrefs(screenKey, { ...prefs.value }, () => gen === generation)
+      .then(() => {
+        if (gen === generation) settledGeneration = gen;
+      })
       .catch((e) => {
         if (gen !== generation) return;
         if (retries < maxRetries) {

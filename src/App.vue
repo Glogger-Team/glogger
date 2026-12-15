@@ -255,6 +255,19 @@ const currentView = ref<AppView>(
   (appPrefs.value.currentView as AppView) || "dashboard",
 );
 const visited = reactive(new Set<AppView>([currentView.value]));
+
+// useViewPrefs re-seeds "app" prefs after settings load; mirror that into the
+// plain view refs so the restored currentView (and its visited card) is shown.
+watch(
+  () => appPrefs.value.currentView,
+  (restored) => {
+    const view = (restored as AppView) || "dashboard";
+    if (view === currentView.value) return;
+    currentView.value = view;
+    visited.add(view);
+  },
+);
+
 const menuBarRef = ref<InstanceType<typeof MenuBar> | null>(null);
 const activeSubTab = ref("");
 
