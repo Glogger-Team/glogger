@@ -36,6 +36,7 @@ let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
 let backoffArmed = false;
 let rebuildRetryCount = 0;
+let exhaustedRearmUsed = false;
 let needsRebuild = false;
 
 // Installation flags live on globalThis so an HMR re-evaluation cannot
@@ -283,6 +284,7 @@ export function useAutoSkillbookWatch() {
       rebuilding.value = false;
       if (!failed) {
         rebuildRetryCount = 0;
+        exhaustedRearmUsed = false;
         // A trigger that armed a debounce during this pass is still pending:
         // convert it to a rerun instead of dropping it when clearing the timer.
         if (rebuildTimer !== undefined) {
@@ -315,6 +317,7 @@ export function useAutoSkillbookWatch() {
       }
       backoffArmed = false;
       rebuildRetryCount = 0;
+      exhaustedRearmUsed = false;
       firstPendingAt = 0;
       needsRebuild = false;
     }
@@ -323,10 +326,29 @@ export function useAutoSkillbookWatch() {
       needsRebuild = true;
       return;
     }
+    if (rebuildRetryCount >= REBUILD_MAX_RETRIES) {
+      // Exhausted episode: consume the tick instead of leaving an unconsumed
+      // needsRebuild. One new bounded episode may be re-armed with a timer
+      // (never immediate recursion); further ticks are ignored until then.
+      needsRebuild = false;
+      if (!exhaustedRearmUsed) {
+        exhaustedRearmUsed = true;
+        rebuildRetryCount = 0;
+        firstPendingAt = Date.now();
+        if (rebuildTimer !== undefined) {
+          clearTimeout(rebuildTimer);
+          rebuildTimer = undefined;
+        }
+        rebuildTimer = setTimeout(() => {
+          rebuildTimer = undefined;
+          void rebuildAutoWatch();
+        }, 1000);
+      }
+      return;
+    }
     if (rebuildRetryCount > 0) {
-      // A failing episode is active whenever the retry counter is nonzero —
-      // including its exhausted follow-up. Ticks must not reset that budget
-      // or arm a competing debounce; the in-flight pass reads fresh state.
+      // A failing episode is active whenever the retry counter is nonzero;
+      // its in-flight pass reads fresh state, so ticks only set needsRebuild.
       needsRebuild = true;
       return;
     }
