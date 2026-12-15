@@ -141,6 +141,7 @@ async function selectConversation(name: string) {
 }
 
 async function loadMessages() {
+  await ready;
   if (!selectedConversation.value) return;
 
   loading.value = true;

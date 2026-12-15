@@ -389,7 +389,7 @@
                   {{ selectedRule ? selectedRule.name : "Select a Watch Rule" }}
                 </h2>
                 <button
-                  v-if="pendingCount > 0"
+                  v-if="selectedRule && pendingCount > 0"
                   @click="showNewest"
                   class="px-3 h-9 bg-surface-elevated border border-accent-gold rounded text-accent-gold text-sm font-medium cursor-pointer transition-all flex items-center hover:bg-border-default"
                   title="Show new messages"
@@ -685,6 +685,7 @@ const selectedRule = computed(
 
 async function selectRule(rule: WatchRule) {
   if (editing.value) return;
+  void subscribeToInserts();
   await ready;
   selectedRuleId.value = rule.id;
   beginFreshWindow();
@@ -758,6 +759,7 @@ function loadMore() {
 }
 
 function refreshMessages() {
+  void subscribeToInserts();
   beginFreshWindow();
   void loadMessages();
 }
@@ -766,8 +768,10 @@ function showNewest() {
   refreshMessages();
 }
 
-onMounted(async () => {
-  insertMounted = true;
+let insertSubscribing = false;
+async function subscribeToInserts(): Promise<void> {
+  if (insertUnlisten || insertSubscribing || !insertMounted) return;
+  insertSubscribing = true;
   try {
     const stop = await listen<number>("chat-messages-inserted", (event) => {
       if (!insertMounted) return;
@@ -778,11 +782,19 @@ onMounted(async () => {
     });
     if (insertMounted) insertUnlisten = stop;
     else stop();
+    signalReady();
   } catch (e) {
     console.error("Failed to subscribe to watch-rule inserts:", e);
+    // Do not resolve ready on failure: no load may commit before the listener
+    // is installed. The next explicit select/refresh retries the subscription.
   } finally {
-    signalReady();
+    insertSubscribing = false;
   }
+}
+
+onMounted(() => {
+  insertMounted = true;
+  void subscribeToInserts();
 });
 
 onUnmounted(() => {

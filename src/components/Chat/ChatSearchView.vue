@@ -666,17 +666,19 @@ async function loadDayLogNewer() {
     }
     // A full-length block can still cover shifted rows after a non-event
     // import/purge (no insert event fires). Validate by id, not by index: the
-    // last fetched row must be strictly older than the window's first row, and
-    // no fetched id may already be in the window. An adjacency-equality check
-    // here can never pass — rows[last] is at offset-1, messages[0] at offset.
+    // block [start, offset) sits ABOVE the window. In desc order those are
+    // newer rows with greater ids; in asc order the same index range holds
+    // older rows with smaller ids. An adjacency-equality check can never pass
+    // — rows[last] is at offset-1, messages[0] at offset.
     const windowIds = new Set(messages.value.map((m) => m.id));
     const deduped = rows.filter((r) => !windowIds.has(r.id));
     const firstId = messages.value[0]?.id;
-    if (
-      firstId !== undefined &&
-      rows.length > 0 &&
-      !(rows[rows.length - 1].id < firstId)
-    ) {
+    const lastId = rows[rows.length - 1]?.id;
+    const contiguous =
+      firstId === undefined ||
+      lastId === undefined ||
+      (sortOrder.value === "desc" ? lastId > firstId : lastId < firstId);
+    if (!contiguous) {
       void loadDayLogStart();
       return;
     }

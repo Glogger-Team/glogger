@@ -89,6 +89,13 @@
       <p class="text-sm text-text-dim">
         Try importing chat logs from the Management tab
       </p>
+      <button
+        v-if="hasMore && !appendPending"
+        @click="requestLoadMore"
+        class="mt-3 px-3 py-1.5 rounded-full border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover"
+      >
+        Retry loading messages
+      </button>
     </div>
     <div
       v-else
@@ -757,7 +764,9 @@ watch(
         anchorId,
         anchorTop: anchorTopBefore,
         oldRowTops,
-        prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+        // Search's clear-then-load rebuild leaves the prev prop empty; the
+        // onScroll cache holds the ids that were actually visible at hide.
+        prevIds: lastVisibleAnchor.prevIds,
       };
       return;
     }
@@ -847,7 +856,18 @@ watch(
             (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) <=
             scrollTopBefore,
         );
-        const preserved = atOrAbove[atOrAbove.length - 1] ?? candidates[0];
+        // No row was above the viewport: take the one nearest it from below,
+        // never blindly the first row of the list.
+        const nearestBelow = candidates.reduce<HTMLElement | undefined>(
+          (best, row) =>
+            !best ||
+            (oldRowTops.get(row.dataset.messageId ?? "") ?? row.offsetTop) >
+              (oldRowTops.get(best.dataset.messageId ?? "") ?? best.offsetTop)
+              ? row
+              : best,
+          undefined,
+        );
+        const preserved = atOrAbove[atOrAbove.length - 1] ?? nearestBelow;
         const pid = preserved?.dataset.messageId;
         const newPreserved = pid
           ? newRows.find((n) => n.dataset.messageId === pid)

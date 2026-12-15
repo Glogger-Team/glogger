@@ -148,6 +148,7 @@ async function selectChannel(channel: string) {
 }
 
 async function loadMessages() {
+  await ready;
   if (!selectedChannel.value) return;
 
   loading.value = true;

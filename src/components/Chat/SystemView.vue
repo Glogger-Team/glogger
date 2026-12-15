@@ -65,6 +65,7 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, ready } =
   });
 
 async function loadMessages() {
+  await ready;
   loading.value = true;
   const generation = reqGuard.begin();
   const wasAppend = offset.value > 0;
