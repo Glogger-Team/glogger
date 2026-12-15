@@ -1,5 +1,20 @@
 <template>
   <div class="flex flex-col gap-3 text-sm">
+    <div
+      v-if="saveError"
+      class="text-[11px] text-amber-400 flex items-center gap-2"
+      role="alert"
+    >
+      <span>{{ saveError }}</span>
+      <button
+        type="button"
+        class="underline cursor-pointer"
+        @click="retryHiddenSave"
+      >
+        Retry
+      </button>
+    </div>
+
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
 
     <EmptyState
@@ -212,6 +227,19 @@ const migratedLegacyIdentities = new Set<string>();
 const legacyMigrationsInFlight = new Map<string, Promise<void>>();
 let hiddenWriteChain: Promise<void> = Promise.resolve();
 let hiddenWriteSeq = 0;
+const saveError = ref("");
+let lastFailedUpdate: { identity: Identity; ids: number[] } | null = null;
+
+function clearHiddenState() {
+  ++loadSeq;
+  ++hiddenWriteSeq; // invalidate queued writes from the previous identity
+  recipeItems.value = [];
+  hiddenItemIds.value = [];
+  loadedIdentity.value = null;
+  saveError.value = "";
+  lastFailedUpdate = null;
+  loading.value = false;
+}
 
 // Collapsed state of the "Already Known" section, persisted app-wide.
 const { prefs: sectionPrefs, update: updateSectionPrefs } =
@@ -258,7 +286,12 @@ function isCurrentIdentity(identity: Identity, seq: number): boolean {
   );
 }
 
-async function persistHiddenIds(identity: Identity, ids: number[]) {
+async function persistHiddenIds(
+  identity: Identity,
+  ids: number[],
+  writeSeq: number,
+  previousIds: number[],
+) {
   if (!isCurrentIdentity(identity, loadSeq)) return;
   const seq = loadSeq;
   try {
@@ -269,22 +302,41 @@ async function persistHiddenIds(identity: Identity, ids: number[]) {
     });
   } catch (e) {
     console.error("[RecipeItemsWidget] Failed to save hidden items:", e);
+    // Only the current write may surface/revert — an older failure must not
+    // roll back a newer optimistic click.
+    if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity, seq)) {
+      hiddenItemIds.value = previousIds;
+      lastFailedUpdate = { identity, ids };
+      saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
+    }
     return;
   }
-  // A switch/reload during the stalled write must not have its ids replaced
-  // by this older response.
-  if (!isCurrentIdentity(identity, seq)) return;
+  // A switch/reload or a newer click during the stalled write must not have
+  // its ids replaced by this older response.
+  if (writeSeq !== hiddenWriteSeq || !isCurrentIdentity(identity, seq)) return;
   hiddenItemIds.value = ids;
+  lastFailedUpdate = null;
+  saveError.value = "";
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */
 function queueHiddenIdsUpdate(identity: Identity, nextIds: number[]) {
   const writeSeq = ++hiddenWriteSeq;
+  const previousIds = hiddenItemIds.value;
   hiddenItemIds.value = nextIds;
   hiddenWriteChain = hiddenWriteChain.then(async () => {
     if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
-    await persistHiddenIds(identity, nextIds);
+    await persistHiddenIds(identity, nextIds, writeSeq, previousIds);
   });
+}
+
+/** Retry the last failed write instead of silently keeping the optimistic state. */
+function retryHiddenSave() {
+  const failed = lastFailedUpdate;
+  if (!failed) return;
+  lastFailedUpdate = null;
+  saveError.value = "";
+  queueHiddenIdsUpdate(failed.identity, failed.ids);
 }
 
 function hideKnownItem(itemId: number) {
@@ -305,8 +357,11 @@ function restoreHiddenKnown() {
 /**
  * Move THIS identity's legacy settings.json hidden keys into the SQLite table.
  * Idempotent per identity, retried on failure; other identities' keys survive.
- * The backend command deletes the keys and only resolves after that write is
- * persisted, so a swallowed frontend save cannot resurrect cleared ids.
+ * The backend command deletes the keys and resolves only after that disk write
+ * succeeds. A full-object view-pref save dispatched before the purge can still
+ * land afterwards and restore the keys; the per-identity flag then suppresses
+ * a re-purge for this session. Accepted limitation: these keys only exist in
+ * pre-release dev profiles, and a new session starts with an empty flag set.
  */
 async function migrateLegacyHidden(identity: Identity): Promise<void> {
   const key = identityKey(identity);
@@ -360,21 +415,16 @@ async function load(showLoading = true) {
   const characterName = settings.settings.activeCharacterName;
   const serverName = settings.settings.activeServerName;
   if (!characterName || !serverName) {
-    ++loadSeq;
-    recipeItems.value = [];
-    hiddenItemIds.value = [];
-    loadedIdentity.value = null;
-    loading.value = false;
+    clearHiddenState();
     return;
   }
 
   if (
     loadedIdentity.value &&
-    identityKey(loadedIdentity.value) !== `${characterName}@${serverName}`
+    identityKey(loadedIdentity.value) !==
+      identityKey({ character: characterName, server: serverName })
   ) {
-    recipeItems.value = [];
-    hiddenItemIds.value = [];
-    loadedIdentity.value = null;
+    clearHiddenState();
   }
   const seq = ++loadSeq;
 
@@ -446,11 +496,7 @@ watch(
     () => settings.settings.activeServerName,
   ],
   () => {
-    ++loadSeq;
-    recipeItems.value = [];
-    hiddenItemIds.value = [];
-    loadedIdentity.value = null;
-    loading.value = false;
+    clearHiddenState();
     scheduleReload();
   },
 );

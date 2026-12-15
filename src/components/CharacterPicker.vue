@@ -212,20 +212,32 @@ async function switchTo(char: UserCharacter) {
   }
   prefsBusy.value = true;
   prefsWarning.value = "";
+  const previous = {
+    character: settingsStore.settings.activeCharacterName,
+    server: settingsStore.settings.activeServerName,
+  };
   try {
     await invoke("set_active_character", {
       characterName: char.character_name,
       serverName: char.server_name,
     });
 
-    settingsStore.settings.activeCharacterName = char.character_name;
-    settingsStore.settings.activeServerName = char.server_name;
+    // A login/switch during the await may have installed a third identity —
+    // leave it alone, as the add and rename paths do.
+    const stillPrevious =
+      settingsStore.settings.activeCharacterName === previous.character &&
+      settingsStore.settings.activeServerName === previous.server;
+    if (stillPrevious) {
+      settingsStore.settings.activeCharacterName = char.character_name;
+      settingsStore.settings.activeServerName = char.server_name;
+    }
 
     // Clear session-scoped state synchronously under the new identity so no
     // stale rows from the previous character render while the reloads run.
     gameStateStore.clearSessionForCharacter();
 
-    await gameStateStore.loadAll();
+    const loaded = await gameStateStore.loadAll();
+    if (!loaded) throw new Error("game state reload did not complete");
     characterStore.initForActiveCharacter();
     await gameStateStore.reloadCombatAndDeathsForCharacter();
 
@@ -248,17 +260,16 @@ async function doDelete() {
 
   const char = deleteTarget.value;
   prefsWarning.value = "";
+  let backendDone = false;
+  // One try/finally spans both phases: an early backend failure must not
+  // bypass the only finally that clears prefsBusy.
   try {
     await invoke("delete_character", {
       characterName: char.character_name,
       serverName: char.server_name,
     });
-  } catch (e) {
-    prefsWarning.value = `Delete failed: ${e instanceof Error ? e.message : String(e)}`;
-    return;
-  }
+    backendDone = true;
 
-  try {
     // Clear the deleted identity only if it is still active — a login/switch
     // during the await may have installed a replacement.
     const deletedWasActive = isSelected(char);
@@ -281,6 +292,11 @@ async function doDelete() {
     }
     await loadCharacters();
     open.value = true;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    prefsWarning.value = backendDone
+      ? `Deleted, but state refresh failed: ${message}`
+      : `Delete failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }
@@ -297,6 +313,9 @@ async function addCharacter() {
     server: settingsStore.settings.activeServerName,
   };
   prefsWarning.value = "";
+  let backendDone = false;
+  // One try/finally spans both phases so a first-phase failure cannot skip
+  // the busy-flag clear.
   try {
     await invoke("save_user_character", {
       characterName: name,
@@ -307,12 +326,8 @@ async function addCharacter() {
       characterName: name,
       serverName: server,
     });
-  } catch (e) {
-    prefsWarning.value = `Add failed: ${e instanceof Error ? e.message : String(e)}`;
-    return;
-  }
+    backendDone = true;
 
-  try {
     // Sync the frontend identity after the committed backend switch. No
     // settings reload happens here. Leave a third identity installed by a
     // header switch/game login during the awaits untouched.
@@ -331,13 +346,17 @@ async function addCharacter() {
     // re-seed after the awaits (same split as switchTo).
     gameStateStore.clearSessionForCharacter();
 
-    await gameStateStore.loadAll();
+    const loaded = await gameStateStore.loadAll();
+    if (!loaded) throw new Error("game state reload did not complete");
     characterStore.initForActiveCharacter();
     await gameStateStore.reloadCombatAndDeathsForCharacter();
 
     open.value = false;
   } catch (e) {
-    prefsWarning.value = `Added, but state refresh failed: ${e instanceof Error ? e.message : String(e)}`;
+    const message = e instanceof Error ? e.message : String(e);
+    prefsWarning.value = backendDone
+      ? `Added, but state refresh failed: ${message}`
+      : `Add failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }
