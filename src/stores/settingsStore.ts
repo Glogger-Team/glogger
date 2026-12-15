@@ -402,21 +402,20 @@ async function saveSettings(settings: AppSettings): Promise<boolean> {
 
 /** Wait for all saves already dispatched; false means at least one failed. */
 export async function flushSettingsSaves(): Promise<boolean> {
-  let allOk = !directSaveFailure;
+  // A blocked gate defers writes by design; it is not a save failure.
+  if (_blockedOps.size > 0) return true;
+  let sawFailure = false;
   while (_savesInFlight.size > 0) {
     const results = await Promise.all([..._savesInFlight]);
-    if (results.some((ok) => !ok)) allOk = false;
+    if (results.some((ok) => !ok)) sawFailure = true;
   }
-  if (
-    deferredSettingsSave &&
-    _blockedOps.size === 0 &&
-    settingsSuspensions === 0
-  ) {
+  if (deferredSettingsSave && settingsSuspensions === 0) {
     const pending = deferredSettingsSave;
     deferredSettingsSave = null;
-    if (!(await pending())) allOk = false;
+    if (!(await pending())) sawFailure = true;
   }
-  return allOk;
+  // Report the FINAL state: a successful deferred retry clears the latch.
+  return !sawFailure && !directSaveFailure;
 }
 
 // A failed post-lifecycle reload leaves the store stale. Never write that state
@@ -490,6 +489,8 @@ export async function resumeSettingsSaves(
 ): Promise<void> {
   settingsSuspensions = Math.max(0, settingsSuspensions - 1);
   if (settingsSuspensions > 0) return;
+  // A still-blocked gate must not receive the pending write; keep the slot.
+  if (_blockedOps.size > 0) return;
   const pending = discardDeferred ? null : deferredSettingsSave;
   let saved = true;
   if (pending) saved = await pending();

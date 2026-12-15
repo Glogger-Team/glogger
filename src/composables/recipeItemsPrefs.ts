@@ -161,9 +161,9 @@ export async function completeRecipeItemsPrefsSync(
     }
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
-    console.error("[recipeItemsPrefs] view-pref reload failed:", e);
-    // Sticky per-op block: an overlapping successful reload cannot clear it.
-    blockSettingsSaves(op, key);
+    console.error("[recipeItemsPrefs] reload/reapply failed:", e);
+    // A reapply failure happens AFTER a successful reload — do not re-block.
+    if (!reapplyAttempted) blockSettingsSaves(op, key);
   } finally {
     // Evict on a clean reload or a successful reapply: cached entries must
     // never outlive the lifecycle op. Only a FAILED reapply keeps its entry so
@@ -185,11 +185,21 @@ export async function completeRecipeItemsPrefsSync(
     // cannot race it.
     // Separate guards: a failed settings flush must not skip the view-prefs
     // decrement (the sole place that releases that suspension).
+    let settingsResumeOk = false;
     try {
       await resumeSettingsSaves(!reloaded);
+      settingsResumeOk = true;
     } catch (e) {
       console.error("[recipeItemsPrefs] settings gate release failed:", e);
       warning = warning ?? (e instanceof Error ? e.message : String(e));
+    }
+    // A successful resume persisted the pending state; never leave a successful
+    // reload blocked just because a later reapply threw.
+    if (reloaded && settingsResumeOk) {
+      unblockSettingsSaves(op);
+      clearBlockedOpsForKey(key);
+      clearBlockedOpsForIdentities(keys);
+      clearDirectSaveFailure();
     }
     try {
       resumeViewPrefsSaves(!reloaded);
