@@ -185,22 +185,35 @@ let insertEpoch = 0;
 let insertMounted = true;
 let unlistenInsert: UnlistenFn | null = null;
 let rebuildQueued = false;
+/** Set only while the list is actually mounted and focused (at insert time),
+ *  never sampled during a rebuild when the container is unmounted. */
+let pendingFocusRestore = false;
 /** Coalesce rebuilds so an insert burst (or scrolling during count latency)
  *  cannot cancel every in-flight count and leave pending latched forever. */
 function scheduleRebuild(): void {
   if (!insertMounted || rebuildQueued) return;
   rebuildQueued = true;
-  // Clearing rows unmounts the focusable container; remember whether keyboard
-  // paging was live so it can be restored when the replacement rows remount.
-  const hadListFocus = listRef.value?.isFocused() ?? false;
   void nextTick().then(async () => {
     rebuildQueued = false;
     if (!insertMounted) return;
     // An automatic rebuild must not pull focus away from the live search box.
     await refresh(false);
-    if (hadListFocus) {
+    if (pendingFocusRestore) {
       await nextTick();
-      listRef.value?.focus();
+      if (listRef.value?.isFocused()) {
+        pendingFocusRestore = false;
+      } else {
+        const active = document.activeElement;
+        if (!active || active === document.body) {
+          // Decide here, when rows have remounted, not at queue time.
+          listRef.value?.focus();
+          await nextTick();
+          if (listRef.value?.isFocused()) pendingFocusRestore = false;
+        } else {
+          // The user moved focus (e.g. to the search box) — never steal it.
+          pendingFocusRestore = false;
+        }
+      }
     }
   });
 }
@@ -310,8 +323,9 @@ async function loadResults(reset: boolean) {
   const filter = resultFilter();
   try {
     const rows = await fetchPage(filter, start);
-    // An insert during the fetch shifts desc indices — discard those rows and
-    // let the next More rebuild the window from scratch.
+    // An insert during the fetch shifts desc indices — discard those rows;
+    // the epoch guard in finally schedules an immediate rebuild, and More is
+    // blocked while the rebuild is pending.
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = reset ? rows : [...messages.value, ...rows];
     // The known total, when we have it, is authoritative for the end-of-window
@@ -695,6 +709,9 @@ onMounted(async () => {
       // epoch, and rebuild the window under the new epoch. Refresh the day
       // list too, like the plain tabs' useChatLiveRefresh does.
       void dateNav.loadDays();
+      // Sample focus while rows are still mounted; a later insert during the
+      // rebuild must not overwrite this with false just because rows are gone.
+      if (listRef.value?.isFocused()) pendingFocusRestore = true;
       insertEpoch += 1;
       insertPending.value = true;
       scheduleRebuild();

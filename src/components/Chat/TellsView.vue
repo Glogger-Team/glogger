@@ -171,7 +171,10 @@ async function loadMessages() {
     console.error("Failed to load messages:", e);
     // A failed keep-rows refresh must not leave stale rows looking like a
     // successful reload; clear them so offset/hasMore stay consistent.
-    if (reqGuard.isCurrent(generation)) messages.value = [];
+    // Only a page-0 (keep-rows/user reset) failure must clear; a pagination
+    // failure keeps loaded pages and the unadvanced offset for retry.
+    if (reqGuard.isCurrent(generation) && offset.value === 0)
+      messages.value = [];
   } finally {
     if (reqGuard.isCurrent(generation)) loading.value = false;
   }
