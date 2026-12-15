@@ -208,9 +208,11 @@ async function loadResults(reset: boolean) {
   if (reset) {
     offset.value = 0;
     resultCount.value = null;
-    // A fresh query must not inherit the old window's exhausted state: a
-    // failed page/count would otherwise strand stale rows with "no more".
+    // A fresh query must not inherit the old window's rows or exhausted state:
+    // the More path appends, so stale rows would mix two queries if it fails.
+    messages.value = [];
     hasMore.value = true;
+    hasNewer.value = false;
   }
   const countGeneration = reset ? ++queryGeneration : queryGeneration;
   const generation = ++searchGeneration;
@@ -303,8 +305,13 @@ async function seekToTarget(msg: ChatMessage) {
   const day = dateNav.dayOf(msg.timestamp);
   const bounds = dateNav.boundsForDay(day);
   loading.value = true;
-  // A fresh centred window is also reached directly by refresh/toggleSort;
-  // reset before fetching so a failed seek cannot claim the old window holds.
+  // A fresh centred window is also reached directly by refresh/toggleSort.
+  // Clear the old window before fetching — the More path appends, so keeping
+  // its rows/offset would mix two windows if the seek fails.
+  messages.value = [];
+  offset.value = 0;
+  dayLogCount.value = 0;
+  hasNewer.value = false;
   hasMore.value = true;
   const generation = ++searchGeneration;
   try {
@@ -356,8 +363,12 @@ async function loadDayLogStart() {
   jumpTargetId.value = null;
   const bounds = dateNav.filterParams();
   loading.value = true;
-  // Day change / refresh restarts at row 0; clear the old window's exhausted
-  // state before fetching so a failure leaves "more" available, not a stale end.
+  // Day change / refresh restarts at row 0: clear the old window before fetching
+  // so a failed load leaves an empty, honest window — never mixed day rows.
+  messages.value = [];
+  offset.value = 0;
+  dayLogCount.value = 0;
+  hasNewer.value = false;
   hasMore.value = true;
   const generation = ++searchGeneration;
   try {

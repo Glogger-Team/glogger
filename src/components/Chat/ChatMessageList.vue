@@ -274,7 +274,7 @@
           &#9660; More messages below{{ progress }}
         </button>
         <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
-          {{ endLabel }}{{ progress }}
+          {{ endLabel }}{{ bottomProgress }}
         </span>
       </div>
     </div>
@@ -409,19 +409,26 @@ const newerAbove = computed(() => props.windowStart ?? 0);
 const showEnd = computed(
   () => !props.loading && !props.hasMore && props.messages.length > 0,
 );
-/** Honest, non-interactive copy for the bottom edge. "All N loaded" only when
- *  the caller positively supplies BOTH facts (no newer rows, window starts at
- *  0) — an absent prop means unknown, not "none". Views whose inserts land in
- *  a pending pill without a reset can hold a stale list behind a fresh header,
- *  so claiming completeness there would lie about the count and the boundary. */
+/** Caller must positively supply BOTH facts (no newer rows, window starts at 0)
+ *  — an absent prop means unknown, not "none". Views whose inserts land in a
+ *  pending pill without a reset can hold a stale list behind a fresh header. */
+const wholeWindow = computed(
+  () => props.hasNewer === false && props.windowStart === 0,
+);
+/** Honest, non-interactive bottom-edge copy: claim completeness only when the
+ *  facts above prove it, otherwise stay a plain boundary note. */
 const endLabel = computed(() => {
-  const wholeWindow = props.hasNewer === false && props.windowStart === 0;
-  if (wholeWindow) {
+  if (wholeWindow.value) {
     const n = props.messages.length;
     return `All ${n.toLocaleString()} message${n === 1 ? "" : "s"} loaded`;
   }
   return "End of the loaded window";
 });
+/** " · X of Y" repeats the count on the whole-window label; keep it on the
+ *  button/spinner and on partial windows only. */
+const bottomProgress = computed(() =>
+  wholeWindow.value ? "" : progress.value,
+);
 
 function requestLoadMore() {
   if (props.loading || !props.hasMore) return;
