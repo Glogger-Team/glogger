@@ -196,12 +196,14 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
   the user confirms. Confirmed slot→item types are remembered per character (level/rarity/mods may differ
   on reuse) and applied automatically only to newly created presets from scratch (the picker still
-  pre-selects them on later opens); reselecting a cleared or edited preset never restores gear automatically.
+  pre-selects an unambiguous, unflagged remembered match on later opens — a best guess otherwise,
+  and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Every other slot is reported with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
-  report is reported the same way. Cancel closes the picker without applying anything. Slots with
-  neither a candidate nor a remembered pick are left untouched and are not listed.
+  report is reported the same way and the notice says the picker is unavailable if the retry cannot
+  open it. Cancel closes the picker without applying anything. Slots with neither a candidate nor a
+  remembered pick are left untouched and are not listed.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.

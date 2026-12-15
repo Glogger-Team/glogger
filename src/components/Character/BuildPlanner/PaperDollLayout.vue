@@ -351,6 +351,8 @@ const equipMessage = ref("");
 const equipError = ref(false);
 /** Skips reported by the create flow, kept so the notice can track filled slots. */
 const skippedSlots = ref<RememberedGearSkip[]>([]);
+/** A retry could not open the picker; the notice must not promise one (U-M2). */
+const gearPickerUnavailable = ref(false);
 /** Build the notice belongs to, so a preset switch retires it (M3). */
 const noticePresetId = ref<number | null>(null);
 /** Identity a confirmed picker loadout must still match at apply time (L3). */
@@ -364,6 +366,8 @@ const activePromptIdentity = ref<{
  * identity but must still make a late confirm fail the apply-time guard (B-M).
  */
 const gearPromptAwaitingConfirm = ref(false);
+/** Dedupe the two immediate watchers firing for the same prompt (LOW). */
+let handledPromptKey = "";
 
 const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "no-remembered": "no saved pick",
@@ -375,16 +379,24 @@ const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "switched-away": "review after switching back",
 };
 
-function gearNotice(skipped: RememberedGearSkip[]): string {
+function gearNotice(
+  skipped: RememberedGearSkip[],
+  pickerAvailable = true,
+): string {
   const labelFor = (id: string) =>
     id === ""
       ? "Equipped gear"
-      : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
+      : id === "mods"
+        ? "Gear mods"
+        : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
   const shown = skipped
     .slice(0, 3)
     .map((s) => `${labelFor(s.slotId)} — ${skipReasonLabels[s.reason]}`);
   const extra = skipped.length > 3 ? ` +${skipped.length - 3} more` : "";
-  return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. Review in the picker.`;
+  const action = pickerAvailable
+    ? "Review in the picker."
+    : "Picker unavailable — check the gear report first.";
+  return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. ${action}`;
 }
 
 // Reconcile against the live slot items: a slot the user has since filled (via
@@ -405,13 +417,16 @@ const outstandingSkips = computed(() => {
   );
 });
 const skippedGearNotice = computed(() =>
-  outstandingSkips.value.length > 0 ? gearNotice(outstandingSkips.value) : "",
+  outstandingSkips.value.length > 0
+    ? gearNotice(outstandingSkips.value, !gearPickerUnavailable.value)
+    : "",
 );
 
 function clearGearNotice() {
   skippedSlots.value = [];
   noticePresetId.value = null;
   activePromptIdentity.value = null;
+  gearPickerUnavailable.value = false;
 }
 
 /**
@@ -433,6 +448,9 @@ async function handleGearPrompt(prompt: RememberedGearPrompt) {
     return;
   }
   if (prompt.presetId !== store.activePreset?.id) return;
+  const key = `${token}:${prompt.presetId}`;
+  if (handledPromptKey === key) return;
+  handledPromptKey = key;
   skippedSlots.value = prompt.skipped;
   noticePresetId.value = prompt.presetId;
   activePromptIdentity.value = {
@@ -454,12 +472,13 @@ async function handleGearPrompt(prompt: RememberedGearPrompt) {
     return;
   }
   if (!opened && !pickerWasOpen) {
-    // No picker could open (no gear / fetch failure): do not leave an amber
-    // notice promising one (M4).
-    clearGearNotice();
+    // Keep the reported skips (doc intent) but reword the notice: no picker
+    // is available for a failed/no-gear retry fetch (U-M2).
+    gearPickerUnavailable.value = true;
     gearPromptAwaitingConfirm.value = false;
-  } else if (opened) {
-    gearPromptAwaitingConfirm.value = true;
+  } else {
+    gearPickerUnavailable.value = false;
+    if (opened) gearPromptAwaitingConfirm.value = true;
   }
   consume();
 }
@@ -501,7 +520,10 @@ function onPresetChange(val: string) {
   // re-picking the current build must not drop it (B-L1).
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
-  if (preset) store.selectPreset(preset);
+  if (preset)
+    void store
+      .selectPreset(preset)
+      .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
 }
 
 async function handleCreate(name: string) {
@@ -627,6 +649,13 @@ async function handleImportEquipped(selections: EquippedSelection[]) {
       activePromptIdentity.value ?? undefined,
     );
     equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
+    if (count > 0) {
+      // Sentinel skips never match a slot item; clear them on a successful
+      // import instead of leaving them outstanding forever (LOW).
+      skippedSlots.value = skippedSlots.value.filter(
+        (s) => s.slotId !== "" && s.slotId !== "mods",
+      );
+    }
   } catch (e) {
     equipError.value = true;
     equipMessage.value = `Import failed: ${e}`;

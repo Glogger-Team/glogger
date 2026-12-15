@@ -98,7 +98,10 @@ const presetOptions = computed(() =>
 
 function onSelectPreset(val: string) {
   const preset = store.presets.find((p) => p.id === Number(val));
-  if (preset) void store.selectPreset(preset);
+  if (preset)
+    void store
+      .selectPreset(preset)
+      .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
 }
 
 async function handleCreate(name: string) {
@@ -115,7 +118,11 @@ async function reloadForCharacter() {
   }
 }
 
-onMounted(reloadForCharacter);
+onMounted(() => {
+  void reloadForCharacter().catch((e) =>
+    console.warn("[buildPlanner] Initial load failed:", e),
+  );
+});
 
 watch(
   [
@@ -123,7 +130,9 @@ watch(
     () => settings.settings.activeServerName,
   ],
   () => {
-    void reloadForCharacter();
+    void reloadForCharacter().catch((e) =>
+      console.warn("[buildPlanner] Reload for character failed:", e),
+    );
   },
 );
 </script>
