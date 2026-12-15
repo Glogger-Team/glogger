@@ -5,6 +5,7 @@ use crate::game_data::GameData;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for character report import and querying
 use std::collections::HashMap;
+use tauri::AppHandle;
 use tauri::State;
 
 // ── JSON Deserialization Structs (match game's Character export format: Export Character as JSON in Settings → VIP) ───────
@@ -194,9 +195,31 @@ pub struct SkillDiff {
 pub fn import_character_report(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle,
     file_path: String,
 ) -> Result<ImportResult, String> {
-    import_character_report_internal(&db, &file_path, &cdn)
+    import_character_report_with_app(&db, &cdn, &app, &file_path)
+}
+
+/// Runtime-generic body of the manual-picker command so a mock app can pin
+/// the emit in tests. Every production call path that reseeds skills emits
+/// through this helper or the setup_commands equivalents.
+fn import_character_report_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    file_path: &str,
+) -> Result<ImportResult, String>
+where
+    AppHandle<R>: tauri::Emitter<R>,
+{
+    let result = import_character_report_internal(db, file_path, cdn)?;
+    if !result.was_duplicate {
+        // The manual picker reseeds game_state_skills too; without this the
+        // auto-watch level gate stays stale until some other control changes.
+        crate::setup_commands::emit_skills_updated(app);
+    }
+    Ok(result)
 }
 
 /// Internal import logic, callable without Tauri State wrapper.
@@ -1102,6 +1125,7 @@ mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use tauri::{Listener, Manager};
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -1168,6 +1192,54 @@ mod tests {
     }
 
     const FIXTURE: &str = "../test_data/inventory/completeState/Character_TestPlayer_Dreva.json";
+
+    /// The manual picker reseeds game_state_skills too. Without the emit its
+    /// level gate stays stale until another control changes.
+    #[test]
+    fn manual_report_import_emits_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        app.manage(pool());
+        app.manage(empty_game_data());
+        let result = import_character_report_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            FIXTURE,
+        )
+        .expect("manual import");
+        assert!(!result.was_duplicate);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("skills domain emitted");
+        assert!(domains.iter().any(|d| d == "skills"));
+    }
+
+    /// The helper-only pin cannot see a deleted call site. Count all three
+    /// production emitters so removing any one of them fails here.
+    #[test]
+    fn report_import_call_sites_emit_skills_domain() {
+        let setup = include_str!("../setup_commands.rs");
+        let manual = include_str!("character_commands.rs");
+        assert_eq!(
+            setup.matches("emit_skills_updated(&app)").count(),
+            2,
+            "poll and account-wide import paths must both emit"
+        );
+        assert!(
+            manual.contains("emit_skills_updated(app)"),
+            "manual picker path must emit"
+        );
+        assert!(
+            manual.contains("import_character_report_with_app(&db, &cdn, &app, &file_path)"),
+            "command must use the emitting helper"
+        );
+    }
 
     #[test]
     fn import_persists_skill_abilities_from_fixture() {

@@ -23,7 +23,7 @@ macro_rules! startup_log {
 /// Announce that a report import reseeded `game_state_skills`. The auto
 /// skillbook watch listener rebuilds its level gate on the `skills` domain;
 /// without this emit a poll import leaves the session set stale.
-fn emit_skills_updated<R: tauri::Runtime>(app: &AppHandle<R>)
+pub(crate) fn emit_skills_updated<R: tauri::Runtime>(app: &AppHandle<R>)
 where
     AppHandle<R>: Emitter<R>,
 {
