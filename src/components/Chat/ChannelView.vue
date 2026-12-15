@@ -177,6 +177,9 @@ async function loadMessages() {
     offset.value += newMessages.length;
   } catch (e) {
     console.error("Failed to load messages:", e);
+    // A failed keep-rows refresh must not leave stale rows looking like a
+    // successful reload; clear them so offset/hasMore stay consistent.
+    if (reqGuard.isCurrent(generation)) messages.value = [];
   } finally {
     if (reqGuard.isCurrent(generation)) loading.value = false;
   }

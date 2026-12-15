@@ -190,10 +190,18 @@ let rebuildQueued = false;
 function scheduleRebuild(): void {
   if (!insertMounted || rebuildQueued) return;
   rebuildQueued = true;
-  void nextTick().then(() => {
+  // Clearing rows unmounts the focusable container; remember whether keyboard
+  // paging was live so it can be restored when the replacement rows remount.
+  const hadListFocus = listRef.value?.isFocused() ?? false;
+  void nextTick().then(async () => {
     rebuildQueued = false;
+    if (!insertMounted) return;
     // An automatic rebuild must not pull focus away from the live search box.
-    if (insertMounted) refresh(false);
+    await refresh(false);
+    if (hadListFocus) {
+      await nextTick();
+      listRef.value?.focus();
+    }
   });
 }
 /** A failed load must release the pending latch: otherwise loading stays true
@@ -346,9 +354,9 @@ function exitDayLog() {
 }
 
 /** Fresh result list for the current query + day filter */
-function reloadResults() {
+function reloadResults(): Promise<void> {
   exitDayLog();
-  loadResults(true);
+  return loadResults(true);
 }
 
 /** Leave the day log and return to the result list the jump started from */
@@ -592,20 +600,24 @@ async function loadDayLogNewer() {
 // ─── Toolbar / pagination plumbing ───────────────────────────────
 
 function loadMore() {
-  if (loading.value) return;
+  // A pending insert invalidates the snapshot total and offsets: wait for the
+  // scheduled rebuild instead of paging against stale bookkeeping.
+  if (loading.value || insertPending.value) return;
   if (dayLogMode.value) void loadDayLogMore();
   else void loadResults(false);
 }
 
 function loadNewer() {
-  if (loading.value || !dayLogMode.value) return;
+  if (loading.value || insertPending.value || !dayLogMode.value) return;
   void loadDayLogNewer();
 }
 
-function refresh(focusList = true) {
+async function refresh(focusList = true): Promise<void> {
   if (dayLogMode.value)
-    void (jumpTarget ? seekToTarget(jumpTarget, focusList) : loadDayLogStart());
-  else reloadResults();
+    await (jumpTarget
+      ? seekToTarget(jumpTarget, focusList)
+      : loadDayLogStart());
+  else await reloadResults();
 }
 
 function onSearchInput() {
@@ -649,6 +661,7 @@ function removeOperator(op: "from" | "in") {
 /** PageUp/PageDown reach the log even while the query box has focus; the list
  *  handles them itself (and stops propagation) when it holds focus. */
 function onKeydown(e: KeyboardEvent) {
+  if (loading.value || insertPending.value) return;
   if (e.key !== "PageDown" && e.key !== "PageUp") return;
   const el = e.target as HTMLElement | null;
   // Day picker / date input keep their own key behaviour
@@ -674,13 +687,14 @@ watch(
 );
 
 onMounted(async () => {
-  // Register before the first load: an insert landing between mount and the
-  // listener resolving must still bump insertEpoch and invalidate that load.
+  // Subscribe before the first load so inserts after mount are never missed.
   try {
     const stop = await listen<number>("chat-messages-inserted", () => {
       // Any insert (matching or not — the payload is only a count) invalidates
       // the snapshot: drop the All claim, invalidate in-flight work via the
-      // epoch, and rebuild the window under the new epoch.
+      // epoch, and rebuild the window under the new epoch. Refresh the day
+      // list too, like the plain tabs' useChatLiveRefresh does.
+      void dateNav.loadDays();
       insertEpoch += 1;
       insertPending.value = true;
       scheduleRebuild();

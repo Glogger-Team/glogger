@@ -9,9 +9,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
  * (a new-day arrival postdates the cached list), then reloads the sidebar
  * list via `onInsert` when the view provides one. When the view is parked at
  * the live head (descending order, no older pages loaded, active day
- * latest-or-unset) the hook calls `reset()` to refetch through the view's own
- * loader — which stays under the existing `useChatRequestGuard` generation
- * guard. Otherwise the batch count accumulates in `pendingCount` for the
+ * latest-or-unset) the hook calls `reset(true)` to refetch through the view's
+ * own loader while keeping rows mounted (no blank spinner / scroll jump);
+ * it stays under the existing `useChatRequestGuard` generation guard.
+ * Otherwise the batch count accumulates in `pendingCount` for the
  * view's N-new-messages pill, whose click calls `showNewest()`: plain
  * `reset()` would repeat the stale window (oldest page under asc order, or
  * the selected past day) and clear the count without showing the messages.

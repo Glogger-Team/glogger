@@ -588,14 +588,24 @@ watch(
     // compensations stacked into a double shift that landed the viewport near
     // the bottom (which then fired the bottom loader). This adjustment is the
     // single source of truth for prepend position.
-    const prepended =
+    // Only a caller that tracks a window start can prepend rows above it.
+    // Plain tabs have no `windowStart`: a longer list with the same last row
+    // there is a keep-rows replacement (live-head refresh), not a prepend.
+    const canPrepend = props.windowStart !== undefined;
+    const grewAtHead =
       !!prev &&
       prev.length > 0 &&
       next.length > prev.length &&
       next[0]?.id !== prev[0]?.id &&
       next[next.length - 1]?.id === prev[prev.length - 1]?.id;
-    if (prepended) {
+    if (canPrepend && grewAtHead) {
       el.scrollTop += el.scrollHeight - heightBefore;
+      return;
+    }
+    if (!canPrepend && grewAtHead) {
+      // Whole-page replacement: park at the top of the fresh window instead
+      // of anchoring the old bottom (which scrolls the new rows off-screen).
+      el.scrollTop = 0;
       return;
     }
     if (props.autoScroll) {
@@ -629,5 +639,11 @@ watch(
   { flush: "post" },
 );
 
-defineExpose({ pageScroll, focus });
+/** Lets a parent that rebuilds the window restore keyboard focus afterwards:
+ *  clearing rows unmounts the scroll container and drops activeElement. */
+function isFocused(): boolean {
+  return messagesContainer.value?.contains(document.activeElement) ?? false;
+}
+
+defineExpose({ pageScroll, focus, isFocused });
 </script>
