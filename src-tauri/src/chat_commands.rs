@@ -983,6 +983,47 @@ pub async fn get_chat_messages(
         .map_err(|e| format!("Failed to get messages: {e}"))
 }
 
+/// Rows + total + `hasMore` from ONE read snapshot. The client uses this for
+/// Search so its progress readout and pagination never infer a total from a
+/// separate, stale count flight.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_chat_page(
+    channel: Option<String>,
+    sender: Option<String>,
+    search_text: Option<String>,
+    start_time: Option<String>,
+    end_time: Option<String>,
+    has_item_links: Option<bool>,
+    item_name: Option<String>,
+    tell_partner: Option<String>,
+    json_scope: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    sort_order: Option<String>,
+    db_pool: State<'_, DbPool>,
+) -> Result<chat_commands::ChatPage, String> {
+    let conn = db_pool.get().map_err(|e| format!("Database error: {e}"))?;
+
+    let filter = chat_commands::ChatMessageFilter {
+        channel,
+        sender,
+        search_text,
+        start_time,
+        end_time,
+        has_item_links,
+        item_name,
+        tell_partner,
+        json_scope: parse_json_scope(json_scope)?,
+        limit: limit.unwrap_or(100),
+        offset: offset.unwrap_or(0),
+        sort_order: sort_order.unwrap_or_else(|| "desc".to_string()),
+    };
+
+    chat_commands::get_chat_page(&conn, &filter)
+        .map_err(|e| format!("Failed to get chat page: {e}"))
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_chat_days(
     offset_seconds: Option<i64>,

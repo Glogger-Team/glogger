@@ -142,6 +142,16 @@ pub struct ChatItemLinkRow {
     pub item_id: Option<i64>,
 }
 
+/// One snapshot-consistent page: rows and the total they were selected against.
+/// The client stops inferring exhaustion from a stale, separately fetched count.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct ChatPage {
+    pub rows: Vec<ChatMessageRow>,
+    #[specta(type = u32)]
+    pub total: i64,
+    pub has_more: bool,
+}
+
 pub fn get_chat_messages<C: DbRead + ?Sized>(
     conn: &C,
     filter: &ChatMessageFilter,
@@ -212,6 +222,19 @@ pub fn count_chat_messages<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(&query)?;
     let count: i64 = stmt.query_row(params_refs.as_slice(), |row| row.get(0))?;
     Ok(count)
+}
+
+/// Rows plus the total and exhaustion flag, computed from ONE read connection:
+/// COUNT and the page SELECT run back to back against the same filter/snapshot.
+pub fn get_chat_page<C: DbRead + ?Sized>(conn: &C, filter: &ChatMessageFilter) -> Result<ChatPage> {
+    let total = count_chat_messages(conn, filter)?;
+    let rows = get_chat_messages(conn, filter)?;
+    let has_more = filter.offset.saturating_add(rows.len() as i64) < total;
+    Ok(ChatPage {
+        rows,
+        total,
+        has_more,
+    })
 }
 
 /// Escape LIKE metacharacters so a token matches literally. Used with
@@ -870,6 +893,113 @@ mod tests {
             search_text: search_text.map(|s| s.to_string()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn test_get_chat_page_bounded_window() {
+        let conn = setup();
+        for i in 0..5 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 2,
+                offset: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.total, 5);
+        assert!(page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_identity_filter_includes_legacy_null_rows() {
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "alice");
+        msg_with(&conn, "2026-01-01 00:00:02", "Global", "Bob", "bob");
+        // Legacy rows predate the sender column and carry NULL.
+        conn.execute(
+            "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+             VALUES ('2026-01-01 00:00:03', 'Global', NULL, 'legacy', 0, 'Chat-test.log', NULL)",
+            [],
+        )
+        .unwrap();
+        let all = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        assert_eq!(all.total, 3);
+        assert_eq!(all.rows.len(), 3);
+        let alice = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                sender: Some("Alice".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(alice.total, 1);
+        assert_eq!(alice.rows[0].message, "alice");
+        assert!(!alice.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_inverted_window() {
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        msg_with(&conn, "2026-01-01 00:00:02", "Global", "Alice", "two");
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                offset: 10,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.total, 2);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_empty_result() {
+        let conn = setup();
+        let page = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.total, 0);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_has_more_false_at_exact_boundary() {
+        let conn = setup();
+        for i in 0..4 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 4,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 4);
+        assert_eq!(page.total, 4);
+        assert!(!page.has_more);
     }
 
     #[test]
