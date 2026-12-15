@@ -20,6 +20,13 @@ interface AutoWatchPrefs {
   [key: string]: unknown;
 }
 
+/** Command-payload shape mirroring `SkillWatchInput` in skillbook_watch.rs. */
+interface SkillWatchInput {
+  skill: string;
+  level: number;
+  explicit_future: boolean;
+}
+
 // Shared session state (module scope — every useAutoSkillbookWatch()
 // instance mirrors the same set; see the note at first use below).
 const ephemeralRules = ref<WatchRule[]>([]);
@@ -37,9 +44,10 @@ let needsRebuild = false;
  * (2) "future skill" mode: the player-selected skill list (persisted in
  * viewPreferences) is watched even when the level is too low to use the book.
  *
- * "Learnable" filtering (known abilities + owned books) runs in the backend
- * `suggest_auto_skillbook_rules` command; this composable only gathers its
- * inputs from the already-scoped commands.
+ * "Learnable" filtering (known abilities + owned books) and the skill-level
+ * gate (mode 1 only) run in the backend `suggest_auto_skillbook_rules`
+ * command; this composable only gathers its inputs from the already-scoped
+ * commands, including each trained skill's current level.
  */
 export function useAutoSkillbookWatch() {
   const settingsStore = useSettingsStore();
@@ -63,15 +71,23 @@ export function useAutoSkillbookWatch() {
     return { characterName: character, serverName: server };
   }
 
-  /** Mode (1) input: live trained-skill names for the active character+server. */
-  async function loadTrainedSkills(): Promise<string[]> {
+  /**
+   * Mode (1) input: live trained-skill names *with their current levels* for
+   * the active character+server. The backend uses the level to drop books the
+   * character cannot use yet.
+   */
+  async function loadTrainedSkills(): Promise<SkillWatchInput[]> {
     const identity = requireIdentity();
     if (!identity) return [];
     const skills = await invoke<GameStateSkill[]>(
       "get_game_state_skills",
       identity,
     );
-    return skills.map((s) => s.skill_name);
+    return skills.map((s) => ({
+      skill: s.skill_name,
+      level: s.level,
+      explicit_future: false,
+    }));
   }
 
   /** Known ability keys from the latest character report snapshot. Empty when no report exists. */
@@ -123,7 +139,7 @@ export function useAutoSkillbookWatch() {
    * then delegates mapping + filtering + rule-building to the backend.
    * Throws when no character+server is active. Nothing is persisted.
    */
-  async function suggestFor(skills: string[]): Promise<WatchRule[]> {
+  async function suggestFor(skills: SkillWatchInput[]): Promise<WatchRule[]> {
     if (!requireIdentity()) {
       throw new Error("Select a character and server first.");
     }
@@ -188,8 +204,12 @@ export function useAutoSkillbookWatch() {
         return;
       }
       const trained = await loadTrainedSkills();
-      const selected: string[] = [...prefs.value.futureSkills];
-      const rules = await suggestFor([...trained, ...selected]);
+      // Mode (2) picks go first so cross-skill dedupe keeps their books: an
+      // explicitly selected future skill bypasses the backend level gate.
+      const selected: SkillWatchInput[] = prefs.value.futureSkills.map(
+        (skill) => ({ skill, level: 0, explicit_future: true }),
+      );
+      const rules = await suggestFor([...selected, ...trained]);
       await setSessionRules(rules);
     } catch (e) {
       console.error("[auto-watch] Rebuild failed:", e);

@@ -13,6 +13,7 @@
 /// evaluates both slices per message (see `DispatchCtx::auto_watch_rules`).
 /// The `source: Some("auto_skillbook")` marker (PR #152) is kept so session
 /// rows stay distinguishable from manual rules in transit and in the UI.
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 
@@ -49,6 +50,23 @@ pub fn get_ephemeral_auto_rules(state: State<'_, AutoWatchState>) -> Vec<WatchRu
 
 /// `WatchRule.source` marker for auto-generated skillbook rules.
 pub const AUTO_SKILLBOOK_SOURCE: &str = "auto_skillbook";
+
+/// One skill feeding generation, with the level needed to gate its books.
+///
+/// Mode (1) inputs are the player's live trained skills (`level` set,
+/// `explicit_future: false`) — a book whose `required_level` exceeds that
+/// level is skipped. Mode (2) inputs are the user's explicit future-skill
+/// picks (`explicit_future: true`); their books bypass the level gate by
+/// design ("watch this even though I can't use it yet").
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SkillWatchInput {
+    /// Display name, internal name, or numeric id (resolved by `books_for_skill`).
+    pub skill: String,
+    /// Current effective level. Only used for non-future inputs.
+    pub level: i32,
+    /// True for an explicit future-skill pick (bypasses the level gate).
+    pub explicit_future: bool,
+}
 
 /// Look up all skillbook items for one skill, resolving display names,
 /// internal names, and numeric IDs exactly like `get_skillbooks_for_skill`.
@@ -150,6 +168,29 @@ pub fn apply_dismissals(
         .collect()
 }
 
+/// Drop books the character cannot use yet: a book's `required_level` must not
+/// exceed their current level for that skill key. Books reached through an
+/// explicit future-skill pick bypass the gate (`future_keys`); books with no
+/// level information are left alone (no information is not a rejection).
+pub fn apply_level_gate(
+    books: Vec<SkillbookInfo>,
+    levels: &HashMap<String, i32>,
+    future_keys: &HashSet<String>,
+) -> Vec<SkillbookInfo> {
+    books
+        .into_iter()
+        .filter(|book| {
+            if future_keys.contains(&book.skill) {
+                return true;
+            }
+            match levels.get(&book.skill) {
+                Some(&level) => book.required_level <= level,
+                None => true,
+            }
+        })
+        .collect()
+}
+
 /// Build one auto watch rule per book: `ContainsItemLink` on the exact book
 /// name (chat item links render as `[Item: <name>]`), toast + highlight, and
 /// sound per `sound_enabled`. Books already covered by the lowercased
@@ -184,8 +225,11 @@ pub fn build_auto_skillbook_rules(
 }
 
 /// Suggest auto-watch rules for `skills`: block-list, CDN lookup per skill,
-/// cross-skill dedupe, known/owned/dismissed filtering, then one rule per
-/// remaining book.
+/// cross-skill dedupe, level gate, known/owned/dismissed filtering, then one
+/// rule per remaining book.
+///
+/// Each mode-(1) input carries its current level; books whose `required_level`
+/// is higher are dropped. Mode-(2) explicit future picks bypass that gate.
 ///
 /// `existing_names` should be the condition values of the caller's persisted
 /// (manual) rules so the same book never double-fires; `sound_enabled` sets
@@ -194,7 +238,7 @@ pub fn build_auto_skillbook_rules(
 /// generation determinism is pinnable without IPC or a DB.
 #[allow(clippy::too_many_arguments)]
 pub fn suggest_inner(
-    skills: &[String],
+    skills: &[SkillWatchInput],
     blocked_skills: &[String],
     known_abilities: &[String],
     owned_names: &[String],
@@ -210,9 +254,34 @@ pub fn suggest_inner(
     if !enabled {
         return Vec::new();
     }
-    let skills = apply_skill_block_list(skills, blocked_skills, data);
-    let lists: Vec<Vec<SkillbookInfo>> = skills.iter().map(|s| books_for_skill(data, s)).collect();
-    let learnable = filter_learnable_books(merge_books(lists), known_abilities, owned_names);
+    let skill_names: Vec<String> = skills.iter().map(|s| s.skill.clone()).collect();
+    let allowed = apply_skill_block_list(&skill_names, blocked_skills, data);
+    let allowed: HashSet<&str> = allowed.iter().map(String::as_str).collect();
+
+    // Current levels keyed by resolved internal skill name (the same key the
+    // skillbook index uses for `SkillbookInfo.skill`). Future picks are kept
+    // separately so their books skip the gate below.
+    let mut levels: HashMap<String, i32> = HashMap::new();
+    let mut future_keys: HashSet<String> = HashSet::new();
+    for input in skills.iter().filter(|s| allowed.contains(s.skill.as_str())) {
+        let key = data
+            .resolve_skill(&input.skill)
+            .map(|s| s.internal_name.clone())
+            .unwrap_or_else(|| input.skill.clone());
+        if input.explicit_future {
+            future_keys.insert(key);
+        } else {
+            levels.insert(key, input.level);
+        }
+    }
+
+    let lists: Vec<Vec<SkillbookInfo>> = skill_names
+        .iter()
+        .filter(|s| allowed.contains(s.as_str()))
+        .map(|s| books_for_skill(data, s))
+        .collect();
+    let books = apply_level_gate(merge_books(lists), &levels, &future_keys);
+    let learnable = filter_learnable_books(books, known_abilities, owned_names);
     let learnable = apply_dismissals(learnable, dismissed_names);
     build_auto_skillbook_rules(&learnable, existing_names, sound_enabled, next_id)
 }
@@ -248,7 +317,7 @@ pub fn manual_covers_book(manual_rules: &[WatchRule], book: &str) -> bool {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn suggest_auto_skillbook_rules(
-    skills: Vec<String>,
+    skills: Vec<SkillWatchInput>,
     blocked_skills: Vec<String>,
     known_abilities: Vec<String>,
     owned_names: Vec<String>,
@@ -285,18 +354,21 @@ mod tests {
                 name: "Unarmed Basics".to_string(),
                 skill: "Unarmed".to_string(),
                 ability: "ability_300".to_string(),
+                required_level: 0,
             },
             SkillbookInfo {
                 item_id: 1,
                 name: "Sword Basics".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_100".to_string(),
+                required_level: 0,
             },
             SkillbookInfo {
                 item_id: 2,
                 name: "Sword Advanced".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_200".to_string(),
+                required_level: 0,
             },
         ]
     }
@@ -336,6 +408,7 @@ mod tests {
                 name: "Sword Basics".to_string(),
                 skill: "SwordInternal".to_string(),
                 ability: "ability_100".to_string(),
+                required_level: 0,
             }],
         );
         data
@@ -362,6 +435,7 @@ mod tests {
             name: "Shared Primer".to_string(),
             skill: "Unknown".to_string(),
             ability: "ability_700".to_string(),
+            required_level: 0,
         };
         let merged = merge_books(vec![fixture_books(), vec![shared.clone(), shared]]);
         let ids: Vec<u32> = merged.iter().map(|b| b.item_id).collect();
@@ -462,7 +536,7 @@ mod tests {
 
     #[derive(Default)]
     struct SuggestArgs {
-        skills: Vec<String>,
+        skills: Vec<SkillWatchInput>,
         blocked: Vec<String>,
         known: Vec<String>,
         owned: Vec<String>,
@@ -473,13 +547,45 @@ mod tests {
         next_id: u64,
     }
 
+    fn trained(skill: &str, level: i32) -> SkillWatchInput {
+        SkillWatchInput {
+            skill: skill.to_string(),
+            level,
+            explicit_future: false,
+        }
+    }
+
+    fn future(skill: &str) -> SkillWatchInput {
+        SkillWatchInput {
+            skill: skill.to_string(),
+            level: 0,
+            explicit_future: true,
+        }
+    }
+
     fn suggest_args() -> SuggestArgs {
         SuggestArgs {
-            skills: vec!["Sword".to_string()],
+            skills: vec![trained("Sword", 0)],
             enabled: true,
             next_id: 7,
             ..Default::default()
         }
+    }
+
+    /// Same CDN-shaped stub as `stub_data`, but the book needs `required_level`.
+    fn stub_data_with_required_level(level: i32) -> GameData {
+        let mut data = stub_data();
+        data.skillbooks_by_skill.insert(
+            "SwordInternal".to_string(),
+            vec![SkillbookInfo {
+                item_id: 1,
+                name: "Sword Basics".to_string(),
+                skill: "SwordInternal".to_string(),
+                ability: "ability_100".to_string(),
+                required_level: level,
+            }],
+        );
+        data
     }
 
     fn suggest_with(data: &GameData, args: &SuggestArgs) -> Vec<WatchRule> {
@@ -541,6 +647,66 @@ mod tests {
         let mut args = suggest_args();
         args.dismissed = vec!["SWORD BASICS".to_string()];
         assert!(suggest_with(&data, &args).is_empty());
+    }
+
+    // ── Level gate regressions (auto-watch false positives) ──────────────
+    // CDN-shaped stub: "Sword Basics" requires Sword level 15. The book is
+    // unowned and its ability is unknown, so the level gate is the only thing
+    // that can keep it out of the suggestion set.
+
+    #[test]
+    fn above_level_book_is_not_suggested() {
+        let data = stub_data_with_required_level(15);
+        let mut args = suggest_args();
+        args.skills = vec![trained("Sword", 14)];
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "Sword 14 cannot use a level-15 book"
+        );
+    }
+
+    #[test]
+    fn at_and_under_level_books_are_suggested() {
+        let data = stub_data_with_required_level(15);
+        let mut args = suggest_args();
+        // Exactly at the requirement.
+        args.skills = vec![trained("Sword", 15)];
+        let at = suggest_with(&data, &args);
+        assert_eq!(at.len(), 1);
+        assert_eq!(at[0].name, "Skillbook: Sword Basics");
+        // Well above the requirement.
+        args.skills = vec![trained("Sword", 25)];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn explicit_future_pick_bypasses_level_gate() {
+        let data = stub_data_with_required_level(15);
+        let mut args = suggest_args();
+        // Mode (2): user explicitly asked to watch this skill, even though
+        // the character is far below the book's required level.
+        args.skills = vec![future("Sword")];
+        let rules = suggest_with(&data, &args);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].name, "Skillbook: Sword Basics");
+        // Display-name and internal-name picks behave identically.
+        args.skills = vec![future("SwordInternal")];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn future_pick_wins_when_skill_is_also_trained_below_level() {
+        let data = stub_data_with_required_level(15);
+        let mut args = suggest_args();
+        // Same skill arrives from both modes; the explicit pick must win
+        // regardless of the (sorted/insertion) order of the two inputs.
+        for skills in [
+            vec![trained("Sword", 3), future("Sword")],
+            vec![future("Sword"), trained("Sword", 3)],
+        ] {
+            args.skills = skills;
+            assert_eq!(suggest_with(&data, &args).len(), 1);
+        }
     }
 
     #[test]

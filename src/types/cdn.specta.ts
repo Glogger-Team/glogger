@@ -632,10 +632,20 @@ export type SkillbookInfo = {
 	item_id: number,
 	/**  Display name (appears in chat links as `[Item: <name>]`). */
 	name: string,
-	/**  Skill internal name (e.g. `Unarmed`, `BattleChemistry`). */
+	/**
+	 *  Skill key from the item's `SkillReqs` (e.g. `Unarmed`,
+	 *  `BattleChemistry`); the level gate matches this key against the
+	 *  player's current level for that skill.
+	 */
 	skill: string,
 	/**  Bestowed ability internal name (item `BestowAbility` field). */
 	ability: string,
+	/**
+	 *  Minimum skill level required to use the book (the value of the single
+	 *  `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
+	 *  requirement — level gating leaves those books alone.
+	 */
+	required_level: number,
 };
 
 /**  A single TSys power eligible for a specific equipment slot, with resolved effect text. */

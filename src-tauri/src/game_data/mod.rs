@@ -50,10 +50,16 @@ pub struct SkillbookInfo {
     pub item_id: u32,
     /// Display name (appears in chat links as `[Item: <name>]`).
     pub name: String,
-    /// Skill internal name (e.g. `Unarmed`, `BattleChemistry`).
+    /// Skill key from the item's `SkillReqs` (e.g. `Unarmed`,
+    /// `BattleChemistry`); the level gate matches this key against the
+    /// player's current level for that skill.
     pub skill: String,
     /// Bestowed ability internal name (item `BestowAbility` field).
     pub ability: String,
+    /// Minimum skill level required to use the book (the value of the single
+    /// `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
+    /// requirement — level gating leaves those books alone.
+    pub required_level: i32,
 }
 
 // ── Re-exports so cdn_commands.rs doesn't need updating ──────────────────────
@@ -1283,17 +1289,29 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some(a) => a,
             None => continue,
         };
-        let skill = item
+        // Keep the `SkillReqs` value as well as its key: the key is the skill
+        // to compare levels against, the value is the book's minimum level.
+        // Non-numeric/absent values mean "no requirement" (zero).
+        let (skill, required_level) = item
             .skill_reqs
             .as_ref()
             .and_then(|reqs| reqs.as_object())
-            .and_then(|obj| obj.keys().next().cloned())
+            .and_then(|obj| obj.iter().next())
+            .map(|(key, value)| {
+                (
+                    key.clone(),
+                    value
+                        .as_i64()
+                        .and_then(|n| i32::try_from(n).ok())
+                        .unwrap_or(0),
+                )
+            })
             .or_else(|| {
                 ability_skill_by_internal
                     .get(ability)
-                    .map(|s| (*s).to_string())
+                    .map(|s| ((*s).to_string(), 0))
             })
-            .unwrap_or_else(|| "Unknown".to_string());
+            .unwrap_or_else(|| ("Unknown".to_string(), 0));
         skillbooks_by_skill
             .entry(skill.clone())
             .or_default()
@@ -1302,6 +1320,7 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
                 name: item.name.clone(),
                 skill,
                 ability: ability.to_string(),
+                required_level,
             });
     }
     for books in skillbooks_by_skill.values_mut() {
@@ -2026,6 +2045,9 @@ mod tests {
         assert_eq!(unarmed.len(), 1);
         assert_eq!(unarmed[0].item_id, 1);
         assert_eq!(unarmed[0].ability, "Headbutt2");
+        // `SkillReqs: {"Unarmed": 15}` value survives the index build.
+        assert_eq!(unarmed[0].required_level, 15);
+        assert_eq!(unarmed[0].skill, "Unarmed");
         let unknown = indices
             .skillbooks_by_skill
             .get("Unknown")
@@ -2034,5 +2056,8 @@ mod tests {
         assert_eq!(unknown.len(), 2);
         assert_eq!(unknown[0].item_id, 2);
         assert_eq!(unknown[1].item_id, 3);
+        // No `SkillReqs` on either fallback book → no level requirement.
+        assert_eq!(unknown[0].required_level, 0);
+        assert_eq!(unknown[1].required_level, 0);
     }
 }
