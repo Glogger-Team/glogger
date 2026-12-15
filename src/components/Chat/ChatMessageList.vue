@@ -753,6 +753,13 @@ watch(
     const el = messagesContainer.value;
     if (!el) return;
     const hidden = !isVisible(el);
+    // A visible-path change has already anchored its own position: retire any
+    // snapshot left from a hidden change so the ResizeObserver cannot replay it
+    // on a later resize and double-shift the viewport.
+    if (!hidden) {
+      deferredAnchor = null;
+      deferredDayReset = false;
+    }
     // Consume a day-reset before the visibility guard: a hidden tab must not
     // carry the flag into a later messages change after the user re-scrolls.
     // A day change owns the position; the prepend test below cannot tell a

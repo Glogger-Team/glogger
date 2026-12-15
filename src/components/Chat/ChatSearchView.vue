@@ -278,6 +278,29 @@ function fetchPage(
   });
 }
 
+/** An all-duplicate page means the offset window is stale after a non-event
+ *  import/purge. Advance past it and recount so pagination makes progress
+ *  instead of refetching the same duplicates forever. */
+function recoverStalePage(
+  generation: number,
+  epoch: number,
+  filter: ChatFilter,
+  direction: "more" | "newer",
+  kind: "results" | "day",
+): void {
+  if (direction === "more") offset.value += LIMIT;
+  else offset.value = Math.max(0, offset.value - LIMIT);
+  void invoke<number>("count_chat_messages", filter)
+    .then((total) => {
+      if (generation !== searchGeneration || epoch !== insertEpoch) return;
+      if (kind === "results") resultCount.value = total;
+      else dayLogCount.value = total;
+      hasMore.value = offset.value + messages.value.length < total;
+      if (direction === "newer") hasNewer.value = offset.value > 0;
+    })
+    .catch((e) => console.error("Failed to recount a duplicate page:", e));
+}
+
 /** Re-fetch the results total for a captured query/filter. Counts are per
  *  query, so an ordinary page start must not cancel the only in-flight count;
  *  only a new query or an insert invalidates it. A failed count keeps More
@@ -363,6 +386,12 @@ async function loadResults(reset: boolean) {
     // commit only ids genuinely new to this window.
     const seen = new Set(messages.value.map((m) => m.id));
     const fresh = rows.filter((r) => !seen.has(r.id));
+    if (!reset && fresh.length === 0) {
+      // A fully duplicate page is a stale offset window, not exhaustion:
+      // advance and recount instead of refetching the same page forever.
+      recoverStalePage(generation, epoch, filter, "more", "results");
+      return;
+    }
     messages.value = reset ? fresh : [...messages.value, ...fresh];
     // Exhaustion comes from the page just fetched: a full page always keeps
     // More available, even if a pre-fetch snapshot total says it was the end
@@ -619,6 +648,10 @@ async function loadDayLogMore() {
     // Same id discipline as the prepend and results append: no duplicate tail.
     const seen = new Set(messages.value.map((m) => m.id));
     const fresh = rows.filter((r) => !seen.has(r.id));
+    if (fresh.length === 0) {
+      recoverStalePage(generation, epoch, bounds, "more", "day");
+      return;
+    }
     messages.value = [...messages.value, ...fresh];
     // A full page keeps More even against a stale total (see loadResults).
     hasMore.value =
@@ -688,19 +721,24 @@ async function loadDayLogNewer() {
     // newer rows with greater ids; in asc order the same index range holds
     // older rows with smaller ids. An adjacency-equality check can never pass
     // — rows[last] is at offset-1, messages[0] at offset.
-    const windowIds = new Set(messages.value.map((m) => m.id));
-    const deduped = rows.filter((r) => !windowIds.has(r.id));
+    // Keyset-style anchor: the backend command pages by offset, so enforce the
+    // boundary on the fetched rows themselves. Only ids strictly on the newer
+    // side (desc) or older side (asc) of the window's first row may be committed
+    // — adjacency is then guaranteed by the id relation, not inferred from a
+    // direction check that a non-event import can satisfy across a gap.
     const firstId = messages.value[0]?.id;
-    const lastId = rows[rows.length - 1]?.id;
-    const contiguous =
-      firstId === undefined ||
-      lastId === undefined ||
-      (sortOrder.value === "desc" ? lastId > firstId : lastId < firstId);
-    if (!contiguous) {
-      void loadDayLogStart();
+    const anchored =
+      firstId === undefined
+        ? rows
+        : rows.filter((r) =>
+            sortOrder.value === "desc" ? r.id > firstId : r.id < firstId,
+          );
+    const windowIds = new Set(messages.value.map((m) => m.id));
+    const deduped = anchored.filter((r) => !windowIds.has(r.id));
+    if (deduped.length === 0) {
+      recoverStalePage(generation, epoch, bounds, "newer", "day");
       return;
     }
-    if (deduped.length === 0) return;
     messages.value = [...deduped, ...messages.value];
     // Only genuinely new rows shift the window start. A non-event import can
     // fill the gap with a pre-existing boundary row that passes the direction
