@@ -304,6 +304,16 @@ import {
 } from "../../composables/useTimestamp";
 import { displayDayOf } from "../../utils/displayDay";
 import type { ChatDateNav } from "../../composables/useChatDateNav";
+import {
+  capturePagerSnapshot,
+  classifyChange,
+  computeHeightDelta,
+  deferredReplayScrollTop,
+  restoreScrollTop,
+  shouldReplayDeferred,
+  type PagerSnapshot as AnchorSnapshot,
+  type RowBox,
+} from "../../composables/chatPager";
 
 const props = defineProps<{
   messages: ChatMessage[];
@@ -611,20 +621,17 @@ function isVisible(el: HTMLElement): boolean {
   );
 }
 
-type AnchorSnapshot = {
-  scrollTop: number;
-  anchorId?: string;
-  anchorTop: number;
-  oldRowTops: Map<string, number>;
-  prevIds: Set<string>;
-  /** Plain-tab replacements snap a top-parked reader to 0; Search prepends
-   *  shift-anchor instead, so the snapshot carries the policy at capture. */
-  topSnap: boolean;
-};
+// Thin DOM adapter: measure rows here, delegate every decision to chatPager.
+function measureRows(el: HTMLElement): RowBox[] {
+  return Array.from(el.querySelectorAll<HTMLElement>("[data-message-id]")).map(
+    (r) => ({ id: r.dataset.messageId ?? "", top: r.offsetTop }),
+  );
+}
+
 let lastVisibleAnchor: AnchorSnapshot = {
   scrollTop: 0,
   anchorTop: 0,
-  oldRowTops: new Map(),
+  rowTops: new Map(),
   prevIds: new Set(),
   topSnap: true,
 };
@@ -633,77 +640,28 @@ let lastVisibleAnchor: AnchorSnapshot = {
 function captureVisibleAnchor(): void {
   const el = messagesContainer.value;
   if (!el || !isVisible(el)) return;
-  const rows = Array.from(
-    el.querySelectorAll<HTMLElement>("[data-message-id]"),
+  lastVisibleAnchor = capturePagerSnapshot(
+    el.scrollTop,
+    measureRows(el),
+    props.windowStart === undefined,
   );
-  const anchorRow =
-    rows.find((r) => r.offsetTop >= el.scrollTop) ?? rows[rows.length - 1];
-  lastVisibleAnchor = {
-    scrollTop: el.scrollTop,
-    anchorId: anchorRow?.dataset.messageId,
-    anchorTop: anchorRow?.offsetTop ?? el.scrollTop,
-    oldRowTops: new Map(
-      rows.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
-    ),
-    prevIds: new Set(rows.map((r) => r.dataset.messageId ?? "")),
-    topSnap: props.windowStart === undefined,
-  };
 }
 // A replacement while the tab is v-show-hidden is applied on reveal instead of
 // discarded, so a returning reader keeps their place in the loaded history.
 let deferredAnchor: AnchorSnapshot | null = null;
 let deferredDayReset = false;
 
-/** One restore policy for clear-then-load, hidden reveal and visible replace:
- *  exact row, then preserved predecessor, then top only on a wholesale change.
- *  A top-parked plain-tab replacement snaps to 0; Search prepends shift. */
 function restoreAnchor(
   el: HTMLElement,
   s: AnchorSnapshot,
   topSnap = s.topSnap,
 ): void {
-  if (topSnap && s.scrollTop < 200) {
-    el.scrollTop = 0;
-    return;
-  }
-  const rows = Array.from(
-    el.querySelectorAll<HTMLElement>("[data-message-id]"),
-  );
-  if (s.anchorId) {
-    const anchor = rows.find((r) => r.dataset.messageId === s.anchorId);
-    if (anchor) {
-      el.scrollTop = s.scrollTop + (anchor.offsetTop - s.anchorTop);
-      return;
-    }
-  }
-  const candidates = rows.filter((r) =>
-    s.prevIds.has(r.dataset.messageId ?? ""),
-  );
-  const atOrAbove = candidates.filter(
-    (r) => (s.oldRowTops.get(r.dataset.messageId ?? "") ?? 0) <= s.scrollTop,
-  );
-  const nearestBelow = candidates.reduce<HTMLElement | undefined>(
-    (best, row) =>
-      !best ||
-      (s.oldRowTops.get(row.dataset.messageId ?? "") ?? 0) <
-        (s.oldRowTops.get(best.dataset.messageId ?? "") ?? 0)
-        ? row
-        : best,
-    undefined,
-  );
-  const preserved = atOrAbove[atOrAbove.length - 1] ?? nearestBelow;
-  if (!preserved) {
-    el.scrollTop = 0;
-    return;
-  }
-  const id = preserved.dataset.messageId ?? "";
-  el.scrollTop =
-    s.scrollTop +
-    (preserved.offsetTop - (s.oldRowTops.get(id) ?? preserved.offsetTop));
+  el.scrollTop = restoreScrollTop(s, measureRows(el), topSnap);
 }
 
 function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
-  restoreAnchor(el, s);
+  if (!shouldReplayDeferred(s, isVisible(el))) return;
+  el.scrollTop = deferredReplayScrollTop(s, measureRows(el));
 }
 
 /** Callers that clear rows before a day change must mark it pre-flush, or the
@@ -782,13 +740,13 @@ watch(
       ? lastVisibleAnchor.anchorId
       : anchorRow?.dataset.messageId;
     const anchorTopBefore = usingCache
-      ? (lastVisibleAnchor.oldRowTops.get(anchorId ?? "") ??
+      ? (lastVisibleAnchor.rowTops.get(anchorId ?? "") ??
         lastVisibleAnchor.anchorTop)
       : (anchorRow?.offsetTop ?? scrollTopBefore);
     // Capture every row's pre-render offset so a preserved predecessor can
     // give the exact inserted height (including heterogeneous row heights).
-    const oldRowTops = usingCache
-      ? lastVisibleAnchor.oldRowTops
+    const rowTops = usingCache
+      ? lastVisibleAnchor.rowTops
       : new Map(
           rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
         );
@@ -820,7 +778,7 @@ watch(
         scrollTop: scrollTopBefore,
         anchorId,
         anchorTop: anchorTopBefore,
-        oldRowTops,
+        rowTops,
         // Search's clear-then-load rebuild leaves the prev prop empty; the
         // onScroll cache holds the ids that were actually visible at hide.
         prevIds: lastVisibleAnchor.prevIds,
@@ -841,7 +799,7 @@ watch(
         scrollTop: scrollTopBefore,
         anchorId,
         anchorTop: anchorTopBefore,
-        oldRowTops,
+        rowTops,
         prevIds: lastVisibleAnchor.prevIds,
         topSnap: true,
       });
@@ -858,15 +816,13 @@ watch(
     // Plain tabs have no `windowStart`: a page-0 keep-rows refresh (live-head)
     // replaces the list wholesale, even when a full LIMIT page drops its tail.
     const canPrepend = props.windowStart !== undefined;
-    const prepended =
-      canPrepend &&
-      !!prev &&
-      prev.length > 0 &&
-      next.length > prev.length &&
-      next[0]?.id !== prev[0]?.id &&
-      next[next.length - 1]?.id === prev[prev.length - 1]?.id;
-    const heightDelta = el.scrollHeight - heightBefore;
-    if (prepended) {
+    const change = classifyChange(
+      (prev ?? []).map((m) => String(m.id)),
+      next.map((m) => String(m.id)),
+      canPrepend,
+    );
+    const heightDelta = computeHeightDelta(heightBefore, el.scrollHeight);
+    if (change === "prepend") {
       // A highlight arriving via a prepend gets the same one-shot centring;
       // only an untouched anchor shifts with the inserted height. Measure it
       // on a preserved row — total scrollHeight also includes the bottom
@@ -876,7 +832,7 @@ watch(
       const rowsNow = Array.from(
         el.querySelectorAll<HTMLElement>("[data-message-id]"),
       );
-      if (rowsNow.some((r) => oldRowTops.has(r.dataset.messageId ?? ""))) {
+      if (rowsNow.some((r) => rowTops.has(r.dataset.messageId ?? ""))) {
         // Same exact -> predecessor policy, anchored on the old first row;
         // prepend never top-snaps.
         restoreAnchor(
@@ -884,8 +840,8 @@ watch(
           {
             scrollTop: scrollTopBefore,
             anchorId: firstOldId,
-            anchorTop: oldRowTops.get(firstOldId) ?? 0,
-            oldRowTops,
+            anchorTop: rowTops.get(firstOldId) ?? 0,
+            rowTops,
             prevIds: new Set((prev ?? []).map((m) => String(m.id))),
             topSnap: false,
           },
@@ -900,13 +856,7 @@ watch(
     // A plain-tab keep-rows replacement changes the first row of a non-empty
     // list (full LIMIT page, short page, or shrink). Only live-head refresh
     // keeps rows and it only runs in desc order, so there is no asc case here.
-    const replaced =
-      !canPrepend &&
-      !!prev &&
-      prev.length > 0 &&
-      next.length > 0 &&
-      next[0]?.id !== prev[0]?.id;
-    if (replaced) {
+    if (change === "replace") {
       // Same policy as the deferred and clear-then-load paths: a top-parked
       // follower snaps to 0, otherwise exact row -> preserved predecessor ->
       // top only if the whole window changed.
@@ -916,7 +866,7 @@ watch(
           scrollTop: scrollTopBefore,
           anchorId,
           anchorTop: anchorTopBefore,
-          oldRowTops,
+          rowTops,
           prevIds: new Set((prev ?? []).map((m) => String(m.id))),
           topSnap: true,
         },

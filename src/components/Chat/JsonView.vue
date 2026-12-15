@@ -31,6 +31,7 @@
       </div>
     </div>
     <ChatMessageList
+      ref="listRef"
       :messages="messages"
       :loading="loading"
       :has-more="hasMore"
@@ -57,6 +58,7 @@ const dateNav = useChatDateNav("only");
 const reqGuard = useChatRequestGuard();
 
 const messages = ref<ChatMessage[]>([]);
+const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const loading = ref(false);
 const hasMore = ref(true);
 const offset = ref(0);
@@ -159,6 +161,7 @@ function loadMore() {
 /** Restart the window at the top (manual reload / search / day / sort changes) */
 function reset(keepRows = false) {
   pendingCount.value = 0;
+  if (!keepRows) listRef.value?.markDayReset();
   if (!keepRows) messages.value = [];
   hasOlderPages.value = false;
   offset.value = 0;

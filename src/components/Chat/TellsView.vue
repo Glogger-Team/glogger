@@ -66,6 +66,7 @@
         <p class="my-1">Select a conversation to view messages</p>
       </div>
       <ChatMessageList
+        ref="listRef"
         v-else
         :messages="messages"
         :loading="loading"
@@ -99,6 +100,7 @@ interface Conversation {
 
 const selectedConversation = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
+const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const conversations = ref<Conversation[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
@@ -226,6 +228,7 @@ function loadMore() {
 /** Restart the window at the top (refresh / day / sort changes) */
 function reset(keepRows = false) {
   pendingCount.value = 0;
+  if (!keepRows) listRef.value?.markDayReset();
   if (!keepRows) messages.value = [];
   hasOlderPages.value = false;
   if (!selectedConversation.value) {

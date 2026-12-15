@@ -61,6 +61,7 @@
         </div>
       </div>
       <ChatMessageList
+        ref="listRef"
         :messages="messages"
         :loading="loading"
         :has-more="hasMore"
@@ -92,6 +93,7 @@ const reqGuard = useChatRequestGuard();
 
 const selectedChannel = ref<string | null>(null);
 const messages = ref<ChatMessage[]>([]);
+const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const channels = ref<ChannelStat[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
@@ -234,6 +236,7 @@ function loadMore() {
 /** Restart the window at the top (refresh / search / day / sort changes) */
 function reset(keepRows = false) {
   pendingCount.value = 0;
+  if (!keepRows) listRef.value?.markDayReset();
   if (!keepRows) messages.value = [];
   hasOlderPages.value = false;
   if (!selectedChannel.value) {

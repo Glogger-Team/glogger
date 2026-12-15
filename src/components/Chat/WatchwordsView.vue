@@ -407,6 +407,7 @@
                 </button>
               </div>
               <ChatMessageList
+                ref="listRef"
                 :messages="messages"
                 :loading="loading"
                 :has-more="hasMore"
@@ -650,6 +651,7 @@ const knownChannels = [
 
 const selectedRuleId = ref<number | null>(null);
 const messages = ref<ChatMessage[]>([]);
+const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const loading = ref(false);
 const hasMore = ref(true);
 const offset = ref(0);
@@ -668,6 +670,7 @@ let insertMounted = false;
 /** Any deliberate fresh window retires the pending pill and the More gate. */
 function beginFreshWindow() {
   pendingCount.value = 0;
+  listRef.value?.markDayReset();
   insertPendingGate.value = false;
   messages.value = [];
   offset.value = 0;

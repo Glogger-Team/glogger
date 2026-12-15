@@ -455,10 +455,12 @@ async function seekToTarget(
     }
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
-    // A failed seek must not leave a highlight armed: an empty-state Retry or
-    // a later append could yank the viewport to a target never loaded.
-    if (generation === searchGeneration && epoch === insertEpoch)
-      jumpTargetId.value = null;
+    // Keep the target and re-arm its token so the empty-state Retry can
+    // re-seek and centre it instead of appending to an empty day-log window.
+    if (generation === searchGeneration && epoch === insertEpoch) {
+      jumpTargetId.value = msg.id;
+      seekToken.value += 1;
+    }
     releasePendingOnFailure(generation, epoch);
   } finally {
     // A superseded loader must not schedule anything — the newer load owns
@@ -612,6 +614,12 @@ function loadMore() {
   // A pending insert invalidates the snapshot total and offsets: wait for the
   // scheduled rebuild instead of paging against stale bookkeeping.
   if (loading.value || insertPending.value) return;
+  // An empty day-log window after a failed seek has no tail to append: the
+  // Retry affordance must re-centre the retained target, not page forward.
+  if (dayLogMode.value && jumpTarget && messages.value.length === 0) {
+    void seekToTarget(jumpTarget);
+    return;
+  }
   if (dayLogMode.value) void loadDayLogMore();
   else void loadResults(false);
 }
