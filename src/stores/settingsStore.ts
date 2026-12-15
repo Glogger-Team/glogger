@@ -405,8 +405,8 @@ export async function flushSettingsSaves(): Promise<boolean> {
 }
 
 // A failed post-lifecycle reload leaves the store stale. Never write that state
-// back. Blocks are keyed by the failing op so an overlapping successful reload
-// cannot clear another op's block.
+// back. Blocks are keyed by the failing op and reconciled by identity key: a
+// successful op clears only blocks recorded for its own identities.
 const _blockedOps = new Set<symbol>();
 // op -> the SAME joined opKey used at block time; reconciliation uses this key.
 const _blockedOpKeys = new Map<symbol, string>();
@@ -430,7 +430,7 @@ export function clearBlockedOpsForKey(key: string): void {
 export function hasSettingsSaveBlock(): boolean {
   return _blockedOps.size > 0;
 }
-/** After a clean reload, make the merged state the new compare baseline. */
+/** After a clean reload, baseline on backend state (caller passes fresh prefs). */
 export function rebaseSuspendedPrefsSnapshot(
   prefs: Record<string, Record<string, unknown>>,
 ): void {
@@ -512,7 +512,12 @@ export const useSettingsStore = defineStore("settings", () => {
   // writers that never call useViewPrefs. Deferred saves are rebuilt from the
   // live store on resume so they cannot replay a stale snapshot.
   async function persistSettings(): Promise<boolean> {
-    if (_blockedOps.size > 0) return false;
+    if (_blockedOps.size > 0) {
+      // Mark the direct write deferred like a gated useViewPrefs write, so the
+      // next prepare can retry it instead of baselining an unsaved mutation.
+      deferredSettingsSave = () => persistSettings();
+      return false;
+    }
     if (settingsSuspensions > 0) {
       // Route the resumed save through the gate: a still-blocked op must not
       // persist its stale store via a direct saveSettings call.

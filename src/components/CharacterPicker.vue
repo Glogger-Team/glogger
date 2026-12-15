@@ -163,6 +163,10 @@ defineProps<{
   isActive: boolean;
 }>();
 
+// Structured backend prefixes, not a substring match on interpolated names.
+const isCommittedFailure = (message: string): boolean =>
+  /^(database .* committed|rename was already committed)/i.test(message);
+
 const settingsStore = useSettingsStore();
 const gameStateStore = useGameStateStore();
 const characterStore = useCharacterStore();
@@ -270,7 +274,7 @@ async function doDelete() {
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    if (/committed/i.test(message)) {
+    if (isCommittedFailure(message)) {
       dbCommitted = true;
       stillActive = isSelected(char);
       // Applied after the finally reload, guarded by stillActive.
@@ -293,7 +297,9 @@ async function doDelete() {
   // active identity is still the deleted character (or already cleared).
   // Recheck the live identity (name + server), not the catch-time snapshot.
   const activeIsDeleted =
-    isSelected(char) || !settingsStore.settings.activeCharacterName;
+    isSelected(char) ||
+    (!settingsStore.settings.activeCharacterName &&
+      !settingsStore.settings.activeServerName);
   if (dbCommitted && activeIsDeleted) {
     settingsStore.settings.activeCharacterName = null;
     settingsStore.settings.activeServerName = null;
@@ -330,6 +336,10 @@ async function addCharacter() {
   if (!name || !server || prefsBusy.value) return;
   prefsBusy.value = true;
 
+  const previous = {
+    character: settingsStore.settings.activeCharacterName,
+    server: settingsStore.settings.activeServerName,
+  };
   prefsWarning.value = "";
   let prepared = false;
   let succeeded = false;
@@ -352,7 +362,7 @@ async function addCharacter() {
     succeeded = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    if (/committed/i.test(message)) {
+    if (isCommittedFailure(message)) {
       dbCommitted = true;
       // Compensation is applied after the finally reload, which would
       // otherwise restore the stale backend identity.
@@ -375,10 +385,17 @@ async function addCharacter() {
   }
   // A failed reload did not sync the backend identity; compensate under both
   // the committed-failure and succeeded-but-reload-failed paths.
+  // Old-or-new exact pairs (plus a cleared identity), mirroring rename/delete.
+  // A normal alt-add starts with a pre-existing active character, which must
+  // also be eligible for compensation when the reload failed.
   const activeIsAdded =
-    settingsStore.settings.activeCharacterName === null ||
+    (settingsStore.settings.activeCharacterName === null &&
+      settingsStore.settings.activeServerName === null) ||
     (settingsStore.settings.activeCharacterName === name &&
-      settingsStore.settings.activeServerName === server);
+      settingsStore.settings.activeServerName === server) ||
+    (previous.character !== null &&
+      settingsStore.settings.activeCharacterName === previous.character &&
+      settingsStore.settings.activeServerName === previous.server);
   if ((dbCommitted || (succeeded && prefsFailed)) && activeIsAdded) {
     settingsStore.settings.activeCharacterName = name;
     settingsStore.settings.activeServerName = server;

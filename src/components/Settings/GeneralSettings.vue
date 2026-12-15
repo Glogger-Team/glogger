@@ -397,6 +397,10 @@ import {
 } from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
+// Structured backend prefixes, not a substring match on interpolated names.
+const isCommittedFailure = (message: string): boolean =>
+  /^(database .* committed|rename was already committed)/i.test(message);
+
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
@@ -747,7 +751,7 @@ async function doRename() {
     succeeded = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    if (/committed/i.test(message)) {
+    if (isCommittedFailure(message)) {
       // DB rename landed; compensate for the failed settings write and keep the
       // committed-state cleanup below.
       dbCommitted = true;
