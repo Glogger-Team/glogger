@@ -276,6 +276,7 @@
 import { ref, computed, watch } from "vue";
 import {
   useBuildPlannerStore,
+  type RememberedGearPrompt,
   type RememberedGearSkip,
   type RememberedGearSkipReason,
 } from "../../../stores/buildPlannerStore";
@@ -371,6 +372,7 @@ const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "augment-uncertain": "augment unclear",
   "apply-failed": "apply failed — recheck",
   "fetch-failed": "gear report unavailable",
+  "switched-away": "review after switching back",
 };
 
 function gearNotice(skipped: RememberedGearSkip[]): string {
@@ -412,66 +414,86 @@ function clearGearNotice() {
   activePromptIdentity.value = null;
 }
 
-// Every preset switch — manual selector, create, clone, import, delete — must
-// retire the previous build's notice (M3). The create flow re-arms it below.
+/**
+ * Consume a create-flow gear prompt. A prompt armed while the user was on a
+ * different build is left pending until that build is selected again (M2).
+ */
+async function handleGearPrompt(prompt: RememberedGearPrompt) {
+  const token = prompt.token;
+  const stillOurs = () => store.pendingGearPrompt?.token === token;
+  const consume = () => {
+    if (stillOurs()) store.pendingGearPrompt = null;
+  };
+  if (
+    prompt.skipped.length === 0 ||
+    prompt.characterId !== store.characterId ||
+    !stillOurs()
+  ) {
+    consume();
+    return;
+  }
+  if (prompt.presetId !== store.activePreset?.id) return;
+  skippedSlots.value = prompt.skipped;
+  noticePresetId.value = prompt.presetId;
+  activePromptIdentity.value = {
+    presetId: prompt.presetId,
+    characterId: prompt.characterId,
+  };
+  const pickerWasOpen = showImportEquipped.value;
+  const opened = await openImportEquipped();
+  if (store.pendingGearPrompt && !stillOurs()) return;
+  if (
+    !stillOurs() ||
+    prompt.presetId !== store.activePreset?.id ||
+    prompt.characterId !== store.characterId
+  ) {
+    if (opened) showImportEquipped.value = false;
+    activePromptIdentity.value = null;
+    gearPromptAwaitingConfirm.value = false;
+    consume();
+    return;
+  }
+  if (!opened && !pickerWasOpen) {
+    // No picker could open (no gear / fetch failure): do not leave an amber
+    // notice promising one (M4).
+    clearGearNotice();
+    gearPromptAwaitingConfirm.value = false;
+  } else if (opened) {
+    gearPromptAwaitingConfirm.value = true;
+  }
+  consume();
+}
+
+// Every preset switch retires the previous build's notice, and re-fires a
+// prompt that was waiting for the build now being selected (M2/M3).
 watch(
   () => store.activePreset?.id ?? null,
   (id) => {
     if (id !== noticePresetId.value) clearGearNotice();
+    const waiting = store.pendingGearPrompt;
+    if (id != null && waiting?.presetId === id) void handleGearPrompt(waiting);
   },
   { immediate: true },
 );
 
-// A newly created build may not be able to reuse every remembered slot (a type
-// id can match several owned copies, or its augment/imbue was unclear). The
-// store reports those slots against their preset + character; validate both
-// before consuming the token, and open the already pre-filled picker (M5).
 watch(
   () => store.pendingGearPrompt,
-  async (prompt) => {
-    if (!prompt) return;
-    const token = prompt.token;
-    const stillOurs = () => store.pendingGearPrompt?.token === token;
-    const identityMatches = () =>
-      prompt.skipped.length > 0 &&
-      prompt.presetId === store.activePreset?.id &&
-      prompt.characterId === store.characterId;
-    // Only ever consume our own token: a newer prompt must survive (M3).
-    const consume = () => {
-      if (stillOurs()) store.pendingGearPrompt = null;
-    };
-    if (!identityMatches()) {
-      consume();
-      return;
-    }
-    // Notice and apply identity are keyed to this preset; the L4 guard keeps
-    // the notice off another build while its items are still reloading.
-    skippedSlots.value = prompt.skipped;
-    noticePresetId.value = prompt.presetId;
-    activePromptIdentity.value = {
-      presetId: prompt.presetId,
-      characterId: prompt.characterId,
-    };
-    const opened = await openImportEquipped();
-    // A newer prompt has taken over the single picker; do not disturb it.
-    if (store.pendingGearPrompt && !stillOurs()) return;
-    if (!stillOurs() || !identityMatches()) {
-      // The picker was opened for a build that is no longer active: close it
-      // and drop the identity so a late confirm cannot apply stale candidates
-      // to the wrong build (B-M).
-      if (opened) showImportEquipped.value = false;
-      activePromptIdentity.value = null;
-      gearPromptAwaitingConfirm.value = false;
-      consume();
-      return;
-    }
-    if (opened) gearPromptAwaitingConfirm.value = true;
-    // Terminal outcomes all consume the token — including a failed fetch,
-    // a guard no-op and an empty skip list — so a remount cannot resurrect it
-    // (M4). Whether the picker opened only affects the visible message.
-    consume();
+  (prompt) => {
+    if (prompt) void handleGearPrompt(prompt);
   },
   { immediate: true },
+);
+
+// Cancel or confirm closes the picker; a later manual picker must start with
+// no prompt session, otherwise a stale identity blocks its confirm (H1).
+watch(
+  () => showImportEquipped.value,
+  (open) => {
+    if (!open) {
+      gearPromptAwaitingConfirm.value = false;
+      activePromptIdentity.value = null;
+    }
+  },
 );
 
 function onPresetChange(val: string) {
@@ -592,6 +614,9 @@ async function handleImportEquipped(selections: EquippedSelection[]) {
         "Build changed while the picker was open — reopen Import Equipped.";
       activePromptIdentity.value = null;
       gearPromptAwaitingConfirm.value = false;
+      setTimeout(() => {
+        equipMessage.value = "";
+      }, 5000);
       return;
     }
   }
