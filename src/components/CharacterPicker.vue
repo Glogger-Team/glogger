@@ -287,7 +287,11 @@ async function doDelete() {
     }
     prefsBusy.value = false;
   }
-  if (dbCommitted && stillActive) {
+  // The finally reload may have synced a login/switch. Only clear when the
+  // active identity is still the deleted character (or already cleared).
+  const activeIsDeleted =
+    stillActive || !settingsStore.settings.activeCharacterName;
+  if (dbCommitted && activeIsDeleted) {
     settingsStore.settings.activeCharacterName = null;
     settingsStore.settings.activeServerName = null;
   }
@@ -346,8 +350,8 @@ async function addCharacter() {
     const message = e instanceof Error ? e.message : String(e);
     if (/committed/i.test(message)) {
       dbCommitted = true;
-      settingsStore.settings.activeCharacterName = name;
-      settingsStore.settings.activeServerName = server;
+      // Compensation is applied after the finally reload, which would
+      // otherwise restore the stale backend identity.
       prefsWarning.value = `Added in the database, but settings could not be updated: ${message}`;
     } else {
       prefsWarning.value = `Add failed: ${message}`;
@@ -363,6 +367,13 @@ async function addCharacter() {
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
+  }
+  const activeIsAdded =
+    settingsStore.settings.activeCharacterName === null ||
+    settingsStore.settings.activeCharacterName === name;
+  if (dbCommitted && activeIsAdded) {
+    settingsStore.settings.activeCharacterName = name;
+    settingsStore.settings.activeServerName = server;
   }
   if (!succeeded && !dbCommitted) return;
 

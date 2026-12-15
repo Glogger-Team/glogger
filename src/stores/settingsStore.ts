@@ -397,9 +397,9 @@ const _blockedOps = new Set<symbol>();
 export function blockSettingsSaves(op: symbol): void {
   _blockedOps.add(op);
 }
-/** A successful reload makes the store authoritative again — clear all blocks. */
-export function unblockSettingsSaves(): void {
-  _blockedOps.clear();
+/** Only the op whose reload succeeded is unblocked; other failed ops stay blocked. */
+export function unblockSettingsSaves(op: symbol): void {
+  _blockedOps.delete(op);
 }
 
 // Character lifecycle ops rewrite settings on the backend. No save of any kind
@@ -474,7 +474,9 @@ export const useSettingsStore = defineStore("settings", () => {
   async function persistSettings(): Promise<boolean> {
     if (_blockedOps.size > 0) return false;
     if (settingsSuspensions > 0) {
-      deferredSettingsSave = () => saveSettings(settings.value);
+      // Route the resumed save through the gate: a still-blocked op must not
+      // persist its stale store via a direct saveSettings call.
+      deferredSettingsSave = () => persistSettings();
       return true;
     }
     return await saveSettings(settings.value);

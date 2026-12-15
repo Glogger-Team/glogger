@@ -85,7 +85,14 @@ export function onRecipeHiddenPrefsEvicted(
 export async function prepareRecipeItemsPrefsSync(): Promise<void> {
   // Flush while writes are still allowed, THEN snapshot: a just-flushed hide
   // is backend state at reload and must not look like an in-window change.
-  await flushViewPrefsSaves();
+  // A latched failure must not outlive this op: the caller skips complete when
+  // prepare throws, so clear it here before aborting.
+  try {
+    await flushViewPrefsSaves();
+  } catch (e) {
+    clearPrefsWriteFailure();
+    throw e;
+  }
   // Deep-clone before gating: direct writers mutate nested arrays in place, and
   // a clone throw must happen before either suspension refcount is taken.
   const snapshot = Object.fromEntries(
@@ -117,13 +124,15 @@ export async function completeRecipeItemsPrefsSync(
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
+    // Unblock BEFORE reapplying: a prior failed op's block must not make the
+    // reapply save throw with the deferred snapshot already consumed.
+    unblockSettingsSaves(op);
+    clearPrefsWriteFailure();
     // An in-window hide/restore must land under the NEW key on rename — not
     // resurrect the old key via the old entry's screen key.
     if (reapplyTargetKey) {
       await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
     }
-    unblockSettingsSaves();
-    clearPrefsWriteFailure();
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
@@ -143,11 +152,18 @@ export async function completeRecipeItemsPrefsSync(
     // Always release both refcounts — a failed reload must not strand the gate.
     // Await the pending settings save FIRST so a re-armed 500ms view-prefs timer
     // cannot race it.
+    // Separate guards: a failed settings flush must not skip the view-prefs
+    // decrement (the sole place that releases that suspension).
     try {
       await resumeSettingsSaves(!reloaded);
+    } catch (e) {
+      console.error("[recipeItemsPrefs] settings gate release failed:", e);
+      warning = warning ?? (e instanceof Error ? e.message : String(e));
+    }
+    try {
       resumeViewPrefsSaves(!reloaded);
     } catch (e) {
-      console.error("[recipeItemsPrefs] gate release failed:", e);
+      console.error("[recipeItemsPrefs] view-prefs gate release failed:", e);
       warning = warning ?? (e instanceof Error ? e.message : String(e));
     }
   }

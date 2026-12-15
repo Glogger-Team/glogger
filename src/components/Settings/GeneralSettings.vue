@@ -729,7 +729,6 @@ async function doRename() {
     { character: target.character_name, server: target.server_name },
     { character: newName, server: newServer },
   ];
-  const wasActive = isActive(target);
   let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
@@ -771,7 +770,13 @@ async function doRename() {
     }
     renameBusy.value = false;
   }
-  if (dbCommitted && wasActive) {
+  // Only compensate when the active identity is still the renamed character
+  // (stale old name or already the new name). A header switch/login that
+  // installed a third identity during the awaits must not be overwritten.
+  const activeIsRename =
+    settingsStore.settings.activeCharacterName === target.character_name ||
+    settingsStore.settings.activeCharacterName === newName;
+  if (dbCommitted && activeIsRename) {
     settingsStore.settings.activeCharacterName = newName;
     settingsStore.settings.activeServerName = newServer;
   }
