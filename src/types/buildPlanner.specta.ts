@@ -170,23 +170,37 @@ export type RememberedGearSlot = {
 	fingerprint: string,
 };
 
-export type SetSlotItemInput = {
-	preset_id: number,
-	equip_slot: string,
-	item_id: number,
-	item_name: string | null,
-	slot_level: number | null,
-	slot_rarity: string | null,
-	is_crafted: boolean | null,
-	is_masterwork: boolean | null,
-};
-
-export type UpdateBuildPresetInput = {
-	id: number,
+/**
+ *  The complete desired state of one preset. One user action derives this
+ *  whole shape from the current aggregate; the backend writes all of it in a
+ *  single transaction and returns the resulting aggregate.
+ */
+export type SavePresetFullInput = {
+	character_id: string,
 	name: string,
 	skill_primary: string | null,
 	skill_secondary: string | null,
 	target_level: number,
 	target_rarity: string,
 	notes: string | null,
+	slot_items: SaveSlotItemInput[],
+	mods: BuildPresetModInput[],
+	abilities: BuildPresetAbilityInput[],
+	cp_recipes: BuildPresetCpRecipeInput[],
+};
+
+/**
+ *  One complete slot-item row in an aggregate save. Every field is explicit:
+ *  the whole child table is replaced from this list.
+ */
+export type SaveSlotItemInput = {
+	equip_slot: string,
+	item_id: number,
+	item_name: string | null,
+	slot_level: number,
+	slot_rarity: string,
+	is_crafted: boolean,
+	is_masterwork: boolean,
+	slot_skill_primary: string | null,
+	slot_skill_secondary: string | null,
 };

@@ -18,38 +18,12 @@ pub struct CreateBuildPresetInput {
 }
 
 #[derive(Deserialize, specta::Type)]
-pub struct UpdateBuildPresetInput {
-    #[specta(type = u32)]
-    pub id: i64,
-    pub name: String,
-    pub skill_primary: Option<String>,
-    pub skill_secondary: Option<String>,
-    pub target_level: i32,
-    pub target_rarity: String,
-    pub notes: Option<String>,
-}
-
-#[derive(Deserialize, specta::Type)]
 pub struct BuildPresetModInput {
     pub equip_slot: String,
     pub power_name: String,
     pub tier: Option<i32>,
     pub is_augment: bool,
     pub sort_order: i32,
-}
-
-#[derive(Deserialize, specta::Type)]
-pub struct SetSlotItemInput {
-    #[specta(type = u32)]
-    pub preset_id: i64,
-    pub equip_slot: String,
-    #[specta(type = u32)]
-    pub item_id: i64,
-    pub item_name: Option<String>,
-    pub slot_level: Option<i32>,
-    pub slot_rarity: Option<String>,
-    pub is_crafted: Option<bool>,
-    pub is_masterwork: Option<bool>,
 }
 
 #[derive(Deserialize, specta::Type)]
@@ -71,6 +45,40 @@ pub struct BuildPresetCpRecipeInput {
     pub effect_type: String,
     pub effect_key: String,
     pub sort_order: i32,
+}
+
+/// One complete slot-item row in an aggregate save. Every field is explicit:
+/// the whole child table is replaced from this list.
+#[derive(Clone, Deserialize, specta::Type)]
+pub struct SaveSlotItemInput {
+    pub equip_slot: String,
+    #[specta(type = u32)]
+    pub item_id: i64,
+    pub item_name: Option<String>,
+    pub slot_level: i32,
+    pub slot_rarity: String,
+    pub is_crafted: bool,
+    pub is_masterwork: bool,
+    pub slot_skill_primary: Option<String>,
+    pub slot_skill_secondary: Option<String>,
+}
+
+/// The complete desired state of one preset. One user action derives this
+/// whole shape from the current aggregate; the backend writes all of it in a
+/// single transaction and returns the resulting aggregate.
+#[derive(Deserialize, specta::Type)]
+pub struct SavePresetFullInput {
+    pub character_id: String,
+    pub name: String,
+    pub skill_primary: Option<String>,
+    pub skill_secondary: Option<String>,
+    pub target_level: i32,
+    pub target_rarity: String,
+    pub notes: Option<String>,
+    pub slot_items: Vec<SaveSlotItemInput>,
+    pub mods: Vec<BuildPresetModInput>,
+    pub abilities: Vec<BuildPresetAbilityInput>,
+    pub cp_recipes: Vec<BuildPresetCpRecipeInput>,
 }
 
 // ── Output types ────────────────────────────────────────────────────────────
@@ -447,14 +455,140 @@ pub fn get_build_preset_full(
     full_from_conn(&*tx, preset_id)
 }
 
-#[tauri::command]
-pub fn update_build_preset(
-    db: State<'_, DbPool>,
-    input: UpdateBuildPresetInput,
-) -> Result<(), String> {
-    let conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
+/// Core of the aggregate write, kept connection-generic so tests can prove
+/// atomicity and validation without a Tauri `State`.
+fn save_preset_full_in_conn(
+    conn: &Connection,
+    preset_id: i64,
+    input: &SavePresetFullInput,
+) -> Result<BuildPresetFull, String> {
+    let owner: Option<String> = conn
+        .query_row(
+            "SELECT character_id FROM build_presets WHERE id = ?1",
+            [preset_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Preset lookup failed: {e}"))?;
+    let owner = owner.ok_or_else(|| format!("build preset {preset_id} does not exist"))?;
+    if owner != input.character_id {
+        return Err(format!(
+            "preset {preset_id} belongs to {owner}, not {}",
+            input.character_id
+        ));
+    }
+
+    // The slot-item PK (preset_id, equip_slot) rejects duplicate slots during
+    // the insert loop; the surrounding transaction rolls the deletes back.
+
+    conn.execute(
+        "DELETE FROM build_preset_slot_items WHERE preset_id = ?1",
+        [preset_id],
+    )
+    .map_err(|e| format!("Failed to clear slot items: {e}"))?;
+    conn.execute(
+        "DELETE FROM build_preset_mods WHERE preset_id = ?1",
+        [preset_id],
+    )
+    .map_err(|e| format!("Failed to clear mods: {e}"))?;
+    conn.execute(
+        "DELETE FROM build_preset_abilities WHERE preset_id = ?1",
+        [preset_id],
+    )
+    .map_err(|e| format!("Failed to clear abilities: {e}"))?;
+    conn.execute(
+        "DELETE FROM build_preset_cp_recipes WHERE preset_id = ?1",
+        [preset_id],
+    )
+    .map_err(|e| format!("Failed to clear CP recipes: {e}"))?;
+
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO build_preset_slot_items
+                    (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity,
+                     is_crafted, is_masterwork, slot_skill_primary, slot_skill_secondary)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )
+            .map_err(|e| format!("Failed to prepare slot item insert: {e}"))?;
+        for slot in &input.slot_items {
+            stmt.execute(rusqlite::params![
+                preset_id,
+                slot.equip_slot,
+                slot.item_id,
+                slot.item_name,
+                slot.slot_level,
+                slot.slot_rarity,
+                slot.is_crafted as i32,
+                slot.is_masterwork as i32,
+                slot.slot_skill_primary,
+                slot.slot_skill_secondary,
+            ])
+            .map_err(|e| format!("Failed to insert slot item: {e}"))?;
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO build_preset_mods
+                    (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .map_err(|e| format!("Failed to prepare mod insert: {e}"))?;
+        for m in &input.mods {
+            stmt.execute(rusqlite::params![
+                preset_id,
+                m.equip_slot,
+                m.power_name,
+                m.tier,
+                m.is_augment as i32,
+                m.sort_order,
+            ])
+            .map_err(|e| format!("Failed to insert mod: {e}"))?;
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO build_preset_abilities
+                    (preset_id, bar, slot_position, ability_id, ability_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(|e| format!("Failed to prepare ability insert: {e}"))?;
+        for a in &input.abilities {
+            stmt.execute(rusqlite::params![
+                preset_id,
+                a.bar,
+                a.slot_position,
+                a.ability_id,
+                a.ability_name,
+            ])
+            .map_err(|e| format!("Failed to insert ability: {e}"))?;
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO build_preset_cp_recipes
+                    (preset_id, equip_slot, recipe_id, recipe_name, cp_cost,
+                     effect_type, effect_key, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )
+            .map_err(|e| format!("Failed to prepare CP recipe insert: {e}"))?;
+        for r in &input.cp_recipes {
+            stmt.execute(rusqlite::params![
+                preset_id,
+                r.equip_slot,
+                r.recipe_id,
+                r.recipe_name,
+                r.cp_cost,
+                r.effect_type,
+                r.effect_key,
+                r.sort_order,
+            ])
+            .map_err(|e| format!("Failed to insert CP recipe: {e}"))?;
+        }
+    }
 
     conn.execute(
         "UPDATE build_presets
@@ -469,12 +603,33 @@ pub fn update_build_preset(
             input.target_level,
             input.target_rarity,
             input.notes,
-            input.id,
+            preset_id,
         ],
     )
     .map_err(|e| format!("Failed to update build preset: {e}"))?;
 
-    Ok(())
+    full_from_conn(conn, preset_id)?
+        .ok_or_else(|| format!("build preset {preset_id} disappeared during save"))
+}
+
+/// One IPC call writes the complete preset state in a single `BEGIN IMMEDIATE`
+/// transaction and returns the resulting aggregate from the same snapshot.
+#[tauri::command]
+pub fn save_preset_full(
+    db: State<'_, DbPool>,
+    preset_id: i64,
+    input: SavePresetFullInput,
+) -> Result<BuildPresetFull, String> {
+    let mut conn = db
+        .get_write()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin aggregate save: {e}"))?;
+    let result = save_preset_full_in_conn(&tx, preset_id, &input)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit aggregate save: {e}"))?;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -500,197 +655,7 @@ pub fn get_build_preset_mods(
     mods_from_conn(&conn, preset_id)
 }
 
-/// Replace all mods for a build preset (simpler than individual CRUD).
-#[tauri::command]
-pub fn set_build_preset_mods(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-    mods: Vec<BuildPresetModInput>,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    let conn = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-
-    // Delete existing mods
-    conn.execute(
-        "DELETE FROM build_preset_mods WHERE preset_id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to clear existing mods: {e}"))?;
-
-    // Insert new mods
-    let mut stmt = conn.prepare(
-        "INSERT INTO build_preset_mods (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
-    ).map_err(|e| format!("Failed to prepare insert: {e}"))?;
-
-    for m in &mods {
-        stmt.execute(rusqlite::params![
-            preset_id,
-            m.equip_slot,
-            m.power_name,
-            m.tier,
-            m.is_augment as i32,
-            m.sort_order,
-        ])
-        .map_err(|e| format!("Failed to insert mod: {e}"))?;
-    }
-    drop(stmt);
-
-    // Touch preset updated_at
-    conn.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
-
-    conn.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
-    Ok(())
-}
-
 // ── Slot item commands ─────────────────────────────────────────────────────
-
-/// Set or replace the base item for a specific slot in a build preset.
-#[tauri::command]
-pub fn set_build_preset_slot_item(
-    db: State<'_, DbPool>,
-    input: SetSlotItemInput,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    let conn = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-
-    conn.execute(
-        "INSERT INTO build_preset_slot_items (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(preset_id, equip_slot) DO UPDATE SET item_id = ?3, item_name = ?4, slot_level = ?5, slot_rarity = ?6, is_crafted = ?7, is_masterwork = ?8",
-        rusqlite::params![
-            input.preset_id,
-            input.equip_slot,
-            input.item_id,
-            input.item_name,
-            input.slot_level.unwrap_or(90),
-            input.slot_rarity.as_deref().unwrap_or("Epic"),
-            input.is_crafted.unwrap_or(false) as i32,
-            input.is_masterwork.unwrap_or(false) as i32,
-        ],
-    )
-    .map_err(|e| format!("Failed to set slot item: {e}"))?;
-
-    conn.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [input.preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
-
-    conn.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
-    Ok(())
-}
-
-/// Update slot properties (level, rarity, crafted, masterwork, skills) without changing the item.
-#[tauri::command]
-#[allow(clippy::too_many_arguments)] // Tauri IPC: params mirror the frontend slot form
-pub fn update_build_preset_slot_props(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-    equip_slot: String,
-    slot_level: Option<i32>,
-    slot_rarity: Option<String>,
-    is_crafted: Option<bool>,
-    is_masterwork: Option<bool>,
-    slot_skill_primary: Option<String>,
-    slot_skill_secondary: Option<String>,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    // Build dynamic SET clause for provided fields
-    let mut sets = Vec::new();
-    let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-
-    if let Some(level) = slot_level {
-        sets.push("slot_level = ?");
-        params.push(Box::new(level));
-    }
-    if let Some(rarity) = &slot_rarity {
-        sets.push("slot_rarity = ?");
-        params.push(Box::new(rarity.clone()));
-    }
-    if let Some(crafted) = is_crafted {
-        sets.push("is_crafted = ?");
-        params.push(Box::new(crafted as i32));
-    }
-    if let Some(mw) = is_masterwork {
-        sets.push("is_masterwork = ?");
-        params.push(Box::new(mw as i32));
-    }
-    if let Some(ref skill) = slot_skill_primary {
-        sets.push("slot_skill_primary = ?");
-        params.push(Box::new(skill.clone()));
-    }
-    if let Some(ref skill) = slot_skill_secondary {
-        sets.push("slot_skill_secondary = ?");
-        params.push(Box::new(skill.clone()));
-    }
-
-    if sets.is_empty() {
-        return Ok(());
-    }
-
-    let sql = format!(
-        "UPDATE build_preset_slot_items SET {} WHERE preset_id = ? AND equip_slot = ?",
-        sets.join(", ")
-    );
-    params.push(Box::new(preset_id));
-    params.push(Box::new(equip_slot));
-
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-
-    tx.execute(&sql, rusqlite::params_from_iter(params.iter()))
-        .map_err(|e| format!("Failed to update slot props: {e}"))?;
-
-    tx.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
-
-    tx.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
-
-    Ok(())
-}
-
-/// Clear the base item for a specific slot in a build preset.
-#[tauri::command]
-pub fn clear_build_preset_slot_item(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-    equip_slot: String,
-) -> Result<(), String> {
-    let conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    conn.execute(
-        "DELETE FROM build_preset_slot_items WHERE preset_id = ?1 AND equip_slot = ?2",
-        rusqlite::params![preset_id, equip_slot],
-    )
-    .map_err(|e| format!("Failed to clear slot item: {e}"))?;
-
-    Ok(())
-}
 
 /// Get all slot items for a build preset.
 #[tauri::command]
@@ -1071,57 +1036,6 @@ pub fn get_equipped_gear_candidates(
 
 // ── Ability bar commands ───────────────────────────────────────────────────
 
-/// Replace all abilities for a specific bar in a build preset.
-#[tauri::command]
-pub fn set_build_preset_abilities(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-    bar: String,
-    abilities: Vec<BuildPresetAbilityInput>,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    let conn = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-
-    // Delete existing abilities for this bar
-    conn.execute(
-        "DELETE FROM build_preset_abilities WHERE preset_id = ?1 AND bar = ?2",
-        rusqlite::params![preset_id, bar],
-    )
-    .map_err(|e| format!("Failed to clear abilities: {e}"))?;
-
-    // Insert new abilities
-    let mut stmt = conn.prepare(
-        "INSERT INTO build_preset_abilities (preset_id, bar, slot_position, ability_id, ability_name)
-         VALUES (?1, ?2, ?3, ?4, ?5)"
-    ).map_err(|e| format!("Failed to prepare insert: {e}"))?;
-
-    for a in &abilities {
-        stmt.execute(rusqlite::params![
-            preset_id,
-            a.bar,
-            a.slot_position,
-            a.ability_id,
-            a.ability_name,
-        ])
-        .map_err(|e| format!("Failed to insert ability: {e}"))?;
-    }
-    drop(stmt);
-
-    conn.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
-
-    conn.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
-    Ok(())
-}
-
 /// Get all abilities for a build preset across all bars.
 #[tauri::command]
 pub fn get_build_preset_abilities(
@@ -1231,60 +1145,6 @@ pub fn clone_build_preset(
     conn.commit()
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
     Ok(new_id)
-}
-
-#[tauri::command]
-pub fn set_build_preset_cp_recipes(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-    equip_slot: String,
-    recipes: Vec<BuildPresetCpRecipeInput>,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    let conn = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
-
-    // Delete existing CP recipes for this slot
-    conn.execute(
-        "DELETE FROM build_preset_cp_recipes WHERE preset_id = ?1 AND equip_slot = ?2",
-        rusqlite::params![preset_id, equip_slot],
-    )
-    .map_err(|e| format!("Failed to clear existing CP recipes: {e}"))?;
-
-    // Insert new CP recipes
-    let mut stmt = conn.prepare(
-        "INSERT INTO build_preset_cp_recipes (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
-    ).map_err(|e| format!("Failed to prepare insert: {e}"))?;
-
-    for r in &recipes {
-        stmt.execute(rusqlite::params![
-            preset_id,
-            r.equip_slot,
-            r.recipe_id,
-            r.recipe_name,
-            r.cp_cost,
-            r.effect_type,
-            r.effect_key,
-            r.sort_order,
-        ])
-        .map_err(|e| format!("Failed to insert CP recipe: {e}"))?;
-    }
-    drop(stmt);
-
-    // Touch preset updated_at
-    conn.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
-
-    conn.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
-    Ok(())
 }
 
 // ── Import/Export Commands ─────────────────────────────────────────────────
@@ -2385,6 +2245,206 @@ mod remembered_gear_tests {
 }
 
 #[cfg(test)]
+mod aggregate_save_tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn
+    }
+
+    fn seed_preset(conn: &Connection, id: i64, character: &str) {
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (?1, ?2, 'Original', 'Fire', NULL, 90, 'Epic', NULL)",
+            rusqlite::params![id, character],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (?1, 'Head', 7, 'Existing', 90, 'Epic', 0, 0)",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_mods
+                (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
+             VALUES (?1, 'Chest', 'KeepMe', 3, 0, 0)",
+            [id],
+        )
+        .unwrap();
+    }
+
+    fn input(character: &str) -> SavePresetFullInput {
+        SavePresetFullInput {
+            character_id: character.to_string(),
+            name: "Saved".to_string(),
+            skill_primary: Some("Fire".to_string()),
+            skill_secondary: None,
+            target_level: 95,
+            target_rarity: "Legendary".to_string(),
+            notes: Some("note".to_string()),
+            slot_items: vec![SaveSlotItemInput {
+                equip_slot: "Head".to_string(),
+                item_id: 42,
+                item_name: Some("Helm".to_string()),
+                slot_level: 95,
+                slot_rarity: "Legendary".to_string(),
+                is_crafted: false,
+                is_masterwork: true,
+                slot_skill_primary: Some("Fire".to_string()),
+                slot_skill_secondary: None,
+            }],
+            mods: vec![BuildPresetModInput {
+                equip_slot: "Head".to_string(),
+                power_name: "Blaze".to_string(),
+                tier: Some(4),
+                is_augment: false,
+                sort_order: 0,
+            }],
+            abilities: vec![BuildPresetAbilityInput {
+                bar: "primary".to_string(),
+                slot_position: 0,
+                ability_id: 9,
+                ability_name: Some("Fireball".to_string()),
+            }],
+            cp_recipes: vec![BuildPresetCpRecipeInput {
+                equip_slot: "Head".to_string(),
+                recipe_id: 3,
+                recipe_name: Some("R".to_string()),
+                cp_cost: 2,
+                effect_type: "shamanic_infusion".to_string(),
+                effect_key: "k".to_string(),
+                sort_order: 0,
+            }],
+        }
+    }
+
+    #[test]
+    fn aggregate_save_replaces_children_and_matches_followup_read() {
+        let conn = setup();
+        seed_preset(&conn, 1, "Alice@Dreva");
+
+        let full = save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();
+        assert_eq!(full.preset.name, "Saved");
+        assert_eq!(full.preset.target_level, 95);
+        assert_eq!(full.slot_items.len(), 1);
+        assert_eq!(full.slot_items[0].item_id, 42);
+        assert_eq!(
+            full.slot_items[0].slot_skill_primary.as_deref(),
+            Some("Fire")
+        );
+        assert_eq!(full.mods.len(), 1);
+        assert_eq!(full.mods[0].power_name, "Blaze");
+        assert_eq!(full.abilities.len(), 1);
+        assert_eq!(full.cp_recipes.len(), 1);
+
+        let read = full_from_conn(&conn, 1).unwrap().unwrap();
+        assert_eq!(read.preset.name, full.preset.name);
+        assert_eq!(read.slot_items.len(), full.slot_items.len());
+        assert_eq!(read.mods.len(), full.mods.len());
+        assert_eq!(read.abilities.len(), full.abilities.len());
+        assert_eq!(read.cp_recipes.len(), full.cp_recipes.len());
+        let chest: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_preset_mods
+                 WHERE preset_id = 1 AND equip_slot = 'Chest'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(chest, 0);
+    }
+
+    #[test]
+    fn aggregate_save_rolls_back_on_mid_batch_failure() {
+        let mut conn = setup();
+        seed_preset(&conn, 1, "Alice@Dreva");
+        let mut bad = input("Alice@Dreva");
+        // Duplicate equip_slot fails the PK on the second INSERT, after the
+        // deletes and the first INSERT have already run inside the transaction.
+        bad.slot_items.push(bad.slot_items[0].clone());
+
+        let err = {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+            let err = save_preset_full_in_conn(&tx, 1, &bad)
+                .err()
+                .expect("duplicate slot must fail");
+            // Dropping the uncommitted tx rolls the whole batch back.
+            err
+        };
+        assert!(err.contains("slot item") || err.contains("UNIQUE"));
+
+        let (item_id, item_name, chest_mods): (i64, String, i64) = conn
+            .query_row(
+                "SELECT (SELECT item_id FROM build_preset_slot_items
+                          WHERE preset_id = 1 AND equip_slot = 'Head'),
+                        (SELECT item_name FROM build_preset_slot_items
+                          WHERE preset_id = 1 AND equip_slot = 'Head'),
+                        (SELECT COUNT(*) FROM build_preset_mods
+                          WHERE preset_id = 1 AND equip_slot = 'Chest')",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(item_id, 7);
+        assert_eq!(item_name, "Existing");
+        assert_eq!(chest_mods, 1);
+        let name: String = conn
+            .query_row("SELECT name FROM build_presets WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(name, "Original");
+    }
+
+    #[test]
+    fn aggregate_save_refuses_wrong_character_and_leaves_both_presets_untouched() {
+        let conn = setup();
+        seed_preset(&conn, 1, "Alice@Dreva");
+        seed_preset(&conn, 2, "Bob@Dreva");
+
+        let err = save_preset_full_in_conn(&conn, 1, &input("Bob@Dreva"))
+            .err()
+            .expect("wrong character must fail");
+        assert!(err.contains("belongs to"));
+
+        for (id, expected) in [(1, "Original"), (2, "Original")] {
+            let name: String = conn
+                .query_row(
+                    "SELECT name FROM build_presets WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(name, expected);
+            let items: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM build_preset_slot_items WHERE preset_id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(items, 1);
+        }
+    }
+
+    #[test]
+    fn aggregate_save_refuses_missing_preset() {
+        let conn = setup();
+        let err = save_preset_full_in_conn(&conn, 99, &input("Alice@Dreva"))
+            .err()
+            .expect("missing preset must fail");
+        assert!(err.contains("does not exist"));
+    }
+}
+
+#[cfg(test)]
 mod equipped_gear_tests {
     use super::*;
     use crate::db::inventory_commands::TsysPower;
@@ -2728,11 +2788,11 @@ mod full_preset_tests {
 pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
     let types = specta::Types::default()
         .register::<CreateBuildPresetInput>()
-        .register::<UpdateBuildPresetInput>()
         .register::<BuildPresetModInput>()
-        .register::<SetSlotItemInput>()
         .register::<BuildPresetAbilityInput>()
         .register::<BuildPresetCpRecipeInput>()
+        .register::<SaveSlotItemInput>()
+        .register::<SavePresetFullInput>()
         .register::<BuildPresetAbility>()
         .register::<BuildPresetSlotItem>()
         .register::<BuildPreset>()
