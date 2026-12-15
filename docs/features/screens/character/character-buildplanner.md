@@ -201,7 +201,7 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
   unambiguous, unflagged remembered type. Every other slot is reported with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
   report is reported the same way. Cancel closes the picker without applying anything. Slots with
-  no equippable candidate in the latest report are left untouched and are not listed.
+  neither a candidate nor a remembered pick are left untouched and are not listed.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.
