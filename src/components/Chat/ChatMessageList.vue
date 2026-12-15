@@ -404,42 +404,23 @@ const progress = computed(() =>
 /** Rows known to exist above the loaded window */
 const newerAbove = computed(() => props.windowStart ?? 0);
 /** Bottom boundary reached: no older rows are being fetched and the list is
- *  non-empty. Completeness is decided separately in `endLabel`, which requires
- *  the caller's explicit window facts before claiming "All N loaded". */
+ *  non-empty. The marker is a neutral note — see `endLabel` on why no count
+ *  claim is made from a fetch-time snapshot. */
 const showEnd = computed(
   () => !props.loading && !props.hasMore && props.messages.length > 0,
 );
-/** Caller must positively supply BOTH facts (no newer rows, window starts at 0)
- *  — an absent prop means unknown, not "none". Views whose inserts land in a
- *  pending pill without a reset can hold a stale list behind a fresh header. */
-const wholeWindow = computed(
-  () =>
-    props.hasNewer === false &&
-    props.windowStart === 0 &&
-    // "All N" must rest on a real total, never on hasMore alone: a stale
-    // count from a retired query can leave hasMore false with rows unloaded.
-    props.windowTotal !== undefined &&
-    loadedEnd.value === props.windowTotal,
+/** Plain boundary note. A total is a fetch-time snapshot: bulk import/purge
+ *  and other non-live mutations need not emit an insert event, so no caller
+ *  can vouch that "All N loaded" is still true. Never claim completeness. */
+const endLabel = "End of the loaded window";
+/** Suppress " · X of Y" on the end marker when X>=Y: X===Y adds no information
+ *  and X>Y means the total is a stale snapshot below the rows in hand.
+ *  Button/spinner keep the readout once the caller has a fresh count. */
+const bottomProgress = computed(() =>
+  props.windowTotal !== undefined && loadedEnd.value >= props.windowTotal
+    ? ""
+    : progress.value,
 );
-/** Honest, non-interactive bottom-edge copy: claim completeness only when the
- *  facts above prove it, otherwise stay a plain boundary note. */
-const endLabel = computed(() => {
-  if (wholeWindow.value) {
-    const n = props.messages.length;
-    return `All ${n.toLocaleString()} message${n === 1 ? "" : "s"} loaded`;
-  }
-  return "End of the loaded window";
-});
-/** Suppress " · X of Y" on the end marker when X>=Y: X===Y is already in the
- *  label, and X>Y means the total is a stale snapshot. Button/spinner keep
- *  the readout once the caller has a fresh count. */
-const bottomProgress = computed(() => {
-  if (wholeWindow.value) return "";
-  if (props.windowTotal !== undefined && loadedEnd.value >= props.windowTotal) {
-    return "";
-  }
-  return progress.value;
-});
 
 function requestLoadMore() {
   if (props.loading || !props.hasMore) return;
@@ -570,6 +551,7 @@ watch(
     // Pre-flush: the DOM still holds the previous rows here, so this is the
     // height to re-anchor against when rows arrive above the window.
     const heightBefore = messagesContainer.value?.scrollHeight ?? 0;
+    const scrollTopBefore = messagesContainer.value?.scrollTop ?? 0;
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
@@ -592,20 +574,27 @@ watch(
     // Plain tabs have no `windowStart`: a longer list with the same last row
     // there is a keep-rows replacement (live-head refresh), not a prepend.
     const canPrepend = props.windowStart !== undefined;
-    const grewAtHead =
+    const sameTail =
       !!prev &&
       prev.length > 0 &&
-      next.length > prev.length &&
       next[0]?.id !== prev[0]?.id &&
       next[next.length - 1]?.id === prev[prev.length - 1]?.id;
+    const grewAtHead = sameTail && next.length > (prev?.length ?? 0);
+    const replacedAtHead = sameTail && next.length >= (prev?.length ?? 0);
+    const anchorHeadGrowth = () => {
+      el.scrollTop = scrollTopBefore + (el.scrollHeight - heightBefore);
+    };
     if (canPrepend && grewAtHead) {
-      el.scrollTop += el.scrollHeight - heightBefore;
+      anchorHeadGrowth();
       return;
     }
-    if (!canPrepend && grewAtHead) {
-      // Whole-page replacement: park at the top of the fresh window instead
-      // of anchoring the old bottom (which scrolls the new rows off-screen).
-      el.scrollTop = 0;
+    if (!canPrepend && replacedAtHead) {
+      // A live-head replacement is only a "back to top" moment for a reader
+      // already tail-following. Someone reading mid-list keeps their position:
+      // new rows added above shift the anchored row down by the height delta.
+      const wasAtTail = heightBefore - scrollTopBefore - el.clientHeight < 200;
+      if (wasAtTail) el.scrollTop = 0;
+      else anchorHeadGrowth();
       return;
     }
     if (props.autoScroll) {

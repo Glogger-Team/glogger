@@ -111,7 +111,7 @@
       ref="listRef"
       :messages="messages"
       :loading="loading || insertPending"
-      :has-more="hasMore || insertPending"
+      :has-more="hasMore && !insertPending"
       :has-newer="hasNewer"
       :show-channel="true"
       :sort-order="sortOrder"
@@ -208,7 +208,9 @@ function scheduleRebuild(): void {
           // Decide here, when rows have remounted, not at queue time.
           listRef.value?.focus();
           await nextTick();
-          if (listRef.value?.isFocused()) pendingFocusRestore = false;
+          // Never leave the flag latched: a later insert must not steal focus
+          // from wherever the user moved after a no-op focus() attempt.
+          pendingFocusRestore = false;
         } else {
           // The user moved focus (e.g. to the search box) — never steal it.
           pendingFocusRestore = false;
@@ -481,10 +483,12 @@ async function seekToTarget(msg: ChatMessage, focusList = true) {
       }
     }
   }
-  // Do not steal focus for a seek whose result was discarded or superseded.
+  // Do not steal focus for a discarded seek, or from wherever the user moved
+  // while the seek was in flight (e.g. the live search box).
   if (focusList && generation === searchGeneration && epoch === insertEpoch) {
     await nextTick();
-    listRef.value?.focus();
+    const active = document.activeElement;
+    if (!active || active === document.body) listRef.value?.focus();
   }
 }
 
@@ -546,7 +550,11 @@ async function loadDayLogMore() {
     const rows = await fetchPage(bounds, start);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = [...messages.value, ...rows];
-    hasMore.value = rows.length > 0 && start + rows.length < dayLogCount.value;
+    // An empty page cannot prove exhaustion when the cached total is stale:
+    // keep More available so the next click can recount/retry instead of
+    // stranding the window behind a false end marker.
+    hasMore.value =
+      rows.length === 0 || start + rows.length < dayLogCount.value;
     // An insert is intercepted by loadMore() before this loader runs, so a
     // day-log count here would be dead code; seek/day-start own that count.
   } catch (e) {
