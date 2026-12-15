@@ -7,8 +7,9 @@
     >
       <span>{{ saveError }}</span>
       <button
+        ref="retryButton"
         type="button"
-        class="underline cursor-pointer"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
         @click="retryHiddenSave"
       >
         Retry
@@ -31,7 +32,7 @@
           <button
             ref="headingButton"
             type="button"
-            class="w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
+            class="w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             :aria-expanded="!knownCollapsed"
             aria-controls="known-items-list"
             @click="toggleKnownCollapsed"
@@ -63,7 +64,7 @@
               </span>
               <button
                 type="button"
-                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px]"
+                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
                 :title="`Hide ${item.item_name} from this list`"
                 :aria-label="`Hide ${item.item_name} from Already Known`"
                 @click="hideKnownItem(item.item_id)"
@@ -78,7 +79,7 @@
           v-if="hiddenKnownCount > 0"
           ref="restoreButton"
           type="button"
-          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer"
+          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
           @click="restoreHiddenKnown"
         >
           {{ hiddenKnownCount }} hidden · Show all
@@ -276,11 +277,15 @@ const notYetLearnable = computed(() =>
 
 const restoreButton = ref<HTMLButtonElement | null>(null);
 const headingButton = ref<HTMLButtonElement | null>(null);
+const retryButton = ref<HTMLButtonElement | null>(null);
 
 function isCurrentIdentity(identity: Identity, seq: number): boolean {
+  // Value comparison: a same-identity reload assigns a new object, and
+  // reference equality would silently neuter every queued write/retry.
   return (
     seq === loadSeq &&
-    loadedIdentity.value === identity &&
+    loadedIdentity.value !== null &&
+    identityKey(loadedIdentity.value) === identityKey(identity) &&
     settings.settings.activeCharacterName === identity.character &&
     settings.settings.activeServerName === identity.server
   );
@@ -308,6 +313,9 @@ async function persistHiddenIds(
       hiddenItemIds.value = previousIds;
       lastFailedUpdate = { identity, ids };
       saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
+      // The Show-all button may have just unmounted on the revert; send focus
+      // to the retry control instead of a vanishing element.
+      void nextTick(() => retryButton.value?.focus());
     }
     return;
   }
@@ -317,6 +325,7 @@ async function persistHiddenIds(
   hiddenItemIds.value = ids;
   lastFailedUpdate = null;
   saveError.value = "";
+  void nextTick(() => restoreButton.value?.focus());
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */
@@ -343,8 +352,8 @@ function hideKnownItem(itemId: number) {
   const identity = loadedIdentity.value;
   if (!identity || hiddenItemIds.value.includes(itemId)) return;
   queueHiddenIdsUpdate(identity, [...hiddenItemIds.value, itemId]);
-  // hiddenItemIds is now set synchronously, so the restore button exists.
-  void nextTick(() => restoreButton.value?.focus());
+  // Focus waits for the write: on failure the optimistic row is reverted and
+  // the Show-all button unmounts, so focusing it here would lose focus.
 }
 
 function restoreHiddenKnown() {
@@ -427,6 +436,7 @@ async function load(showLoading = true) {
     clearHiddenState();
   }
   const seq = ++loadSeq;
+  const writeSeqAtLoad = hiddenWriteSeq;
 
   if (showLoading) loading.value = true;
   try {
@@ -451,7 +461,11 @@ async function load(showLoading = true) {
       return;
     }
     loadedIdentity.value = identity;
-    hiddenItemIds.value = normalizeHiddenIds(ids);
+    // A hide/restore clicked during the reload already owns the ids; the
+    // snapshot fetched before that click must not overwrite it.
+    if (writeSeqAtLoad === hiddenWriteSeq) {
+      hiddenItemIds.value = normalizeHiddenIds(ids);
+    }
     recipeItems.value = rows;
   } catch (e) {
     console.error("[RecipeItemsWidget] Failed to load:", e);

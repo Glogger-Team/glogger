@@ -16,13 +16,20 @@
         activeCharacter ?? "No Character"
       }}</span>
     </button>
-    <p
+    <div
       v-if="prefsWarning"
-      class="mt-1 text-[11px] text-amber-400"
+      class="mt-1 text-[11px] text-amber-400 flex items-center gap-2"
       role="status"
     >
-      {{ prefsWarning }}
-    </p>
+      <span>{{ prefsWarning }}</span>
+      <button
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        @click="retryRefresh"
+      >
+        Retry refresh
+      </button>
+    </div>
 
     <!-- Dropdown -->
     <div
@@ -75,6 +82,7 @@
             v-model="newName"
             placeholder="Character name"
             class="input w-full text-sm"
+            :disabled="prefsBusy"
             @keydown.enter="addCharacter"
           />
           <div class="flex gap-2">
@@ -83,6 +91,7 @@
               placeholder="Server"
               list="server-suggestions"
               class="input flex-1 text-sm"
+              :disabled="prefsBusy"
             />
             <datalist id="server-suggestions">
               <option v-for="s in serverList" :key="s" :value="s" />
@@ -147,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
@@ -184,12 +193,42 @@ function isSelected(char: UserCharacter): boolean {
   );
 }
 
-async function loadCharacters() {
+// A login/header switch installs a new identity outside this picker; a stale
+// warning about the previous operation must not linger under the new name.
+watch([activeCharacter, activeServer], () => {
+  prefsWarning.value = "";
+});
+
+/** Returns false on failure so post-commit callers can surface a warning. */
+async function loadCharacters(): Promise<boolean> {
   try {
     characters.value = await invoke<UserCharacter[]>("get_user_characters");
     serverList.value = await invoke<string[]>("get_server_list");
+    return true;
   } catch (e) {
     console.error("Failed to load characters:", e);
+    return false;
+  }
+}
+
+/** Re-seed the session under the current identity; throws on silent loadAll failure. */
+async function refreshActiveSession() {
+  const loaded = await gameStateStore.loadAll();
+  if (!loaded) throw new Error("game state reload did not complete");
+  characterStore.initForActiveCharacter();
+  await gameStateStore.reloadCombatAndDeathsForCharacter();
+}
+
+async function retryRefresh() {
+  if (prefsBusy.value) return;
+  prefsBusy.value = true;
+  prefsWarning.value = "";
+  try {
+    await refreshActiveSession();
+  } catch (e) {
+    prefsWarning.value = `Refresh failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    prefsBusy.value = false;
   }
 }
 
@@ -200,6 +239,7 @@ async function toggleDropdown() {
   }
   deleteTarget.value = null;
   showAdd.value = false;
+  prefsWarning.value = "";
   await loadCharacters();
   open.value = true;
 }
@@ -208,42 +248,37 @@ async function switchTo(char: UserCharacter) {
   if (prefsBusy.value) return;
   if (isSelected(char)) {
     open.value = false;
+    // Re-clicking the selected character is the retry path for a failed
+    // refresh — closing alone left stale rows under the new identity.
+    if (prefsWarning.value) void retryRefresh();
     return;
   }
   prefsBusy.value = true;
   prefsWarning.value = "";
-  const previous = {
-    character: settingsStore.settings.activeCharacterName,
-    server: settingsStore.settings.activeServerName,
-  };
+  let backendDone = false;
   try {
     await invoke("set_active_character", {
       characterName: char.character_name,
       serverName: char.server_name,
     });
+    backendDone = true;
 
-    // A login/switch during the await may have installed a third identity —
-    // leave it alone, as the add and rename paths do.
-    const stillPrevious =
-      settingsStore.settings.activeCharacterName === previous.character &&
-      settingsStore.settings.activeServerName === previous.server;
-    if (stillPrevious) {
-      settingsStore.settings.activeCharacterName = char.character_name;
-      settingsStore.settings.activeServerName = char.server_name;
-    }
+    // set_active_character commits the target unconditionally, so mirror it
+    // here too. A third identity arriving mid-await must not leave frontend
+    // and settings.json disagreeing; the guard belongs in the backend, not
+    // in a frontend snapshot taken before the commit.
+    settingsStore.settings.activeCharacterName = char.character_name;
+    settingsStore.settings.activeServerName = char.server_name;
 
-    // Clear session-scoped state synchronously under the new identity so no
-    // stale rows from the previous character render while the reloads run.
     gameStateStore.clearSessionForCharacter();
-
-    const loaded = await gameStateStore.loadAll();
-    if (!loaded) throw new Error("game state reload did not complete");
-    characterStore.initForActiveCharacter();
-    await gameStateStore.reloadCombatAndDeathsForCharacter();
+    await refreshActiveSession();
 
     open.value = false;
   } catch (e) {
-    prefsWarning.value = `Switch failed: ${e instanceof Error ? e.message : String(e)}`;
+    const message = e instanceof Error ? e.message : String(e);
+    prefsWarning.value = backendDone
+      ? `Switched, but state refresh failed: ${message}`
+      : `Switch failed: ${message}`;
   } finally {
     prefsBusy.value = false;
   }
@@ -287,10 +322,12 @@ async function doDelete() {
     characterStore.allCharacterWorkOrders = [];
     characterStore.allCharacterWorkOrdersLoaded = false;
     characterStore.allCharacterWorkOrdersGeneration++;
-    if (deletedWasActive && !settingsStore.settings.activeCharacterName) {
+    if (deletedWasActive) {
       gameStateStore.clearSessionForCharacter();
     }
-    await loadCharacters();
+    if (!(await loadCharacters())) {
+      throw new Error("character list reload did not complete");
+    }
     open.value = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -308,10 +345,6 @@ async function addCharacter() {
   if (!name || !server || prefsBusy.value) return;
   prefsBusy.value = true;
 
-  const previous = {
-    character: settingsStore.settings.activeCharacterName,
-    server: settingsStore.settings.activeServerName,
-  };
   prefsWarning.value = "";
   let backendDone = false;
   // One try/finally spans both phases so a first-phase failure cannot skip
@@ -328,28 +361,16 @@ async function addCharacter() {
     });
     backendDone = true;
 
-    // Sync the frontend identity after the committed backend switch. No
-    // settings reload happens here. Leave a third identity installed by a
-    // header switch/game login during the awaits untouched.
-    const stillPrevious =
-      settingsStore.settings.activeCharacterName === previous.character &&
-      settingsStore.settings.activeServerName === previous.server;
-    if (stillPrevious) {
-      settingsStore.settings.activeCharacterName = name;
-      settingsStore.settings.activeServerName = server;
-    }
+    // The backend switch is unconditional; mirror it here so frontend and
+    // settings.json cannot diverge when a third identity lands mid-await.
+    settingsStore.settings.activeCharacterName = name;
+    settingsStore.settings.activeServerName = server;
     newName.value = "";
     newServer.value = "";
     showAdd.value = false;
 
-    // Clear session-scoped state synchronously under the new identity, then
-    // re-seed after the awaits (same split as switchTo).
     gameStateStore.clearSessionForCharacter();
-
-    const loaded = await gameStateStore.loadAll();
-    if (!loaded) throw new Error("game state reload did not complete");
-    characterStore.initForActiveCharacter();
-    await gameStateStore.reloadCombatAndDeathsForCharacter();
+    await refreshActiveSession();
 
     open.value = false;
   } catch (e) {

@@ -336,6 +336,7 @@
               v-model="renameName"
               placeholder="New character name"
               class="input flex-1 text-sm"
+              :disabled="renameBusy"
               @keydown.enter="doRename"
             />
             <input
@@ -343,6 +344,7 @@
               placeholder="New server"
               list="rename-server-suggestions"
               class="input flex-1 text-sm"
+              :disabled="renameBusy"
               @keydown.enter="doRename"
             />
             <datalist id="rename-server-suggestions">
