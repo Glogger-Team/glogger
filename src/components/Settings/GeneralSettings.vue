@@ -676,7 +676,7 @@ function persist(partial: Partial<AppSettings>, revert?: () => void) {
   const seq = (saveSequences.get(key) ?? 0) + 1;
   saveSequences.set(key, seq);
   const current = () => saveSequences.get(key) === seq;
-  void settingsStore.updateSettings(partial).then((ok) => {
+  void settingsStore.updateSettings(partial, current).then((ok) => {
     if (!current()) return;
     if (ok) settingsError.value = "";
     else surfaceSaveFailure(new Error("settings save failed"), revert);

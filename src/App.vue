@@ -23,6 +23,13 @@
     <!-- Main app -->
     <template v-else-if="startup.phase === 'ready'">
       <div class="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div
+          v-if="settingsStore.saveError"
+          class="px-3 py-1 text-[11px] text-amber-400"
+          role="alert"
+        >
+          {{ settingsStore.saveError }}
+        </div>
         <MenuBar
           ref="menuBarRef"
           :currentView="currentView"
@@ -224,9 +231,11 @@ import ReferenceShelf from "./components/Shared/ReferenceShelf/ReferenceShelf.vu
 import CdnUpdateModal from "./components/Shared/CdnUpdateModal.vue";
 import { useToast } from "./composables/useToast";
 import { useViewPrefs } from "./composables/useViewPrefs";
+import { useSettingsStore } from "./stores/settingsStore";
 import type { SearchResult } from "./composables/useUnifiedSearch";
 
 const toast = useToast();
+const settingsStore = useSettingsStore();
 const startup = useStartupStore();
 const updateStore = useUpdateStore();
 const gameDataStore = useGameDataStore();
@@ -251,9 +260,26 @@ async function handleCdnRestart() {
 const { prefs: appPrefs, update: updateAppPrefs } = useViewPrefs("app", {
   currentView: "dashboard" as string,
 });
-const currentView = ref<AppView>(
-  (appPrefs.value.currentView as AppView) || "dashboard",
-);
+const APP_VIEWS: AppView[] = [
+  "dashboard",
+  "character",
+  "combat",
+  "inventory",
+  "crafting",
+  "economics",
+  "chat",
+  "data-browser",
+  "search",
+  "settings",
+];
+
+function validView(value: unknown): AppView {
+  return APP_VIEWS.includes(value as AppView)
+    ? (value as AppView)
+    : "dashboard";
+}
+
+const currentView = ref<AppView>(validView(appPrefs.value.currentView));
 const visited = reactive(new Set<AppView>([currentView.value]));
 
 // useViewPrefs re-seeds "app" prefs after settings load; mirror that into the
@@ -261,7 +287,7 @@ const visited = reactive(new Set<AppView>([currentView.value]));
 watch(
   () => appPrefs.value.currentView,
   (restored) => {
-    const view = (restored as AppView) || "dashboard";
+    const view = validView(restored);
     if (view === currentView.value) return;
     currentView.value = view;
     visited.add(view);

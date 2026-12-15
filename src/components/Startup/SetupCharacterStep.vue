@@ -4,6 +4,9 @@
     <p class="text-text-muted text-sm mb-6">
       Choose a character to use as your active character, or add one manually.
     </p>
+    <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
+      {{ error }}
+    </div>
 
     <!-- Discovered characters from Reports -->
     <div v-if="startupStore.discoveredCharacters.length > 0" class="mb-6">
@@ -98,6 +101,7 @@ const selectedServer = ref("");
 const manualName = ref("");
 const manualServer = ref("");
 const autoLoadLast = ref(true);
+const error = ref("");
 
 const hasSelection = computed(() => {
   if (selectedName.value && selectedServer.value) return true;
@@ -134,7 +138,11 @@ async function finish() {
   await startupStore.saveCharacter(charName, serverName, source);
 
   // Set as active character in backend + settings (but don't run startup tasks yet)
-  await startupStore.setActiveCharacter(charName, serverName);
+  if (!(await startupStore.setActiveCharacter(charName, serverName))) {
+    error.value =
+      "Character was selected in the database, but settings could not be updated. Retry before finishing setup.";
+    return;
+  }
 
   // Save auto-load preference
   await settingsStore.updateSettings({

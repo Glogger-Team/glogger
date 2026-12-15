@@ -364,6 +364,11 @@ pub fn set_active_character(
     // revert another writer's committed identity.
     let updated = settings_manager
         .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(character_name.as_str())
+                && settings.active_server_name.as_deref() == Some(server_name.as_str())
+            {
+                return false;
+            }
             settings.active_character_name = Some(character_name);
             settings.active_server_name = Some(server_name);
             true

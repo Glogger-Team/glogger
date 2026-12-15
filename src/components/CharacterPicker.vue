@@ -266,13 +266,14 @@ async function retryRefresh() {
   if (prefsBusy.value) return;
   prefsBusy.value = true;
   try {
+    // Clear stale rows before the awaits: a failed reload must not leave them
+    // displayed, matching switch/add/delete.
+    gameStateStore.clearSessionForCharacter();
     // Re-check the authoritative identity before clearing a divergence warning.
     await settingsStore.reloadFromBackend();
     if (!(await loadCharacters())) {
       throw new Error("character list reload did not complete");
     }
-    // Match switch/add/delete: clear stale session rows before re-seeding.
-    gameStateStore.clearSessionForCharacter();
     await refreshActiveSession();
     if (!warningTarget || identityMatches(warningTarget)) {
       warningTarget = null;

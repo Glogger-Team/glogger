@@ -441,6 +441,8 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
+  /** Last settings-save failure, surfaced in the app shell (not console-only). */
+  const saveError = ref("");
 
   // Initialize settings on store creation.
   //
@@ -457,11 +459,12 @@ export const useSettingsStore = defineStore("settings", () => {
     applyUiScale(s.uiScale);
   }
 
-  /** Install only a strictly newer revision; the first load accepts equal (both 0). */
-  function installIfNewer(incoming: AppSettings): boolean {
+  /** Install a strictly newer revision; `force` is for post-commit follow reloads. */
+  function installIfNewer(incoming: AppSettings, force = false): boolean {
     if (
-      incoming.revision < settings.value.revision ||
-      (incoming.revision === settings.value.revision && isLoaded.value)
+      !force &&
+      (incoming.revision < settings.value.revision ||
+        (incoming.revision === settings.value.revision && isLoaded.value))
     ) {
       return false;
     }
@@ -493,9 +496,12 @@ export const useSettingsStore = defineStore("settings", () => {
     return true;
   }
 
-  /** Install a strictly newer backend snapshot; returns false for older/equal ones. */
-  function installFromBackend(backend: BackendSettings): boolean {
-    const installed = installIfNewer(fromBackendSettings(backend));
+  /** Install a newer backend snapshot; `force` for a committed op's follow reload. */
+  function installFromBackend(
+    backend: BackendSettings,
+    force = false,
+  ): boolean {
+    const installed = installIfNewer(fromBackendSettings(backend), force);
     if (installed) seedViewPrefBaselines(settings.value);
     if (!installed) {
       console.warn("[settings] ignored an older backend settings snapshot");
@@ -503,10 +509,10 @@ export const useSettingsStore = defineStore("settings", () => {
     return installed;
   }
 
-  /** Re-read authoritative settings after a committed op whose follow failed. */
-  async function reloadFromBackend(): Promise<boolean> {
+  /** Re-read authoritative settings; force after a committed follow failure. */
+  async function reloadFromBackend(force = false): Promise<boolean> {
     const backend = await invoke<BackendSettings>("load_settings");
-    return installFromBackend(backend);
+    return installFromBackend(backend, force);
   }
 
   /**
@@ -557,15 +563,17 @@ export const useSettingsStore = defineStore("settings", () => {
       // with older field values, and again before installing the response.
       if (!isCurrent()) throw new Error("settings save superseded");
       const result = await saveSettings(mutate(base));
-      if (!isCurrent()) throw new Error("settings save superseded");
       if (result.ok) {
-        // Only a successful write that was actually installed is the new
-        // persisted baseline; a rejected install must leave the old one.
+        // The backend accepted this write: always adopt its revision and
+        // refresh the baseline BEFORE honouring local supersession, or the
+        // next generation would diff against a stale pre-write baseline.
         if (installIfNewer(result.settings)) {
           seedViewPrefBaselines(result.settings);
         }
+        if (!isCurrent()) throw new Error("settings save superseded");
         return result.settings;
       }
+      if (!isCurrent()) throw new Error("settings save superseded");
       if (result.stale && attempt < maxAttempts - 1) {
         base = result.stale;
         continue;
@@ -601,11 +609,17 @@ export const useSettingsStore = defineStore("settings", () => {
   /** Returns false on save failure instead of throwing (no bare-call rejections). */
   async function updateSettings(
     newSettings: Partial<AppSettings>,
+    isCurrent: () => boolean = () => true,
   ): Promise<boolean> {
     try {
-      await persistWithRebase((current) => ({ ...current, ...newSettings }));
+      await persistWithRebase(
+        (current) => ({ ...current, ...newSettings }),
+        isCurrent,
+      );
+      saveError.value = "";
       return true;
     } catch (e) {
+      saveError.value = `Settings could not be saved: ${e instanceof Error ? e.message : String(e)}`;
       console.error("settings save failed:", e);
       return false;
     }
@@ -619,6 +633,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
+    saveError,
     initialize,
     installFromBackend,
     reloadFromBackend,

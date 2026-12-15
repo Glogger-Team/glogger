@@ -227,9 +227,19 @@ export const useStartupStore = defineStore("startup", () => {
       // DB activation committed but the settings write failed: re-reading
       // cannot converge (same revision is rejected), so verify the identity
       // instead of assuming success.
-      await settingsStore.reloadFromBackend().catch((reloadErr) => {
-        console.error("backend settings reload failed:", reloadErr);
-      });
+      // Force-install the authoritative file snapshot: a settings-follow
+      // failure leaves it at the same revision, which a normal install skips.
+      const reloaded = await settingsStore
+        .reloadFromBackend(true)
+        .catch((reloadErr) => {
+          console.error("backend settings reload failed:", reloadErr);
+          return false;
+        });
+      if (!reloaded) {
+        log(
+          "Could not install the backend settings snapshot after follow failure",
+        );
+      }
       // A forced reload can be rejected at an equal revision even when the
       // identity already matches — convergence is about identity, not reload.
       const converged =

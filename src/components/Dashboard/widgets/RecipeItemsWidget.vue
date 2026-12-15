@@ -231,6 +231,21 @@ let hiddenWriteSeq = 0;
 let hiddenCommitSeq = 0;
 const saveError = ref("");
 const saving = ref(false);
+let pendingFocus: "retry" | "restore" | "heading" | null = null;
+
+// Focus only after the busy flag clears: the target button is disabled while
+// saving, and Chromium drops focus to body if we focus a disabled element.
+watch(saving, (busy) => {
+  if (busy) return;
+  const target = pendingFocus;
+  pendingFocus = null;
+  if (!target) return;
+  void nextTick(() => {
+    if (target === "retry") focusControl(retryButton.value);
+    else if (target === "heading") focusControl(headingButton.value);
+    else focusControl(restoreButton.value ?? headingButton.value);
+  });
+});
 // Retry rebases a delta op on live optimistic ids — never a stale snapshot.
 type FailedHiddenOp = {
   identity: Identity;
@@ -355,11 +370,9 @@ async function persistHiddenIds(
       if (stillCurrent()) {
         lastFailedOp = { identity, apply };
         saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
-        // The Show-all button may have just unmounted on the revert; send focus
-        // to the retry control instead of a vanishing element.
-        void nextTick(() => {
-          if (stillCurrent()) focusControl(retryButton.value);
-        });
+        // The Show-all button may have just unmounted on the revert; queue
+        // focus for the retry control once `saving` clears (it is disabled now).
+        if (stillCurrent()) pendingFocus = "retry";
       }
     }
     return;
@@ -371,7 +384,7 @@ async function persistHiddenIds(
   hiddenItemIds.value = ids;
   lastFailedOp = null;
   saveError.value = "";
-  void nextTick(() => focusControl(restoreButton.value ?? headingButton.value));
+  pendingFocus = "restore";
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */
@@ -427,7 +440,7 @@ function restoreHiddenKnown() {
   if (!identity) return;
   const clearAll: HiddenIdsOp = () => [];
   queueHiddenIdsUpdate(identity, [], clearAll);
-  void nextTick(() => focusControl(headingButton.value));
+  pendingFocus = "heading";
 }
 
 async function load(showLoading = true) {
