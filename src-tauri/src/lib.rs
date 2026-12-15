@@ -173,13 +173,13 @@ use db::brewing_commands::{
     scan_snapshot_for_brewing_discoveries,
 };
 use db::build_planner_commands::{
-    clear_build_preset_slot_item, clone_build_preset, create_build_preset, delete_build_preset,
-    export_build_preset, get_build_preset_abilities, get_build_preset_cp_recipes,
-    get_build_preset_full, get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
-    get_equipped_gear_candidates, get_remembered_build_gear, import_build_preset,
-    remember_build_gear, set_build_preset_abilities, set_build_preset_cp_recipes,
-    set_build_preset_mods, set_build_preset_slot_item, update_build_preset,
-    update_build_preset_slot_props,
+    apply_remembered_gear, clear_build_preset_slot_item, clone_build_preset, create_build_preset,
+    delete_build_preset, export_build_preset, get_build_preset_abilities,
+    get_build_preset_cp_recipes, get_build_preset_full, get_build_preset_mods,
+    get_build_preset_slot_items, get_build_presets, get_equipped_gear_candidates,
+    get_remembered_build_gear, import_build_preset, remember_build_gear,
+    set_build_preset_abilities, set_build_preset_cp_recipes, set_build_preset_mods,
+    set_build_preset_slot_item, update_build_preset, update_build_preset_slot_props,
 };
 use db::character_commands::{
     compare_snapshots, get_character_snapshots, get_characters, get_snapshot_active_quests,
@@ -1147,6 +1147,7 @@ pub fn run() {
             import_build_preset,
             get_remembered_build_gear,
             remember_build_gear,
+            apply_remembered_gear,
             // Game state queries
             get_game_state_skills,
             get_game_state_attributes,

@@ -386,9 +386,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       const preset = presets.value.find((p) => p.id === id);
       if (preset) await selectPreset(preset);
     }
-    // A newly created preset is empty by definition, regardless of which
-    // preset is active now (S-M1).
-    const gear = await autoApplyRememberedGear(id, true);
+    // The backend resolves and writes the remembered loadout in one
+    // transaction; the frontend only consumes its report (CHANGE 2).
+    const gear = await invoke<{
+      applied: number;
+      skipped: { slot: string; reason: string }[];
+    }>("apply_remembered_gear", { presetId: id, character: characterId });
     // A switch during the apply leaves the report keyed to the created build;
     // it is shown when that build is selected again, not dropped (M2).
     // Character identity is the arm gate; a delete-active generation bump must
@@ -403,7 +406,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId: id,
         characterId,
         token: ++gearPromptSeq,
-        skipped: gear.skipped,
+        skipped: gear.skipped.map((s) => ({
+          slotId: s.slot,
+          reason: s.reason as RememberedGearSkipReason,
+        })),
       };
     }
     return id;
@@ -997,130 +1003,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   ): Promise<void> {
     if (selections.length === 0) return;
     const remember: RememberedGearInput[] = selections.map(
-      ({ equip_slot, item }) => ({
-        equip_slot,
-        item_id: item.item_id,
-      }),
+      ({ equip_slot, item }) => ({ equip_slot, item }),
     );
     await invoke("remember_build_gear", {
       characterId: getCharacterId(),
       selections: remember,
     });
-  }
-
-  /**
-   * Reuse the last confirmed loadout for a newly created preset, without the
-   * picker. Every slot we cannot safely reuse is reported with a reason so the
-   * caller can surface a notice and open the picker instead of failing silently.
-   */
-  async function autoApplyRememberedGear(
-    presetId: number,
-    knownEmpty?: boolean,
-  ): Promise<RememberedGearApplyResult> {
-    const generationAtStart = generation;
-    const characterId = getCharacterId();
-    // Emptiness belongs to the captured build, not to whatever is active after
-    // a concurrent switch (S-M1). A newly created preset is empty by definition.
-    const capturedEmpty =
-      knownEmpty ??
-      (slotItems.value.length === 0 && presetMods.value.length === 0);
-    const skipped: RememberedGearSkip[] = [];
-    const selections: EquippedSelection[] = [];
-    const appliedSlots = new Set<string>();
-    let attempted = false;
-    let fetched = false;
-    let completed = false;
-    if (!capturedEmpty) return { applied: 0, skipped };
-    try {
-      const { reason, slots, remembered } = await fetchEquippedCandidates();
-      fetched = true;
-      // A switch during the fetch means we must not write to the now-inactive
-      // preset, but we still collect the report for it (M2).
-      const switchedAway = !isCurrent(generationAtStart, presetId);
-      if (
-        !capturedEmpty ||
-        // "no-gear" still gives us the remembered slots; report each as
-        // no-candidate instead of dropping them silently (L4).
-        (reason !== null && reason !== "no-gear")
-      )
-        return { applied: 0, skipped };
-      for (const slot of slots) {
-        const itemId = remembered[slot.equip_slot];
-        if (itemId === undefined) {
-          skipped.push({ slotId: slot.equip_slot, reason: "no-remembered" });
-          continue;
-        }
-        // type_id is not unique in the report; reuse only an unambiguous,
-        // confidently classified item. Everything else goes back to the picker.
-        const matches = slot.candidates.filter((c) => c.item_id === itemId);
-        if (matches.length === 0) {
-          skipped.push({ slotId: slot.equip_slot, reason: "no-candidate" });
-          continue;
-        }
-        if (matches.length > 1) {
-          skipped.push({ slotId: slot.equip_slot, reason: "ambiguous-type" });
-          continue;
-        }
-        if (matches[0].augment_uncertain) {
-          skipped.push({
-            slotId: slot.equip_slot,
-            reason: "augment-uncertain",
-          });
-          continue;
-        }
-        selections.push({ equip_slot: slot.equip_slot, item: matches[0] });
-      }
-      // A remembered slot absent from `slots` has no candidates left in the
-      // latest report at all — report it too rather than dropping it silently.
-      const candidateSlotIds = new Set(slots.map((s) => s.equip_slot));
-      for (const slotId of Object.keys(remembered)) {
-        if (!candidateSlotIds.has(slotId)) {
-          skipped.push({ slotId, reason: "no-candidate" });
-        }
-      }
-      if (selections.length > 0 && !switchedAway) {
-        attempted = true;
-        await applyEquippedGear(
-          selections,
-          { presetId, characterId },
-          (slotId) => appliedSlots.add(slotId),
-          () => {
-            completed = true;
-          },
-        );
-      } else if (switchedAway) {
-        // Record every intended slot so the prompt can be shown when the user
-        // returns to this build; no gear is written to the wrong preset (M2).
-        for (const selection of selections) {
-          skipped.push({
-            slotId: selection.equip_slot,
-            reason: "switched-away",
-          });
-        }
-      }
-    } catch (e) {
-      // A rejected candidate fetch used to return applied=0/skipped=[] and
-      // arm no prompt. Report it so the create flow surfaces the failure (L2).
-      if (!fetched) skipped.push({ slotId: "", reason: "fetch-failed" });
-      // Writes commit one slot at a time before the mods write, so a throw can
-      // leave a partially applied build. The progress callbacks preserve the
-      // exact slots that landed (M1).
-      console.warn("[buildPlanner] Could not reuse remembered gear:", e);
-    }
-    if (attempted) {
-      // Report exactly the selections whose slot write did not land, or whose
-      // mods write did not land (a failed mods write leaves every selection
-      // incomplete). appliedSlots is the authoritative landed set.
-      for (const selection of selections) {
-        if (!appliedSlots.has(selection.equip_slot) || !completed) {
-          skipped.push({
-            slotId: selection.equip_slot,
-            reason: "apply-failed",
-          });
-        }
-      }
-    }
-    return { applied: completed ? appliedSlots.size : 0, skipped };
   }
 
   /**
@@ -1130,14 +1018,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * unselected are untouched. Returns the number of slots applied.
    *
    * `expectedIdentity` binds a UI-held prompt to the preset/character that
-   * armed it (L3); progress callbacks let the auto-apply path report a partial
-   * write instead of a false zero (M1).
+   * armed it (L3). Automatic application now lives in the backend command.
    */
   async function applyEquippedGear(
     selections: EquippedSelection[],
     expectedIdentity?: { presetId: number; characterId: string },
-    onSlotApplied?: (slotId: string) => void,
-    onComplete?: () => void,
   ): Promise<number> {
     if (!activePreset.value || selections.length === 0) return 0;
     const presetId = activePreset.value.id;
@@ -1199,11 +1084,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
               : false,
         },
       });
-      onSlotApplied?.(equip_slot);
     }
 
     await invoke("set_build_preset_mods", { presetId, mods: newMods });
-    onComplete?.();
     // Remembering is best-effort: the preset itself was already written.
     if (
       generation === generationAtStart &&

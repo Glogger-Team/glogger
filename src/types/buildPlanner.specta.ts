@@ -143,16 +143,31 @@ export type EquippedSlotCandidates = {
 	candidates: EquippedCandidate[],
 };
 
-/**  A single slot→item choice the user confirmed in the loadout picker. */
+export type RememberedGearApplyResult = {
+	applied: number,
+	skipped: RememberedGearSkip[],
+};
+
+/**
+ *  A single slot→item choice the user confirmed in the loadout picker. The
+ *  whole candidate is sent so the backend can derive a stable fingerprint.
+ */
 export type RememberedGearInput = {
 	equip_slot: string,
-	item_id: number,
+	item: EquippedCandidate,
+};
+
+export type RememberedGearSkip = {
+	slot: string,
+	reason: string,
 };
 
 /**  The same choice returned to the frontend so the picker can pre-select it. */
 export type RememberedGearSlot = {
 	equip_slot: string,
 	item_id: number,
+	/**  Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+	fingerprint: string,
 };
 
 export type SetSlotItemInput = {
