@@ -405,7 +405,7 @@ mod tests {
         let mut s = sm.get();
         s.log_file_path = player_log.to_string_lossy().to_string();
         s.game_data_path = dir.to_string_lossy().to_string();
-        sm.update(s, None).expect("update settings");
+        sm.update(s, sm.get().revision).expect("update settings");
         (sm, app_dir)
     }
 

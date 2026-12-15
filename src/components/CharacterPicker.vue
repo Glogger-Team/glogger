@@ -281,8 +281,7 @@ async function toggleDropdown() {
   }
   deleteTarget.value = null;
   showAdd.value = false;
-  prefsWarning.value = "";
-  warningTarget = null;
+  // Keep a pending divergence warning: reopening the picker is the retry path.
   if (!(await loadCharacters())) {
     prefsWarning.value = "Could not refresh the character list.";
   }
@@ -372,11 +371,18 @@ async function doDelete() {
     characterStore.allCharacterWorkOrders = [];
     characterStore.allCharacterWorkOrdersLoaded = false;
     characterStore.allCharacterWorkOrdersGeneration++;
-    if (deletedWasActive) {
-      gameStateStore.clearSessionForCharacter();
-    }
     if (!(await loadCharacters())) {
       throw new Error("character list reload did not complete");
+    }
+    // A login during the delete may have installed a third identity. Only
+    // clear/reload when the backend identity is actually still empty.
+    if (
+      deletedWasActive &&
+      !settingsStore.settings.activeCharacterName &&
+      !settingsStore.settings.activeServerName
+    ) {
+      gameStateStore.clearSessionForCharacter();
+      await refreshActiveSession();
     }
     open.value = true;
   } catch (e) {
@@ -384,7 +390,9 @@ async function doDelete() {
     if (isSettingsFollowFailure(message)) {
       await handleFollowFailure(
         message,
-        { character: null, server: null },
+        deletedWasActive
+          ? { character: null, server: null }
+          : { character: char.character_name, server: char.server_name },
         "Delete",
       );
     } else {

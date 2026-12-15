@@ -416,9 +416,14 @@ export const useSettingsStore = defineStore("settings", () => {
     applyUiScale(s.uiScale);
   }
 
-  /** Install only when the incoming revision is at least as new as local. */
+  /** Install only a strictly newer revision; the first load accepts equal (both 0). */
   function installIfNewer(incoming: AppSettings): boolean {
-    if (incoming.revision < settings.value.revision) return false;
+    if (
+      incoming.revision < settings.value.revision ||
+      (incoming.revision === settings.value.revision && isLoaded.value)
+    ) {
+      return false;
+    }
     settings.value = incoming;
     applyDerived(incoming);
     isLoaded.value = true;
@@ -447,7 +452,11 @@ export const useSettingsStore = defineStore("settings", () => {
 
   /** Install settings returned by a lifecycle command (backend is authoritative). */
   function installFromBackend(backend: BackendSettings): boolean {
-    return installIfNewer(fromBackendSettings(backend));
+    const installed = installIfNewer(fromBackendSettings(backend));
+    if (!installed) {
+      console.warn("[settings] ignored an older backend settings snapshot");
+    }
+    return installed;
   }
 
   /** Re-read authoritative settings after a committed op whose follow failed. */
@@ -458,8 +467,9 @@ export const useSettingsStore = defineStore("settings", () => {
 
   /**
    * Persist a change to ONE viewPreferences key. The mutator is re-executed on
-   * the fresh settings after a CAS rejection, so a whole-map snapshot from a
-   * losing writer can never replay over the winner's committed key.
+   * the fresh settings after a CAS rejection, so a losing writer's whole-map
+   * snapshot cannot overwrite a winner's different key (same-key value-form
+   * writes still settle by revision order).
    */
   async function updateViewPrefs<T extends Record<string, unknown>>(
     key: string,
@@ -493,7 +503,11 @@ export const useSettingsStore = defineStore("settings", () => {
         base = result.stale;
         continue;
       }
-      throw new Error(result.message);
+      throw new Error(
+        result.stale
+          ? `settings changed again during rebase; retry the operation (${result.message})`
+          : result.message,
+      );
     }
     throw new Error("settings save failed after rebase");
   }

@@ -18,8 +18,19 @@
 
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
 
-    <div v-else-if="loadError" class="text-[11px] text-amber-400" role="alert">
-      {{ loadError }}
+    <div
+      v-else-if="loadError"
+      class="text-[11px] text-amber-400 flex items-center gap-2"
+      role="alert"
+    >
+      <span>{{ loadError }}</span>
+      <button
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        @click="load(true)"
+      >
+        Retry
+      </button>
     </div>
 
     <EmptyState
@@ -302,7 +313,9 @@ async function persistHiddenIds(
     console.error("[RecipeItemsWidget] Failed to save hidden items:", e);
     // Only the current write may surface/revert — an older failure must not
     // roll back a newer optimistic click.
-    if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
+    const stillCurrent = () =>
+      writeSeq === hiddenWriteSeq && isCurrentIdentity(identity);
+    if (stillCurrent()) {
       // Revert to DB truth, not the pre-click snapshot, which can itself hold
       // optimistic ids from an earlier write that never persisted.
       try {
@@ -310,19 +323,21 @@ async function persistHiddenIds(
           characterName: identity.character,
           serverName: identity.server,
         });
-        if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
-          hiddenItemIds.value = normalizeHiddenIds(persisted);
-        }
+        if (stillCurrent()) hiddenItemIds.value = normalizeHiddenIds(persisted);
       } catch {
-        if (writeSeq === hiddenWriteSeq && isCurrentIdentity(identity)) {
-          hiddenItemIds.value = previousIds;
-        }
+        if (stillCurrent()) hiddenItemIds.value = previousIds;
       }
-      lastFailedOp = { identity, apply };
-      saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
-      // The Show-all button may have just unmounted on the revert; send focus
-      // to the retry control instead of a vanishing element.
-      void nextTick(() => retryButton.value?.focus());
+      // The revert fetch can span a character switch — recheck before leaving
+      // a stale Retry that would apply the old op to the new character's ids.
+      if (stillCurrent()) {
+        lastFailedOp = { identity, apply };
+        saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
+        // The Show-all button may have just unmounted on the revert; send focus
+        // to the retry control instead of a vanishing element.
+        void nextTick(() => {
+          if (stillCurrent()) retryButton.value?.focus();
+        });
+      }
     }
     return;
   }

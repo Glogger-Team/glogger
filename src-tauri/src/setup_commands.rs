@@ -376,13 +376,13 @@ pub fn set_active_character(
 }
 
 #[tauri::command]
-pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
-    settings_manager
-        .update_with(None, |settings| {
-            settings.setup_completed = true;
-            true
-        })
-        .map(|_| ())
+pub fn complete_setup(
+    settings_manager: State<'_, Arc<SettingsManager>>,
+) -> Result<AppSettings, String> {
+    settings_manager.update_with(None, |settings| {
+        settings.setup_completed = true;
+        true
+    })
 }
 
 /// Character-scoped tables for the delete/rename lifecycle ops. Every
@@ -467,11 +467,12 @@ pub fn delete_character(
     character_name: String,
     server_name: String,
 ) -> Result<AppSettings, String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
+    {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
+    } // release the DB writer before the settings disk write
 
     // If the deleted character was the active one, clear it from settings.
     // update_with takes a fresh snapshot under the write lock; a stale get()
@@ -696,17 +697,18 @@ pub fn rename_character(
         return Ok(settings_manager.get());
     }
 
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    rename_character_on_write_conn(
-        &mut conn,
-        &character_name,
-        &server_name,
-        &new_character_name,
-        &new_server_name,
-    )?;
+    {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        rename_character_on_write_conn(
+            &mut conn,
+            &character_name,
+            &server_name,
+            &new_character_name,
+            &new_server_name,
+        )?;
+    } // release the DB writer before the settings disk write
 
     // Active identity follows the rename. The DB tx already committed, so a
     // settings-write failure can't roll anything back — log it loudly instead
@@ -777,6 +779,24 @@ fn rename_character_on_write_conn(
     let conn = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+
+    // Orphan guard for v109 hidden rows: unlike user_characters, the setter can
+    // never create these for an unknown identity, but a destination left behind
+    // by an older dev profile must not be merged into the renamed character.
+    // Check BEFORE the scoped-table UPDATE moves the source rows into place.
+    let retained_hidden: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM recipe_items_hidden
+             WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![new_character_name, new_server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Query failed: {e}"))?;
+    if retained_hidden > 0 {
+        return Err(format!(
+            "cannot rename: recipe_items_hidden still holds rows under {new_character_name}@{new_server_name}"
+        ));
+    }
 
     for table in GAME_STATE_TABLES {
         conn.execute(
@@ -928,6 +948,7 @@ fn rename_character_on_write_conn(
             "cannot rename: build_remembered_gear still holds history under {new_id}"
         ));
     }
+
     // Build-planner presets: keyed by the `Name@Server` identity string the
     // frontend builds in `buildPlannerStore.getCharacterId()`, stored
     // opaquely backend-side. A server-only move changes the key too, so
@@ -2003,6 +2024,27 @@ mod tests {
                 .unwrap();
             assert_eq!(kept, 1, "{table} owner rows must stay under {CHAR}");
         }
+    }
+
+    #[test]
+    fn rename_refuses_retained_hidden_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover hidden row.
+        conn.execute(
+            "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("recipe_items_hidden still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "recipe_items_hidden", CHAR), 1);
     }
 
     #[test]

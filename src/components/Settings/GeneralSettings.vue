@@ -391,6 +391,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import {
   useSettingsStore,
+  type AppSettings,
   type BackendSettings,
 } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
@@ -615,14 +616,21 @@ async function resetPaths() {
     : "Paths reset, but this operating system has no known default — set them manually.";
 }
 
+/** Fire-and-forget settings save with an explicit failure log (updateSettings throws). */
+function persist(partial: Partial<AppSettings>) {
+  void settingsStore
+    .updateSettings(partial)
+    .catch((e) => console.error("settings save failed:", e));
+}
+
 function handleAutoDetectPathsToggle() {
-  settingsStore.updateSettings({
+  persist({
     autoDetectPathsOnStartup: autoDetectPathsOnStartup.value,
   });
 }
 
 function handleAutoIngestToggle() {
-  settingsStore.updateSettings({
+  persist({
     autoIngestPlayerPrev: autoIngestPlayerPrev.value,
   });
 }
@@ -635,7 +643,7 @@ function handleArchiveLimitsChange() {
   archiveRetentionDays.value = atLeast(archiveRetentionDays.value, 1, 365);
   archiveMaxFiles.value = atLeast(archiveMaxFiles.value, 1, 200);
   archiveMaxMb.value = atLeast(archiveMaxMb.value, 1, 8192);
-  settingsStore.updateSettings({
+  persist({
     playerLogArchiveRetentionDays: archiveRetentionDays.value,
     playerLogArchiveMaxFiles: archiveMaxFiles.value,
     playerLogArchiveMaxMb: archiveMaxMb.value,
@@ -643,27 +651,27 @@ function handleArchiveLimitsChange() {
 }
 
 function handleAutoTailChatToggle() {
-  settingsStore.updateSettings({ autoTailChat: autoTailChat.value });
+  persist({ autoTailChat: autoTailChat.value });
 }
 
 function handleAutoTailPlayerLogToggle() {
-  settingsStore.updateSettings({ autoTailPlayerLog: autoTailPlayerLog.value });
+  persist({ autoTailPlayerLog: autoTailPlayerLog.value });
 }
 
 function handleExcludeMaxEnchantedToggle() {
-  settingsStore.updateSettings({
+  persist({
     excludeMaxEnchantedRecipes: excludeMaxEnchanted.value,
   });
 }
 
 function handleTimestampModeChange(mode: "local" | "server" | "utc") {
   timestampMode.value = mode;
-  settingsStore.updateSettings({ timestampDisplayMode: mode });
+  persist({ timestampDisplayMode: mode });
 }
 
 function handleHourFormatChange(value: boolean) {
   use24Hour.value = value;
-  settingsStore.updateSettings({ use24HourTime: value });
+  persist({ use24HourTime: value });
 }
 
 function isActive(char: UserCharacter): boolean {

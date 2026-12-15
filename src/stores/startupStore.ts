@@ -2,7 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useSettingsStore } from "./settingsStore";
+import { useSettingsStore, type BackendSettings } from "./settingsStore";
 import { useGameDataStore } from "./gameDataStore";
 import { useGameStateStore, isReplayChatStatusEvent } from "./gameStateStore";
 import type {
@@ -220,10 +220,11 @@ export const useStartupStore = defineStore("startup", () => {
 
   async function completeSetup() {
     log("Setup wizard completed");
-    await invoke("complete_setup");
-
     const settingsStore = useSettingsStore();
-    settingsStore.settings.setupCompleted = true;
+    const backend = await invoke<BackendSettings>("complete_setup");
+    // Install the authoritative post-write settings (including revision)
+    // rather than mutating one local field.
+    settingsStore.installFromBackend(backend);
 
     phase.value = "loading";
     await runStartupTasks();

@@ -451,7 +451,7 @@ mod tests {
         let sm = crate::settings::SettingsManager::new(app_dir).unwrap();
         let mut settings = sm.get();
         settings.game_data_path = dir.to_string_lossy().into_owned();
-        sm.update(settings, None).unwrap();
+        sm.update(settings, sm.get().revision).unwrap();
         let pool = crate::db::init_pool(dir.join("glogger.db"), Some(0)).unwrap();
 
         let first = backfill_from_chat_logs(&sm, &pool).unwrap();

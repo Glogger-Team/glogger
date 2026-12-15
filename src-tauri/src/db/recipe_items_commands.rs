@@ -84,6 +84,22 @@ pub fn set_hidden_recipe_item_ids(
     item_ids: Vec<i64>,
 ) -> Result<(), String> {
     validate_identity(&character_name, &server_name)?;
+    // No orphan rows: a hidden list may only exist for a known character, or a
+    // later rename into that identity would silently merge its ids.
+    let reader = db.get().map_err(|e| e.to_string())?;
+    let exists: bool = reader
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM user_characters
+              WHERE character_name = ?1 AND server_name = ?2)",
+            rusqlite::params![character_name, server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to look up character: {e}"))?;
+    if !exists {
+        return Err(format!(
+            "Unknown character: {character_name} on {server_name}"
+        ));
+    }
     let mut conn = db.get_write().map_err(|e| e.to_string())?;
     set_hidden_in_conn(&mut conn, &character_name, &server_name, &item_ids)
 }

@@ -5260,9 +5260,10 @@ fn migration_v108_remembered_build_gear(conn: &Connection) -> Result<()> {
 
 /// Migration V109: per-character "kept on purpose" recipe item ids.
 /// Stored in SQLite (like build_remembered_gear) so the existing rename/delete
-/// lifecycle carries them with the character identity; legacy settings.json
-/// viewPreferences keys are moved by the migrate command, not a second index —
-/// the (character_name, server_name, item_id) PK already indexes the prefix.
+/// lifecycle carries them with the character identity. Dev profiles are
+/// disposable: there is no migration from retired view-preference keys. No
+/// second index is needed — the (character_name, server_name, item_id) PK
+/// already indexes the prefix.
 fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS recipe_items_hidden (

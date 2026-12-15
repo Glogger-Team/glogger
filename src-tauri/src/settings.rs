@@ -497,14 +497,14 @@ impl SettingsManager {
     pub fn update(
         &self,
         settings: AppSettings,
-        expected_revision: Option<u64>,
+        expected_revision: u64,
     ) -> Result<AppSettings, String> {
         let _guard = self
             .write_lock
             .lock()
             .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
         let current = self.settings.read().unwrap().clone();
-        if expected_revision.is_some_and(|expected| expected != current.revision) {
+        if expected_revision != current.revision {
             return Err(stale_revision_error(&current));
         }
         let mut next = settings;
@@ -686,7 +686,7 @@ pub fn load_settings(
 pub fn save_settings(
     settings_manager: tauri::State<'_, Arc<SettingsManager>>,
     settings: AppSettings,
-    expected_revision: Option<u64>,
+    expected_revision: u64,
 ) -> Result<AppSettings, String> {
     settings_manager.update(settings, expected_revision)
 }
@@ -813,7 +813,7 @@ mod tests {
 
         let mut full = manager.get();
         full.setup_completed = true;
-        assert!(manager.update(full, None).is_err());
+        assert!(manager.update(full, manager.get().revision).is_err());
         assert_eq!(manager.get().setup_completed, before.setup_completed);
 
         std::fs::remove_dir_all(dir).ok();
@@ -837,7 +837,7 @@ mod tests {
 
         let mut stale = current.clone();
         stale.setup_completed = true;
-        let error = manager.update(stale, Some(9)).unwrap_err();
+        let error = manager.update(stale, 9).unwrap_err();
         let rejection: SettingsWriteRejection = serde_json::from_str(&error).unwrap();
         match rejection {
             SettingsWriteRejection::StaleRevision { current } => {
@@ -851,7 +851,7 @@ mod tests {
 
         let mut fresh = manager.get();
         fresh.setup_completed = true;
-        let written = manager.update(fresh, Some(0)).unwrap();
+        let written = manager.update(fresh, 0).unwrap();
         assert_eq!(written.revision, 1);
         assert!(manager.get().setup_completed);
         std::fs::remove_dir_all(dir).ok();
