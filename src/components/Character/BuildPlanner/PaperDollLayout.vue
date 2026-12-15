@@ -79,7 +79,7 @@
       >
     </div>
 
-    <!-- Auto-fill from remembered gear skipped some slots; the picker is open. -->
+    <!-- Slots the backend could not auto-fill; the picker may be open for review. -->
     <div
       v-if="skippedGearNotice"
       class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 leading-snug shrink-0"
@@ -410,7 +410,6 @@ async function handleDelete() {
   await store.deletePreset(store.activePreset.id);
 }
 
-/** Returns true only when the picker actually opened (L7). */
 async function onRarityChange(val: string) {
   await store.updatePreset({ target_rarity: val });
   await store.onBuildParamsChanged();

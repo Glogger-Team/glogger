@@ -105,6 +105,7 @@ export function useGearImportFlow() {
     noticePresetId.value = null;
     pickerUnavailable.value = false;
     identity = null;
+    handledKey = "";
   }
 
   /** Fetch candidates and open the picker; returns whether it actually opened. */
@@ -142,7 +143,23 @@ export function useGearImportFlow() {
 
   /** Manual "Import Equipped" click: no prompt identity is involved. */
   async function openManual() {
-    if (await openPicker()) phase.value = "picker-open";
+    const presetId = store.activePreset?.id;
+    const characterId = store.characterId;
+    if (await openPicker()) {
+      phase.value = "picker-open";
+      // A manual picker opened for one build must not survive a switch (LOW).
+      if (
+        store.activePreset?.id !== presetId ||
+        store.characterId !== characterId
+      ) {
+        showPicker.value = false;
+        error.value = true;
+        message.value =
+          "Build changed while loading gear — reopen Import Equipped.";
+        phase.value = "done";
+        clearMessageLater();
+      }
+    }
   }
 
   function setPickerOpen(open: boolean) {
@@ -181,12 +198,14 @@ export function useGearImportFlow() {
       characterId: prompt.characterId,
     };
     phase.value = "prompting";
-    const pickerWasOpen = showPicker.value;
+    const guardBlocked = showPicker.value || loading.value;
     const opened = await openPicker();
 
     if (store.pendingGearPrompt && !stillOurs()) {
+      // A newer prompt took over: leave it armed and disarm this session.
       if (opened) showPicker.value = false;
       disarm();
+      handledKey = "";
       return;
     }
     if (
@@ -194,15 +213,23 @@ export function useGearImportFlow() {
       prompt.presetId !== store.activePreset?.id ||
       prompt.characterId !== store.characterId
     ) {
+      // The build changed during the fetch: close any stale picker but keep
+      // the prompt armed for when the user returns to its build (M1).
       if (opened) showPicker.value = false;
-      disarm();
-      consume();
+      identity = null;
+      handledKey = "";
+      phase.value = "done";
       return;
     }
-    if (!opened && !pickerWasOpen) {
+    if (guardBlocked) {
+      // Picker already open/in flight, not a fetch failure: do not consume.
+      return;
+    }
+    if (!opened) {
       pickerUnavailable.value = true;
       disarm();
-    } else if (opened) {
+    } else {
+      pickerUnavailable.value = false;
       phase.value = "awaiting-confirm";
     }
     consume();
@@ -212,9 +239,8 @@ export function useGearImportFlow() {
   async function confirmSelections(selections: EquippedSelection[]) {
     message.value = "";
     error.value = false;
-    if (phase.value === "awaiting-confirm") {
+    if (identity) {
       if (
-        !identity ||
         identity.presetId !== store.activePreset?.id ||
         identity.characterId !== store.characterId
       ) {
@@ -232,10 +258,6 @@ export function useGearImportFlow() {
         identity ?? undefined,
       );
       message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
-      if (count > 0)
-        skipped.value = skipped.value.filter(
-          (s) => s.slotId !== "" && s.slotId !== "mods",
-        );
     } catch (e) {
       error.value = true;
       message.value = `Import failed: ${e}`;
@@ -263,23 +285,7 @@ export function useGearImportFlow() {
     },
     { immediate: true },
   );
-  // Sentinel skips cannot match a slot item; reconcile them when an item lands.
-  watch(
-    () => store.slotItems.length,
-    (count, previous) => {
-      if (
-        count > previous &&
-        noticePresetId.value === store.activePreset?.id &&
-        skipped.value.some((s) => s.slotId === "" || s.slotId === "mods")
-      )
-        skipped.value = skipped.value.filter(
-          (s) => s.slotId !== "" && s.slotId !== "mods",
-        );
-    },
-  );
-
   return {
-    phase,
     showPicker,
     loading,
     candidates,

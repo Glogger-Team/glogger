@@ -51,8 +51,14 @@ export interface RememberedGearSkip {
 
 export interface RememberedGearApplyResult {
   applied: number;
-  skipped: RememberedGearSkip[];
+  skipped: { slot: string; reason: string }[];
 }
+
+const APPLY_SKIP_REASONS = new Set<RememberedGearSkipReason>([
+  "no-candidate",
+  "ambiguous-type",
+  "augment-uncertain",
+]);
 
 /** A create-flow request to review skipped gear, bound to its preset + character. */
 export interface RememberedGearPrompt {
@@ -388,10 +394,23 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     // The backend resolves and writes the remembered loadout in one
     // transaction; the frontend only consumes its report (CHANGE 2).
-    const gear = await invoke<{
-      applied: number;
-      skipped: { slot: string; reason: string }[];
-    }>("apply_remembered_gear", { presetId: id, character: characterId });
+    const gear = await invoke<RememberedGearApplyResult>(
+      "apply_remembered_gear",
+      {
+        presetId: id,
+        character: characterId,
+      },
+    );
+    // The backend wrote gear into the created preset; refresh the displayed
+    // aggregate so the newly created build is not shown empty (H1).
+    if (
+      activePreset.value?.id === id &&
+      isCurrent(generationAtStart, id) &&
+      characterId === getCharacterId()
+    ) {
+      const refreshed = presets.value.find((p) => p.id === id);
+      if (refreshed) await selectPreset(refreshed);
+    }
     // A switch during the apply leaves the report keyed to the created build;
     // it is shown when that build is selected again, not dropped (M2).
     // Character identity is the arm gate; a delete-active generation bump must
@@ -406,10 +425,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId: id,
         characterId,
         token: ++gearPromptSeq,
-        skipped: gear.skipped.map((s) => ({
-          slotId: s.slot,
-          reason: s.reason as RememberedGearSkipReason,
-        })),
+        skipped: gear.skipped.map((s) => {
+          const reason = s.reason as RememberedGearSkipReason;
+          return {
+            slotId: s.slot,
+            reason: APPLY_SKIP_REASONS.has(reason)
+              ? reason
+              : ("no-candidate" as RememberedGearSkipReason),
+          };
+        }),
       };
     }
     return id;
@@ -466,6 +490,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function selectPreset(preset: BuildPreset) {
     const generationAtStart = generation;
+    // Every selection advances the sequence: an earlier A load must not be
+    // able to commit over a newer A load after an A→B→A interlude (M1).
+    const selectSeqAtStart = ++selectSeq;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -478,7 +505,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
       presetId: preset.id,
     });
-    if (!isCurrent(generationAtStart, preset.id) || !full) return;
+    if (
+      !isCurrent(generationAtStart, preset.id) ||
+      !isSelectCurrent(selectSeqAtStart, preset.id) ||
+      !full
+    )
+      return;
     activePreset.value = full.preset;
     presetMods.value = full.mods;
     slotItems.value = full.slot_items;
@@ -488,7 +520,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }));
     slotCpRecipes.value = full.cp_recipes;
     // Resolve full item data (icons, keywords, etc.) in background
-    void resolveSlotItemData();
+    void resolveSlotItemData(selectSeqAtStart);
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
@@ -821,6 +853,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     const generationAtStart = generation;
+    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
       "get_build_preset_slot_items",
@@ -828,13 +861,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     slotItems.value = items;
-    await resolveSlotItemData();
+    await resolveSlotItemData(selectSeqAtStart);
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
-  async function resolveSlotItemData() {
+  async function resolveSlotItemData(selectSeqAtStart = selectSeq) {
     const generationAtStart = generation;
     const presetId = activePreset.value?.id;
     const resolved: Record<string, ItemInfo> = {};
@@ -851,7 +888,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
-    if (!isCurrent(generationAtStart, presetId)) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId)
+    )
+      return;
     resolvedSlotItems.value = resolved;
   }
 

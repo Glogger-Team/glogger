@@ -178,13 +178,13 @@ pub struct RememberedGearSlot {
     pub fingerprint: String,
 }
 
-#[derive(Serialize, specta::Type)]
+#[derive(Debug, Serialize, specta::Type)]
 pub struct RememberedGearSkip {
     pub slot: String,
     pub reason: String,
 }
 
-#[derive(Serialize, specta::Type)]
+#[derive(Debug, Serialize, specta::Type)]
 pub struct RememberedGearApplyResult {
     #[specta(type = u32)]
     pub applied: i32,
@@ -924,7 +924,8 @@ fn equipped_candidates_from_conn(
             |row| row.get(0),
         )
     }
-    .ok();
+    .optional()
+    .map_err(|e| format!("Snapshot lookup failed: {e}"))?;
 
     let Some(snapshot_id) = snapshot_id else {
         return Ok(Vec::new());
@@ -1062,155 +1063,10 @@ pub fn get_equipped_gear_candidates(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
-    use std::collections::HashMap;
-
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-
-    // Latest snapshot id for this character (optionally scoped to a server).
-    let snapshot_id: Option<i64> = if let Some(ref server) = server_name {
-        conn.query_row(
-            "SELECT id FROM character_item_snapshots
-             WHERE character_name = ?1 AND server_name = ?2
-             ORDER BY snapshot_timestamp DESC LIMIT 1",
-            rusqlite::params![character_name, server],
-            |row| row.get(0),
-        )
-    } else {
-        conn.query_row(
-            "SELECT id FROM character_item_snapshots
-             WHERE character_name = ?1
-             ORDER BY snapshot_timestamp DESC LIMIT 1",
-            rusqlite::params![character_name],
-            |row| row.get(0),
-        )
-    }
-    .ok();
-
-    let Some(snapshot_id) = snapshot_id else {
-        return Ok(Vec::new());
-    };
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT type_id, item_name, rarity, slot, level, is_crafted,
-                    tsys_powers, tsys_imbue_power, tsys_imbue_power_tier,
-                    durability, attuned_to, is_augmented
-             FROM character_snapshot_items
-               WHERE item_snapshot_id = ?1
-               AND slot IS NOT NULL
-               AND (storage_vault IS NULL OR storage_vault = '')",
-        )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
-
-    struct RawRow {
-        type_id: i64,
-        item_name: Option<String>,
-        rarity: Option<String>,
-        slot: String,
-        level: Option<i64>,
-        is_crafted: bool,
-        tsys_powers: Option<String>,
-        imbue_power: Option<String>,
-        imbue_tier: Option<i64>,
-        durability: Option<f64>,
-        attuned_to: Option<String>,
-        is_augmented: bool,
-    }
-
-    let rows = stmt
-        .query_map([snapshot_id], |row| {
-            Ok(RawRow {
-                type_id: row.get(0)?,
-                item_name: row.get(1)?,
-                rarity: row.get(2)?,
-                slot: row.get(3)?,
-                level: row.get(4)?,
-                is_crafted: row.get::<_, i32>(5).map(|v| v != 0)?,
-                tsys_powers: row.get(6)?,
-                imbue_power: row.get(7)?,
-                imbue_tier: row.get(8)?,
-                durability: row.get(9)?,
-                attuned_to: row.get(10)?,
-                is_augmented: row
-                    .get::<_, Option<i32>>(11)?
-                    .map(|v| v != 0)
-                    .unwrap_or(false),
-            })
-        })
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut by_slot: HashMap<&'static str, Vec<EquippedCandidate>> = HashMap::new();
-
-    for row in rows {
-        let row = row.map_err(|e| format!("Row parse error: {e}"))?;
-        let Some(planner_slot) = planner_slot_for(&row.slot) else {
-            continue;
-        };
-
-        let slot_rarity = row.rarity.clone().unwrap_or_else(|| "Epic".to_string());
-        let slot_level = row.level.unwrap_or(90) as i32;
-        let is_attuned = row
-            .attuned_to
-            .as_deref()
-            .is_some_and(|a| a.eq_ignore_ascii_case(&character_name));
-
-        let (classified_mods, augment_uncertain) = classify_equipped_mods(
-            row.is_augmented,
-            row.tsys_powers.as_deref(),
-            row.imbue_power.as_deref(),
-            row.imbue_tier,
-            &slot_rarity,
-        );
-        let (mods, augment_uncertain) = mods_for_planner_slot(
-            planner_slot,
-            &slot_rarity,
-            classified_mods,
-            augment_uncertain,
-        );
-
-        by_slot
-            .entry(planner_slot)
-            .or_default()
-            .push(EquippedCandidate {
-                item_id: row.type_id,
-                item_name: row.item_name,
-                slot_level,
-                slot_rarity,
-                is_crafted: row.is_crafted,
-                is_worn: row.durability.is_some(),
-                is_attuned,
-                mods,
-                augment_uncertain,
-            });
-    }
-
-    // Order candidates best-guess first so the picker can default to candidates[0]:
-    // worn items first, then attuned, then higher level / rarity / mod count.
-    let mut out: Vec<EquippedSlotCandidates> = by_slot
-        .into_iter()
-        .map(|(slot, mut candidates)| {
-            candidates.sort_by(|a, b| {
-                let key = |c: &EquippedCandidate| {
-                    (
-                        c.is_worn,
-                        c.is_attuned,
-                        c.slot_level,
-                        rarity_rank(&c.slot_rarity),
-                        c.mods.len() as i32,
-                    )
-                };
-                key(b).cmp(&key(a))
-            });
-            EquippedSlotCandidates {
-                equip_slot: slot.to_string(),
-                candidates,
-            }
-        })
-        .collect();
-    out.sort_by(|a, b| a.equip_slot.cmp(&b.equip_slot));
-    Ok(out)
+    equipped_candidates_from_conn(&conn, &character_name, server_name.as_deref())
 }
 
 // ── Ability bar commands ───────────────────────────────────────────────────
@@ -1844,29 +1700,42 @@ pub fn apply_remembered_gear(
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear apply: {e}"))?;
+    let result = apply_remembered_gear_in_conn(&tx, preset_id, &character)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit remembered gear apply: {e}"))?;
+    Ok(result)
+}
 
-    let preset_exists: Option<i64> = tx
+/// Core of the remembered-gear apply, kept connection-generic so tests can
+/// exercise fingerprint resolution, skip reasons and partial writes directly.
+fn apply_remembered_gear_in_conn(
+    conn: &Connection,
+    preset_id: i64,
+    character: &str,
+) -> Result<RememberedGearApplyResult, String> {
+    let preset_character: String = conn
         .query_row(
-            "SELECT id FROM build_presets WHERE id = ?1",
+            "SELECT character_id FROM build_presets WHERE id = ?1",
             [preset_id],
             |row| row.get(0),
         )
         .optional()
-        .map_err(|e| format!("Preset lookup failed: {e}"))?;
-    if preset_exists.is_none() {
-        return Err(format!("build preset {preset_id} does not exist"));
+        .map_err(|e| format!("Preset lookup failed: {e}"))?
+        .ok_or_else(|| format!("build preset {preset_id} does not exist"))?;
+    if preset_character != character {
+        return Err(format!(
+            "preset {preset_id} belongs to {preset_character}, not {character}"
+        ));
     }
 
-    let remembered = remembered_gear_from_conn(&*tx, &character)?;
-    let (name, server) = character
-        .rsplit_once('@')
-        .unwrap_or((character.as_str(), ""));
+    let remembered = remembered_gear_from_conn(conn, character)?;
+    let (name, server) = character.rsplit_once('@').unwrap_or((character, ""));
     let server = if server.is_empty() {
         None
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_from_conn(&*tx, name, server)?;
+    let candidates = equipped_candidates_from_conn(conn, name, server)?;
 
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
@@ -1914,7 +1783,7 @@ pub fn apply_remembered_gear(
     }
 
     for (slot, item) in &selections {
-        tx.execute(
+        conn.execute(
             "INSERT INTO build_preset_slot_items
                 (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -1935,13 +1804,13 @@ pub fn apply_remembered_gear(
     }
 
     for (slot, item) in &selections {
-        tx.execute(
+        conn.execute(
             "DELETE FROM build_preset_mods WHERE preset_id = ?1 AND equip_slot = ?2",
             rusqlite::params![preset_id, slot],
         )
         .map_err(|e| format!("Failed to clear slot mods: {e}"))?;
         for (i, m) in item.mods.iter().enumerate() {
-            tx.execute(
+            conn.execute(
                 "INSERT INTO build_preset_mods
                     (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1958,13 +1827,11 @@ pub fn apply_remembered_gear(
         }
     }
 
-    tx.execute(
+    conn.execute(
         "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
         [preset_id],
     )
     .map_err(|e| format!("Failed to touch preset: {e}"))?;
-    tx.commit()
-        .map_err(|e| format!("Failed to commit remembered gear apply: {e}"))?;
 
     Ok(RememberedGearApplyResult {
         applied: selections.len() as i32,
@@ -2006,7 +1873,8 @@ mod remembered_gear_tests {
             is_augment: false,
         });
         assert_ne!(gear_fingerprint(&plain), gear_fingerprint(&modded));
-        assert_eq!(gear_fingerprint(&plain), gear_fingerprint(&candidate(42)));
+        assert_eq!(gear_fingerprint(&plain), "42|Item 42|Epic|");
+        assert_eq!(gear_fingerprint(&modded), "42|Item 42|Epic|FirePower:4:0");
     }
 
     #[test]
@@ -2084,6 +1952,188 @@ mod remembered_gear_tests {
             remembered_gear_from_conn(&conn, "Bob@Dreva")
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    use crate::db::inventory_commands::TsysPower;
+
+    fn powers_json(powers: &[(&str, i64)]) -> String {
+        serde_json::to_string(
+            &powers
+                .iter()
+                .map(|(power, tier)| TsysPower {
+                    power: (*power).to_string(),
+                    tier: *tier,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
+
+    fn seed_snapshot(conn: &Connection, powers: &[(&str, i64)]) {
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![snapshot_id, powers_json(powers)],
+        )
+        .unwrap();
+    }
+
+    fn seed_preset(conn: &Connection) {
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Dreva', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn apply_resolves_a_fingerprinted_copy_among_same_type_items() {
+        let conn = setup();
+        seed_preset(&conn);
+        // Two owned copies of type 42; only the Ice copy is remembered.
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = conn.last_insert_rowid();
+        for powers in [
+            powers_json(&[("FirePower", 4)]),
+            powers_json(&[("IcePower", 2)]),
+        ] {
+            conn.execute(
+                "INSERT INTO character_snapshot_items
+                    (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+                 VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2)",
+                rusqlite::params![snapshot_id, powers],
+            )
+            .unwrap();
+        }
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let ice = candidates[0]
+            .candidates
+            .iter()
+            .find(|c| c.mods.iter().any(|m| m.power_name == "IcePower"))
+            .unwrap();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: (*ice).clone(),
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let mods: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_preset_mods WHERE preset_id = 1 AND power_name = 'IcePower'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(mods, 1);
+    }
+
+    #[test]
+    fn apply_reports_skip_reasons_and_partial_success() {
+        let conn = setup();
+        seed_preset(&conn);
+        seed_snapshot(&conn, &[("FirePower", 4)]);
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[
+                RememberedGearInput {
+                    equip_slot: "Head".to_string(),
+                    item: head,
+                },
+                RememberedGearInput {
+                    equip_slot: "Ring".to_string(),
+                    item: candidate(99),
+                },
+            ],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].slot, "Ring");
+        assert_eq!(result.skipped[0].reason, "no-candidate");
+    }
+
+    #[test]
+    fn legacy_empty_fingerprint_reports_ambiguous_type() {
+        let conn = setup();
+        seed_preset(&conn);
+        seed_snapshot(&conn, &[("FirePower", 4)]);
+        conn.execute(
+            "UPDATE build_remembered_gear SET fingerprint = '' WHERE equip_slot = 'Head'",
+            [],
+        )
+        .unwrap();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: candidate(42),
+            }],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE build_remembered_gear SET fingerprint = '' WHERE equip_slot = 'Head'",
+            [],
+        )
+        .unwrap();
+        // Two copies of type 42 in the snapshot.
+        let snapshot_id: i64 = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![snapshot_id, powers_json(&[("IcePower", 2)])],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped[0].reason, "ambiguous-type");
+    }
+
+    #[test]
+    fn apply_refuses_a_preset_for_another_character() {
+        let conn = setup();
+        seed_preset(&conn);
+        assert!(
+            apply_remembered_gear_in_conn(&conn, 1, "Bob@Dreva")
+                .unwrap_err()
+                .contains("belongs to")
         );
     }
 }

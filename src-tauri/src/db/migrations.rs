@@ -5966,7 +5966,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 109, "migration chain head");
+        assert_eq!(head, 110, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
