@@ -273,11 +273,8 @@
         >
           &#9660; More messages below{{ progress }}
         </button>
-        <span
-          v-else
-          class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-dim"
-        >
-          &#9632; End of the loaded window{{ progress }}
+        <span v-else class="text-xs text-text-dim">
+          {{ endLabel }}{{ progress }}
         </span>
       </div>
     </div>
@@ -413,6 +410,16 @@ const newerAbove = computed(() => props.windowStart ?? 0);
 const showEnd = computed(
   () => !props.loading && !props.hasMore && props.messages.length > 0,
 );
+/** Honest, non-interactive copy for the bottom edge: how many rows are in the
+ *  window. "All" only when no rows remain on either side; otherwise the top
+ *  pill still offers newer rows and the status stays a plain boundary note. */
+const endLabel = computed(() => {
+  const n = props.messages.length;
+  const wholeWindow = !props.hasNewer && (props.windowStart ?? 0) === 0;
+  return wholeWindow
+    ? `All ${n.toLocaleString()} message${n === 1 ? "" : "s"} loaded`
+    : "End of the loaded window";
+});
 
 function requestLoadMore() {
   if (props.loading || !props.hasMore) return;
