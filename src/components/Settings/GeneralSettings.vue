@@ -676,14 +676,11 @@ function persist(partial: Partial<AppSettings>, revert?: () => void) {
   const seq = (saveSequences.get(key) ?? 0) + 1;
   saveSequences.set(key, seq);
   const current = () => saveSequences.get(key) === seq;
-  void settingsStore
-    .updateSettings(partial)
-    .then(() => {
-      if (current()) settingsError.value = "";
-    })
-    .catch((e) => {
-      if (current()) surfaceSaveFailure(e, revert);
-    });
+  void settingsStore.updateSettings(partial).then((ok) => {
+    if (!current()) return;
+    if (ok) settingsError.value = "";
+    else surfaceSaveFailure(new Error("settings save failed"), revert);
+  });
 }
 
 /** Awaited settings save for path handlers, with the same failure contract. */

@@ -363,6 +363,20 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
+/** Detached persisted baseline per viewPrefs key, captured at load/install. */
+const viewPrefBaselines = new Map<string, unknown>();
+
+function deepCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function seedViewPrefBaselines(settings: AppSettings) {
+  viewPrefBaselines.clear();
+  for (const [key, value] of Object.entries(settings.viewPreferences ?? {})) {
+    viewPrefBaselines.set(key, deepCopy(value));
+  }
+}
+
 /** Fields whose value changed from the snapshot — a per-key delta for CAS replay. */
 function deltaFrom<T>(
   snapshot: T | undefined,
@@ -463,6 +477,7 @@ export const useSettingsStore = defineStore("settings", () => {
     const loaded = await loadSettings();
     if (!loaded) return false;
     installIfNewer({ ...getDefaultSettings(), ...loaded });
+    seedViewPrefBaselines(settings.value);
 
     // Get settings file path for user reference
     try {
@@ -476,6 +491,7 @@ export const useSettingsStore = defineStore("settings", () => {
   /** Install a strictly newer backend snapshot; returns false for older/equal ones. */
   function installFromBackend(backend: BackendSettings): boolean {
     const installed = installIfNewer(fromBackendSettings(backend));
+    if (installed) seedViewPrefBaselines(settings.value);
     if (!installed) {
       console.warn("[settings] ignored an older backend settings snapshot");
     }
@@ -498,14 +514,15 @@ export const useSettingsStore = defineStore("settings", () => {
     key: string,
     value: T | ((current: T | undefined) => T),
   ) {
-    // Detach from the reactive store: sibling stores alias saved arrays into
-    // local refs and mutate them in place, which would retroactively mutate a
-    // live snapshot and make deltaFrom see no change on CAS rebase.
-    const stored = settings.value.viewPreferences[key] as T | undefined;
-    const snapshot =
-      stored === undefined
-        ? undefined
-        : (JSON.parse(JSON.stringify(stored)) as T);
+    // Use the persisted baseline captured at load/install, not a copy of the
+    // live store: sibling stores mutate aliased arrays in place right after
+    // load(), so a save-entry copy would already contain their change and the
+    // CAS rebase would see an empty delta and drop it.
+    const snapshot = (
+      viewPrefBaselines.has(key)
+        ? deepCopy(viewPrefBaselines.get(key))
+        : deepCopy(settings.value.viewPreferences[key])
+    ) as T | undefined;
     await persistWithRebase((current) => {
       const existing = current.viewPreferences[key] as T | undefined;
       const next =
@@ -534,6 +551,7 @@ export const useSettingsStore = defineStore("settings", () => {
       const result = await saveSettings(mutate(base));
       if (result.ok) {
         installIfNewer(result.settings);
+        seedViewPrefBaselines(result.settings);
         return result.settings;
       }
       if (result.stale && attempt < maxAttempts - 1) {
@@ -568,8 +586,17 @@ export const useSettingsStore = defineStore("settings", () => {
     });
   }
 
-  async function updateSettings(newSettings: Partial<AppSettings>) {
-    await persistWithRebase((current) => ({ ...current, ...newSettings }));
+  /** Returns false on save failure instead of throwing (no bare-call rejections). */
+  async function updateSettings(
+    newSettings: Partial<AppSettings>,
+  ): Promise<boolean> {
+    try {
+      await persistWithRebase((current) => ({ ...current, ...newSettings }));
+      return true;
+    } catch (e) {
+      console.error("settings save failed:", e);
+      return false;
+    }
   }
 
   function getPlayerLogPath(): string {

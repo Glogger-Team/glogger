@@ -128,6 +128,9 @@ export const useStartupStore = defineStore("startup", () => {
 
     // Load settings first.
     if (!(await settingsStore.initialize())) {
+      error.value =
+        "Could not load settings. Check the settings file and retry.";
+      phase.value = "loading"; // render the error view instead of a spinning splash
       log("Could not load settings; startup halted");
       return;
     }
@@ -224,14 +227,12 @@ export const useStartupStore = defineStore("startup", () => {
       // DB activation committed but the settings write failed: re-reading
       // cannot converge (same revision is rejected), so verify the identity
       // instead of assuming success.
-      const reloaded = await settingsStore
-        .reloadFromBackend()
-        .catch((reloadErr) => {
-          console.error("backend settings reload failed:", reloadErr);
-          return false;
-        });
+      await settingsStore.reloadFromBackend().catch((reloadErr) => {
+        console.error("backend settings reload failed:", reloadErr);
+      });
+      // A forced reload can be rejected at an equal revision even when the
+      // identity already matches — convergence is about identity, not reload.
       const converged =
-        reloaded &&
         settingsStore.settings.activeCharacterName === characterName &&
         settingsStore.settings.activeServerName === serverName;
       log(
@@ -262,7 +263,11 @@ export const useStartupStore = defineStore("startup", () => {
     const backend = await invoke<BackendSettings>("complete_setup");
     // Install the authoritative post-write settings (including revision)
     // rather than mutating one local field.
-    settingsStore.installFromBackend(backend);
+    if (!settingsStore.installFromBackend(backend)) {
+      log(
+        "Setup completed in the database, but the local settings snapshot is newer",
+      );
+    }
 
     phase.value = "loading";
     await runStartupTasks();

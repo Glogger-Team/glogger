@@ -1,4 +1,4 @@
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
 import { useSettingsStore } from "../stores/settingsStore";
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -30,6 +30,18 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     Partial<T> | undefined;
   const initial = { ...defaults, ...(stored ?? {}) } as T;
   const prefs = ref(initial) as Ref<T>;
+
+  // App.vue creates "app" prefs before settings load; re-seed once the
+  // authoritative backend settings arrive so currentView is restored.
+  watch(
+    () => settingsStore.isLoaded,
+    (loaded) => {
+      if (!loaded) return;
+      const persisted = settingsStore.settings.viewPreferences?.[screenKey] as
+        Partial<T> | undefined;
+      prefs.value = { ...defaults, ...(persisted ?? {}) } as T;
+    },
+  );
 
   function clearTimers() {
     if (debounceTimer) clearTimeout(debounceTimer);

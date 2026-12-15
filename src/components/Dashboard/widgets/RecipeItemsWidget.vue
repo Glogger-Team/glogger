@@ -248,6 +248,9 @@ function clearHiddenState() {
   saveError.value = "";
   loadError.value = "";
   lastFailedOp = null;
+  // A switch invalidates the queued write; its seq-guarded finally will not
+  // clear the busy flag, so release it here before the next character loads.
+  saving.value = false;
   loading.value = false;
 }
 
@@ -387,7 +390,11 @@ function queueHiddenIdsUpdate(
     try {
       await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
     } finally {
-      if (writeSeq === hiddenWriteSeq) saving.value = false;
+      // Clear on identity invalidation too: that write's seq was bumped by
+      // clearHiddenState, so it cannot rely on the normal seq match.
+      if (writeSeq === hiddenWriteSeq || !loadedIdentity.value) {
+        saving.value = false;
+      }
     }
   });
 }

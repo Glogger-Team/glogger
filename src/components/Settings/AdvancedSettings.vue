@@ -228,14 +228,19 @@ const reportWatchInterval = ref(
   settingsStore.settings.reportWatchIntervalSeconds,
 );
 
-function saveReportWatchSettings() {
+async function saveReportWatchSettings() {
   const interval = Math.max(5, Math.min(300, reportWatchInterval.value));
   reportWatchInterval.value = interval;
-  settingsStore.updateSettings({
-    autoWatchReports: autoWatchReports.value,
-    reportWatchIntervalSeconds: interval,
-  });
-  // Restart watching with new settings
+  // Restart only after the new interval is persisted; characterStore reads
+  // settings at start time, so an earlier restart would keep the old interval.
+  if (
+    !(await settingsStore.updateSettings({
+      autoWatchReports: autoWatchReports.value,
+      reportWatchIntervalSeconds: interval,
+    }))
+  ) {
+    return;
+  }
   characterStore.stopReportWatching();
   if (autoWatchReports.value) {
     characterStore.startReportWatching();
