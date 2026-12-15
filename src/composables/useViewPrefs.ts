@@ -19,6 +19,13 @@ const _sharedRefs = new Map<string, SharedPrefsEntry>();
 // writes are tracked so prepare() can wait for a timer that already fired.
 let suspensionCount = 0;
 const _inFlight = new Set<Promise<boolean>>();
+// Latch failures from settled writes too: a save can fail and leave the set
+// before a later drain observes it. prepare() must abort on any failed write.
+let writeFailure: string | null = null;
+
+export function clearPrefsWriteFailure(): void {
+  writeFailure = null;
+}
 
 /**
  * Drop a cached ref so the next useViewPrefs call re-reads persisted settings.
@@ -43,19 +50,29 @@ export function cancelViewPrefsSave(screenKey: string): void {
  * write already in flight is awaited, including timers that already fired.
  */
 export async function flushViewPrefsSaves(): Promise<void> {
+  if (writeFailure) throw new Error(writeFailure);
   // Direct settings writers can dispatch a save without a useViewPrefs timer;
   // drain those too before the backend rewrites settings. A failed save is a
   // hard stop — the lifecycle op must not proceed on an unsaved prefs state.
-  if (!(await flushSettingsSaves())) throw new Error("settings save failed");
+  if (!(await flushSettingsSaves())) {
+    writeFailure = writeFailure ?? "settings save failed";
+    throw new Error(writeFailure);
+  }
   for (const entry of [..._sharedRefs.values()]) {
     await entry.flushPendingSave();
   }
   while (_inFlight.size > 0) {
-    await Promise.all([..._inFlight]);
+    const results = await Promise.all([..._inFlight]);
+    if (results.some((ok) => !ok)) {
+      writeFailure = writeFailure ?? "settings save failed";
+    }
   }
   // Entry flush awaits can let a direct writer dispatch a fresh save; re-drain
   // so nothing stale is in flight when the backend op starts.
-  if (!(await flushSettingsSaves())) throw new Error("settings save failed");
+  if (!(await flushSettingsSaves())) {
+    writeFailure = writeFailure ?? "settings save failed";
+  }
+  if (writeFailure) throw new Error(writeFailure);
 }
 
 /**
@@ -123,7 +140,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
       .updateSettings({ viewPreferences: allPrefs })
       .finally(() => _inFlight.delete(saving));
     _inFlight.add(saving);
-    if (!(await saving)) throw new Error("settings save failed");
+    if (!(await saving)) {
+      writeFailure = writeFailure ?? "settings save failed";
+      throw new Error(writeFailure);
+    }
   }
 
   // Clearing the timer must not discard a deferred update: a second prepare()

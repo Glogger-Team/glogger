@@ -13,6 +13,7 @@ import {
   flushDeferredViewPrefsTo,
   suspendViewPrefsSaves,
   resumeViewPrefsSaves,
+  clearPrefsWriteFailure,
 } from "./useViewPrefs";
 
 /**
@@ -121,7 +122,8 @@ export async function completeRecipeItemsPrefsSync(
     if (reapplyTargetKey) {
       await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
     }
-    unblockSettingsSaves(op);
+    unblockSettingsSaves();
+    clearPrefsWriteFailure();
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
     console.error("[recipeItemsPrefs] view-pref reload failed:", e);
@@ -139,11 +141,14 @@ export async function completeRecipeItemsPrefsSync(
       }
     }
     // Always release both refcounts — a failed reload must not strand the gate.
+    // Await the pending settings save FIRST so a re-armed 500ms view-prefs timer
+    // cannot race it.
     try {
-      resumeViewPrefsSaves(!reloaded);
       await resumeSettingsSaves(!reloaded);
+      resumeViewPrefsSaves(!reloaded);
     } catch (e) {
       console.error("[recipeItemsPrefs] gate release failed:", e);
+      warning = warning ?? (e instanceof Error ? e.message : String(e));
     }
   }
   return warning;

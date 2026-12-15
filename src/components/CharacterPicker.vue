@@ -271,8 +271,7 @@ async function doDelete() {
     if (/committed/i.test(message)) {
       dbCommitted = true;
       stillActive = isSelected(char);
-      settingsStore.settings.activeCharacterName = null;
-      settingsStore.settings.activeServerName = null;
+      // Applied after the finally reload, guarded by stillActive.
       prefsWarning.value = `Deleted in the database, but settings cleanup failed: ${message}`;
     } else {
       prefsWarning.value = `Delete failed: ${message}`;
@@ -287,6 +286,10 @@ async function doDelete() {
       prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
+  }
+  if (dbCommitted && stillActive) {
+    settingsStore.settings.activeCharacterName = null;
+    settingsStore.settings.activeServerName = null;
   }
   if (!succeeded && !dbCommitted) return;
 
@@ -382,6 +385,7 @@ async function addCharacter() {
 
 // Close dropdown on outside click
 function handleClickOutside(event: MouseEvent) {
+  if (prefsBusy.value) return;
   const container = containerRef.value;
   if (!container) return;
   const target = event.target as Node | null;

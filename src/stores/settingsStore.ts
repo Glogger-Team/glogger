@@ -397,8 +397,9 @@ const _blockedOps = new Set<symbol>();
 export function blockSettingsSaves(op: symbol): void {
   _blockedOps.add(op);
 }
-export function unblockSettingsSaves(op: symbol): void {
-  _blockedOps.delete(op);
+/** A successful reload makes the store authoritative again — clear all blocks. */
+export function unblockSettingsSaves(): void {
+  _blockedOps.clear();
 }
 
 // Character lifecycle ops rewrite settings on the backend. No save of any kind
@@ -425,7 +426,9 @@ export async function resumeSettingsSaves(
   const pending = discardDeferred ? null : deferredSettingsSave;
   deferredSettingsSave = null;
   suspendedPrefsSnapshot = null;
-  if (pending) await pending();
+  if (pending && !(await pending())) {
+    throw new Error("deferred settings save failed");
+  }
 }
 
 export const useSettingsStore = defineStore("settings", () => {
@@ -510,6 +513,10 @@ export const useSettingsStore = defineStore("settings", () => {
     // merge back only the keys that actually changed since the suspend snapshot.
     const merged = { ...fresh.viewPreferences };
     if (settingsSuspensions > 0 && suspendedPrefsSnapshot) {
+      // A key deleted during suspension must not resurrect from the fresh copy.
+      for (const key of Object.keys(suspendedPrefsSnapshot)) {
+        if (!(key in settings.value.viewPreferences)) delete merged[key];
+      }
       for (const [key, value] of Object.entries(
         settings.value.viewPreferences,
       )) {

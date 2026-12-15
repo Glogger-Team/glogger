@@ -729,6 +729,7 @@ async function doRename() {
     { character: target.character_name, server: target.server_name },
     { character: newName, server: newServer },
   ];
+  const wasActive = isActive(target);
   let prepared = false;
   let succeeded = false;
   let dbCommitted = false;
@@ -750,8 +751,8 @@ async function doRename() {
       // DB rename landed; compensate for the failed settings write and keep the
       // committed-state cleanup below.
       dbCommitted = true;
-      settingsStore.settings.activeCharacterName = newName;
-      settingsStore.settings.activeServerName = newServer;
+      // Compensation is applied AFTER the finally reload, which would
+      // otherwise restore the stale disk identity.
       renameWarn.value = `Renamed in the database, but settings could not be updated: ${message}`;
     } else {
       renameError.value = message;
@@ -760,7 +761,8 @@ async function doRename() {
     const prefsWarning = prepared
       ? await completeRecipeItemsPrefsSync(
           prefsIdentities,
-          recipeItemsPrefsKey(newName, newServer),
+          // Reapply across keys only when the rename actually committed.
+          succeeded ? recipeItemsPrefsKey(newName, newServer) : undefined,
         )
       : null;
     if (prefsWarning && succeeded) {
@@ -768,6 +770,10 @@ async function doRename() {
       renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
     }
     renameBusy.value = false;
+  }
+  if (dbCommitted && wasActive) {
+    settingsStore.settings.activeCharacterName = newName;
+    settingsStore.settings.activeServerName = newServer;
   }
   if (!succeeded && !dbCommitted) return;
 
