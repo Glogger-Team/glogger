@@ -442,8 +442,9 @@ export async function flushSettingsSaves(): Promise<boolean> {
 }
 
 // A failed post-lifecycle reload leaves the store stale. Never write that state
-// back. Blocks are keyed by the failing op and reconciled by identity key: a
-// successful op clears only blocks recorded for its own identities.
+// back. Blocks are keyed by the failing op for per-op unblock; any successful
+// reload makes the store authoritative and clears all blocks (including ones
+// keyed to a deleted identity that can never be re-operated).
 const _blockedOps = new Set<symbol>();
 // op -> the SAME joined opKey used at block time; reconciliation uses this key.
 const _blockedOpKeys = new Map<symbol, string>();
@@ -560,6 +561,7 @@ export const useSettingsStore = defineStore("settings", () => {
     const loaded = await loadSettings();
     if (!loaded) return;
     settings.value = { ...getDefaultSettings(), ...loaded };
+    lastPersistedPrefs = structuredClone(loaded.viewPreferences);
     applyFontFamily(settings.value.uiFontFamily);
     applyFontSize(settings.value.uiFontSize);
     applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);

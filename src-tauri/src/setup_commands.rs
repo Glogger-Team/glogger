@@ -531,7 +531,7 @@ pub fn delete_character(
     // installs the stale backend memory as truth.
     apply_delete_settings(&settings_manager, &character_name, &server_name)
         .map_err(|e| {
-            format!("database delete committed but settings cleanup failed: {e}; the delete cannot be retried and there is no in-app settings repair — view preferences may remain stale until a later character operation succeeds")
+            format!("database delete committed but settings cleanup failed: {e}; there is no in-app settings repair — view preferences may remain stale until a later character operation succeeds")
         })?;
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
@@ -1706,19 +1706,22 @@ mod tests {
     fn concurrent_update_with_preserves_both_fields() {
         let (manager, dir) = temp_settings_manager();
         let shared = Arc::new(manager);
-        for _ in 0..20 {
+        for round in 0..20 {
+            // Flip both fields each round so every iteration can expose a lost
+            // update; a always-true field would make later rounds vacuous.
+            let value = round % 2 == 0;
             let a = shared.clone();
             let b = shared.clone();
             let h1 = std::thread::spawn(move || {
-                a.update_with(|settings| {
-                    settings.setup_completed = true;
+                a.update_with(move |settings| {
+                    settings.setup_completed = value;
                     true
                 })
                 .unwrap();
             });
             let h2 = std::thread::spawn(move || {
-                b.update_with(|settings| {
-                    settings.auto_tail_chat = true;
+                b.update_with(move |settings| {
+                    settings.auto_tail_chat = value;
                     true
                 })
                 .unwrap();
@@ -1726,7 +1729,8 @@ mod tests {
             h1.join().unwrap();
             h2.join().unwrap();
             let settings = shared.get();
-            assert!(settings.setup_completed && settings.auto_tail_chat);
+            assert_eq!(settings.setup_completed, value);
+            assert_eq!(settings.auto_tail_chat, value);
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

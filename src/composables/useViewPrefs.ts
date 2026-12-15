@@ -19,8 +19,6 @@ type SharedPrefsEntry = {
   consumeDeferred: () => void;
   consumeDeferredIfUnchanged: (seq: number) => void;
   deferredSeqNow: () => number;
-  suppress: () => void;
-  unsuppress: () => void;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -59,16 +57,6 @@ export function evictViewPrefs(screenKey: string): void {
 /** Cancel only the queued write for one key — unrelated pending saves survive. */
 export function cancelViewPrefsSave(screenKey: string): void {
   _sharedRefs.get(screenKey)?.cancelPendingSave();
-}
-
-/** Leave a kept (failed-reapply) entry inert: no timer under its old key. */
-export function suppressViewPrefsSave(screenKey: string): void {
-  const entry = _sharedRefs.get(screenKey);
-  if (!entry) return;
-  // Already consumed on a successful reapply — nothing left to suppress.
-  if (!entry.peekDeferred()) return;
-  entry.cancelPendingSave();
-  entry.suppress();
 }
 
 /**
@@ -143,9 +131,8 @@ export async function flushDeferredViewPrefsTo(
       throw new Error("settings save failed");
     }
     // Consume only after the save succeeds and no newer update landed during
-    // the IPC; a suppressed entry becomes writable again after a real retry.
+    // the IPC.
     entry?.consumeDeferredIfUnchanged(seq);
-    entry?.unsuppress();
   }
 }
 
@@ -188,11 +175,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const settingsStore = useSettingsStore();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let deferred = false;
-  // Terminal: a kept entry from a failed reapply must never re-arm under its
-  // old key (which the backend just migrated/purged).
-  let suppressed = false;
   function markDeferred(): void {
-    if (suppressed) return;
     deferredSeq++;
     deferred = true;
   }
@@ -206,8 +189,6 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // Always built at write time from the live store, never from a captured
   // snapshot: a backend rename/delete may have changed viewPreferences since.
   async function writeNow(): Promise<void> {
-    // A suppressed (failed-reapply) entry must never write under its old key.
-    if (suppressed) return;
     const failureSeq = writeFailureSeq;
     const deferredAtStart = deferredSeq;
     const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
@@ -240,7 +221,6 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     cancelPendingSave();
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      if (suppressed) return;
       if (suspensionCount > 0) {
         markDeferred();
         return;
@@ -259,7 +239,6 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   }
 
   function flushPendingSave(): Promise<void> {
-    if (suppressed) return Promise.resolve();
     const hadTimer = debounceTimer !== null;
     cancelPendingSave();
     // A timer-only pending write must survive an overlapping prepare() that
@@ -278,15 +257,13 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   }
 
   function resumeDeferredSave() {
-    if (!deferred || suppressed) return;
+    if (!deferred) return;
     deferred = false;
     scheduleSave();
   }
 
   // Only used when a reload failed and re-arming would write a stale snapshot.
   function dropDeferredSave() {
-    // Suppressed entries retain a peekable snapshot for explicit retry.
-    if (suppressed) return;
     deferred = false;
   }
 
@@ -315,16 +292,6 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     deferred = false;
   }
 
-  function suppress(): void {
-    suppressed = true;
-    // Keep the deferred snapshot peekable so a later reapply under the NEW key
-    // can retry it; no timer/write path can consume it while suppressed.
-  }
-
-  function unsuppress(): void {
-    suppressed = false;
-  }
-
   _sharedRefs.set(screenKey, {
     screenKey,
     prefs,
@@ -337,8 +304,6 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     consumeDeferred,
     consumeDeferredIfUnchanged,
     deferredSeqNow,
-    suppress,
-    unsuppress,
   });
 
   return { prefs, update };

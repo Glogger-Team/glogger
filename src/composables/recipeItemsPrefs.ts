@@ -19,7 +19,6 @@ import {
   flushDeferredViewPrefsTo,
   suspendViewPrefsSaves,
   resumeViewPrefsSaves,
-  suppressViewPrefsSave,
   clearPrefsWriteFailure,
 } from "./useViewPrefs";
 
@@ -138,8 +137,8 @@ export async function prepareRecipeItemsPrefsSync(
 /**
  * Call AFTER the backend op. Reload first, then evict + notify in a finally so
  * a failed reload never leaves stale refs behind. Release both refcounts even
- * on failure; only a successful reload re-arms deferred saves, otherwise they
- * are dropped rather than writing a stale snapshot.
+ * on failure; a failed reload drops only lifecycle-key deferred saves while
+ * unrelated entries are re-armed, so a stale store is never written back.
  */
 export async function completeRecipeItemsPrefsSync(
   identities: Identity[],
@@ -152,7 +151,6 @@ export async function completeRecipeItemsPrefsSync(
   let warning: string | null = null;
   let reloaded = false;
   let reapplyAttempted = false;
-  let reapplySucceeded = false;
   try {
     await useSettingsStore().reloadViewPreferences();
     reloaded = true;
@@ -171,7 +169,6 @@ export async function completeRecipeItemsPrefsSync(
     if (reapplyTargetKey) {
       reapplyAttempted = true;
       await flushDeferredViewPrefsTo(keys, reapplyTargetKey);
-      reapplySucceeded = true;
     }
   } catch (e) {
     warning = e instanceof Error ? e.message : String(e);
@@ -179,19 +176,17 @@ export async function completeRecipeItemsPrefsSync(
     // A reapply failure happens AFTER a successful reload — do not re-block.
     if (!reapplyAttempted) blockSettingsSaves(op, key);
   } finally {
-    // Evict on a clean reload or a successful reapply: cached entries must
-    // never outlive the lifecycle op. Only a FAILED reapply keeps its entry so
-    // the deliberately unconsumed in-window hide/restore survives.
-    if (!reapplyAttempted || reapplySucceeded) {
-      for (const key of keys) {
-        try {
-          cancelViewPrefsSave(key);
-          _cache.delete(key);
-          evictViewPrefs(key);
-          for (const listener of _evictionListeners) listener(key);
-        } catch (e) {
-          console.error("[recipeItemsPrefs] eviction listener failed:", e);
-        }
+    // Always evict lifecycle entries. A retained (suppressed) entry becomes a
+    // zombie: a later rename-back/re-add reuses its key with a reset baseline
+    // and would write a stale full hidden list back under the reused identity.
+    for (const key of keys) {
+      try {
+        cancelViewPrefsSave(key);
+        _cache.delete(key);
+        evictViewPrefs(key);
+        for (const listener of _evictionListeners) listener(key);
+      } catch (e) {
+        console.error("[recipeItemsPrefs] eviction listener failed:", e);
       }
     }
     // Always release both refcounts — a failed reload must not strand the gate.
@@ -214,16 +209,6 @@ export async function completeRecipeItemsPrefsSync(
       clearBlockedOpsForKey(key);
       clearBlockedOpsForIdentities(keys);
       clearDirectSaveFailure();
-    }
-    // A kept entry (failed reapply) must not re-arm under the OLD key — that
-    // would resurrect the prefs entry the backend rename just migrated away.
-    // Leave it inert for an explicit retry instead.
-    if (reapplyAttempted && !reapplySucceeded) {
-      for (const key of keys) {
-        // Never inert-ize the live target identity — it must stay writable.
-        if (key === reapplyTargetKey) continue;
-        suppressViewPrefsSave(key);
-      }
     }
     try {
       // Discard only lifecycle keys; unrelated in-window toggles stay deferred.
