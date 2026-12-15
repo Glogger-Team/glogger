@@ -357,6 +357,12 @@ const activePromptIdentity = ref<{
   presetId: number;
   characterId: string;
 } | null>(null);
+/**
+ * A picker confirm belongs to the create-flow prompt until it is applied.
+ * Deliberately not cleared by clearGearNotice: a preset switch clears the
+ * identity but must still make a late confirm fail the apply-time guard (B-M).
+ */
+const gearPromptAwaitingConfirm = ref(false);
 
 const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "no-remembered": "no saved pick",
@@ -364,11 +370,14 @@ const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "ambiguous-type": "multiple copies",
   "augment-uncertain": "augment unclear",
   "apply-failed": "apply failed — recheck",
+  "fetch-failed": "gear report unavailable",
 };
 
 function gearNotice(skipped: RememberedGearSkip[]): string {
   const labelFor = (id: string) =>
-    EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id;
+    id === ""
+      ? "Equipped gear"
+      : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
   const shown = skipped
     .slice(0, 3)
     .map((s) => `${labelFor(s.slotId)} — ${skipReasonLabels[s.reason]}`);
@@ -443,10 +452,20 @@ watch(
       presetId: prompt.presetId,
       characterId: prompt.characterId,
     };
-    await openImportEquipped();
-    // A preset/character switch or a newer prompt during the fetch must not
-    // report under the wrong build or consume the newer token (M3).
-    if (!stillOurs() || !identityMatches()) return;
+    const opened = await openImportEquipped();
+    // A newer prompt has taken over the single picker; do not disturb it.
+    if (store.pendingGearPrompt && !stillOurs()) return;
+    if (!stillOurs() || !identityMatches()) {
+      // The picker was opened for a build that is no longer active: close it
+      // and drop the identity so a late confirm cannot apply stale candidates
+      // to the wrong build (B-M).
+      if (opened) showImportEquipped.value = false;
+      activePromptIdentity.value = null;
+      gearPromptAwaitingConfirm.value = false;
+      consume();
+      return;
+    }
+    if (opened) gearPromptAwaitingConfirm.value = true;
     // Terminal outcomes all consume the token — including a failed fetch,
     // a guard no-op and an empty skip list — so a remount cannot resurrect it
     // (M4). Whether the picker opened only affects the visible message.
@@ -456,7 +475,8 @@ watch(
 );
 
 function onPresetChange(val: string) {
-  clearGearNotice();
+  // The active-preset watcher clears the notice only on a real switch;
+  // re-picking the current build must not drop it (B-L1).
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
   if (preset) store.selectPreset(preset);
@@ -509,7 +529,8 @@ async function handleImport(code: string) {
 
 async function handleDelete() {
   if (!store.activePreset) return;
-  clearGearNotice();
+  // A rejected/cancelled delete must keep the notice; a successful delete
+  // clears it via the active-preset watcher (B-L1).
   await store.deletePreset(store.activePreset.id);
 }
 
@@ -556,6 +577,24 @@ async function openImportEquipped(): Promise<boolean> {
 async function handleImportEquipped(selections: EquippedSelection[]) {
   equipMessage.value = "";
   equipError.value = false;
+  // A prompt-driven confirm must still match the build/character that armed
+  // it; a cleared identity means the build changed while the picker was open
+  // and applying these candidates would target the wrong preset (B-M).
+  if (gearPromptAwaitingConfirm.value) {
+    const identity = activePromptIdentity.value;
+    if (
+      !identity ||
+      identity.presetId !== store.activePreset?.id ||
+      identity.characterId !== store.characterId
+    ) {
+      equipError.value = true;
+      equipMessage.value =
+        "Build changed while the picker was open — reopen Import Equipped.";
+      activePromptIdentity.value = null;
+      gearPromptAwaitingConfirm.value = false;
+      return;
+    }
+  }
   // Leave skippedSlots intact: the computed notice drops slots now filled (L6).
   try {
     const count = await store.applyEquippedGear(
@@ -568,6 +607,7 @@ async function handleImportEquipped(selections: EquippedSelection[]) {
     equipMessage.value = `Import failed: ${e}`;
   } finally {
     activePromptIdentity.value = null;
+    gearPromptAwaitingConfirm.value = false;
     setTimeout(() => {
       equipMessage.value = "";
     }, 5000);

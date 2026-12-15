@@ -36,7 +36,8 @@ export type RememberedGearSkipReason =
   | "no-candidate"
   | "ambiguous-type"
   | "augment-uncertain"
-  | "apply-failed";
+  | "apply-failed"
+  | "fetch-failed";
 
 /** Monotonic prompt ids: retiring a prompt must not reset the sequence (L2). */
 let gearPromptSeq = 0;
@@ -944,6 +945,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const appliedSlots = new Set<string>();
     let completed = false;
     let attempted = false;
+    let fetched = false;
     if (
       !isCurrent(generationAtStart, presetId) ||
       slotItems.value.length > 0 ||
@@ -952,6 +954,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return { applied: 0, skipped };
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates();
+      fetched = true;
       if (
         !isCurrent(generationAtStart, presetId) ||
         slotItems.value.length > 0 ||
@@ -1012,6 +1015,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         );
       }
     } catch (e) {
+      // A rejected candidate fetch used to return applied=0/skipped=[] and
+      // arm no prompt. Report it so the create flow surfaces the failure (L2).
+      if (!fetched) skipped.push({ slotId: "", reason: "fetch-failed" });
       // Writes commit one slot at a time before the mods write, so a throw can
       // leave a partially applied build. The progress callbacks preserve the
       // exact slots that landed (M1).
