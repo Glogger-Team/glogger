@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
-use crate::settings::SettingsManager;
+use crate::settings::{AppSettings, SettingsManager};
 
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
@@ -307,7 +307,7 @@ pub fn set_active_character(
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: String,
-) -> Result<(), String> {
+) -> Result<AppSettings, String> {
     {
         let mut conn = db
             .get_write()
@@ -362,8 +362,8 @@ pub fn set_active_character(
     // Update settings only after a committed, verified activation, under the
     // same lock as every other settings writer so a stale snapshot cannot
     // revert another writer's committed identity.
-    settings_manager
-        .update_with(move |settings| {
+    let updated = settings_manager
+        .update_with(None, move |settings| {
             settings.active_character_name = Some(character_name);
             settings.active_server_name = Some(server_name);
             true
@@ -372,13 +372,13 @@ pub fn set_active_character(
             format!("[settings-follow] DB activation committed but settings update failed: {e}")
         })?;
 
-    Ok(())
+    Ok(updated)
 }
 
 #[tauri::command]
 pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
     settings_manager
-        .update_with(|settings| {
+        .update_with(None, |settings| {
             settings.setup_completed = true;
             true
         })
@@ -466,7 +466,7 @@ pub fn delete_character(
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: String,
-) -> Result<(), String> {
+) -> Result<AppSettings, String> {
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
@@ -478,26 +478,24 @@ pub fn delete_character(
     // here could resurrect an identity installed by a concurrent writer.
     let deleted_character = character_name.clone();
     let deleted_server = server_name.clone();
-    if let Err(e) = settings_manager.update_with(move |settings| {
-        if settings.active_character_name.as_deref() == Some(&deleted_character)
-            && settings.active_server_name.as_deref() == Some(&deleted_server)
-        {
-            settings.active_character_name = None;
-            settings.active_server_name = None;
-            true
-        } else {
-            false
-        }
-    }) {
-        // The DB delete is committed; surface the follow failure so the UI
-        // cannot report an unqualified success over a stale identity.
-        return Err(format!(
-            "[settings-follow] DB delete committed but settings cleanup failed: {e}"
-        ));
-    }
+    let updated = settings_manager
+        .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(&deleted_character)
+                && settings.active_server_name.as_deref() == Some(&deleted_server)
+            {
+                settings.active_character_name = None;
+                settings.active_server_name = None;
+                true
+            } else {
+                false
+            }
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB delete committed but settings cleanup failed: {e}")
+        })?;
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
-    Ok(())
+    Ok(updated)
 }
 
 /// Transaction body of [`delete_character`], split out so tests can run it
@@ -688,14 +686,14 @@ pub fn rename_character(
     server_name: String,
     new_character_name: String,
     new_server_name: String,
-) -> Result<(), String> {
+) -> Result<AppSettings, String> {
     let new_character_name = new_character_name.trim().to_string();
     let new_server_name = new_server_name.trim().to_string();
     if new_character_name.is_empty() || new_server_name.is_empty() {
         return Err("new character and server names must be non-empty".to_string());
     }
     if new_character_name == character_name && new_server_name == server_name {
-        return Ok(());
+        return Ok(settings_manager.get());
     }
 
     let mut conn = db
@@ -718,28 +716,26 @@ pub fn rename_character(
     let old_server_for_settings = server_name.clone();
     let new_character_for_settings = new_character_name.clone();
     let new_server_for_settings = new_server_name.clone();
-    if let Err(e) = settings_manager.update_with(move |settings| {
-        if settings.active_character_name.as_deref() == Some(&old_character_for_settings)
-            && settings.active_server_name.as_deref() == Some(&old_server_for_settings)
-        {
-            settings.active_character_name = Some(new_character_for_settings);
-            settings.active_server_name = Some(new_server_for_settings);
-            true
-        } else {
-            false
-        }
-    }) {
-        // The DB rename is committed; surface the follow failure instead of
-        // returning Ok into a stale persisted identity.
-        return Err(format!(
-            "[settings-follow] DB rename committed but settings follow failed: {e}"
-        ));
-    }
+    let updated = settings_manager
+        .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(&old_character_for_settings)
+                && settings.active_server_name.as_deref() == Some(&old_server_for_settings)
+            {
+                settings.active_character_name = Some(new_character_for_settings);
+                settings.active_server_name = Some(new_server_for_settings);
+                true
+            } else {
+                false
+            }
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB rename committed but settings follow failed: {e}")
+        })?;
 
     eprintln!(
         "[setup] Renamed character {character_name} on {server_name} to {new_character_name} on {new_server_name}"
     );
-    Ok(())
+    Ok(updated)
 }
 
 /// Transaction body of [`rename_character`], split out so tests can run it

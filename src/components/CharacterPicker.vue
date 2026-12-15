@@ -158,7 +158,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  type BackendSettings,
+} from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
 import type { UserCharacter } from "../stores/startupStore";
@@ -263,15 +266,13 @@ async function switchTo(char: UserCharacter) {
   prefsWarning.value = "";
   let backendDone = false;
   try {
-    // Flush -> suspend -> commit -> reload identity -> resume. The store now
-    // mirrors whatever the backend committed, including a third identity
-    // installed mid-await; we never assign our own intent here.
-    await settingsStore.runLifecycleInvoke(() =>
-      invoke("set_active_character", {
-        characterName: char.character_name,
-        serverName: char.server_name,
-      }),
-    );
+    // The backend owns the identity: install exactly what it committed, even
+    // if a third identity was installed mid-await.
+    const backend = await invoke<BackendSettings>("set_active_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
+    settingsStore.installFromBackend(backend);
     backendDone = true;
 
     gameStateStore.clearSessionForCharacter();
@@ -304,12 +305,11 @@ async function doDelete() {
   // One try/finally spans both phases: an early backend failure must not
   // bypass the only finally that clears prefsBusy.
   try {
-    await settingsStore.runLifecycleInvoke(() =>
-      invoke("delete_character", {
-        characterName: char.character_name,
-        serverName: char.server_name,
-      }),
-    );
+    const backend = await invoke<BackendSettings>("delete_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
+    settingsStore.installFromBackend(backend);
     backendDone = true;
 
     // Clear the deleted identity only if it is still active — a login/switch
@@ -358,17 +358,16 @@ async function addCharacter() {
   // One try/finally spans both phases so a first-phase failure cannot skip
   // the busy-flag clear.
   try {
-    await settingsStore.runLifecycleInvoke(async () => {
-      await invoke("save_user_character", {
-        characterName: name,
-        serverName: server,
-        source: "manual",
-      });
-      await invoke("set_active_character", {
-        characterName: name,
-        serverName: server,
-      });
+    await invoke("save_user_character", {
+      characterName: name,
+      serverName: server,
+      source: "manual",
     });
+    const backend = await invoke<BackendSettings>("set_active_character", {
+      characterName: name,
+      serverName: server,
+    });
+    settingsStore.installFromBackend(backend);
     backendDone = true;
 
     // The gate reloaded the backend identity; a third identity installed

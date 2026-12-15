@@ -1,9 +1,5 @@
 import { ref, type Ref } from "vue";
 import { useSettingsStore } from "../stores/settingsStore";
-import {
-  isSettingsSaveSuspended,
-  registerSettingsSaveFlusher,
-} from "./settingsSaveGate";
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
 const _sharedRefs = new Map<
@@ -32,30 +28,21 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const initial = { ...defaults, ...(stored ?? {}) } as T;
   const prefs = ref(initial) as Ref<T>;
 
-  async function flush() {
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
-    const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    allPrefs[screenKey] = { ...prefs.value };
-    await settingsStore.updateSettings({ viewPreferences: allPrefs });
-  }
-
   function update(partial: Partial<T>) {
     prefs.value = { ...prefs.value, ...partial };
 
-    // Debounced save to avoid write storms; suppressed during the lifecycle
-    // gate so a stale snapshot cannot land after the backend commit.
+    // Debounced save to avoid write storms. updateSettings carries the current
+    // revision and rebases on a stale rejection, so no save gate is needed.
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      if (isSettingsSaveSuspended()) return;
-      void flush();
+      const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
+      allPrefs[screenKey] = { ...prefs.value };
+      void settingsStore
+        .updateSettings({ viewPreferences: allPrefs })
+        .catch((e) => console.error("view-pref save failed:", e));
     }, 500);
   }
 
-  registerSettingsSaveFlusher(flush);
   _sharedRefs.set(screenKey, { prefs, update });
 
   return { prefs, update };

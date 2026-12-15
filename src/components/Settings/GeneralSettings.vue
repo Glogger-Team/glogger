@@ -389,7 +389,10 @@
 import { ref, computed, watch, onMounted } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  useSettingsStore,
+  type BackendSettings,
+} from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import type { UserCharacter } from "../../stores/startupStore";
@@ -724,16 +727,15 @@ async function doRename() {
   renameWarn.value = "";
   let committed = false;
   try {
-    // Flush -> suspend -> commit -> reload identity -> resume, so no stale
-    // full-object save can overwrite the committed rename.
-    await settingsStore.runLifecycleInvoke(() =>
-      invoke("rename_character", {
-        characterName: target.character_name,
-        serverName: target.server_name,
-        newCharacterName: newName,
-        newServerName: newServer,
-      }),
-    );
+    // Install the backend's post-rename settings; the backend owns the active
+    // identity, so no local intent assignment or compensation is needed.
+    const backend = await invoke<BackendSettings>("rename_character", {
+      characterName: target.character_name,
+      serverName: target.server_name,
+      newCharacterName: newName,
+      newServerName: newServer,
+    });
+    settingsStore.installFromBackend(backend);
     committed = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

@@ -640,7 +640,7 @@ pub fn run() {
                     {
                         let detected_game = game_path.clone();
                         let detected_log = log_path.clone();
-                        match settings_manager.update_with(move |settings| {
+                        match settings_manager.update_with(None, move |settings| {
                             if settings.game_data_path == detected_game
                                 && settings.log_file_path == detected_log
                             {
@@ -682,7 +682,7 @@ pub fn run() {
                 }
                 let version = current_version.clone();
                 settings_manager
-                    .update_with(move |settings| {
+                    .update_with(None, move |settings| {
                         settings.last_app_version = version;
                         true
                     })

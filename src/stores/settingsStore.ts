@@ -2,14 +2,8 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { WatchRule } from "../types/database";
-import {
-  flushSettingsSaves,
-  isSettingsSaveSuspended,
-  resumeSettingsSaves,
-  suspendSettingsSaves,
-} from "../composables/settingsSaveGate";
-
 export interface AppSettings {
+  revision: number;
   logFilePath: string;
   gameDataPath: string;
   autoPurgeEnabled: boolean;
@@ -57,7 +51,8 @@ export interface AppSettings {
 }
 
 // Backend settings format (snake_case)
-interface BackendSettings {
+export interface BackendSettings {
+  revision: number;
   log_file_path: string;
   game_data_path: string;
   auto_purge_enabled: boolean;
@@ -107,6 +102,7 @@ interface BackendSettings {
 // Convert frontend format to backend format
 function toBackendSettings(settings: AppSettings): BackendSettings {
   return {
+    revision: settings.revision,
     log_file_path: settings.logFilePath,
     game_data_path: settings.gameDataPath,
     auto_purge_enabled: settings.autoPurgeEnabled,
@@ -253,6 +249,7 @@ export function applyUiScale(percent: number) {
 // Convert backend format to frontend format
 function fromBackendSettings(settings: BackendSettings): AppSettings {
   return {
+    revision: settings.revision ?? 0,
     logFilePath: settings.log_file_path,
     gameDataPath: settings.game_data_path,
     autoPurgeEnabled: settings.auto_purge_enabled,
@@ -307,6 +304,7 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
 // Default settings
 function getDefaultSettings(): AppSettings {
   return {
+    revision: 0,
     logFilePath: "",
     gameDataPath: "",
     autoPurgeEnabled: false,
@@ -365,15 +363,36 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
-async function saveSettings(settings: AppSettings): Promise<void> {
-  // A lifecycle invoke commits backend state; a full-object save still in
-  // flight from before it must not overwrite that state.
-  if (isSettingsSaveSuspended()) return;
+type SaveResult =
+  | { ok: true; settings: AppSettings }
+  | { ok: false; stale: AppSettings | null; message: string };
+
+/** Sends the settings' own revision as the expected base; never writes stale. */
+async function saveSettings(settings: AppSettings): Promise<SaveResult> {
   try {
-    const backendSettings = toBackendSettings(settings);
-    await invoke("save_settings", { settings: backendSettings });
+    const saved = await invoke<BackendSettings>("save_settings", {
+      settings: toBackendSettings(settings),
+      expectedRevision: settings.revision,
+    });
+    return { ok: true, settings: fromBackendSettings(saved) };
   } catch (e) {
-    console.error("Failed to save settings:", e);
+    const message = e instanceof Error ? e.message : String(e);
+    try {
+      const rejection = JSON.parse(message) as {
+        kind?: string;
+        current?: BackendSettings;
+      };
+      if (rejection.kind === "stale_revision" && rejection.current) {
+        return {
+          ok: false,
+          stale: fromBackendSettings(rejection.current),
+          message,
+        };
+      }
+    } catch {
+      // A plain error string — not a structured stale rejection.
+    }
+    return { ok: false, stale: null, message };
   }
 }
 
@@ -415,69 +434,61 @@ export const useSettingsStore = defineStore("settings", () => {
     return true;
   }
 
-  /**
-   * Minimal lifecycle gate: flush pending saves, suspend new ones, run the
-   * backend op, re-read the backend identity, then resume. Callers mirror the
-   * reloaded store instead of their own intent, so a third identity installed
-   * mid-await is neither clobbered nor reverted by a late save.
-   */
-  async function runLifecycleInvoke<T>(
-    op: () => Promise<T>,
-  ): Promise<{ result: T; reloaded: boolean }> {
-    await flushSettingsSaves();
-    suspendSettingsSaves();
-    try {
-      let result: T | undefined;
-      let failure: unknown;
-      let failed = false;
-      try {
-        result = await op();
-      } catch (e) {
-        failure = e;
-        failed = true;
+  /** Install settings returned by a lifecycle command (backend is authoritative). */
+  function installFromBackend(backend: BackendSettings) {
+    settings.value = fromBackendSettings(backend);
+    applyFontFamily(settings.value.uiFontFamily);
+    applyFontSize(settings.value.uiFontSize);
+    applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
+    applyUiScale(settings.value.uiScale);
+    isLoaded.value = true;
+  }
+
+  /** Save a mutation; on a stale base, rebase onto the fresh settings and retry once. */
+  async function persistWithRebase(
+    mutate: (current: AppSettings) => AppSettings,
+  ): Promise<AppSettings> {
+    let base = settings.value;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await saveSettings(mutate(base));
+      if (result.ok) {
+        settings.value = result.settings;
+        applyFontFamily(result.settings.uiFontFamily);
+        applyFontSize(result.settings.uiFontSize);
+        applyDashboardWidgetOpacity(result.settings.dashboardWidgetOpacity);
+        applyUiScale(result.settings.uiScale);
+        return result.settings;
       }
-      // Reload even after a failure: the DB may have committed before the
-      // settings-follow step failed, and memory must agree with disk.
-      const reloaded = await initialize(true);
-      if (failed) throw failure;
-      return { result: result as T, reloaded };
-    } finally {
-      resumeSettingsSaves();
+      if (result.stale && attempt === 0) {
+        base = result.stale;
+        continue;
+      }
+      throw new Error(result.message);
     }
+    throw new Error("settings save failed after rebase");
   }
 
   async function updateLogFilePath(path: string) {
-    settings.value.logFilePath = path;
-    await saveSettings(settings.value);
+    await persistWithRebase((current) => ({ ...current, logFilePath: path }));
   }
 
   async function updateGameDataPath(path: string) {
-    const oldPath = settings.value.gameDataPath;
-    settings.value.gameDataPath = path;
-    // Update log path only if it was derived from the old game data path
-    // (Windows: same directory). On macOS the paths are independent.
-    if (oldPath && settings.value.logFilePath.startsWith(oldPath)) {
-      settings.value.logFilePath =
-        path + settings.value.logFilePath.slice(oldPath.length);
-    }
-    await saveSettings(settings.value);
+    await persistWithRebase((current) => {
+      const next = { ...current, gameDataPath: path };
+      // Update log path only if it was derived from the old game data path.
+      if (
+        current.gameDataPath &&
+        next.logFilePath.startsWith(current.gameDataPath)
+      ) {
+        next.logFilePath =
+          path + next.logFilePath.slice(current.gameDataPath.length);
+      }
+      return next;
+    });
   }
 
   async function updateSettings(newSettings: Partial<AppSettings>) {
-    settings.value = { ...settings.value, ...newSettings };
-    if (newSettings.uiFontFamily !== undefined) {
-      applyFontFamily(settings.value.uiFontFamily);
-    }
-    if (newSettings.uiFontSize !== undefined) {
-      applyFontSize(settings.value.uiFontSize);
-    }
-    if (newSettings.dashboardWidgetOpacity !== undefined) {
-      applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
-    }
-    if (newSettings.uiScale !== undefined) {
-      applyUiScale(settings.value.uiScale);
-    }
-    await saveSettings(settings.value);
+    await persistWithRebase((current) => ({ ...current, ...newSettings }));
   }
 
   function getPlayerLogPath(): string {
@@ -489,7 +500,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settingsFilePath,
     isLoaded,
     initialize,
-    runLifecycleInvoke,
+    installFromBackend,
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,

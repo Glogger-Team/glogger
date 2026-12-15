@@ -191,7 +191,7 @@ pub fn migrate_all_legacy_hidden_recipe_items(
     let migrated = keys.len();
     // Disk write before publish: an error here reaches the caller, so keys stay
     // on disk and a later startup retries rather than losing the ids.
-    settings_manager.update_with(move |settings| {
+    settings_manager.update_with(None, move |settings| {
         let Some(prefs) = settings
             .view_preferences
             .as_mut()

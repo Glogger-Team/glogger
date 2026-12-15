@@ -9,6 +9,12 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct AppSettings {
+    /// Monotonic write revision. Every successful settings write increments it;
+    /// callers may pass it as an expected base to reject stale full-object writes.
+    #[serde(default)]
+    #[specta(type = u32)]
+    pub revision: u64,
+
     /// Path to Player.log file (legacy, may deprecate)
     #[serde(default = "get_default_player_log_path")]
     pub log_file_path: String,
@@ -378,6 +384,7 @@ fn default_report_watch_interval() -> u32 {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            revision: 0,
             log_file_path: get_default_player_log_path(),
             auto_watch_on_startup: false,
             game_data_path: get_default_game_data_path(),
@@ -428,6 +435,21 @@ impl Default for AppSettings {
     }
 }
 
+/// Structured IPC rejection for a stale base revision. Serialized to a JSON
+/// string in the command error so the frontend can rebase on `current`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SettingsWriteRejection {
+    StaleRevision { current: AppSettings },
+}
+
+fn stale_revision_error(current: &AppSettings) -> String {
+    serde_json::to_string(&SettingsWriteRejection::StaleRevision {
+        current: current.clone(),
+    })
+    .unwrap_or_else(|_| r#"{"kind":"stale_revision"}"#.to_string())
+}
+
 /// Settings manager with early initialization support
 pub struct SettingsManager {
     settings: Arc<RwLock<AppSettings>>,
@@ -469,30 +491,42 @@ impl SettingsManager {
         self.settings.read().unwrap().clone()
     }
 
-    /// Update settings and save to disk
-    pub fn update(&self, settings: AppSettings) -> Result<(), String> {
+    /// Update settings and save to disk. `expected_revision`, when supplied,
+    /// must match the current revision or the write is rejected with the
+    /// current settings so the caller can rebase — no disk/memory write occurs.
+    pub fn update(
+        &self,
+        settings: AppSettings,
+        expected_revision: Option<u64>,
+    ) -> Result<AppSettings, String> {
         let _guard = self
             .write_lock
             .lock()
             .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
+        let current = self.settings.read().unwrap().clone();
+        if expected_revision.is_some_and(|expected| expected != current.revision) {
+            return Err(stale_revision_error(&current));
+        }
+        let mut next = settings;
+        next.revision = current.revision.saturating_add(1);
         // Write the file first. A failed write must not leave memory claiming a
-        // state the backend never persisted — a later reload would read the
-        // migrated-looking memory and hide the failure from the caller.
-        let contents = serde_json::to_string_pretty(&settings)
+        // state the backend never persisted.
+        let contents = serde_json::to_string_pretty(&next)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-
         std::fs::write(&self.settings_path, contents)
             .map_err(|e| format!("Failed to write settings file: {e}"))?;
-
-        // Only now publish to memory, so in-process readers agree with disk.
-        *self.settings.write().unwrap() = settings;
-
-        Ok(())
+        *self.settings.write().unwrap() = next.clone();
+        Ok(next)
     }
 
-    /// Read-modify-write under one lock: prevents a stale snapshot from
-    /// reverting another writer's committed migration or active identity.
-    pub fn update_with<F>(&self, mutate: F) -> Result<bool, String>
+    /// Read-modify-write under one lock. When `expected_revision` is supplied a
+    /// stale base is rejected before any write; the closure always sees a fresh
+    /// snapshot. Returns the settings as actually written (with new revision).
+    pub fn update_with<F>(
+        &self,
+        expected_revision: Option<u64>,
+        mutate: F,
+    ) -> Result<AppSettings, String>
     where
         F: FnOnce(&mut AppSettings) -> bool,
     {
@@ -501,15 +535,19 @@ impl SettingsManager {
             .lock()
             .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
         let mut settings = self.settings.read().unwrap().clone();
-        if !mutate(&mut settings) {
-            return Ok(false);
+        if expected_revision.is_some_and(|expected| expected != settings.revision) {
+            return Err(stale_revision_error(&settings));
         }
+        if !mutate(&mut settings) {
+            return Ok(settings);
+        }
+        settings.revision = settings.revision.saturating_add(1);
         let contents = serde_json::to_string_pretty(&settings)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
         std::fs::write(&self.settings_path, contents)
             .map_err(|e| format!("Failed to write settings file: {e}"))?;
-        *self.settings.write().unwrap() = settings;
-        Ok(true)
+        *self.settings.write().unwrap() = settings.clone();
+        Ok(settings)
     }
 
     /// Get the path to the settings file
@@ -648,8 +686,9 @@ pub fn load_settings(
 pub fn save_settings(
     settings_manager: tauri::State<'_, Arc<SettingsManager>>,
     settings: AppSettings,
-) -> Result<(), String> {
-    settings_manager.update(settings)
+    expected_revision: Option<u64>,
+) -> Result<AppSettings, String> {
+    settings_manager.update(settings, expected_revision)
 }
 
 /// Get the list of known Project Gorgon servers
@@ -764,7 +803,7 @@ mod tests {
 
         assert!(
             manager
-                .update_with(|settings| {
+                .update_with(None, |settings| {
                     settings.setup_completed = true;
                     true
                 })
@@ -774,9 +813,107 @@ mod tests {
 
         let mut full = manager.get();
         full.setup_completed = true;
-        assert!(manager.update(full).is_err());
+        assert!(manager.update(full, None).is_err());
         assert_eq!(manager.get().setup_completed, before.setup_completed);
 
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn temp_manager(tag: &str) -> (std::path::PathBuf, Arc<SettingsManager>) {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-settings-revision-{tag}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manager = Arc::new(SettingsManager::new(dir.clone()).unwrap());
+        (dir, manager)
+    }
+
+    #[test]
+    fn stale_base_revision_is_rejected_without_writing() {
+        let (dir, manager) = temp_manager("stale");
+        let current = manager.get();
+        assert_eq!(current.revision, 0);
+
+        let mut stale = current.clone();
+        stale.setup_completed = true;
+        let error = manager.update(stale, Some(9)).unwrap_err();
+        let rejection: SettingsWriteRejection = serde_json::from_str(&error).unwrap();
+        match rejection {
+            SettingsWriteRejection::StaleRevision { current } => {
+                assert_eq!(current.revision, 0);
+                assert!(!current.setup_completed);
+            }
+        }
+        assert!(!manager.get().setup_completed);
+        // No file was written at all — not merely an unchanged value.
+        assert!(!dir.join("settings.json").exists());
+
+        let mut fresh = manager.get();
+        fresh.setup_completed = true;
+        let written = manager.update(fresh, Some(0)).unwrap();
+        assert_eq!(written.revision, 1);
+        assert!(manager.get().setup_completed);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn concurrent_checked_writers_serialize_one_wins_one_gets_fresh() {
+        let (dir, manager) = temp_manager("checked");
+        let left = manager.clone();
+        let right = manager.clone();
+        let a = std::thread::spawn(move || {
+            left.update_with(Some(0), |settings| {
+                settings.auto_tail_chat = true;
+                true
+            })
+        });
+        let b = std::thread::spawn(move || {
+            right.update_with(Some(0), |settings| {
+                settings.auto_tail_player_log = true;
+                true
+            })
+        });
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        let rejection: SettingsWriteRejection =
+            serde_json::from_str(results.iter().find_map(|r| r.as_ref().err()).unwrap()).unwrap();
+        assert!(matches!(
+            rejection,
+            SettingsWriteRejection::StaleRevision { .. }
+        ));
+        let final_settings = manager.get();
+        assert_eq!(final_settings.revision, 1);
+        assert!(final_settings.auto_tail_chat || final_settings.auto_tail_player_log);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn concurrent_unchecked_writers_both_apply_under_lock() {
+        let (dir, manager) = temp_manager("unchecked");
+        let left = manager.clone();
+        let right = manager.clone();
+        let a = std::thread::spawn(move || {
+            left.update_with(None, |settings| {
+                settings.auto_tail_chat = true;
+                true
+            })
+            .unwrap()
+        });
+        let b = std::thread::spawn(move || {
+            right
+                .update_with(None, |settings| {
+                    settings.auto_tail_player_log = true;
+                    true
+                })
+                .unwrap()
+        });
+        let revisions = [a.join().unwrap().revision, b.join().unwrap().revision];
+        assert!(revisions.contains(&1));
+        assert!(revisions.contains(&2));
+        let final_settings = manager.get();
+        assert_eq!(final_settings.revision, 2);
+        assert!(final_settings.auto_tail_chat && final_settings.auto_tail_player_log);
         std::fs::remove_dir_all(dir).ok();
     }
 }

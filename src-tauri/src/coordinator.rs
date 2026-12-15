@@ -939,7 +939,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             if let Some((name, server)) = self.active_character_server() {
                 let name = name.clone();
                 let server = server.clone();
-                if let Err(e) = self.settings.update_with(move |settings| {
+                if let Err(e) = self.settings.update_with(None, move |settings| {
                     if settings.active_character_name.as_deref() == Some(name.as_str())
                         && settings.active_server_name.as_deref() == Some(server.as_str())
                     {
@@ -1151,7 +1151,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                             // server until the chat marker fires. Fail closed
                             // (lines skip dispatch without identity) rather
                             // than persist a guess.
-                            if let Err(e) = self.settings.update_with(move |settings| {
+                            if let Err(e) = self.settings.update_with(None, move |settings| {
                                 settings.active_character_name = Some(name);
                                 settings.active_server_name = None;
                                 true
@@ -1714,7 +1714,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Store timezone offset for chat timestamp conversion
                     if let Some(offset) = timezone_offset_seconds {
                         startup_log!("Timezone offset detected: {}s from UTC", offset);
-                        if let Err(e) = self.settings.update_with(move |settings| {
+                        if let Err(e) = self.settings.update_with(None, move |settings| {
                             settings.timezone_offset_seconds = Some(offset);
                             true
                         }) {
@@ -1733,7 +1733,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
                     // Update active server in settings
                     let server = server_name.clone();
-                    if let Err(e) = self.settings.update_with(move |settings| {
+                    if let Err(e) = self.settings.update_with(None, move |settings| {
                         settings.active_server_name = Some(server);
                         true
                     }) {
@@ -1787,7 +1787,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Update active character in settings
                     let name = character_name.clone();
                     let server = login_server.unwrap_or_else(|| "Unknown".to_string());
-                    if let Err(e) = self.settings.update_with(move |settings| {
+                    if let Err(e) = self.settings.update_with(None, move |settings| {
                         settings.active_character_name = Some(name);
                         true
                     }) {
