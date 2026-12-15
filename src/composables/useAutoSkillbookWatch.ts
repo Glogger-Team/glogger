@@ -35,6 +35,7 @@ const REBUILD_MAX_RETRIES = 3;
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
 let backoffArmed = false;
+let retryPassInFlight = false;
 let rebuildRetryCount = 0;
 let needsRebuild = false;
 
@@ -218,9 +219,14 @@ export function useAutoSkillbookWatch() {
   }
 
   async function rebuildAutoWatch(): Promise<void> {
-    // A direct rebuild (startup / post-backoff retry) supersedes a pending
-    // debounce, but never the backoff timer armed by a failing pass.
-    if (rebuildTimer !== undefined && !backoffArmed) {
+    // A direct rebuild during backoff must not bypass the wait. Only the
+    // retry callback (which clears backoffArmed) may enter now.
+    if (backoffArmed) {
+      needsRebuild = true;
+      return;
+    }
+    // A startup / post-backoff rebuild supersedes a pending debounce.
+    if (rebuildTimer !== undefined) {
       clearTimeout(rebuildTimer);
       rebuildTimer = undefined;
     }
@@ -268,6 +274,7 @@ export function useAutoSkillbookWatch() {
         rebuildTimer = setTimeout(() => {
           rebuildTimer = undefined;
           backoffArmed = false;
+          retryPassInFlight = true;
           void rebuildAutoWatch();
         }, wait);
       } else {
@@ -276,8 +283,15 @@ export function useAutoSkillbookWatch() {
       }
     } finally {
       rebuilding.value = false;
+      retryPassInFlight = false;
       if (!failed) {
         rebuildRetryCount = 0;
+        // A successful pass owns any timer armed during it: clear before the
+        // max-wait anchor so no stale zero-wait debounce survives.
+        if (rebuildTimer !== undefined) {
+          clearTimeout(rebuildTimer);
+          rebuildTimer = undefined;
+        }
         firstPendingAt = 0;
         backoffArmed = false;
       }
@@ -295,9 +309,10 @@ export function useAutoSkillbookWatch() {
    * pending trigger.
    */
   function scheduleRebuild(): void {
-    if (backoffArmed) {
-      // Ticks inside a failing episode must not reset the retry budget or
-      // cancel its backoff timer; the retry rebuild reads fresh state.
+    if (backoffArmed || retryPassInFlight) {
+      // Ticks inside a failing episode (including the backoff retry pass)
+      // must not reset the retry budget or arm a competing debounce; the
+      // retry rebuild reads fresh state.
       needsRebuild = true;
       return;
     }

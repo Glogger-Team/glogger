@@ -1552,22 +1552,50 @@ mod tests {
                 .is_err(),
             "poll helper must propagate read errors"
         );
-        let dir =
-            std::env::temp_dir().join(format!("glogger-no-reports-dir-{}", std::process::id()));
-        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
-        let mut current = settings.get();
-        current.game_data_path = dir.to_string_lossy().to_string();
-        settings.update(current).expect("settings update");
-        app.manage(settings);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let no_reports =
+            std::env::temp_dir().join(format!("glogger-no-reports-dir-{}-{n}", std::process::id()));
+        let no_reports_settings =
+            Arc::new(SettingsManager::new(no_reports.join("settings")).expect("settings"));
+        let mut current = no_reports_settings.get();
+        current.game_data_path = no_reports.to_string_lossy().to_string();
+        no_reports_settings
+            .update(current)
+            .expect("settings update");
         let count = crate::setup_commands::import_reports_for_server_with_app(
             &db,
             &cdn,
             handle,
-            &app.state::<Arc<SettingsManager>>(),
+            &no_reports_settings,
             "Dreva",
         )
         .expect("account import with no Reports directory");
         assert_eq!(count, 0, "no Reports directory means no clean import");
+
+        // A valid header reaches the per-file Err arm when the full report
+        // cannot deserialize (missing Skills).
+        let broken =
+            std::env::temp_dir().join(format!("glogger-broken-report-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(broken.join("Reports")).expect("reports dir");
+        std::fs::write(
+            broken.join("Reports").join("Character_Broken_Dreva.json"),
+            r#"{"Character":"Broken","ServerName":"Dreva","Timestamp":"26-12-15 12:00:00","Report":"CharacterSheet","Race":"Human"}"#,
+        )
+        .expect("broken report write");
+        let broken_settings =
+            Arc::new(SettingsManager::new(broken.join("settings")).expect("settings"));
+        let mut current = broken_settings.get();
+        current.game_data_path = broken.to_string_lossy().to_string();
+        broken_settings.update(current).expect("settings update");
+        let count = crate::setup_commands::import_reports_for_server_with_app(
+            &db,
+            &cdn,
+            handle,
+            &broken_settings,
+            "Dreva",
+        )
+        .expect("account import with a broken report");
+        assert_eq!(count, 0, "per-file Err arm must not count a clean import");
         assert_no_duplicate_emit(handle, &rx);
     }
 

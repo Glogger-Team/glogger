@@ -3973,7 +3973,11 @@ mod retryable_switch_tests {
                 .ok();
         });
         let coord = coordinator(pool(), &dir, &app);
-        coord.import_report_saved("C:\\glogger-no-such-Character.json");
+        // Real Reports/<Character_*>.json path that passes report_kind_for_path
+        // but fails in import_character_report_internal (file does not exist).
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir.join("Reports").join("Character_Missing_Dreva.json");
+        coord.import_report_saved(report.to_str().expect("utf8 path"));
         handle.emit("dedupe-sentinel", "marker").expect("sentinel");
         let (name, _) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
