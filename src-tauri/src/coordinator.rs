@@ -34,12 +34,18 @@ macro_rules! startup_log {
     };
 }
 
-/// Domain batch emitted after a fresh Character report import. Kept as a
-/// free function so a mock app can pin the payload in tests.
-pub(crate) fn emit_character_report_domains<R: Runtime>(app: &AppHandle<R>)
-where
+/// Domain batch emitted after a fresh Character report import. The duplicate
+/// flag is passed in so both the payload and the suppression are executable
+/// in tests; duplicates never emit.
+pub(crate) fn emit_character_report_domains_if_fresh<R: Runtime>(
+    app: &AppHandle<R>,
+    was_duplicate: bool,
+) where
     AppHandle<R>: Emitter<R>,
 {
+    if was_duplicate {
+        return;
+    }
     app.emit(
         "game-state-updated",
         vec![
@@ -1874,10 +1880,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     file_path,
                     &self.game_data,
                 ) {
-                    Ok(r) if !r.was_duplicate => {
-                        emit_character_report_domains(&self.app_handle);
+                    Ok(r) => {
+                        emit_character_report_domains_if_fresh(&self.app_handle, r.was_duplicate);
                     }
-                    Ok(_) => {}
                     Err(e) => eprintln!(
                         "[coordinator] ReportSaved auto-import failed for {file_path}: {e}"
                     ),

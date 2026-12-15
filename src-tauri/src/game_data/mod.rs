@@ -1291,32 +1291,22 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some((internal, skill))
         })
         .collect();
-    // Canonicalize every skill reference to the internal name so
-    // `SkillbookInfo.skill` lives in the same key space as
-    // `GameData::resolve_skill(..).internal_name` — the level gate in
-    // `skillbook_watch` compares the two. Display names and numeric ids seen
-    // in CDN drift therefore still land on the right key.
-    let mut canonical_skill_key: HashMap<String, String> = HashMap::new();
-    // Mirror `resolve_skill` precedence on cross-type collisions: numeric id
-    // > display name > internal name. Three ordered passes make the winner
-    // independent of `skills.values()` HashMap iteration order.
-    for skill in skills.values() {
-        let canonical = skill.internal_name.clone();
-        canonical_skill_key.insert(canonical.clone(), canonical);
-    }
-    for skill in skills.values() {
-        canonical_skill_key.insert(skill.name.clone(), skill.internal_name.clone());
-    }
-    for skill in skills.values() {
-        canonical_skill_key.insert(skill.id.to_string(), skill.internal_name.clone());
-    }
-    // `resolve_skill` parses numeric references, so "011" and "11" both mean
-    // id 11. Parse-first keeps the canonical key aligned with that behavior
-    // (and preserves numeric precedence over display/internal collisions).
-    let skill_by_id: HashMap<u32, String> = skills
-        .values()
-        .map(|skill| (skill.id, skill.internal_name.clone()))
-        .collect();
+    // Canonicalize SkillReqs keys with the very indexes `GameData::resolve_skill`
+    // uses, in the same order: numeric id -> display name -> internal name.
+    // No hand-rolled key map to keep in sync; numeric parsing also resolves
+    // leading-zero references ("011" -> id 11) exactly like the runtime resolver.
+    let resolve_canonical = |reference: &str| -> Option<String> {
+        if let Ok(id) = reference.parse::<u32>()
+            && let Some(skill) = skills.get(&id)
+        {
+            return Some(skill.internal_name.clone());
+        }
+        if let Some(&id) = skill_name_index.get(reference) {
+            return skills.get(&id).map(|skill| skill.internal_name.clone());
+        }
+        let id = skill_internal_name_index.get(reference)?;
+        skills.get(id).map(|skill| skill.internal_name.clone())
+    };
 
     let mut skillbooks_by_skill: HashMap<String, Vec<SkillbookInfo>> = HashMap::new();
     for (item_id, item) in items {
@@ -1378,13 +1368,7 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             }
             None => (fallback_skill(), 0),
         };
-        let skill = raw_skill
-            .parse::<u32>()
-            .ok()
-            .and_then(|id| skill_by_id.get(&id))
-            .cloned()
-            .or_else(|| canonical_skill_key.get(&raw_skill).cloned())
-            .unwrap_or(raw_skill);
+        let skill = resolve_canonical(&raw_skill).unwrap_or(raw_skill);
         skillbooks_by_skill
             .entry(skill.clone())
             .or_default()

@@ -1133,20 +1133,6 @@ mod tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
-    // Assembled markers cannot be found by a source scan of this test file.
-    const TESTS: &str = concat!("mod ", "tests {");
-    const POLL_FN: &str = concat!("pub fn ", "import_latest_report_for_character(");
-    const ACCOUNT_FN: &str = concat!("pub(crate) fn ", "import_reports_for_server_with_app<");
-    const ACCOUNT_CMD: &str = concat!("pub fn ", "import_reports_for_server(");
-    const INVENTORY_FN: &str = concat!("pub fn ", "import_latest_inventory_for_character(");
-    const POLL_HELPER: &str = concat!("pub(crate) fn ", "import_latest_with_app<");
-    const ANY_HELPER: &str = concat!("pub(crate) fn ", "emit_skills_if_any<");
-    const MANUAL_FN: &str = concat!("pub fn ", "import_character_report(");
-    const INTERNAL_FN: &str = concat!("pub fn ", "import_character_report_internal(");
-    const SAVED_FN: &str = concat!("fn ", "import_report_saved(");
-    const STATS_FN: &str = concat!("fn ", "ingest_report_stats(");
-    const COORD_EMIT: &str = concat!("pub(crate) fn ", "emit_character_report_domains<");
-
     /// Unique temp dir per call: `SystemTime` nanos repeat when parallel tests
     /// start in the same tick, so a bare-nanos dir let two helpers share one
     /// path — files from one test leaked into another's scan.
@@ -1235,7 +1221,7 @@ mod tests {
         let domains = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("skills domain emitted");
-        assert!(domains.iter().any(|d| d == "skills"));
+        assert_eq!(domains, vec!["skills"], "manual emit payload");
     }
 
     #[test]
@@ -1252,8 +1238,10 @@ mod tests {
         let first = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
             .expect("first manual import");
         assert!(!first.was_duplicate);
-        rx.recv_timeout(std::time::Duration::from_secs(1))
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh manual import emits");
+        assert_eq!(domains, vec!["skills"], "manual emit payload");
         let second = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
             .expect("duplicate manual import");
         assert!(second.was_duplicate);
@@ -1261,420 +1249,6 @@ mod tests {
             rx.recv_timeout(std::time::Duration::from_millis(200))
                 .is_err(),
             "duplicate manual import must not emit"
-        );
-    }
-
-    /// A boundary marker must actually exist: `.split(m).next()` alone would
-    /// return the whole source when `m` is deleted, keeping the pin green.
-    fn production_before<'a>(src: &'a str, marker: &str, label: &str) -> &'a str {
-        let parts: Vec<&'a str> = src.split(marker).collect();
-        assert_eq!(parts.len(), 2, "{label} boundary must exist exactly once");
-        parts[0]
-    }
-
-    /// Strip line comments (including trailing), nested block comments, and
-    /// char/string/raw-string literals. With `keep_literals = false` every
-    /// literal is replaced by a neutral token, so a fake emit inside a string
-    /// cannot satisfy a code-token assertion. With `true`, literal text is
-    /// kept verbatim for exact payload (domain vec) assertions only.
-    fn strip_comments(src: &str, keep_literals: bool) -> String {
-        let mut out = String::with_capacity(src.len());
-        let mut chars = src.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '/' => match chars.peek().copied() {
-                    Some('/') => {
-                        chars.next();
-                        for ch in chars.by_ref() {
-                            if ch == '\n' {
-                                out.push('\n');
-                                break;
-                            }
-                        }
-                    }
-                    Some('*') => {
-                        chars.next();
-                        let mut depth = 1usize;
-                        while depth > 0 {
-                            match chars.next() {
-                                Some('/') if chars.peek() == Some(&'*') => {
-                                    chars.next();
-                                    depth += 1;
-                                }
-                                Some('*') if chars.peek() == Some(&'/') => {
-                                    chars.next();
-                                    depth -= 1;
-                                }
-                                Some('\n') => out.push('\n'),
-                                None => break,
-                                _ => {}
-                            }
-                        }
-                    }
-                    _ => out.push(c),
-                },
-                'r' | 'b' => {
-                    let mut probe = chars.clone();
-                    if c == 'b' {
-                        if probe.peek() == Some(&'r') {
-                            probe.next();
-                        } else {
-                            out.push(c);
-                            continue;
-                        }
-                    }
-                    let mut hashes = 0usize;
-                    while probe.peek() == Some(&'#') {
-                        probe.next();
-                        hashes += 1;
-                    }
-                    if probe.peek() == Some(&'"') {
-                        probe.next();
-                        chars = probe;
-                        if keep_literals {
-                            out.push(c);
-                            for _ in 0..hashes {
-                                out.push('#');
-                            }
-                            out.push('"');
-                        } else {
-                            out.push_str("LITR");
-                        }
-                        let mut closer = String::from("\"");
-                        for _ in 0..hashes {
-                            closer.push('#');
-                        }
-                        let mut body = String::new();
-                        for ch in chars.by_ref() {
-                            body.push(ch);
-                            if body.ends_with(&closer) {
-                                break;
-                            }
-                        }
-                        if keep_literals {
-                            out.push_str(&body);
-                        }
-                    } else {
-                        out.push(c);
-                    }
-                }
-                '"' => {
-                    if keep_literals {
-                        out.push('"');
-                    } else {
-                        out.push_str("LITS");
-                    }
-                    let mut escaped = false;
-                    for ch in chars.by_ref() {
-                        if escaped {
-                            if keep_literals {
-                                out.push(ch);
-                            }
-                            escaped = false;
-                        } else if ch == '\\' {
-                            escaped = true;
-                            if keep_literals {
-                                out.push(ch);
-                            }
-                        } else if ch == '"' {
-                            if keep_literals {
-                                out.push('"');
-                            }
-                            break;
-                        } else if keep_literals {
-                            out.push(ch);
-                        }
-                    }
-                }
-                '\'' => {
-                    // Rust lifetimes (`State<'_, T>`, `'static`) are not char
-                    // literals: only treat `'` as a literal start when a
-                    // closing quote follows the single character/escape.
-                    let mut probe = chars.clone();
-                    let is_char = match probe.next() {
-                        Some('\\') | Some('"') | Some('\'') => true,
-                        Some(ch) => !ch.is_whitespace() && probe.peek() == Some(&'\''),
-                        None => false,
-                    };
-                    if !is_char {
-                        out.push('\'');
-                        continue;
-                    }
-                    if keep_literals {
-                        out.push('\'');
-                    } else {
-                        out.push_str("LITC");
-                    }
-                    let mut escaped = false;
-                    for ch in chars.by_ref() {
-                        if escaped {
-                            if keep_literals {
-                                out.push(ch);
-                            }
-                            escaped = false;
-                        } else if ch == '\\' {
-                            escaped = true;
-                            if keep_literals {
-                                out.push(ch);
-                            }
-                        } else if ch == '\'' {
-                            if keep_literals {
-                                out.push('\'');
-                            }
-                            break;
-                        } else if keep_literals {
-                            out.push(ch);
-                        }
-                    }
-                }
-                _ => out.push(c),
-            }
-        }
-        out
-    }
-
-    /// Parse the emitted domain vec text into its string literals.
-    fn domains_of(emit_body: &str) -> Vec<String> {
-        emit_body
-            .split("vec![")
-            .nth(1)
-            .expect("emit domain vec")
-            .split(']')
-            .next()
-            .expect("vec end")
-            .split(',')
-            .filter_map(|piece| {
-                let trimmed = piece.trim();
-                trimmed
-                    .strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .map(str::to_string)
-            })
-            .collect()
-    }
-
-    /// Production slices are bounded by code markers, and emit guards are
-    /// anchored to their fresh-import arms. Behavioral duplicate tests live
-    /// beside this pin for the poll, account-wide and manual paths.
-    #[test]
-    fn report_import_call_sites_emit_skills_domain() {
-        let setup_raw =
-            production_before(include_str!("../setup_commands.rs"), TESTS, "setup tests");
-        let manual_raw =
-            production_before(include_str!("character_commands.rs"), TESTS, "manual tests");
-        let coordinator_raw = include_str!("../coordinator.rs");
-        // Code tokens come from the masked view; payload strings from the
-        // literal-preserving view, never from the same fuzzy match.
-        let setup = strip_comments(setup_raw, false);
-        let setup_strings = strip_comments(setup_raw, true);
-        let manual = strip_comments(manual_raw, false);
-        let coordinator = strip_comments(coordinator_raw, false);
-        let coordinator_strings = strip_comments(coordinator_raw, true);
-
-        // Commands must delegate to the emitting helpers.
-        let poll_fn = production_before(&setup, ACCOUNT_CMD, "poll importer boundary")
-            .rsplit(POLL_FN)
-            .next()
-            .expect("poll importer");
-        assert_eq!(
-            poll_fn
-                .matches("import_latest_with_app(&db, &cdn, &app, &file_path_str, &character_name)")
-                .count(),
-            1,
-            "poll command must call the emitting helper"
-        );
-        let account_cmd = production_before(&setup, INVENTORY_FN, "account importer boundary")
-            .rsplit(ACCOUNT_CMD)
-            .next()
-            .expect("account command");
-        assert_eq!(
-            account_cmd
-                .matches("import_reports_for_server_with_app(&db, &cdn, &app, &settings_manager, &server_name)")
-                .count(),
-            1,
-            "account command must call the emitting helper"
-        );
-        let account_fn = production_before(&setup, INVENTORY_FN, "account helper boundary")
-            .rsplit(ACCOUNT_FN)
-            .next()
-            .expect("account importer");
-        assert_eq!(
-            account_fn
-                .matches("emit_skills_if_any(app, imported)")
-                .count(),
-            1,
-            "account-wide helper must call the emitting helper"
-        );
-        let loop_start = account_fn
-            .find("for (character, (_, file_path)) in &best_per_character {")
-            .expect("account import loop");
-        let imported_guard = account_fn
-            .find("if imported > 0 {")
-            .expect("account imported guard");
-        let helper_call = account_fn
-            .find("emit_skills_if_any(app, imported)")
-            .expect("account helper call");
-        let account_end = account_fn.find("    Ok(imported)").expect("account return");
-        assert!(
-            loop_start < imported_guard
-                && imported_guard < helper_call
-                && helper_call < account_end,
-            "account emit must sit after the import loop and before Ok(imported)"
-        );
-
-        // Poll helper: emit sits after the duplicate return, before its return.
-        let poll_helper = production_before(&setup, ANY_HELPER, "poll helper boundary")
-            .rsplit(POLL_HELPER)
-            .next()
-            .expect("poll helper");
-        let dup_guard = poll_helper
-            .find("if result.was_duplicate {")
-            .expect("poll duplicate guard");
-        let dup_return = dup_guard
-            + poll_helper[dup_guard..]
-                .find("return Ok(None);")
-                .expect("poll duplicate return");
-        let poll_emit = poll_helper
-            .find("emit_skills_updated(app)")
-            .expect("poll helper emit");
-        let fresh_return = poll_helper
-            .find("Ok(Some(result))")
-            .expect("poll helper return");
-        assert!(
-            !poll_helper[dup_guard..dup_return].contains("emit_skills_updated"),
-            "poll emit must not sit in the duplicate arm"
-        );
-        assert!(
-            dup_return < poll_emit && poll_emit < fresh_return,
-            "poll emit must sit between the duplicate return and fresh return"
-        );
-
-        // Account helper: emit only behind imported > 0.
-        let account_helper = setup.split(ANY_HELPER).nth(1).expect("account emit helper");
-        assert!(
-            account_helper.contains("if imported > 0 {"),
-            "account helper must suppress emit on zero fresh imports"
-        );
-        assert_eq!(
-            account_helper.matches("emit_skills_updated(app)").count(),
-            1,
-            "account helper must emit exactly once"
-        );
-        let inner_guard = account_helper
-            .find("if imported > 0 {")
-            .expect("emit helper guard");
-        let inner_emit = account_helper
-            .find("emit_skills_updated(app)")
-            .expect("emit helper emit");
-        let inner_close = inner_guard
-            + account_helper[inner_guard..]
-                .find("    }")
-                .expect("emit helper guard close");
-        assert!(
-            inner_guard < inner_emit && inner_emit < inner_close,
-            "emit must sit inside the emit_skills_if_any guard"
-        );
-        let setup_helper_strings = setup_strings
-            .split(POLL_HELPER)
-            .next()
-            .expect("setup emit helper strings");
-        assert!(
-            setup_helper_strings.contains("\"game-state-updated\""),
-            "setup emit must target game-state-updated"
-        );
-        assert_eq!(
-            domains_of(setup_helper_strings),
-            vec!["skills"],
-            "setup emit payload must be exactly the skills domain"
-        );
-
-        // Manual wrapper: same guard + close anchoring, code only.
-        let manual_fn = production_before(&manual, INTERNAL_FN, "manual importer boundary")
-            .rsplit(MANUAL_FN)
-            .next()
-            .expect("manual importer");
-        assert_eq!(
-            manual_fn.matches("emit_skills_updated(app)").count(),
-            1,
-            "manual picker path must emit"
-        );
-        assert_eq!(
-            manual_fn
-                .matches("import_character_report_with_app(&db, &cdn, &app, &file_path)")
-                .count(),
-            1,
-            "command must use the emitting helper"
-        );
-        let guard = manual_fn
-            .find("if !result.was_duplicate {")
-            .expect("manual fresh-import guard");
-        let manual_emit = manual_fn
-            .find("emit_skills_updated(app)")
-            .expect("manual emit");
-        let ok = guard
-            + manual_fn[guard..]
-                .find("    Ok(result)")
-                .expect("manual return");
-        let guard_close = guard
-            + manual_fn[guard..]
-                .find("    }")
-                .expect("manual guard close");
-        assert!(
-            guard < manual_emit && manual_emit < guard_close && guard_close < ok,
-            "manual emit must stay inside the fresh-import guard"
-        );
-
-        // Fourth production importer: inline Coordinator emit, code only.
-        let coord_fn = production_before(&coordinator, STATS_FN, "report-saved importer boundary")
-            .rsplit(SAVED_FN)
-            .next()
-            .expect("report-saved importer");
-        let coord_guard = "Ok(r) if !r.was_duplicate => {";
-        let guard_start = coord_fn.find(coord_guard).expect("coordinator fresh guard");
-        let dup_start = guard_start
-            + coord_fn[guard_start..]
-                .find("Ok(_) => {}")
-                .expect("coordinator duplicate arm");
-        let fresh = &coord_fn[guard_start..dup_start];
-        assert_eq!(
-            fresh
-                .matches("emit_character_report_domains(&self.app_handle)")
-                .count(),
-            1,
-            "coordinator fresh arm must call the emitting helper"
-        );
-        assert!(
-            !fresh.contains("ReportKind::Items"),
-            "coordinator fresh slice must not bleed into the Items arm"
-        );
-        let dup_end = dup_start
-            + coord_fn[dup_start..]
-                .find("Err(e) =>")
-                .expect("coordinator error arm");
-        assert!(
-            !coord_fn[dup_start..dup_end].contains("emit_character_report_domains"),
-            "coordinator duplicate arm must not emit the skills batch"
-        );
-        let coord_helper = coordinator_strings
-            .split(COORD_EMIT)
-            .nth(1)
-            .expect("coordinator emit helper strings");
-        assert!(
-            coord_helper.contains("\"game-state-updated\""),
-            "coordinator emit must target game-state-updated"
-        );
-        assert_eq!(
-            domains_of(coord_helper),
-            vec![
-                "skills",
-                "recipes",
-                "favor",
-                "vendor",
-                "currencies",
-                "storage",
-                "currency_estimate"
-            ],
-            "coordinator ReportSaved emit payload changed"
         );
     }
 
@@ -1696,7 +1270,7 @@ mod tests {
         let domains = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh poll import emits");
-        assert!(domains.iter().any(|d| d == "skills"));
+        assert_eq!(domains, vec!["skills"], "poll emit payload");
         // Second import is a duplicate: no second emit.
         let second =
             crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
@@ -1728,7 +1302,7 @@ mod tests {
         let domains = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh account import emits");
-        assert!(domains.iter().any(|d| d == "skills"));
+        assert_eq!(domains, vec!["skills"], "account emit payload");
     }
 
     #[test]
@@ -1740,11 +1314,40 @@ mod tests {
             let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
             tx.send(payload).ok();
         });
-        crate::coordinator::emit_character_report_domains(handle);
+        crate::coordinator::emit_character_report_domains_if_fresh(handle, false);
         let domains = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("coordinator emitted a domain batch");
-        assert!(domains.iter().any(|d| d == "skills"));
+        assert_eq!(
+            domains,
+            vec![
+                "skills",
+                "recipes",
+                "favor",
+                "vendor",
+                "currencies",
+                "storage",
+                "currency_estimate"
+            ],
+            "coordinator emit payload"
+        );
+    }
+
+    #[test]
+    fn coordinator_duplicate_report_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        crate::coordinator::emit_character_report_domains_if_fresh(handle, true);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "coordinator duplicate report must not emit"
+        );
     }
 
     fn account_report_dir() -> std::path::PathBuf {
@@ -1797,7 +1400,7 @@ mod tests {
         let domains = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh account import emits");
-        assert!(domains.iter().any(|d| d == "skills"));
+        assert_eq!(domains, vec!["skills"], "account emit payload");
 
         let second = crate::setup_commands::import_reports_for_server_with_app(
             &app.state::<DbPool>(),
@@ -1856,8 +1459,10 @@ mod tests {
         )
         .expect("multi-report import");
         assert_eq!(imported, 2, "both characters are fresh");
-        rx.recv_timeout(std::time::Duration::from_secs(1))
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
             .expect("one emit after the loop");
+        assert_eq!(domains, vec!["skills"], "account emit payload");
         assert!(
             rx.recv_timeout(std::time::Duration::from_millis(200))
                 .is_err(),
