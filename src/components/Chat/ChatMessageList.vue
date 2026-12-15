@@ -273,7 +273,10 @@
         >
           &#9660; More messages below{{ progress }}
         </button>
-        <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
+        <span
+          v-else
+          class="pointer-events-auto bg-surface-base px-2 py-0.5 text-xs text-text-dim"
+        >
           {{ endLabel }}{{ bottomProgress }}
         </span>
       </div>
@@ -413,7 +416,13 @@ const showEnd = computed(
  *  — an absent prop means unknown, not "none". Views whose inserts land in a
  *  pending pill without a reset can hold a stale list behind a fresh header. */
 const wholeWindow = computed(
-  () => props.hasNewer === false && props.windowStart === 0,
+  () =>
+    props.hasNewer === false &&
+    props.windowStart === 0 &&
+    // "All N" must rest on a real total, never on hasMore alone: a stale
+    // count from a retired query can leave hasMore false with rows unloaded.
+    props.windowTotal !== undefined &&
+    loadedEnd.value === props.windowTotal,
 );
 /** Honest, non-interactive bottom-edge copy: claim completeness only when the
  *  facts above prove it, otherwise stay a plain boundary note. */
@@ -424,10 +433,12 @@ const endLabel = computed(() => {
   }
   return "End of the loaded window";
 });
-/** " · X of Y" repeats the count on the whole-window label; keep it on the
- *  button/spinner and on partial windows only. */
+/** Suppress " · X of Y" on the end marker when X===Y (including the whole-
+ *  window label); the button/spinner keep the readout as intended. */
 const bottomProgress = computed(() =>
-  wholeWindow.value ? "" : progress.value,
+  wholeWindow.value || loadedEnd.value === props.windowTotal
+    ? ""
+    : progress.value,
 );
 
 function requestLoadMore() {

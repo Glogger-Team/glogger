@@ -191,6 +191,7 @@ function loadMore() {
 /** Restart the window at the top (refresh / search / day / sort changes) */
 function reset() {
   pendingCount.value = 0;
+  messages.value = [];
   hasOlderPages.value = false;
   if (!selectedChannel.value) return;
   offset.value = 0;

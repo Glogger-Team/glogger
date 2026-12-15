@@ -183,6 +183,7 @@ function loadMore() {
 /** Restart the window at the top (refresh / day / sort changes) */
 function reset() {
   pendingCount.value = 0;
+  messages.value = [];
   hasOlderPages.value = false;
   if (!selectedConversation.value) return;
   offset.value = 0;

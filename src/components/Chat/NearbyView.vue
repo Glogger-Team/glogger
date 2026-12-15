@@ -105,6 +105,7 @@ function loadMore() {
 /** Restart the window at the top (refresh / day / sort changes) */
 function reset() {
   pendingCount.value = 0;
+  messages.value = [];
   hasOlderPages.value = false;
   offset.value = 0;
   hasMore.value = true;

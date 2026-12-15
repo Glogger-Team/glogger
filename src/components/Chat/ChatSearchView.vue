@@ -111,7 +111,7 @@
       ref="listRef"
       :messages="messages"
       :loading="loading"
-      :has-more="hasMore"
+      :has-more="hasMore || insertPending"
       :has-newer="hasNewer"
       :show-channel="true"
       :sort-order="sortOrder"
@@ -120,7 +120,7 @@
       :highlight-terms="parsed.termKinds"
       :date-nav="dateNav"
       :window-start="offset"
-      :window-total="dayLogMode ? dayLogCount : (resultCount ?? undefined)"
+      :window-total="windowTotal"
       @load-more="loadMore"
       @load-newer="loadNewer"
       @toggle-sort="toggleSort"
@@ -130,8 +130,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ChatMessage, ChatFilter } from "../../types/database";
 import ChatMessageList from "./ChatMessageList.vue";
 import { parseSearchQuery } from "../../utils/parseSearchQuery";
@@ -167,13 +168,28 @@ let preJumpDay: string | null = null;
 let selfSelectingDay = false;
 
 let searchTimeout: number | null = null;
-// Query generation: bumped ONLY when the filter/query changes (page-0
-// load). Ordinary pagination must NOT bump it — if it did, a page-2 start
-// racing the page-0 count would discard the only count response and later
-// pages never request another one, leaving the label empty. Query and search
-// generations are tracked separately.
+// Query generation: bumped whenever the query changes — a page-0 results
+// load AND a new day-log window (seek / day start). Ordinary pagination must
+// NOT bump it — if it did, a page-2 start racing the page-0 count would discard
+// the only count response and later pages never request another one, leaving
+// the label empty. A late count from a retired query must not set hasMore for
+// the live window. Search generation guards row writes within one query.
 let queryGeneration = 0;
 let searchGeneration = 0;
+/** An insert arrived after the current window was fetched: totals are stale
+ *  and more rows may exist, so drop the exhausted facts until the next load. */
+const insertPending = ref(false);
+let insertMounted = true;
+let unlistenInsert: UnlistenFn | null = null;
+/** While an insert is pending the snapshot total no longer describes the
+ *  window, so neither progress nor the "All N" claim may use it. */
+const windowTotal = computed(() =>
+  insertPending.value
+    ? undefined
+    : dayLogMode.value
+      ? dayLogCount.value
+      : (resultCount.value ?? undefined),
+);
 
 const parsed = computed(() => parseSearchQuery(rawQuery.value));
 
@@ -205,6 +221,7 @@ function fetchPage(
 
 async function loadResults(reset: boolean) {
   loading.value = true;
+  insertPending.value = false;
   if (reset) {
     offset.value = 0;
     resultCount.value = null;
@@ -313,6 +330,10 @@ async function seekToTarget(msg: ChatMessage) {
   dayLogCount.value = 0;
   hasNewer.value = false;
   hasMore.value = true;
+  insertPending.value = false;
+  // New day-log query: retire any in-flight results count before issuing this
+  // window's own counts, so a late count cannot set hasMore for this window.
+  ++queryGeneration;
   const generation = ++searchGeneration;
   try {
     // Rows at or before the target's timestamp place it in the window for
@@ -370,6 +391,9 @@ async function loadDayLogStart() {
   dayLogCount.value = 0;
   hasNewer.value = false;
   hasMore.value = true;
+  insertPending.value = false;
+  // New day-log query: retire the previous query's count lease as above.
+  ++queryGeneration;
   const generation = ++searchGeneration;
   try {
     const [rows, total] = await Promise.all([
@@ -393,6 +417,7 @@ async function loadDayLogMore() {
   const bounds = dateNav.filterParams();
   const start = offset.value + messages.value.length;
   loading.value = true;
+  insertPending.value = false;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start);
@@ -416,12 +441,17 @@ async function loadDayLogNewer() {
   const missing = offset.value - start;
   if (missing <= 0) return;
   loading.value = true;
+  insertPending.value = false;
   const generation = ++searchGeneration;
   try {
     const rows = await fetchPage(bounds, start, missing);
     if (generation !== searchGeneration) return;
-    messages.value = [...rows, ...messages.value];
-    offset.value = start;
+    // An empty prepend must not move the window start backwards: the next
+    // newer fetch would then re-request rows already held and duplicate them.
+    if (rows.length > 0) {
+      messages.value = [...rows, ...messages.value];
+      offset.value = start;
+    }
     hasNewer.value = rows.length > 0 && start > 0;
     hasMore.value = start + messages.value.length < dayLogCount.value;
   } catch (e) {
@@ -515,9 +545,21 @@ watch(
   },
 );
 
-onMounted(() => {
+onMounted(async () => {
   loadResults(true);
   dateNav.loadDays();
   nextTick(() => searchInput.value?.focus());
+  const stop = await listen<number>("chat-messages-inserted", () => {
+    // A fresh row can land behind the snapshot totals; re-enable More and
+    // drop the whole-window claim until the next fetch (loads clear this).
+    insertPending.value = true;
+  });
+  if (insertMounted) unlistenInsert = stop;
+  else stop();
+});
+
+onUnmounted(() => {
+  insertMounted = false;
+  unlistenInsert?.();
 });
 </script>

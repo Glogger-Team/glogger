@@ -694,6 +694,7 @@ function loadMore() {
 }
 
 function refreshMessages() {
+  messages.value = [];
   offset.value = 0;
   hasMore.value = true;
   loadMessages();
@@ -806,6 +807,7 @@ function saveRule() {
 
   // Select and load the saved rule
   selectedRuleId.value = rule.id;
+  messages.value = [];
   offset.value = 0;
   hasMore.value = true;
   loadMessages();
