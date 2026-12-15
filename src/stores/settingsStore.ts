@@ -359,12 +359,29 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
+const _savesInFlight = new Set<Promise<void>>();
+
 async function saveSettings(settings: AppSettings): Promise<void> {
+  const saving = (async () => {
+    try {
+      const backendSettings = toBackendSettings(settings);
+      await invoke("save_settings", { settings: backendSettings });
+    } catch (e) {
+      console.error("Failed to save settings:", e);
+    }
+  })();
+  _savesInFlight.add(saving);
   try {
-    const backendSettings = toBackendSettings(settings);
-    await invoke("save_settings", { settings: backendSettings });
-  } catch (e) {
-    console.error("Failed to save settings:", e);
+    await saving;
+  } finally {
+    _savesInFlight.delete(saving);
+  }
+}
+
+/** Wait for saves already dispatched before a lifecycle op (fire-and-forget included). */
+export async function flushSettingsSaves(): Promise<void> {
+  while (_savesInFlight.size > 0) {
+    await Promise.all([..._savesInFlight]);
   }
 }
 
@@ -374,16 +391,24 @@ async function saveSettings(settings: AppSettings): Promise<void> {
 // overlapping lifecycle ops; a deferred save rebuilds from the live store.
 let settingsSuspensions = 0;
 let deferredSettingsSave: (() => Promise<void>) | null = null;
+let suspendedPrefsSnapshot: Record<string, Record<string, unknown>> | null =
+  null;
 
-export function suspendSettingsSaves(): void {
+export function suspendSettingsSaves(
+  snapshot: Record<string, Record<string, unknown>>,
+): void {
   settingsSuspensions++;
+  if (settingsSuspensions === 1) suspendedPrefsSnapshot = { ...snapshot };
 }
 
-export async function resumeSettingsSaves(): Promise<void> {
+export async function resumeSettingsSaves(
+  discardDeferred = false,
+): Promise<void> {
   settingsSuspensions = Math.max(0, settingsSuspensions - 1);
   if (settingsSuspensions > 0) return;
-  const pending = deferredSettingsSave;
+  const pending = discardDeferred ? null : deferredSettingsSave;
   deferredSettingsSave = null;
+  suspendedPrefsSnapshot = null;
   if (pending) await pending();
 }
 
@@ -463,10 +488,22 @@ export const useSettingsStore = defineStore("settings", () => {
     const fresh = fromBackendSettings(
       await invoke<BackendSettings>("load_settings"),
     );
-    settings.value = {
-      ...settings.value,
-      viewPreferences: fresh.viewPreferences,
-    };
+    // Backend-owned keys are authoritative (including keys it just purged),
+    // but direct viewPreferences writes made during suspension must survive:
+    // merge back only the keys that actually changed since the suspend snapshot.
+    const merged = { ...fresh.viewPreferences };
+    if (settingsSuspensions > 0 && suspendedPrefsSnapshot) {
+      for (const [key, value] of Object.entries(
+        settings.value.viewPreferences,
+      )) {
+        if (
+          JSON.stringify(value) !== JSON.stringify(suspendedPrefsSnapshot[key])
+        ) {
+          merged[key] = value;
+        }
+      }
+    }
+    settings.value = { ...settings.value, viewPreferences: merged };
   }
 
   async function updateSettings(newSettings: Partial<AppSettings>) {

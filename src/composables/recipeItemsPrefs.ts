@@ -81,15 +81,17 @@ export function onRecipeHiddenPrefsEvicted(
 export async function prepareRecipeItemsPrefsSync(): Promise<void> {
   // Flush while writes are still allowed, then gate BOTH the useViewPrefs
   // timers and every other settings-save caller for the backend-op window.
+  const snapshot = useSettingsStore().settings.viewPreferences;
   await flushViewPrefsSaves();
   suspendViewPrefsSaves();
-  suspendSettingsSaves();
+  suspendSettingsSaves(snapshot);
 }
 
 /**
  * Call AFTER the backend op. Reload first, then evict + notify in a finally so
- * a failed reload never leaves stale refs behind. Resume deferred saves last,
- * re-armed against the freshly loaded settings.
+ * a failed reload never leaves stale refs behind. Release both refcounts even
+ * on failure; only a successful reload re-arms deferred saves, otherwise they
+ * are dropped rather than writing a stale snapshot.
  */
 export async function completeRecipeItemsPrefsSync(
   identities: Identity[],
@@ -114,13 +116,11 @@ export async function completeRecipeItemsPrefsSync(
         console.error("[recipeItemsPrefs] eviction listener failed:", e);
       }
     }
-    // Only release the gate when the reload succeeded. Re-arming saves against
-    // a stale store would clobber the backend migration; the warning tells the
-    // user to restart instead.
-    if (reloaded) {
-      resumeViewPrefsSaves();
-      await resumeSettingsSaves();
-    }
+    // Always release both refcounts — a failed reload must not leave the gate
+    // closed for the session. On failure, drop deferred writes instead of
+    // re-arming them against a stale store; the warning is still returned.
+    resumeViewPrefsSaves(!reloaded);
+    await resumeSettingsSaves(!reloaded);
   }
   return warning;
 }

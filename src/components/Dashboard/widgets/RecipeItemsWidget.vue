@@ -64,7 +64,6 @@
           ref="restoreButton"
           type="button"
           class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer"
-          aria-label="Show all hidden Already Known items"
           @click="restoreHiddenKnown"
         >
           {{ hiddenKnownCount }} hidden · Show all

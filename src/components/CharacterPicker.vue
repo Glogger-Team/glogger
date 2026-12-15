@@ -2,6 +2,7 @@
   <div class="relative" ref="containerRef">
     <button
       class="bg-transparent border-none text-text-muted text-xs cursor-pointer rounded transition-all hover:text-text-secondary text-left px-0 py-0"
+      :disabled="prefsBusy"
       @click="toggleDropdown"
       title="Switch character"
     >
@@ -42,6 +43,7 @@
         >
           <button
             class="flex-1 text-left bg-transparent border-none cursor-pointer text-inherit text-sm px-3 py-2"
+            :disabled="prefsBusy"
             @click="switchTo(char)"
           >
             <span class="font-bold">{{ char.character_name }}</span>
@@ -50,6 +52,7 @@
           <button
             v-if="!isSelected(char)"
             class="opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 bg-transparent border-none cursor-pointer text-xs px-1 py-2 mr-2 transition-opacity"
+            :disabled="prefsBusy"
             title="Delete character"
             @click.stop="confirmDelete(char)"
           >
@@ -93,6 +96,7 @@
             </button>
             <button
               class="btn btn-secondary text-xs px-2 py-1"
+              :disabled="prefsBusy"
               @click="showAdd = false"
             >
               Cancel
@@ -102,6 +106,7 @@
         <button
           v-else
           class="w-full text-left px-3 py-2 text-sm text-text-muted hover:bg-surface-elevated hover:text-text-primary transition-colors"
+          :disabled="prefsBusy"
           @click.stop="showAdd = true"
         >
           + Add Character
@@ -122,7 +127,11 @@
         All data for this character on this server will be permanently removed.
       </p>
       <div class="flex gap-2 justify-end">
-        <button class="btn btn-secondary text-xs" @click="deleteTarget = null">
+        <button
+          class="btn btn-secondary text-xs"
+          :disabled="prefsBusy"
+          @click="deleteTarget = null"
+        >
           Cancel
         </button>
         <button
@@ -237,28 +246,34 @@ async function doDelete() {
 
   const char = deleteTarget.value;
   prefsWarning.value = "";
-  await prepareRecipeItemsPrefsSync();
+  let prepared = false;
+  let succeeded = false;
+  let stillActive = false;
   try {
+    await prepareRecipeItemsPrefsSync();
+    prepared = true;
     await invoke("delete_character", {
       characterName: char.character_name,
       serverName: char.server_name,
     });
+    succeeded = true;
+    // Clear the deleted identity BEFORE complete: a resumed save must not
+    // persist it. Re-check after the await so a login/switch wins.
+    stillActive = isSelected(char);
+    if (stillActive) {
+      settingsStore.settings.activeCharacterName = null;
+      settingsStore.settings.activeServerName = null;
+    }
   } finally {
-    const warning = await completeRecipeItemsPrefsSync([
-      { character: char.character_name, server: char.server_name },
-    ]);
-    if (warning) {
+    const warning = prepared
+      ? await completeRecipeItemsPrefsSync([
+          { character: char.character_name, server: char.server_name },
+        ])
+      : null;
+    if (warning && succeeded) {
       prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
-  }
-  // Re-evaluate after the await: a login or switch may have installed a new
-  // identity while the delete was in flight — never clobber it.
-  const stillActive = isSelected(char);
-  // If we deleted the active character, clear settings
-  if (stillActive) {
-    settingsStore.settings.activeCharacterName = null;
-    settingsStore.settings.activeServerName = null;
   }
 
   deleteTarget.value = null;
@@ -291,30 +306,35 @@ async function addCharacter() {
   prefsBusy.value = true;
 
   prefsWarning.value = "";
-  await prepareRecipeItemsPrefsSync();
+  let prepared = false;
+  let succeeded = false;
   try {
+    await prepareRecipeItemsPrefsSync();
+    prepared = true;
     await invoke("save_user_character", {
       characterName: name,
       serverName: server,
       source: "manual",
     });
-    // Switch first: the post-op reload must see the new active identity too.
+    // Backend switch happens inside the gated window; the frontend identity
+    // mutation below waits until complete has reloaded/evicted prefs.
     await invoke("set_active_character", {
       characterName: name,
       serverName: server,
     });
-
-    settingsStore.settings.activeCharacterName = name;
-    settingsStore.settings.activeServerName = server;
+    succeeded = true;
   } finally {
-    const warning = await completeRecipeItemsPrefsSync([
-      { character: name, server },
-    ]);
-    if (warning) {
+    const warning = prepared
+      ? await completeRecipeItemsPrefsSync([{ character: name, server }])
+      : null;
+    if (warning && succeeded) {
       prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
     }
     prefsBusy.value = false;
   }
+
+  settingsStore.settings.activeCharacterName = name;
+  settingsStore.settings.activeServerName = server;
   newName.value = "";
   newServer.value = "";
   showAdd.value = false;

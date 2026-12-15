@@ -1,5 +1,5 @@
 import { ref, type Ref } from "vue";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore, flushSettingsSaves } from "../stores/settingsStore";
 
 type SharedPrefsEntry = {
   prefs: Ref<any>;
@@ -7,6 +7,7 @@ type SharedPrefsEntry = {
   cancelPendingSave: () => void;
   flushPendingSave: () => Promise<void>;
   resumeDeferredSave: () => void;
+  dropDeferredSave: () => void;
 };
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
@@ -41,6 +42,9 @@ export function cancelViewPrefsSave(screenKey: string): void {
  * write already in flight is awaited, including timers that already fired.
  */
 export async function flushViewPrefsSaves(): Promise<void> {
+  // Direct settings writers can dispatch a save without a useViewPrefs timer;
+  // drain those too before the backend rewrites settings.
+  await flushSettingsSaves();
   for (const entry of [..._sharedRefs.values()]) {
     await entry.flushPendingSave();
   }
@@ -54,10 +58,13 @@ export function suspendViewPrefsSaves(): void {
 }
 
 /** Hold writes during the backend op; deferred saves re-arm against fresh prefs. */
-export function resumeViewPrefsSaves(): void {
+export function resumeViewPrefsSaves(discardDeferred = false): void {
   suspensionCount = Math.max(0, suspensionCount - 1);
   if (suspensionCount > 0) return;
-  for (const entry of [..._sharedRefs.values()]) entry.resumeDeferredSave();
+  for (const entry of [..._sharedRefs.values()]) {
+    if (discardDeferred) entry.dropDeferredSave();
+    else entry.resumeDeferredSave();
+  }
 }
 
 export function useViewPrefs<T extends Record<string, unknown>>(
@@ -135,12 +142,18 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     scheduleSave();
   }
 
+  // Only used when a reload failed and re-arming would write a stale snapshot.
+  function dropDeferredSave() {
+    deferred = false;
+  }
+
   _sharedRefs.set(screenKey, {
     prefs,
     update,
     cancelPendingSave,
     flushPendingSave,
     resumeDeferredSave,
+    dropDeferredSave,
   });
 
   return { prefs, update };

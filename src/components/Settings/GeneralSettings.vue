@@ -728,68 +728,73 @@ async function doRename() {
     { character: target.character_name, server: target.server_name },
     { character: newName, server: newServer },
   ];
-  // Flush queued prefs writes and suspend new ones before the backend op; a
-  // half-second-old hide/restore must not be lost, and no stale snapshot may
-  // land after the backend migrates the key.
-  await prepareRecipeItemsPrefsSync();
+  const wasActive = isActive(target);
+  let prepared = false;
+  let succeeded = false;
   try {
+    // Both prepare and the backend op sit inside the try: a throw cannot
+    // strand the suspension or leave renameBusy set.
+    await prepareRecipeItemsPrefsSync();
+    prepared = true;
     await invoke("rename_character", {
       characterName: target.character_name,
       serverName: target.server_name,
       newCharacterName: newName,
       newServerName: newServer,
     });
-    // Same cache invalidation as delete (rows moved identity, not gone):
-    // clear cross-character caches + bump generations so in-flight loads
-    // drop stale results. Active identity followed the rename backend-side.
-    // Session reload only when the renamed character is active — renaming
-    // an idle alt must not wipe the live session view.
-    const wasActive = isActive(target);
-    if (wasActive) {
-      settingsStore.settings.activeCharacterName = newName;
-      settingsStore.settings.activeServerName = newServer;
-    }
-    characterStore.allCharacterItems = [];
-    characterStore.allCharacterItemsLoaded = false;
-    characterStore.allCharacterItemsGeneration++;
-    characterStore.allCharacterWorkOrders = [];
-    characterStore.allCharacterWorkOrdersLoaded = false;
-    characterStore.allCharacterWorkOrdersGeneration++;
-    if (wasActive) {
-      // The DB rename already committed — a refresh failure must not
-      // masquerade as a failed rename. loadAll reports false when it
-      // skipped or failed internally (it logs and swallows), so check
-      // the status and warn instead of showing stale state as fresh.
-      try {
-        gameStateStore.resetSessionSkills();
-        gameStateStore.clearLiveInventory();
-        const loaded = await gameStateStore.loadAll();
-        characterStore.initForActiveCharacter();
-        if (!loaded) {
-          throw new Error("game state reload did not complete");
-        }
-      } catch (refreshErr) {
-        console.error("Rename committed but state refresh failed:", refreshErr);
-        const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
-        renameWarn.value = [renameWarn.value, warning]
-          .filter(Boolean)
-          .join(" ");
-      }
-    }
-    renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
-    renameTarget.value = null;
-    await loadCharacters();
+    succeeded = true;
   } catch (e) {
     renameError.value = e instanceof Error ? e.message : String(e);
   } finally {
-    // Exactly one completion per prepare, on success and on failure.
-    const prefsWarning = await completeRecipeItemsPrefsSync(prefsIdentities);
-    if (prefsWarning) {
+    const prefsWarning = prepared
+      ? await completeRecipeItemsPrefsSync(prefsIdentities)
+      : null;
+    if (prefsWarning && succeeded) {
       const warning = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
       renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
     }
     renameBusy.value = false;
   }
+  if (!succeeded) return;
+
+  // Identity mutation happens AFTER prefs are reloaded/evicted, so the widget's
+  // debounced load cannot create a default-empty entry for the new name.
+  if (wasActive) {
+    settingsStore.settings.activeCharacterName = newName;
+    settingsStore.settings.activeServerName = newServer;
+  }
+  // Same cache invalidation as delete (rows moved identity, not gone):
+  // clear cross-character caches + bump generations so in-flight loads
+  // drop stale results. Session reload only when the renamed character is
+  // active — renaming an idle alt must not wipe the live session view.
+  characterStore.allCharacterItems = [];
+  characterStore.allCharacterItemsLoaded = false;
+  characterStore.allCharacterItemsGeneration++;
+  characterStore.allCharacterWorkOrders = [];
+  characterStore.allCharacterWorkOrdersLoaded = false;
+  characterStore.allCharacterWorkOrdersGeneration++;
+  if (wasActive) {
+    // The DB rename already committed — a refresh failure must not
+    // masquerade as a failed rename. loadAll reports false when it
+    // skipped or failed internally (it logs and swallows), so check
+    // the status and warn instead of showing stale state as fresh.
+    try {
+      gameStateStore.resetSessionSkills();
+      gameStateStore.clearLiveInventory();
+      const loaded = await gameStateStore.loadAll();
+      characterStore.initForActiveCharacter();
+      if (!loaded) {
+        throw new Error("game state reload did not complete");
+      }
+    } catch (refreshErr) {
+      console.error("Rename committed but state refresh failed:", refreshErr);
+      const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+      renameWarn.value = [renameWarn.value, warning].filter(Boolean).join(" ");
+    }
+  }
+  renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
+  renameTarget.value = null;
+  await loadCharacters();
 }
 
 onMounted(loadCharacters);
