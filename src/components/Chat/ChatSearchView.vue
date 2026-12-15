@@ -347,11 +347,11 @@ function exitDayLog() {
 }
 
 /** Fresh result list for the current query + day filter */
-function reloadResults(): Promise<void> {
+function reloadResults(automatic = false): Promise<void> {
   exitDayLog();
-  // Query changes clear first; mark the reset so the arriving window starts
-  // at the top instead of restoring the previous query's anchor.
-  listRef.value?.markDayReset();
+  // Manual query/sort changes clear first and restart at the top. An automatic
+  // insert rebuild must preserve the anchor captured at the clear site.
+  if (!automatic) listRef.value?.markDayReset();
   return loadResults(true);
 }
 
@@ -408,7 +408,12 @@ async function seekToTarget(
   if (!insertSubscribed) await subscribeToInserts();
   // Only a genuine user seek (click / toggle / toolbar refresh) re-owns the
   // highlight: an automatic insert rebuild must not re-arm a consumed token.
-  if (freshSeek) seekToken.value += 1;
+  if (freshSeek) {
+    seekToken.value += 1;
+    // A previous found=false/failed seek dropped the token but kept the
+    // target. Re-arm it so this manual seek can actually re-centre the row.
+    jumpTargetId.value = msg.id;
+  }
   const day = dateNav.dayOf(msg.timestamp);
   const bounds = dateNav.boundsForDay(day);
   loading.value = true;
@@ -623,7 +628,7 @@ async function refresh(focusList = true, automatic = false): Promise<void> {
     await (jumpTarget
       ? seekToTarget(jumpTarget, focusList, !automatic)
       : loadDayLogStart());
-  else await reloadResults();
+  else await reloadResults(automatic);
 }
 
 function onSearchInput() {
