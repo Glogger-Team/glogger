@@ -185,25 +185,26 @@ let insertEpoch = 0;
 let insertMounted = true;
 let unlistenInsert: UnlistenFn | null = null;
 let rebuildQueued = false;
+let rebuildSeq = 0;
 /** Set only while the list is actually mounted and focused (at insert time),
  *  never sampled during a rebuild when the container is unmounted. */
 let pendingFocusRestore = false;
 /** Coalesce rebuilds so an insert burst (or scrolling during count latency)
- *  cannot cancel every in-flight count and leave pending latched forever. */
+ *  cannot cancel every in-flight count and leave pending latched forever.
+ *  Supersession is tracked by rebuildSeq, not searchGeneration: refresh()
+ *  delegates to a loader that bumps searchGeneration by design, so comparing
+ *  that generation across the await would make the focus block unreachable. */
 function scheduleRebuild(): void {
   if (!insertMounted || rebuildQueued) return;
+  const seq = ++rebuildSeq;
   rebuildQueued = true;
-  // A newer load supersedes this rebuild: its focus block must not run and
-  // clobber pendingFocusRestore when the rows it expected never mounted.
-  const generation = searchGeneration;
   void nextTick().then(async () => {
     rebuildQueued = false;
-    if (!insertMounted || generation !== searchGeneration) return;
+    if (!insertMounted || seq !== rebuildSeq) return;
     // An automatic rebuild must not pull focus away from the live search box.
     await refresh(false);
-    // A second insert may have superseded this rebuild while it was in flight:
-    // leave the newer callback's restore flag alone.
-    if (generation !== searchGeneration) return;
+    // A newer rebuild owns the restore flag; only this rebuild may clear it.
+    if (seq !== rebuildSeq) return;
     if (pendingFocusRestore) {
       await nextTick();
       if (listRef.value?.isFocused()) {
