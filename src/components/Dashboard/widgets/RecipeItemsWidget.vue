@@ -159,10 +159,35 @@ type HiddenPrefsEntry = {
   update: (partial: Partial<HiddenKnownPrefs>) => void;
 };
 
+interface Identity {
+  character: string;
+  server: string;
+}
+
+// useViewPrefs merges stored JSON without validating it, so a hand-edited or
+// corrupted settings file can put a non-array / non-number value here. Clamp it
+// to number[] before it reaches `new Set(...)` during render (same shape as the
+// useTurnInPlannerPrefs validation).
+function normalizeHiddenIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v),
+  );
+}
+
+function identityKey(id: Identity): string {
+  return `${id.character}@${id.server}`;
+}
+
 const settings = useSettingsStore();
 const gameState = useGameStateStore();
 const recipeItems = ref<RecipeItemMatch[]>([]);
 const loading = ref(false);
+// Identity that produced the rows currently in `recipeItems`. Hides are bound to
+// THIS identity, never the live settings identity, so a click during a character
+// switch cannot write a row's item_id under the new character.
+const loadedIdentity = ref<Identity | null>(null);
+let loadSeq = 0;
 
 // Collapsed state of the "Already Known" section, persisted app-wide.
 const { prefs: sectionPrefs, update: updateSectionPrefs } =
@@ -178,10 +203,10 @@ function toggleKnownCollapsed() {
 }
 
 // Hidden ("kept on purpose") items are persisted per character. useViewPrefs
-// caches shared refs by screen key, so resolve one entry per character identity.
+// caches shared refs by screen key, so resolve one entry per loaded identity.
 const hiddenPrefsCache = new Map<string, HiddenPrefsEntry>();
-function hiddenPrefsFor(character: string, server: string): HiddenPrefsEntry {
-  const key = `dashboard.recipe-items-known.hidden:${character}@${server}`;
+function hiddenPrefsFor(id: Identity): HiddenPrefsEntry {
+  const key = `dashboard.recipe-items-known.hidden:${identityKey(id)}`;
   let entry = hiddenPrefsCache.get(key);
   if (!entry) {
     entry = useViewPrefs<HiddenKnownPrefs>(key, { hiddenItemIds: [] });
@@ -189,15 +214,16 @@ function hiddenPrefsFor(character: string, server: string): HiddenPrefsEntry {
   }
   return entry;
 }
-const hiddenPrefs = computed(() =>
-  hiddenPrefsFor(
-    settings.settings.activeCharacterName ?? "",
-    settings.settings.activeServerName ?? "",
-  ),
-);
+const hiddenPrefs = computed(() => {
+  const id = loadedIdentity.value;
+  return id ? hiddenPrefsFor(id) : null;
+});
 const hiddenItemIds = computed({
-  get: (): number[] => hiddenPrefs.value.prefs.value.hiddenItemIds ?? [],
-  set: (ids: number[]) => hiddenPrefs.value.update({ hiddenItemIds: ids }),
+  get: (): number[] => {
+    const entry = hiddenPrefs.value;
+    return entry ? normalizeHiddenIds(entry.prefs.value.hiddenItemIds) : [];
+  },
+  set: (ids: number[]) => hiddenPrefs.value?.update({ hiddenItemIds: ids }),
 });
 
 const knownDuplicates = computed(() =>
@@ -218,7 +244,9 @@ const notYetLearnable = computed(() =>
 );
 
 function hideKnownItem(itemId: number) {
-  hiddenItemIds.value = [...hiddenKnownIdSet.value, itemId];
+  const ids = hiddenItemIds.value;
+  if (ids.includes(itemId)) return;
+  hiddenItemIds.value = [...ids, itemId];
 }
 function restoreHiddenKnown() {
   hiddenItemIds.value = [];
@@ -227,21 +255,55 @@ function restoreHiddenKnown() {
 async function load(showLoading = true) {
   const characterName = settings.settings.activeCharacterName;
   const serverName = settings.settings.activeServerName;
-  if (!characterName || !serverName) return;
+  if (!characterName || !serverName) {
+    recipeItems.value = [];
+    loadedIdentity.value = null;
+    return;
+  }
+
+  // Drop rows left over from a different identity before doing any work, and
+  // give this load a sequence so an in-flight response can be discarded.
+  if (
+    loadedIdentity.value &&
+    identityKey(loadedIdentity.value) !== `${characterName}@${serverName}`
+  ) {
+    recipeItems.value = [];
+    loadedIdentity.value = null;
+  }
+  const seq = ++loadSeq;
 
   if (showLoading) loading.value = true;
   try {
-    recipeItems.value = await invoke<RecipeItemMatch[]>(
+    const rows = await invoke<RecipeItemMatch[]>(
       "find_recipe_items_in_inventory",
       {
         characterName,
         serverName,
       },
     );
+    // The character may have switched while the command was in flight. Never
+    // commit rows or binds for an identity that is no longer active (and never
+    // let a superseded load resolve after a newer one).
+    if (
+      seq !== loadSeq ||
+      settings.settings.activeCharacterName !== characterName ||
+      settings.settings.activeServerName !== serverName
+    ) {
+      return;
+    }
+    const identity: Identity = { character: characterName, server: serverName };
+    const entry = hiddenPrefsFor(identity);
+    const stored = entry.prefs.value.hiddenItemIds;
+    const normalized = normalizeHiddenIds(stored);
+    if (!Array.isArray(stored) || normalized.length !== stored.length) {
+      entry.update({ hiddenItemIds: normalized });
+    }
+    loadedIdentity.value = identity;
+    recipeItems.value = rows;
   } catch (e) {
     console.error("[RecipeItemsWidget] Failed to load:", e);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -268,6 +330,23 @@ function scheduleReload() {
 
 watch(inventoryFingerprint, scheduleReload);
 watch(storageFingerprint, scheduleReload);
+
+// A character/server switch is synchronous; the inventory fingerprint reload is
+// debounced. Drop the previous character's rows and invalidate any in-flight
+// response immediately so no stale row can be displayed or clicked meanwhile.
+watch(
+  [
+    () => settings.settings.activeCharacterName,
+    () => settings.settings.activeServerName,
+  ],
+  () => {
+    ++loadSeq;
+    recipeItems.value = [];
+    loadedIdentity.value = null;
+    loading.value = false;
+    scheduleReload();
+  },
+);
 
 onUnmounted(() => clearTimeout(reloadTimer));
 </script>
