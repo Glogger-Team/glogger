@@ -7946,4 +7946,27 @@ mod tests {
         assert_eq!(tables, 1);
         run_migrations(&c, None).unwrap();
     }
+
+    #[test]
+    fn migration_v109_legacy_rows_get_empty_fingerprint() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        // A row written without the new column must get the legacy sentinel,
+        // which the apply path resolves by the old unambiguous-id rule.
+        c.execute(
+            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+             VALUES ('A@Dreva', 'Head', 42)",
+            [],
+        )
+        .unwrap();
+        let fingerprint: String = c
+            .query_row(
+                "SELECT fingerprint FROM build_remembered_gear
+                 WHERE character_id = 'A@Dreva' AND equip_slot = 'Head'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(fingerprint, "");
+    }
 }

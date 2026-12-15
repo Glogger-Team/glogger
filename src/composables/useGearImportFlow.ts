@@ -14,7 +14,7 @@ import type {
 export type GearImportPhase =
   "idle" | "prompting" | "picker-open" | "awaiting-confirm" | "done";
 
-type PromptIdentity = { presetId: number; characterId: string };
+type PromptIdentity = { presetId: number; characterId: string; token: number };
 
 const REASON_LABELS: Record<RememberedGearSkipReason, string> = {
   "no-remembered": "no saved pick",
@@ -90,9 +90,13 @@ export function useGearImportFlow() {
       : "",
   );
 
+  let messageSeq = 0;
   function clearMessageLater() {
+    // Only the newest message may be cleared: an older timer must not truncate
+    // a message written after it.
+    const seq = ++messageSeq;
     setTimeout(() => {
-      message.value = "";
+      if (seq === messageSeq) message.value = "";
     }, 5000);
   }
 
@@ -205,6 +209,7 @@ export function useGearImportFlow() {
     identity = {
       presetId: prompt.presetId,
       characterId: prompt.characterId,
+      token,
     };
     phase.value = "prompting";
     const guardBlocked = showPicker.value || loading.value;
@@ -235,7 +240,9 @@ export function useGearImportFlow() {
       skipped.value.length > 0 &&
       outstanding.value.length === 0
     ) {
-      // The fetch may have satisfied the skips; do not open a stale picker.
+      // The fetch may have satisfied the skips; do not leave a stale picker
+      // open behind this early return (M1).
+      if (opened) showPicker.value = false;
       consume();
       return;
     }
@@ -259,11 +266,14 @@ export function useGearImportFlow() {
   async function confirmSelections(selections: EquippedSelection[]) {
     message.value = "";
     error.value = false;
-    const promptToken = store.pendingGearPrompt?.token;
-    if (identity) {
+    // Bind the consume to THIS session's token, never the ambient queue head:
+    // a manual confirm must not eat a still-armed prompt, and a prompt confirm
+    // must not eat the next queued token after its own was consumed (H1).
+    const session = identity;
+    if (session) {
       if (
-        identity.presetId !== store.activePreset?.id ||
-        identity.characterId !== store.characterId
+        session.presetId !== store.activePreset?.id ||
+        session.characterId !== store.characterId
       ) {
         error.value = true;
         message.value =
@@ -276,16 +286,17 @@ export function useGearImportFlow() {
     try {
       const count = await store.applyEquippedGear(
         selections,
-        identity ?? undefined,
+        session ?? undefined,
       );
       message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
+      // A successful import resolves the notice it was opened for (LOW).
+      if (session && noticePresetId.value === session.presetId) clearNotice();
     } catch (e) {
       error.value = true;
       message.value = `Import failed: ${e}`;
     } finally {
-      // A confirmed import satisfies the create-flow prompt: consume it so a
-      // later switch cannot spuriously reopen the picker (M2).
-      if (promptToken !== undefined) store.consumeGearPrompt(promptToken);
+      // Idempotent: the token may already have been consumed by handlePrompt.
+      if (session) store.consumeGearPrompt(session.token);
       disarm();
       clearMessageLater();
     }

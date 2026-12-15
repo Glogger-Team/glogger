@@ -155,7 +155,7 @@ All in `src/components/Character/BuildPlanner/`:
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Same recipe can appear multiple times (stackable) |
-| `build_remembered_gear` | v108, v109 | Last confirmed slot→item choice per character (type id + fingerprint), used to disambiguate owned copies and pre-fill new presets |
+| `build_remembered_gear` | v108, v109 | Last confirmed slot→item choice per character (type id + name + rarity + sorted mod signature; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
 
 ### Data Flow
 

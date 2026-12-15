@@ -370,9 +370,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation;
     const presetsSeqAtStart = ++presetsSeq;
     const characterId = getCharacterId();
-    const result = await invoke<BuildPreset[]>("get_build_presets", {
-      characterId,
-    });
+    let result: BuildPreset[];
+    try {
+      result = await invoke<BuildPreset[]>("get_build_presets", {
+        characterId,
+      });
+    } catch (e) {
+      // A failed reload must not discard the last good list, even when it is
+      // the newest request (LOW).
+      console.warn("[buildPlanner] Failed to refresh preset list:", e);
+      return;
+    }
     if (
       generationAtStart !== generation ||
       presetsSeqAtStart !== presetsSeq ||
@@ -401,14 +409,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         target_rarity: "Epic",
       },
     });
-    if (!isCurrent(generationAtStart) || characterId !== getCharacterId())
-      return id;
     // Refresh the list regardless of a concurrent switch, then recheck before
-    // selecting so a manual choice is never yanked back (S-M2).
+    // selecting so a manual choice is never yanked back (S-M2). No early return
+    // here: the remembered-gear apply below must still run for the new preset
+    // even if the user switched away during create/load (M2).
     await loadPresets();
-    if (!isCurrent(generationAtStart) || characterId !== getCharacterId())
-      return id;
     if (
+      isCurrent(generationAtStart) &&
+      characterId === getCharacterId() &&
       selectSeqAtStart === selectSeq &&
       activePreset.value?.id === activeAtStart
     ) {
@@ -438,9 +446,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       const refreshed = presets.value.find((p) => p.id === id);
       if (refreshed) await selectPreset(refreshed);
     }
-    // Reports are queued, never replaced: a second create cannot drop the
-    // first build's report (M1). A prompt for a deleted build is not armed.
-    if (gear.skipped.length > 0 && presets.value.some((p) => p.id === id)) {
+    // Reports are queued, never replaced, and bound to the creating character
+    // rather than the volatile presets list: a switch during apply/select must
+    // not drop the report (M2). It stays queued until that build is active.
+    if (gear.skipped.length > 0) {
       gearPromptQueue.value.push({
         presetId: id,
         characterId,
@@ -517,6 +526,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Every selection advances the sequence: an earlier A load must not be
     // able to commit over a newer A load after an A→B→A interlude (M1).
     const selectSeqAtStart = ++selectSeq;
+    const readSeqAtStart = readSeq;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -533,6 +543,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // One IPC round-trip reads preset + all children from one snapshot; the
     // per-select sequence still guards the commit against A→B→A (CHANGE 1).
     let full: BuildPresetFull | null;
+    let readFailed = false;
     try {
       full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
         presetId: preset.id,
@@ -540,6 +551,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     } catch (e) {
       console.warn("[buildPlanner] Aggregate read failed:", e);
       full = null;
+      readFailed = true;
     }
     if (
       !isCurrent(generationAtStart, preset.id) ||
@@ -547,7 +559,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     )
       return;
     if (!full) {
-      activePreset.value = null;
+      // A transient read failure is not a deletion: keep the header and
+      // refresh the selector instead of blanking the tab (LOW).
+      activePreset.value = readFailed ? preset : null;
+      void loadPresets();
       return;
     }
     activePreset.value = full.preset;
@@ -559,7 +574,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }));
     slotCpRecipes.value = full.cp_recipes;
     // Resolve full item data (icons, keywords, etc.) in background
-    void resolveSlotItemData(selectSeqAtStart);
+    void resolveSlotItemData(selectSeqAtStart, readSeqAtStart);
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
@@ -585,10 +600,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       notes: updates.notes ?? activePreset.value.notes,
     };
     await invoke("update_build_preset", { input });
+    // isSelectCurrent with presetId already proves activePreset is this build.
     if (
       !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId) ||
-      !activePreset.value
+      !isSelectCurrent(selectSeqAtStart, presetId)
     )
       return;
     // Update local state
@@ -610,6 +625,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           ? before[oldIndex - 1].id
           : null;
     await invoke("delete_build_preset", { presetId: id });
+    // Drop only reports for the deleted build, including non-head queued ones,
+    // before any guard can early-return: a stale head would block the FIFO
+    // forever (M3). Other builds' order survives.
+    gearPromptQueue.value = gearPromptQueue.value.filter(
+      (p) => p.presetId !== id,
+    );
     if (!isCurrent(generationAtStart) || characterAtStart !== getCharacterId())
       return;
     // A manual switch during the invoke wins; never clear the newly selected
@@ -617,11 +638,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // it is not offered during the reload window (L6).
     presets.value = presets.value.filter((p) => p.id !== id);
     const stillActive = activePreset.value?.id === id;
-    // Drop only reports for the deleted build, including non-head queued ones;
-    // other builds' FIFO order must survive (M1/M2).
-    gearPromptQueue.value = gearPromptQueue.value.filter(
-      (p) => p.presetId !== id,
-    );
     if (stillActive) clearActivePresetState();
     // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
     const generationAfterClear = generation;
@@ -901,6 +917,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation;
     // A read refresh advances readSeq, not selectSeq: writers that captured
     // selectSeq (applyEquippedGear/saveMods) stay valid across this reload (H1).
+    // Both axes are captured so a same-character A→B→A switch or a competing
+    // reload on either axis invalidates this read (M1).
+    const selectSeqAtStart = selectSeq;
     const readSeqAtStart = ++readSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
@@ -909,16 +928,20 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (!isCurrent(generationAtStart, presetId) || readSeqAtStart !== readSeq)
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId) ||
+      readSeqAtStart !== readSeq
+    )
       return;
     slotItems.value = items;
-    await resolveSlotItemData(undefined, readSeqAtStart);
+    await resolveSlotItemData(selectSeqAtStart, readSeqAtStart);
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
   async function resolveSlotItemData(
-    selectSeqAtStart?: number,
-    readSeqAtStart?: number,
+    selectSeqAtStart: number,
+    readSeqAtStart: number,
   ) {
     const generationAtStart = generation;
     const presetId = activePreset.value?.id;
@@ -936,12 +959,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
-    const seqValid =
-      readSeqAtStart !== undefined
-        ? readSeqAtStart === readSeq
-        : selectSeqAtStart === undefined ||
-          isSelectCurrent(selectSeqAtStart, presetId);
-    if (!isCurrent(generationAtStart, presetId) || !seqValid) return;
+    if (
+      !isCurrent(generationAtStart, presetId) ||
+      !isSelectCurrent(selectSeqAtStart, presetId) ||
+      readSeqAtStart !== readSeq
+    )
+      return;
     resolvedSlotItems.value = resolved;
   }
 
@@ -1123,11 +1146,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
     const characterAtStart = getCharacterId();
+    // Both values were captured synchronously above, so the generation guard
+    // could never fail here (LOW); only identity can reject this apply.
     if (
-      !isCurrent(generationAtStart, presetId) ||
-      (expectedIdentity &&
-        (expectedIdentity.presetId !== presetId ||
-          expectedIdentity.characterId !== characterAtStart))
+      expectedIdentity &&
+      (expectedIdentity.presetId !== presetId ||
+        expectedIdentity.characterId !== characterAtStart)
     )
       return 0;
     const targetSlots = new Set(selections.map((s) => s.equip_slot));

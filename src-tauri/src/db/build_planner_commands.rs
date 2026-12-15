@@ -1827,11 +1827,14 @@ fn apply_remembered_gear_in_conn(
         }
     }
 
-    conn.execute(
-        "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
-        [preset_id],
-    )
-    .map_err(|e| format!("Failed to touch preset: {e}"))?;
+    // A no-op apply must not reorder the preset in the selector.
+    if !selections.is_empty() {
+        conn.execute(
+            "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
+            [preset_id],
+        )
+        .map_err(|e| format!("Failed to touch preset: {e}"))?;
+    }
 
     Ok(RememberedGearApplyResult {
         applied: selections.len() as i32,
@@ -2146,6 +2149,117 @@ mod remembered_gear_tests {
                 .unwrap_err()
                 .contains("belongs to")
         );
+    }
+
+    #[test]
+    fn apply_skips_augment_uncertain_candidate() {
+        let conn = setup();
+        seed_preset(&conn);
+        // Epic base is 4; five powers with no augment flag is over-full, so
+        // the candidate is flagged and must be reported, not imported (M1).
+        seed_snapshot(&conn, &[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        assert!(head.augment_uncertain);
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].slot, "Head");
+        assert_eq!(result.skipped[0].reason, "augment-uncertain");
+        let slot_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_preset_slot_items WHERE preset_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(slot_rows, 0);
+    }
+
+    #[test]
+    fn legacy_empty_fingerprint_applies_unambiguous_copy() {
+        let conn = setup();
+        seed_preset(&conn);
+        seed_snapshot(&conn, &[("FirePower", 4)]);
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+        // Simulate a pre-v109 row: an empty fingerprint still resolves by id.
+        conn.execute(
+            "UPDATE build_remembered_gear SET fingerprint = '' WHERE equip_slot = 'Head'",
+            [],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let item_id: i64 = conn
+            .query_row(
+                "SELECT item_id FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(item_id, 42);
+    }
+
+    #[test]
+    fn fingerprint_match_with_identical_copies_is_ambiguous() {
+        let conn = setup();
+        seed_preset(&conn);
+        seed_snapshot(&conn, &[("FirePower", 4)]);
+        // A second copy with the same fingerprint collides by design.
+        let snapshot_id: i64 = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![snapshot_id, powers_json(&[("FirePower", 4)])],
+        )
+        .unwrap();
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidates[0].candidates[0].clone();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].slot, "Head");
+        assert_eq!(result.skipped[0].reason, "ambiguous-type");
     }
 }
 
