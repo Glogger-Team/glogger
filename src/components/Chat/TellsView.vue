@@ -70,7 +70,6 @@
         :messages="messages"
         :loading="loading"
         :has-more="hasMore"
-        :window-total="hasMore ? undefined : offset"
         :sort-order="sortOrder"
         :date-nav="dateNav"
         @load-more="loadMore"

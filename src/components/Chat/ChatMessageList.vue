@@ -273,7 +273,7 @@
         >
           &#9660; More messages below{{ progress }}
         </button>
-        <span v-else class="text-xs text-text-dim">
+        <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
           {{ endLabel }}{{ progress }}
         </span>
       </div>
@@ -403,22 +403,24 @@ const progress = computed(() =>
 );
 /** Rows known to exist above the loaded window */
 const newerAbove = computed(() => props.windowStart ?? 0);
-/** Whole window loaded — say so instead of leaving the bottom silent. `!hasMore`
- *  is already proof in every caller (`rows.length === LIMIT` in the plain views,
- *  an explicit total comparison in the day-log paths), so the total is optional
- *  here and only upgrades the pill with a count. */
+/** Bottom boundary reached: no older rows are being fetched and the list is
+ *  non-empty. Completeness is decided separately in `endLabel`, which requires
+ *  the caller's explicit window facts before claiming "All N loaded". */
 const showEnd = computed(
   () => !props.loading && !props.hasMore && props.messages.length > 0,
 );
-/** Honest, non-interactive copy for the bottom edge: how many rows are in the
- *  window. "All" only when no rows remain on either side; otherwise the top
- *  pill still offers newer rows and the status stays a plain boundary note. */
+/** Honest, non-interactive copy for the bottom edge. "All N loaded" only when
+ *  the caller positively supplies BOTH facts (no newer rows, window starts at
+ *  0) — an absent prop means unknown, not "none". Views whose inserts land in
+ *  a pending pill without a reset can hold a stale list behind a fresh header,
+ *  so claiming completeness there would lie about the count and the boundary. */
 const endLabel = computed(() => {
-  const n = props.messages.length;
-  const wholeWindow = !props.hasNewer && (props.windowStart ?? 0) === 0;
-  return wholeWindow
-    ? `All ${n.toLocaleString()} message${n === 1 ? "" : "s"} loaded`
-    : "End of the loaded window";
+  const wholeWindow = props.hasNewer === false && props.windowStart === 0;
+  if (wholeWindow) {
+    const n = props.messages.length;
+    return `All ${n.toLocaleString()} message${n === 1 ? "" : "s"} loaded`;
+  }
+  return "End of the loaded window";
 });
 
 function requestLoadMore() {
