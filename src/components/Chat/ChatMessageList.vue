@@ -600,46 +600,39 @@ watch(
       el.scrollTop = scrollTopBefore + heightDelta;
       return;
     }
-    // A plain-tab keep-rows replacement changes the first row without
-    // shrinking — including a full LIMIT page whose tail rows were dropped.
+    // A plain-tab keep-rows replacement changes the first row of a non-empty
+    // list (full LIMIT page, short page, or shrink). Only live-head refresh
+    // keeps rows and it only runs in desc order, so there is no asc case here.
     const replaced =
       !canPrepend &&
       !!prev &&
       prev.length > 0 &&
-      next.length >= prev.length &&
+      next.length > 0 &&
       next[0]?.id !== prev[0]?.id;
     if (replaced) {
-      if (props.sortOrder === "asc") {
-        // Newest rows arrive at the bottom: a bottom-follower snaps to the
-        // new bottom; a reader higher up keeps the same scroll offset.
-        const wasAtTail =
-          heightBefore - scrollTopBefore - el.clientHeight < 200;
-        el.scrollTop = wasAtTail ? el.scrollHeight : scrollTopBefore;
-      } else {
-        // Desc puts newest rows at the top, where live-head followers sit.
-        if (scrollTopBefore < 200) {
-          el.scrollTop = 0;
-          return;
-        }
-        // Shift by the height inserted at the TOP only — a full page also
-        // drops tail rows below the reader, which must not move them.
-        // Re-anchor on the preserved row that was at the viewport top; if it
-        // was dropped, fall back to inserted count × old average row height.
-        const newAnchor = anchorId
-          ? Array.from(
-              el.querySelectorAll<HTMLElement>("[data-message-id]"),
-            ).find((r) => r.dataset.messageId === anchorId)
-          : undefined;
-        let shift: number;
-        if (newAnchor) {
-          shift = newAnchor.offsetTop - anchorTopBefore;
-        } else {
-          const prevIds = new Set((prev ?? []).map((m) => m.id));
-          const inserted = next.filter((m) => !prevIds.has(m.id)).length;
-          shift = (heightBefore / Math.max(1, prev?.length ?? 0)) * inserted;
-        }
-        el.scrollTop = scrollTopBefore + shift;
+      // Desc puts newest rows at the top, where live-head followers sit.
+      if (scrollTopBefore < 200) {
+        el.scrollTop = 0;
+        return;
       }
+      // Shift by the height inserted at the TOP only — a full page also drops
+      // tail rows below the reader, which must not move them. Re-anchor on the
+      // preserved row that was at the viewport top; if it was dropped, fall
+      // back to inserted count × old average row height.
+      const newAnchor = anchorId
+        ? Array.from(
+            el.querySelectorAll<HTMLElement>("[data-message-id]"),
+          ).find((r) => r.dataset.messageId === anchorId)
+        : undefined;
+      let shift: number;
+      if (newAnchor) {
+        shift = newAnchor.offsetTop - anchorTopBefore;
+      } else {
+        const prevIds = new Set((prev ?? []).map((m) => m.id));
+        const inserted = next.filter((m) => !prevIds.has(m.id)).length;
+        shift = (heightBefore / Math.max(1, prev?.length ?? 0)) * inserted;
+      }
+      el.scrollTop = scrollTopBefore + shift;
       return;
     }
     if (props.autoScroll) {

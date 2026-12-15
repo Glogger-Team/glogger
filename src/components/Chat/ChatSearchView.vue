@@ -112,7 +112,7 @@
       :messages="messages"
       :loading="loading || insertPending"
       :has-more="hasMore && !insertPending"
-      :has-newer="hasNewer"
+      :has-newer="hasNewer && !insertPending"
       :show-channel="true"
       :sort-order="sortOrder"
       :clickable="!dayLogMode"
@@ -654,6 +654,8 @@ function loadNewer() {
 }
 
 async function refresh(focusList = true): Promise<void> {
+  // Retry a failed insert subscription rather than staying deaf for the session.
+  if (!insertSubscribed) void subscribeToInserts();
   if (dayLogMode.value)
     await (jumpTarget
       ? seekToTarget(jumpTarget, focusList)
@@ -727,14 +729,16 @@ watch(
   },
 );
 
-onMounted(async () => {
-  // Subscribe before the first load so inserts after mount are never missed.
+let insertSubscribed = false;
+/** Subscription can fail (e.g. transient IPC setup). Retry on every refresh,
+ *  so the view does not stay deaf and stale for the rest of the session. */
+async function subscribeToInserts(): Promise<void> {
+  if (insertSubscribed || !insertMounted) return;
   try {
     const stop = await listen<number>("chat-messages-inserted", () => {
       // Any insert (matching or not — the payload is only a count) invalidates
-      // the snapshot: drop the All claim, invalidate in-flight work via the
-      // epoch, and rebuild the window under the new epoch. Refresh the day
-      // list too, like the plain tabs' useChatLiveRefresh does.
+      // the snapshot and in-flight work; rebuild under the new epoch. Refresh
+      // the day list too, like the plain tabs' useChatLiveRefresh does.
       void dateNav.loadDays();
       // Sample focus while rows are still mounted; a later insert during the
       // rebuild must not overwrite this with false just because rows are gone.
@@ -743,12 +747,19 @@ onMounted(async () => {
       insertPending.value = true;
       scheduleRebuild();
     });
-    if (insertMounted) unlistenInsert = stop;
-    else stop();
+    if (insertMounted) {
+      unlistenInsert = stop;
+      insertSubscribed = true;
+    } else stop();
   } catch (e) {
-    // A failed subscription must not brick the initial load.
+    // Initial load still starts; refresh() retries on the next rebuild.
     console.error("Failed to subscribe to chat inserts:", e);
   }
+}
+
+onMounted(async () => {
+  // Subscribe before the first load; a failure is retried by refresh().
+  await subscribeToInserts();
   if (!insertMounted) return;
   loadResults(true);
   dateNav.loadDays();

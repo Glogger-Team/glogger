@@ -143,6 +143,7 @@ async function loadMessages() {
 
   loading.value = true;
   const generation = reqGuard.begin();
+  const wasAppend = offset.value > 0;
   try {
     const filter: ChatFilter = {
       ...dateNav.filterParams(),
@@ -167,6 +168,7 @@ async function loadMessages() {
 
     hasMore.value = newMessages.length === LIMIT;
     offset.value += newMessages.length;
+    if (wasAppend) hasOlderPages.value = true;
   } catch (e) {
     console.error("Failed to load messages:", e);
     // A failed keep-rows refresh must not leave stale rows looking like a
@@ -182,7 +184,7 @@ async function loadMessages() {
 
 function loadMore() {
   if (loading.value) return;
-  hasOlderPages.value = true;
+  // hasOlderPages is set only after a successful append (see loadMessages).
   loadMessages();
 }
 
