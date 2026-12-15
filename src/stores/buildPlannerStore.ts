@@ -11,6 +11,7 @@ import type {
   BuildPresetAbilityInput,
   BuildPresetCpRecipe,
   CpRecipeOption,
+  BuildPresetFull,
   SlotTsysPower,
   EquippedSlotCandidates,
   EquippedCandidatesResult,
@@ -458,9 +459,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function selectPreset(preset: BuildPreset) {
-    // A pending prompt stays bound to its own build through intervening
-    // selections; it is consumed by the UI when that build is active (S-M3).
-    const selectSeqAtStart = ++selectSeq;
+    const generationAtStart = generation;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -468,29 +467,22 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     loadingPowers.value = false;
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
-    const [mods, items, abilities, cpRecipes] = await Promise.all([
-      invoke<BuildPresetMod[]>("get_build_preset_mods", {
-        presetId: preset.id,
-      }),
-      invoke<BuildPresetSlotItem[]>("get_build_preset_slot_items", {
-        presetId: preset.id,
-      }),
-      invoke<BuildPresetAbility[]>("get_build_preset_abilities", {
-        presetId: preset.id,
-      }),
-      invoke<BuildPresetCpRecipe[]>("get_build_preset_cp_recipes", {
-        presetId: preset.id,
-      }),
-    ]);
-    // Bind the commit to this exact selection, not just the generation: an
-    // out-of-order A→B→A load must not overwrite newer state (M5).
-    if (!isSelectCurrent(selectSeqAtStart, preset.id)) return;
-    presetMods.value = mods;
-    slotItems.value = items;
-    presetAbilities.value = abilities;
-    slotCpRecipes.value = cpRecipes;
+    // One IPC round-trip: the backend reads preset + all children from a
+    // single snapshot, so there is no load-side sequence to guard (CHANGE 1).
+    const full = await invoke<BuildPresetFull | null>("get_build_preset_full", {
+      presetId: preset.id,
+    });
+    if (!isCurrent(generationAtStart, preset.id) || !full) return;
+    activePreset.value = full.preset;
+    presetMods.value = full.mods;
+    slotItems.value = full.slot_items;
+    presetAbilities.value = full.abilities.map((a) => ({
+      ...a,
+      bar: a.bar as BuildPresetAbility["bar"],
+    }));
+    slotCpRecipes.value = full.cp_recipes;
     // Resolve full item data (icons, keywords, etc.) in background
-    void resolveSlotItemData(selectSeqAtStart);
+    void resolveSlotItemData();
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
@@ -823,7 +815,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       return;
     }
     const generationAtStart = generation;
-    const selectSeqAtStart = selectSeq;
     const presetId = activePreset.value.id;
     const items = await invoke<BuildPresetSlotItem[]>(
       "get_build_preset_slot_items",
@@ -831,17 +822,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId,
       },
     );
-    if (
-      !isCurrent(generationAtStart, presetId) ||
-      !isSelectCurrent(selectSeqAtStart, presetId)
-    )
-      return;
+    if (!isCurrent(generationAtStart, presetId)) return;
     slotItems.value = items;
-    await resolveSlotItemData(selectSeqAtStart);
+    await resolveSlotItemData();
   }
 
   /** Resolve full item data for all slot items (for keywords, armor type, etc.) */
-  async function resolveSlotItemData(selectSeqAtStart = selectSeq) {
+  async function resolveSlotItemData() {
+    const generationAtStart = generation;
     const presetId = activePreset.value?.id;
     const resolved: Record<string, ItemInfo> = {};
     for (const si of slotItems.value) {
@@ -857,7 +845,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Item might not resolve
       }
     }
-    if (!isSelectCurrent(selectSeqAtStart, presetId)) return;
+    if (!isCurrent(generationAtStart, presetId)) return;
     resolvedSlotItems.value = resolved;
   }
 

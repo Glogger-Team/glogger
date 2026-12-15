@@ -50,6 +50,19 @@ export type BuildPresetCpRecipeInput = {
 	sort_order: number,
 };
 
+/**
+ *  Everything a build planner screen needs for one preset, returned in a
+ *  single read snapshot so the four child lists cannot be observed at mixed
+ *  points in time.
+ */
+export type BuildPresetFull = {
+	preset: BuildPreset,
+	mods: BuildPresetMod[],
+	slot_items: BuildPresetSlotItem[],
+	abilities: BuildPresetAbility[],
+	cp_recipes: BuildPresetCpRecipe[],
+};
+
 export type BuildPresetMod = {
 	id: number,
 	preset_id: number,

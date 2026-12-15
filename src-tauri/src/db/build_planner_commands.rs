@@ -1,6 +1,6 @@
 use super::{DbPool, DbRead};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 /// Build planner persistence commands
 use tauri::State;
@@ -148,6 +148,18 @@ pub struct BuildPresetCpRecipe {
     pub sort_order: i32,
 }
 
+/// Everything a build planner screen needs for one preset, returned in a
+/// single read snapshot so the four child lists cannot be observed at mixed
+/// points in time.
+#[derive(Serialize, specta::Type)]
+pub struct BuildPresetFull {
+    pub preset: BuildPreset,
+    pub mods: Vec<BuildPresetMod>,
+    pub slot_items: Vec<BuildPresetSlotItem>,
+    pub abilities: Vec<BuildPresetAbility>,
+    pub cp_recipes: Vec<BuildPresetCpRecipe>,
+}
+
 /// A single slot→item choice the user confirmed in the loadout picker.
 #[derive(Deserialize, specta::Type)]
 pub struct RememberedGearInput {
@@ -162,6 +174,175 @@ pub struct RememberedGearSlot {
     pub equip_slot: String,
     #[specta(type = u32)]
     pub item_id: i64,
+}
+
+// ── Shared read helpers ─────────────────────────────────────────────────────
+
+fn preset_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Option<BuildPreset>, String> {
+    conn.query_row(
+        "SELECT id, character_id, name, skill_primary, skill_secondary,
+                target_level, target_rarity, notes,
+                datetime(created_at), datetime(updated_at)
+         FROM build_presets
+         WHERE id = ?1",
+        [preset_id],
+        |row| {
+            Ok(BuildPreset {
+                id: row.get(0)?,
+                character_id: row.get(1)?,
+                name: row.get(2)?,
+                skill_primary: row.get(3)?,
+                skill_secondary: row.get(4)?,
+                target_level: row.get(5)?,
+                target_rarity: row.get(6)?,
+                notes: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| format!("Query failed: {e}"))
+}
+
+fn mods_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Vec<BuildPresetMod>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, preset_id, equip_slot, power_name, tier, is_augment, sort_order
+         FROM build_preset_mods
+         WHERE preset_id = ?1
+         ORDER BY equip_slot, sort_order",
+        )
+        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+    let rows = stmt
+        .query_map([preset_id], |row| {
+            Ok(BuildPresetMod {
+                id: row.get(0)?,
+                preset_id: row.get(1)?,
+                equip_slot: row.get(2)?,
+                power_name: row.get(3)?,
+                tier: row.get(4)?,
+                is_augment: row.get::<_, i32>(5).map(|v| v != 0)?,
+                sort_order: row.get(6)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Row parse error: {e}"))
+}
+
+fn slot_items_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Vec<BuildPresetSlotItem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity,
+                is_crafted, is_masterwork, slot_skill_primary, slot_skill_secondary
+         FROM build_preset_slot_items
+         WHERE preset_id = ?1",
+        )
+        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+    let rows = stmt
+        .query_map([preset_id], |row| {
+            Ok(BuildPresetSlotItem {
+                preset_id: row.get(0)?,
+                equip_slot: row.get(1)?,
+                item_id: row.get(2)?,
+                item_name: row.get(3)?,
+                slot_level: row.get(4)?,
+                slot_rarity: row.get(5)?,
+                is_crafted: row.get::<_, i32>(6).map(|v| v != 0)?,
+                is_masterwork: row.get::<_, i32>(7).map(|v| v != 0)?,
+                slot_skill_primary: row.get(8)?,
+                slot_skill_secondary: row.get(9)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Row parse error: {e}"))
+}
+
+fn abilities_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Vec<BuildPresetAbility>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, preset_id, bar, slot_position, ability_id, ability_name
+         FROM build_preset_abilities
+         WHERE preset_id = ?1
+         ORDER BY bar, slot_position",
+        )
+        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+    let rows = stmt
+        .query_map([preset_id], |row| {
+            Ok(BuildPresetAbility {
+                id: row.get(0)?,
+                preset_id: row.get(1)?,
+                bar: row.get(2)?,
+                slot_position: row.get(3)?,
+                ability_id: row.get(4)?,
+                ability_name: row.get(5)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Row parse error: {e}"))
+}
+
+fn cp_recipes_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Vec<BuildPresetCpRecipe>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, preset_id, equip_slot, recipe_id, recipe_name, cp_cost,
+                effect_type, effect_key, sort_order
+         FROM build_preset_cp_recipes
+         WHERE preset_id = ?1
+         ORDER BY equip_slot, sort_order",
+        )
+        .map_err(|e| format!("Failed to prepare query: {e}"))?;
+    let rows = stmt
+        .query_map([preset_id], |row| {
+            Ok(BuildPresetCpRecipe {
+                id: row.get(0)?,
+                preset_id: row.get(1)?,
+                equip_slot: row.get(2)?,
+                recipe_id: row.get(3)?,
+                recipe_name: row.get(4)?,
+                cp_cost: row.get(5)?,
+                effect_type: row.get(6)?,
+                effect_key: row.get(7)?,
+                sort_order: row.get(8)?,
+            })
+        })
+        .map_err(|e| format!("Query failed: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Row parse error: {e}"))
+}
+
+fn full_from_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<Option<BuildPresetFull>, String> {
+    let Some(preset) = preset_from_conn(conn, preset_id)? else {
+        return Ok(None);
+    };
+    Ok(Some(BuildPresetFull {
+        preset,
+        mods: mods_from_conn(conn, preset_id)?,
+        slot_items: slot_items_from_conn(conn, preset_id)?,
+        abilities: abilities_from_conn(conn, preset_id)?,
+        cp_recipes: cp_recipes_from_conn(conn, preset_id)?,
+    }))
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────
@@ -235,6 +416,22 @@ pub fn get_build_presets(
     Ok(presets)
 }
 
+/// One IPC round-trip for a preset and all of its child lists, read from a
+/// single SQLite snapshot so the planner never renders a mixed revision.
+#[tauri::command]
+pub fn get_build_preset_full(
+    db: State<'_, DbPool>,
+    preset_id: i64,
+) -> Result<Option<BuildPresetFull>, String> {
+    let conn = db
+        .get()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to begin read snapshot: {e}"))?;
+    full_from_conn(&*tx, preset_id)
+}
+
 #[tauri::command]
 pub fn update_build_preset(
     db: State<'_, DbPool>,
@@ -285,35 +482,7 @@ pub fn get_build_preset_mods(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, preset_id, equip_slot, power_name, tier, is_augment, sort_order
-         FROM build_preset_mods
-         WHERE preset_id = ?1
-         ORDER BY equip_slot, sort_order",
-        )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
-
-    let rows = stmt
-        .query_map([preset_id], |row| {
-            Ok(BuildPresetMod {
-                id: row.get(0)?,
-                preset_id: row.get(1)?,
-                equip_slot: row.get(2)?,
-                power_name: row.get(3)?,
-                tier: row.get(4)?,
-                is_augment: row.get::<_, i32>(5).map(|v| v != 0)?,
-                sort_order: row.get(6)?,
-            })
-        })
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut mods = Vec::new();
-    for row in rows {
-        mods.push(row.map_err(|e| format!("Row parse error: {e}"))?);
-    }
-    Ok(mods)
+    mods_from_conn(&conn, preset_id)
 }
 
 /// Replace all mods for a build preset (simpler than individual CRUD).
@@ -517,37 +686,7 @@ pub fn get_build_preset_slot_items(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork, slot_skill_primary, slot_skill_secondary
-         FROM build_preset_slot_items
-         WHERE preset_id = ?1",
-        )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
-
-    let rows = stmt
-        .query_map([preset_id], |row| {
-            Ok(BuildPresetSlotItem {
-                preset_id: row.get(0)?,
-                equip_slot: row.get(1)?,
-                item_id: row.get(2)?,
-                item_name: row.get(3)?,
-                slot_level: row.get(4)?,
-                slot_rarity: row.get(5)?,
-                is_crafted: row.get::<_, i32>(6).map(|v| v != 0)?,
-                is_masterwork: row.get::<_, i32>(7).map(|v| v != 0)?,
-                slot_skill_primary: row.get(8)?,
-                slot_skill_secondary: row.get(9)?,
-            })
-        })
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| format!("Row parse error: {e}"))?);
-    }
-    Ok(items)
+    slot_items_from_conn(&conn, preset_id)
 }
 
 // ── Import equipped gear ────────────────────────────────────────────────────
@@ -946,34 +1085,7 @@ pub fn get_build_preset_abilities(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, preset_id, bar, slot_position, ability_id, ability_name
-         FROM build_preset_abilities
-         WHERE preset_id = ?1
-         ORDER BY bar, slot_position",
-        )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
-
-    let rows = stmt
-        .query_map([preset_id], |row| {
-            Ok(BuildPresetAbility {
-                id: row.get(0)?,
-                preset_id: row.get(1)?,
-                bar: row.get(2)?,
-                slot_position: row.get(3)?,
-                ability_id: row.get(4)?,
-                ability_name: row.get(5)?,
-            })
-        })
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut abilities = Vec::new();
-    for row in rows {
-        abilities.push(row.map_err(|e| format!("Row parse error: {e}"))?);
-    }
-    Ok(abilities)
+    abilities_from_conn(&conn, preset_id)
 }
 
 // ── CP Recipe Commands ─────────────────────────────────────────────────────
@@ -986,37 +1098,7 @@ pub fn get_build_preset_cp_recipes(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order
-             FROM build_preset_cp_recipes
-             WHERE preset_id = ?1
-             ORDER BY equip_slot, sort_order",
-        )
-        .map_err(|e| format!("Failed to prepare query: {e}"))?;
-
-    let rows = stmt
-        .query_map([preset_id], |row| {
-            Ok(BuildPresetCpRecipe {
-                id: row.get(0)?,
-                preset_id: row.get(1)?,
-                equip_slot: row.get(2)?,
-                recipe_id: row.get(3)?,
-                recipe_name: row.get(4)?,
-                cp_cost: row.get(5)?,
-                effect_type: row.get(6)?,
-                effect_key: row.get(7)?,
-                sort_order: row.get(8)?,
-            })
-        })
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut recipes = Vec::new();
-    for row in rows {
-        recipes.push(row.map_err(|e| format!("Row parse error: {e}"))?);
-    }
-    Ok(recipes)
+    cp_recipes_from_conn(&conn, preset_id)
 }
 
 /// Clone a build preset and all its associated data (mods, slot items, abilities, CP recipes).
@@ -1916,6 +1998,64 @@ mod equipped_gear_tests {
     }
 }
 
+#[cfg(test)]
+mod full_preset_tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn full_read_returns_preset_and_all_children() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Dreva', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_mods
+                (id, preset_id, equip_slot, power_name, tier, is_augment, sort_order)
+             VALUES (1, 1, 'Head', 'FirePower', NULL, 0, 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 42, 'Hat', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_abilities
+                (id, preset_id, bar, slot_position, ability_id, ability_name)
+             VALUES (1, 1, 'primary', 0, 7, 'Fireball')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (id, preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 1, 'Head', 5, 'Recipe', 3, 'shamanic_infusion', 'key', 1)",
+            [],
+        )
+        .unwrap();
+
+        let full = full_from_conn(&conn, 1).unwrap().unwrap();
+        assert_eq!(full.preset.name, "Build");
+        assert_eq!(full.mods.len(), 1);
+        assert_eq!(full.slot_items.len(), 1);
+        assert_eq!(full.abilities.len(), 1);
+        assert_eq!(full.cp_recipes.len(), 1);
+        assert!(full_from_conn(&conn, 999).unwrap().is_none());
+    }
+}
+
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
 // `build_planner` IPC payload shapes derive `specta::Type` so
 // `src/types/buildPlanner.specta.ts` can be generated from them. Test-only plumbing:
@@ -1936,6 +2076,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<BuildPreset>()
         .register::<BuildPresetMod>()
         .register::<BuildPresetCpRecipe>()
+        .register::<BuildPresetFull>()
         .register::<EquippedGearMod>()
         .register::<EquippedCandidate>()
         .register::<EquippedSlotCandidates>()

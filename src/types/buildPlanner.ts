@@ -13,6 +13,7 @@ export type {
   BuildPresetAbilityInput,
   BuildPresetModInput,
   BuildPresetCpRecipe,
+  BuildPresetFull,
   EquippedGearMod,
   EquippedCandidate,
   EquippedSlotCandidates,

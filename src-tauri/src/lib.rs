@@ -175,7 +175,7 @@ use db::brewing_commands::{
 use db::build_planner_commands::{
     clear_build_preset_slot_item, clone_build_preset, create_build_preset, delete_build_preset,
     export_build_preset, get_build_preset_abilities, get_build_preset_cp_recipes,
-    get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
+    get_build_preset_full, get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
     get_equipped_gear_candidates, get_remembered_build_gear, import_build_preset,
     remember_build_gear, set_build_preset_abilities, set_build_preset_cp_recipes,
     set_build_preset_mods, set_build_preset_slot_item, update_build_preset,
@@ -1129,6 +1129,7 @@ pub fn run() {
             create_build_preset,
             clone_build_preset,
             get_build_presets,
+            get_build_preset_full,
             update_build_preset,
             delete_build_preset,
             get_build_preset_mods,
