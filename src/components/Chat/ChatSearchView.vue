@@ -220,28 +220,26 @@ function fetchPage(
   });
 }
 
-/** Re-fetch the total for a captured query/filter. Results counts are per
+/** Re-fetch the results total for a captured query/filter. Counts are per
  *  query, so an ordinary page start must not cancel the only in-flight count;
- *  day-log counts are per window and keep the searchGeneration lease. An
- *  insert during flight invalidates the snapshot and leaves pending set. */
+ *  only a new query or an insert invalidates it. A failed count keeps More
+ *  available so the next page can re-issue it. */
 async function recount(
-  generation: number,
   countGeneration: number,
   filter: ChatFilter,
-  dayLog: boolean,
 ): Promise<void> {
   const epoch = insertEpoch;
   try {
     const n = await invoke<number>("count_chat_messages", filter);
-    if (countGeneration !== queryGeneration) return;
-    if (dayLog && generation !== searchGeneration) return;
-    if (epoch !== insertEpoch) return;
-    if (dayLog) dayLogCount.value = n;
-    else resultCount.value = n;
+    if (countGeneration !== queryGeneration || epoch !== insertEpoch) return;
+    resultCount.value = n;
     hasMore.value = offset.value + messages.value.length < n;
     insertPending.value = false;
   } catch (e) {
     console.error("Failed to recount messages:", e);
+    // Without a total the window cannot claim exhaustion; the next page
+    // re-issues the count because loadResults checks resultCount === null.
+    if (resultCount.value === null) hasMore.value = true;
   }
 }
 
@@ -285,7 +283,7 @@ async function loadResults(reset: boolean) {
       // Count over the captured filter (no limit/offset); a page start does
       // not cancel the only in-flight count for this query, and a query with
       // no count yet must re-issue one on its next page.
-      void recount(generation, countGeneration, filter, false);
+      void recount(countGeneration, filter);
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
@@ -450,7 +448,6 @@ async function loadDayLogMore() {
   const bounds = dateNav.filterParams();
   const start = offset.value + messages.value.length;
   loading.value = true;
-  const wasPending = insertPending.value;
   const epoch = insertEpoch;
   const generation = ++searchGeneration;
   try {
@@ -458,7 +455,8 @@ async function loadDayLogMore() {
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
     messages.value = [...messages.value, ...rows];
     hasMore.value = rows.length > 0 && start + rows.length < dayLogCount.value;
-    if (wasPending) void recount(generation, queryGeneration, bounds, true);
+    // An insert is intercepted by loadMore() before this loader runs, so a
+    // day-log count here would be dead code; seek/day-start own that count.
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
@@ -476,7 +474,6 @@ async function loadDayLogNewer() {
   const missing = offset.value - start;
   if (missing <= 0) return;
   loading.value = true;
-  const wasPending = insertPending.value;
   const epoch = insertEpoch;
   const generation = ++searchGeneration;
   try {
@@ -492,7 +489,7 @@ async function loadDayLogNewer() {
     // Use the actual first row index: an empty/short prepend leaves `start`
     // behind the window and would spuriously claim more rows are available.
     hasMore.value = offset.value + messages.value.length < dayLogCount.value;
-    if (wasPending) void recount(generation, queryGeneration, bounds, true);
+    // Inserts are intercepted by loadNewer() before this loader runs.
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
@@ -595,18 +592,23 @@ watch(
 );
 
 onMounted(async () => {
-  loadResults(true);
-  dateNav.loadDays();
-  nextTick(() => searchInput.value?.focus());
+  // Register before the first load: an insert landing between mount and the
+  // listener resolving must still bump insertEpoch and invalidate that load.
   const stop = await listen<number>("chat-messages-inserted", () => {
-    // A matching insert shifts desc indices and invalidates both the snapshot
-    // total and row bookkeeping. Drop the All claim, invalidate in-flight work
-    // via the epoch, and make the next More rebuild the window from scratch.
+    // Any insert (matching or not — the payload is only a count) invalidates
+    // the snapshot: drop the All claim, invalidate in-flight work via the
+    // epoch, and make the next More rebuild the window from scratch.
     insertEpoch += 1;
     insertPending.value = true;
   });
   if (insertMounted) unlistenInsert = stop;
-  else stop();
+  else {
+    stop();
+    return;
+  }
+  loadResults(true);
+  dateNav.loadDays();
+  nextTick(() => searchInput.value?.focus());
 });
 
 onUnmounted(() => {
