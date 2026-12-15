@@ -9,6 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
+use serde_json::Value as JsonValue;
+
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
 use crate::settings::SettingsManager;
@@ -430,6 +432,61 @@ const SCOPED_TABLES: &[&str] = &[
     "chat_xp_awards",
 ];
 
+// ── Identity-scoped view preferences ─────────────────────────────────────────
+// The frontend persists some UI state in `settings.view_preferences` under
+// screen keys that embed a `character@server` identity. Like the DB rows above,
+// those entries must follow a rename and disappear on delete, otherwise a
+// rename orphans the list and re-adding a deleted name resurrects it.
+
+const RECIPE_HIDDEN_PREF_PREFIX: &str = "dashboard.recipe-items-known.hidden:";
+
+/// Escape the identity parts exactly as the frontend does so the two sides
+/// agree on the key (a literal `@`/`%` in a name must not forge a delimiter).
+fn escape_identity_part(value: &str) -> String {
+    value.replace('%', "%25").replace('@', "%40")
+}
+
+fn recipe_hidden_pref_key(character: &str, server: &str) -> String {
+    format!(
+        "{RECIPE_HIDDEN_PREF_PREFIX}{}@{}",
+        escape_identity_part(character),
+        escape_identity_part(server)
+    )
+}
+
+/// Move the renamed character's hidden-item list to the new key. Returns None
+/// when there is nothing to move, so callers don't write settings needlessly.
+fn migrate_recipe_hidden_view_prefs(
+    prefs: Option<&JsonValue>,
+    old_character: &str,
+    old_server: &str,
+    new_character: &str,
+    new_server: &str,
+) -> Option<JsonValue> {
+    let old_key = recipe_hidden_pref_key(old_character, old_server);
+    let new_key = recipe_hidden_pref_key(new_character, new_server);
+    if old_key == new_key {
+        return None;
+    }
+    let mut object = prefs?.as_object()?.clone();
+    let value = object.remove(&old_key)?;
+    object.insert(new_key, value);
+    Some(JsonValue::Object(object))
+}
+
+/// Drop a deleted character's hidden-item list so a later character with the
+/// same name starts clean.
+fn purge_recipe_hidden_view_prefs(
+    prefs: Option<&JsonValue>,
+    character: &str,
+    server: &str,
+) -> Option<JsonValue> {
+    let key = recipe_hidden_pref_key(character, server);
+    let mut object = prefs?.as_object()?.clone();
+    object.remove(&key)?;
+    Some(JsonValue::Object(object))
+}
+
 /// Delete a character and all their character-scoped data.
 ///
 /// Deletes every row keyed by `(character_name, server_name)` — all
@@ -460,15 +517,29 @@ pub fn delete_character(
 
     delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
 
-    // If the deleted character was the active one, clear it from settings
+    // Purge identity-scoped view prefs and (if active) clear the active identity
+    // in one settings write. The DB delete already committed, so a settings
+    // failure cannot roll anything back — log it instead of silently ignoring it.
     let settings = settings_manager.get();
+    let mut updated = settings.clone();
+    let mut changed = false;
+    if let Some(prefs) = purge_recipe_hidden_view_prefs(
+        settings.view_preferences.as_ref(),
+        &character_name,
+        &server_name,
+    ) {
+        updated.view_preferences = Some(prefs);
+        changed = true;
+    }
     if settings.active_character_name.as_deref() == Some(&character_name)
         && settings.active_server_name.as_deref() == Some(&server_name)
     {
-        let mut updated = settings;
         updated.active_character_name = None;
         updated.active_server_name = None;
-        settings_manager.update(updated).ok();
+        changed = true;
+    }
+    if changed && let Err(e) = settings_manager.update(updated) {
+        eprintln!("[setup] delete committed but settings cleanup failed: {e}");
     }
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
@@ -689,15 +760,28 @@ pub fn rename_character(
     // settings-write failure can't roll anything back — log it loudly
     // instead of returning Ok into a stale persisted identity.
     let settings = settings_manager.get();
+    let mut updated = settings.clone();
+    let mut changed = false;
     if settings.active_character_name.as_deref() == Some(&character_name)
         && settings.active_server_name.as_deref() == Some(&server_name)
     {
-        let mut updated = settings;
         updated.active_character_name = Some(new_character_name.clone());
         updated.active_server_name = Some(new_server_name.clone());
-        if let Err(e) = settings_manager.update(updated) {
-            eprintln!("[setup] rename committed but settings follow failed: {e}");
-        }
+        changed = true;
+    }
+    // Identity-scoped view prefs follow the rename even for an idle alt.
+    if let Some(prefs) = migrate_recipe_hidden_view_prefs(
+        settings.view_preferences.as_ref(),
+        &character_name,
+        &server_name,
+        &new_character_name,
+        &new_server_name,
+    ) {
+        updated.view_preferences = Some(prefs);
+        changed = true;
+    }
+    if changed && let Err(e) = settings_manager.update(updated) {
+        eprintln!("[setup] rename committed but settings follow failed: {e}");
     }
 
     eprintln!(
@@ -1368,6 +1452,58 @@ mod tests {
             |row| row.get(0),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn rename_moves_only_the_renamed_characters_hidden_prefs() {
+        let old_key = recipe_hidden_pref_key("Bob", "Server");
+        let other_key = recipe_hidden_pref_key("Alice", "Server");
+        let prefs = json!({
+            old_key.clone(): { "hiddenItemIds": [7, 9] },
+            other_key.clone(): { "hiddenItemIds": [3] },
+            "dashboard": { "widgets": [] }
+        });
+
+        let moved =
+            migrate_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server", "Bobby", "Server")
+                .expect("a rename with a matching key must produce new prefs");
+        let new_key = recipe_hidden_pref_key("Bobby", "Server");
+
+        assert_eq!(moved[&new_key]["hiddenItemIds"], json!([7, 9]));
+        assert!(moved.get(&old_key).is_none());
+        assert_eq!(moved[&other_key], prefs[&other_key]);
+        assert_eq!(moved["dashboard"], prefs["dashboard"]);
+    }
+
+    #[test]
+    fn delete_purges_only_that_characters_hidden_prefs() {
+        let doomed = recipe_hidden_pref_key("Bob", "Server");
+        let other = recipe_hidden_pref_key("Alice", "Server");
+        let prefs = json!({
+            doomed.clone(): { "hiddenItemIds": [7] },
+            other.clone(): { "hiddenItemIds": [3] },
+            "dashboard": { "widgets": [] }
+        });
+
+        let purged = purge_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server")
+            .expect("a delete with a matching key must produce new prefs");
+
+        assert!(purged.get(&doomed).is_none());
+        assert_eq!(purged[&other], prefs[&other]);
+        assert_eq!(purged["dashboard"], prefs["dashboard"]);
+    }
+
+    #[test]
+    fn identity_pref_key_escapes_delimiters_in_both_parts() {
+        assert_eq!(
+            recipe_hidden_pref_key("A@B", "S%rv"),
+            format!("{RECIPE_HIDDEN_PREF_PREFIX}A%40B@S%25rv")
+        );
+        assert!(purge_recipe_hidden_view_prefs(None, "Bob", "Server").is_none());
+        assert!(
+            migrate_recipe_hidden_view_prefs(Some(&json!({})), "Bob", "Server", "Bobby", "Server")
+                .is_none()
+        );
     }
 
     /// Seed one row per character-scoped table for `who` (plus a snapshot

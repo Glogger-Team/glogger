@@ -16,11 +16,14 @@
           type="button"
           class="section-heading mb-1.5 w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
           :aria-expanded="!knownCollapsed"
+          :aria-label="`${knownCollapsed ? 'Expand' : 'Collapse'} Already Known items`"
           @click="toggleKnownCollapsed"
         >
-          <span class="text-[10px] text-text-dim w-3 inline-block">{{
-            knownCollapsed ? "▶" : "▼"
-          }}</span>
+          <span
+            class="text-[10px] text-text-dim w-3 inline-block"
+            aria-hidden="true"
+            >{{ knownCollapsed ? "▶" : "▼" }}</span
+          >
           Already Known ({{ visibleKnownDuplicates.length }})
         </button>
         <div v-show="!knownCollapsed">
@@ -40,23 +43,26 @@
               <button
                 type="button"
                 class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px]"
-                :title="`Keep ${item.item_name} — hide it from this list`"
+                :title="`Hide ${item.item_name} from this list`"
+                :aria-label="`Hide ${item.item_name} from Already Known`"
                 @click="hideKnownItem(item.item_id)"
               >
-                keep
+                hide
               </button>
               <span class="text-green-400 text-xs shrink-0">safe to sell</span>
             </div>
           </div>
-          <button
-            v-if="hiddenKnownCount > 0"
-            type="button"
-            class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer"
-            @click="restoreHiddenKnown"
-          >
-            {{ hiddenKnownCount }} hidden · Show
-          </button>
         </div>
+        <button
+          v-if="hiddenKnownCount > 0"
+          ref="restoreButton"
+          type="button"
+          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer"
+          aria-label="Show all hidden Already Known items"
+          @click="restoreHiddenKnown"
+        >
+          {{ hiddenKnownCount }} hidden · Show all
+        </button>
       </div>
 
       <!-- Ready to learn (meets requirements, not yet known) -->
@@ -117,7 +123,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, type Ref } from "vue";
+import {
+  ref,
+  computed,
+  onMounted,
+  onUnmounted,
+  watch,
+  nextTick,
+  type Ref,
+} from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
@@ -175,8 +189,13 @@ function normalizeHiddenIds(value: unknown): number[] {
   );
 }
 
+// Mirrors escape_identity_part / recipe_hidden_pref_key in setup_commands.rs.
+// A literal '@' or '%' in a name must never forge a key delimiter.
+function escapeIdentityPart(value: string): string {
+  return value.replace(/%/g, "%25").replace(/@/g, "%40");
+}
 function identityKey(id: Identity): string {
-  return `${id.character}@${id.server}`;
+  return `${escapeIdentityPart(id.character)}@${escapeIdentityPart(id.server)}`;
 }
 
 const settings = useSettingsStore();
@@ -195,7 +214,10 @@ const { prefs: sectionPrefs, update: updateSectionPrefs } =
     collapsed: false,
   });
 const knownCollapsed = computed({
-  get: () => sectionPrefs.value.collapsed ?? false,
+  get: () =>
+    typeof sectionPrefs.value.collapsed === "boolean"
+      ? sectionPrefs.value.collapsed
+      : false,
   set: (collapsed: boolean) => updateSectionPrefs({ collapsed }),
 });
 function toggleKnownCollapsed() {
@@ -218,12 +240,9 @@ const hiddenPrefs = computed(() => {
   const id = loadedIdentity.value;
   return id ? hiddenPrefsFor(id) : null;
 });
-const hiddenItemIds = computed({
-  get: (): number[] => {
-    const entry = hiddenPrefs.value;
-    return entry ? normalizeHiddenIds(entry.prefs.value.hiddenItemIds) : [];
-  },
-  set: (ids: number[]) => hiddenPrefs.value?.update({ hiddenItemIds: ids }),
+const hiddenItemIds = computed((): number[] => {
+  const entry = hiddenPrefs.value;
+  return entry ? normalizeHiddenIds(entry.prefs.value.hiddenItemIds) : [];
 });
 
 const knownDuplicates = computed(() =>
@@ -243,21 +262,35 @@ const notYetLearnable = computed(() =>
   recipeItems.value.filter((i) => !i.all_known && !i.meets_requirements),
 );
 
+const restoreButton = ref<HTMLButtonElement | null>(null);
+
+// Writes take the identity explicitly and refuse to write for anything but the
+// identity that loaded the visible rows — no cross-character click can leak.
+function writeHiddenIds(identity: Identity | null, ids: number[]) {
+  if (!identity || loadedIdentity.value !== identity) return;
+  hiddenPrefsFor(identity).update({ hiddenItemIds: ids });
+}
 function hideKnownItem(itemId: number) {
+  const identity = loadedIdentity.value;
+  if (!identity) return;
   const ids = hiddenItemIds.value;
   if (ids.includes(itemId)) return;
-  hiddenItemIds.value = [...ids, itemId];
+  writeHiddenIds(identity, [...ids, itemId]);
+  // The row is about to disappear; keep keyboard focus on the restore action.
+  void nextTick(() => restoreButton.value?.focus());
 }
 function restoreHiddenKnown() {
-  hiddenItemIds.value = [];
+  writeHiddenIds(loadedIdentity.value, []);
 }
 
 async function load(showLoading = true) {
   const characterName = settings.settings.activeCharacterName;
   const serverName = settings.settings.activeServerName;
   if (!characterName || !serverName) {
+    ++loadSeq;
     recipeItems.value = [];
     loadedIdentity.value = null;
+    loading.value = false;
     return;
   }
 
@@ -265,7 +298,8 @@ async function load(showLoading = true) {
   // give this load a sequence so an in-flight response can be discarded.
   if (
     loadedIdentity.value &&
-    identityKey(loadedIdentity.value) !== `${characterName}@${serverName}`
+    identityKey(loadedIdentity.value) !==
+      identityKey({ character: characterName, server: serverName })
   ) {
     recipeItems.value = [];
     loadedIdentity.value = null;
@@ -295,8 +329,10 @@ async function load(showLoading = true) {
     const entry = hiddenPrefsFor(identity);
     const stored = entry.prefs.value.hiddenItemIds;
     const normalized = normalizeHiddenIds(stored);
-    if (!Array.isArray(stored) || normalized.length !== stored.length) {
-      entry.update({ hiddenItemIds: normalized });
+    const presentIds = new Set(rows.map((row) => row.item_id));
+    const pruned = normalized.filter((id) => presentIds.has(id));
+    if (!Array.isArray(stored) || pruned.length !== normalized.length) {
+      entry.update({ hiddenItemIds: pruned });
     }
     loadedIdentity.value = identity;
     recipeItems.value = rows;
