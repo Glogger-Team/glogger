@@ -110,8 +110,9 @@
     <ChatMessageList
       ref="listRef"
       :messages="messages"
-      :loading="loading"
+      :loading="loading || insertPending"
       :has-more="hasMore || insertPending"
+      :rebuilding="insertPending"
       :has-newer="hasNewer"
       :show-channel="true"
       :sort-order="sortOrder"
@@ -184,6 +185,17 @@ const insertPending = ref(false);
 let insertEpoch = 0;
 let insertMounted = true;
 let unlistenInsert: UnlistenFn | null = null;
+let rebuildQueued = false;
+/** Coalesce rebuilds so an insert burst (or scrolling during count latency)
+ *  cannot cancel every in-flight count and leave pending latched forever. */
+function scheduleRebuild(): void {
+  if (!insertMounted || rebuildQueued) return;
+  rebuildQueued = true;
+  void nextTick().then(() => {
+    rebuildQueued = false;
+    if (insertMounted) refresh();
+  });
+}
 /** While an insert is pending the snapshot total no longer describes the
  *  window, so neither progress nor the "All N" claim may use it. */
 const windowTotal = computed(() =>
@@ -231,15 +243,25 @@ async function recount(
   const epoch = insertEpoch;
   try {
     const n = await invoke<number>("count_chat_messages", filter);
-    if (countGeneration !== queryGeneration || epoch !== insertEpoch) return;
+    if (countGeneration !== queryGeneration) return;
+    if (epoch !== insertEpoch) {
+      scheduleRebuild();
+      return;
+    }
     resultCount.value = n;
     hasMore.value = offset.value + messages.value.length < n;
     insertPending.value = false;
   } catch (e) {
     console.error("Failed to recount messages:", e);
-    // Without a total the window cannot claim exhaustion; the next page
-    // re-issues the count because loadResults checks resultCount === null.
-    if (resultCount.value === null) hasMore.value = true;
+    // Only this query/window may react to its own failed count: a stale
+    // failure must not re-enable More on a different window.
+    if (
+      countGeneration === queryGeneration &&
+      epoch === insertEpoch &&
+      resultCount.value === null
+    ) {
+      hasMore.value = true;
+    }
   }
 }
 
@@ -288,7 +310,14 @@ async function loadResults(reset: boolean) {
   } catch (e) {
     console.error("Failed to search messages:", e);
   } finally {
-    if (generation === searchGeneration) loading.value = false;
+    if (epoch !== insertEpoch) {
+      // Rows were discarded by an insert. Keep loading true so the empty
+      // branch cannot claim "No messages found", and rebuild under the new
+      // epoch; a generation-only supersede is owned by the newer load.
+      scheduleRebuild();
+    } else if (generation === searchGeneration) {
+      loading.value = false;
+    }
   }
 }
 
@@ -401,10 +430,20 @@ async function seekToTarget(msg: ChatMessage) {
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
   } finally {
-    if (generation === searchGeneration) loading.value = false;
+    if (epoch !== insertEpoch) {
+      // Rows were discarded by an insert. Keep loading true so the empty
+      // branch cannot claim "No messages found", and rebuild under the new
+      // epoch; a generation-only supersede is owned by the newer load.
+      scheduleRebuild();
+    } else if (generation === searchGeneration) {
+      loading.value = false;
+    }
   }
-  await nextTick();
-  listRef.value?.focus();
+  // Do not steal focus for a seek whose result was discarded or superseded.
+  if (generation === searchGeneration && epoch === insertEpoch) {
+    await nextTick();
+    listRef.value?.focus();
+  }
 }
 
 /** Start of the selected day (day change while browsing a day log) */
@@ -440,7 +479,14 @@ async function loadDayLogStart() {
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
-    if (generation === searchGeneration) loading.value = false;
+    if (epoch !== insertEpoch) {
+      // Rows were discarded by an insert. Keep loading true so the empty
+      // branch cannot claim "No messages found", and rebuild under the new
+      // epoch; a generation-only supersede is owned by the newer load.
+      scheduleRebuild();
+    } else if (generation === searchGeneration) {
+      loading.value = false;
+    }
   }
 }
 
@@ -460,7 +506,14 @@ async function loadDayLogMore() {
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
-    if (generation === searchGeneration) loading.value = false;
+    if (epoch !== insertEpoch) {
+      // Rows were discarded by an insert. Keep loading true so the empty
+      // branch cannot claim "No messages found", and rebuild under the new
+      // epoch; a generation-only supersede is owned by the newer load.
+      scheduleRebuild();
+    } else if (generation === searchGeneration) {
+      loading.value = false;
+    }
   }
 }
 
@@ -493,7 +546,14 @@ async function loadDayLogNewer() {
   } catch (e) {
     console.error("Failed to load the day log:", e);
   } finally {
-    if (generation === searchGeneration) loading.value = false;
+    if (epoch !== insertEpoch) {
+      // Rows were discarded by an insert. Keep loading true so the empty
+      // branch cannot claim "No messages found", and rebuild under the new
+      // epoch; a generation-only supersede is owned by the newer load.
+      scheduleRebuild();
+    } else if (generation === searchGeneration) {
+      loading.value = false;
+    }
   }
 }
 
@@ -594,18 +654,22 @@ watch(
 onMounted(async () => {
   // Register before the first load: an insert landing between mount and the
   // listener resolving must still bump insertEpoch and invalidate that load.
-  const stop = await listen<number>("chat-messages-inserted", () => {
-    // Any insert (matching or not — the payload is only a count) invalidates
-    // the snapshot: drop the All claim, invalidate in-flight work via the
-    // epoch, and make the next More rebuild the window from scratch.
-    insertEpoch += 1;
-    insertPending.value = true;
-  });
-  if (insertMounted) unlistenInsert = stop;
-  else {
-    stop();
-    return;
+  try {
+    const stop = await listen<number>("chat-messages-inserted", () => {
+      // Any insert (matching or not — the payload is only a count) invalidates
+      // the snapshot: drop the All claim, invalidate in-flight work via the
+      // epoch, and rebuild the window under the new epoch.
+      insertEpoch += 1;
+      insertPending.value = true;
+      scheduleRebuild();
+    });
+    if (insertMounted) unlistenInsert = stop;
+    else stop();
+  } catch (e) {
+    // A failed subscription must not brick the initial load.
+    console.error("Failed to subscribe to chat inserts:", e);
   }
+  if (!insertMounted) return;
   loadResults(true);
   dateNav.loadDays();
   nextTick(() => searchInput.value?.focus());
