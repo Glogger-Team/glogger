@@ -51,7 +51,7 @@
           </button>
           <button
             v-if="selectedChannel"
-            @click="reset"
+            @click="reset()"
             :disabled="loading"
             class="w-9 h-9 p-0 bg-surface-elevated border border-border-light rounded text-text-primary text-xl cursor-pointer transition-all flex items-center justify-center hover:bg-border-default hover:border-border-hover disabled:opacity-50 disabled:cursor-not-allowed"
             title="Refresh"
@@ -189,9 +189,9 @@ function loadMore() {
 }
 
 /** Restart the window at the top (refresh / search / day / sort changes) */
-function reset() {
+function reset(keepRows = false) {
   pendingCount.value = 0;
-  messages.value = [];
+  if (!keepRows) messages.value = [];
   hasOlderPages.value = false;
   if (!selectedChannel.value) return;
   offset.value = 0;

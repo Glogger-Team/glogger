@@ -31,7 +31,9 @@ export function useChatLiveRefresh(options: {
     loadDays: () => Promise<void>;
     jumpToDay: (day: string | null) => void;
   };
-  reset: () => void;
+  /** `keepRows` is set for live-head refreshes: the list stays mounted (no
+   *  blank spinner / scroll jump) until the replacement page arrives. */
+  reset: (keepRows?: boolean) => void;
   onInsert?: () => void;
 }) {
   const pendingCount = ref(0);
@@ -76,7 +78,10 @@ export function useChatLiveRefresh(options: {
     options.onInsert?.();
     if (!mounted) return;
     if (isLiveHead()) {
-      options.reset();
+      // Keep the rendered rows until the new page replaces them: clearing
+      // here unmounts the scroll container (blank spinner, yanked scroll,
+      // lost focus) on every live insert batch.
+      options.reset(true);
     } else {
       pendingCount.value += count;
     }

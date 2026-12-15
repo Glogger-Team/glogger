@@ -12,7 +12,7 @@
           class="flex-1 px-4 py-2 bg-surface-elevated border border-border-light rounded text-text-primary focus:outline-none focus:border-accent-gold"
         />
         <button
-          @click="refresh"
+          @click="refresh()"
           :disabled="loading"
           class="w-9 h-9 p-0 bg-surface-elevated border border-border-light rounded text-text-primary text-xl cursor-pointer transition-all flex items-center justify-center hover:bg-border-default hover:border-border-hover disabled:opacity-50 disabled:cursor-not-allowed"
           title="Refresh"
@@ -192,7 +192,8 @@ function scheduleRebuild(): void {
   rebuildQueued = true;
   void nextTick().then(() => {
     rebuildQueued = false;
-    if (insertMounted) refresh();
+    // An automatic rebuild must not pull focus away from the live search box.
+    if (insertMounted) refresh(false);
   });
 }
 /** A failed load must release the pending latch: otherwise loading stays true
@@ -270,7 +271,9 @@ async function recount(
     }
     // A failed count must release the latch too — otherwise loading stays true
     // and the More affordance that would re-issue it is unreachable.
-    if (epoch === insertEpoch) insertPending.value = false;
+    if (countGeneration === queryGeneration && epoch === insertEpoch) {
+      insertPending.value = false;
+    }
   }
 }
 
@@ -320,13 +323,16 @@ async function loadResults(reset: boolean) {
     console.error("Failed to search messages:", e);
     releasePendingOnFailure(generation, epoch);
   } finally {
-    if (epoch !== insertEpoch) {
-      // Rows were discarded by an insert. Keep loading true so the empty
-      // branch cannot claim "No messages found", and rebuild under the new
-      // epoch; a generation-only supersede is owned by the newer load.
-      scheduleRebuild();
-    } else if (generation === searchGeneration) {
-      loading.value = false;
+    // A superseded loader must not schedule anything — the newer load owns
+    // the window. Only the current generation may react to an insert epoch.
+    if (generation === searchGeneration) {
+      if (epoch !== insertEpoch) {
+        // Rows were discarded by an insert: keep loading true so the empty
+        // branch cannot claim "No messages found", and rebuild.
+        scheduleRebuild();
+      } else {
+        loading.value = false;
+      }
     }
   }
 }
@@ -384,7 +390,7 @@ async function onMessageClick(msg: ChatMessage) {
 }
 
 /** Load a window centred on `msg` within its day, in the current sort order. */
-async function seekToTarget(msg: ChatMessage) {
+async function seekToTarget(msg: ChatMessage, focusList = true) {
   const day = dateNav.dayOf(msg.timestamp);
   const bounds = dateNav.boundsForDay(day);
   loading.value = true;
@@ -441,17 +447,20 @@ async function seekToTarget(msg: ChatMessage) {
     console.error("Failed to open the message in its day log:", e);
     releasePendingOnFailure(generation, epoch);
   } finally {
-    if (epoch !== insertEpoch) {
-      // Rows were discarded by an insert. Keep loading true so the empty
-      // branch cannot claim "No messages found", and rebuild under the new
-      // epoch; a generation-only supersede is owned by the newer load.
-      scheduleRebuild();
-    } else if (generation === searchGeneration) {
-      loading.value = false;
+    // A superseded loader must not schedule anything — the newer load owns
+    // the window. Only the current generation may react to an insert epoch.
+    if (generation === searchGeneration) {
+      if (epoch !== insertEpoch) {
+        // Rows were discarded by an insert: keep loading true so the empty
+        // branch cannot claim "No messages found", and rebuild.
+        scheduleRebuild();
+      } else {
+        loading.value = false;
+      }
     }
   }
   // Do not steal focus for a seek whose result was discarded or superseded.
-  if (generation === searchGeneration && epoch === insertEpoch) {
+  if (focusList && generation === searchGeneration && epoch === insertEpoch) {
     await nextTick();
     listRef.value?.focus();
   }
@@ -491,13 +500,16 @@ async function loadDayLogStart() {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
   } finally {
-    if (epoch !== insertEpoch) {
-      // Rows were discarded by an insert. Keep loading true so the empty
-      // branch cannot claim "No messages found", and rebuild under the new
-      // epoch; a generation-only supersede is owned by the newer load.
-      scheduleRebuild();
-    } else if (generation === searchGeneration) {
-      loading.value = false;
+    // A superseded loader must not schedule anything — the newer load owns
+    // the window. Only the current generation may react to an insert epoch.
+    if (generation === searchGeneration) {
+      if (epoch !== insertEpoch) {
+        // Rows were discarded by an insert: keep loading true so the empty
+        // branch cannot claim "No messages found", and rebuild.
+        scheduleRebuild();
+      } else {
+        loading.value = false;
+      }
     }
   }
 }
@@ -519,13 +531,16 @@ async function loadDayLogMore() {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
   } finally {
-    if (epoch !== insertEpoch) {
-      // Rows were discarded by an insert. Keep loading true so the empty
-      // branch cannot claim "No messages found", and rebuild under the new
-      // epoch; a generation-only supersede is owned by the newer load.
-      scheduleRebuild();
-    } else if (generation === searchGeneration) {
-      loading.value = false;
+    // A superseded loader must not schedule anything — the newer load owns
+    // the window. Only the current generation may react to an insert epoch.
+    if (generation === searchGeneration) {
+      if (epoch !== insertEpoch) {
+        // Rows were discarded by an insert: keep loading true so the empty
+        // branch cannot claim "No messages found", and rebuild.
+        scheduleRebuild();
+      } else {
+        loading.value = false;
+      }
     }
   }
 }
@@ -560,13 +575,16 @@ async function loadDayLogNewer() {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
   } finally {
-    if (epoch !== insertEpoch) {
-      // Rows were discarded by an insert. Keep loading true so the empty
-      // branch cannot claim "No messages found", and rebuild under the new
-      // epoch; a generation-only supersede is owned by the newer load.
-      scheduleRebuild();
-    } else if (generation === searchGeneration) {
-      loading.value = false;
+    // A superseded loader must not schedule anything — the newer load owns
+    // the window. Only the current generation may react to an insert epoch.
+    if (generation === searchGeneration) {
+      if (epoch !== insertEpoch) {
+        // Rows were discarded by an insert: keep loading true so the empty
+        // branch cannot claim "No messages found", and rebuild.
+        scheduleRebuild();
+      } else {
+        loading.value = false;
+      }
     }
   }
 }
@@ -584,9 +602,9 @@ function loadNewer() {
   void loadDayLogNewer();
 }
 
-function refresh() {
+function refresh(focusList = true) {
   if (dayLogMode.value)
-    void (jumpTarget ? seekToTarget(jumpTarget) : loadDayLogStart());
+    void (jumpTarget ? seekToTarget(jumpTarget, focusList) : loadDayLogStart());
   else reloadResults();
 }
 
