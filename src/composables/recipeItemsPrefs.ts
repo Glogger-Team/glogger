@@ -3,6 +3,9 @@ import {
   useViewPrefs,
   evictViewPrefs,
   cancelViewPrefsSave,
+  flushViewPrefsSaves,
+  suspendViewPrefsSaves,
+  resumeViewPrefsSaves,
 } from "./useViewPrefs";
 
 /**
@@ -37,11 +40,9 @@ export function recipeItemsPrefsKey(character: string, server: string): string {
 }
 
 function keysFor(id: Identity): string[] {
-  return [
-    recipeItemsPrefsKey(id.character, id.server),
-    // Pre-escaping key shape, for in-session refs from older builds.
-    `${PREFIX}${id.character}@${id.server}`,
-  ];
+  // Only the escaped shape is ever written or maintained by the backend. A raw
+  // fallback could collide with another identity's escaped key, so it is gone.
+  return [recipeItemsPrefsKey(id.character, id.server)];
 }
 
 export function getRecipeHiddenPrefs(
@@ -68,21 +69,39 @@ export function onRecipeHiddenPrefsEvicted(
 }
 
 /**
- * Bring the in-memory prefs in line with a backend rename/delete/add.
- * Reload FIRST: evicting before the reload lets a re-resolved computed cache a
- * entry built from the stale store, which would write the old key back later.
- * Only the affected keys' queued writes are cancelled; unrelated prefs keep
- * their pending debounced saves.
+ * Call BEFORE a backend rename/delete/add. Flush all queued view-pref writes
+ * (so an in-window hide/restore is not lost) and suspend new saves until the
+ * backend op and the subsequent reload finish — a save built from the old
+ * snapshot would resurrect a purged key or re-spread the old identity.
  */
-export async function refreshRecipeItemsHiddenPrefs(
+export async function prepareRecipeItemsPrefsSync(): Promise<void> {
+  await flushViewPrefsSaves();
+  suspendViewPrefsSaves();
+}
+
+/**
+ * Call AFTER the backend op. Reload first, then evict + notify in a finally so
+ * a failed reload never leaves stale refs behind. Resume deferred saves last,
+ * re-armed against the freshly loaded settings.
+ */
+export async function completeRecipeItemsPrefsSync(
   identities: Identity[],
-): Promise<void> {
+): Promise<string | null> {
   const keys = identities.flatMap(keysFor);
-  for (const key of keys) cancelViewPrefsSave(key);
-  await useSettingsStore().reloadViewPreferences();
-  for (const key of keys) {
-    _cache.delete(key);
-    evictViewPrefs(key);
-    for (const listener of _evictionListeners) listener(key);
+  let warning: string | null = null;
+  try {
+    await useSettingsStore().reloadViewPreferences();
+  } catch (e) {
+    warning = e instanceof Error ? e.message : String(e);
+    console.error("[recipeItemsPrefs] view-pref reload failed:", e);
+  } finally {
+    for (const key of keys) {
+      cancelViewPrefsSave(key);
+      _cache.delete(key);
+      evictViewPrefs(key);
+      for (const listener of _evictionListeners) listener(key);
+    }
+    resumeViewPrefsSaves();
   }
+  return warning;
 }

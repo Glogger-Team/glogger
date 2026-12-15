@@ -390,7 +390,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
-import { refreshRecipeItemsHiddenPrefs } from "../../composables/recipeItemsPrefs";
+import {
+  prepareRecipeItemsPrefsSync,
+  completeRecipeItemsPrefsSync,
+} from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
 const settingsStore = useSettingsStore();
@@ -721,6 +724,14 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
+  const prefsIdentities = [
+    { character: target.character_name, server: target.server_name },
+    { character: newName, server: newServer },
+  ];
+  // Flush queued prefs writes and suspend new ones before the backend op; a
+  // half-second-old hide/restore must not be lost, and no stale snapshot may
+  // land after the backend migrates the key.
+  await prepareRecipeItemsPrefsSync();
   try {
     await invoke("rename_character", {
       characterName: target.character_name,
@@ -728,16 +739,9 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
-    // The backend moved the identity-scoped view prefs on disk. Evict both
-    // cached refs and patch the in-memory copy so the next full settings save
-    // cannot resurrect the old key or clobber the migrated one.
-    try {
-      await refreshRecipeItemsHiddenPrefs([
-        { character: target.character_name, server: target.server_name },
-        { character: newName, server: newServer },
-      ]);
-    } catch (reloadErr) {
-      renameWarn.value = `Renamed, but reloading view preferences failed: ${reloadErr instanceof Error ? reloadErr.message : String(reloadErr)} — restart the app to refresh.`;
+    const prefsWarning = await completeRecipeItemsPrefsSync(prefsIdentities);
+    if (prefsWarning) {
+      renameWarn.value = `Renamed, but reloading view preferences failed: ${prefsWarning} — restart the app to refresh.`;
     }
     // Same cache invalidation as delete (rows moved identity, not gone):
     // clear cross-character caches + bump generations so in-flight loads
@@ -780,6 +784,8 @@ async function doRename() {
     renameTarget.value = null;
     await loadCharacters();
   } catch (e) {
+    // A failed backend op still has to release the save suspension.
+    await completeRecipeItemsPrefsSync(prefsIdentities);
     renameError.value = e instanceof Error ? e.message : String(e);
   } finally {
     renameBusy.value = false;

@@ -138,7 +138,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
-import { refreshRecipeItemsHiddenPrefs } from "../composables/recipeItemsPrefs";
+import {
+  prepareRecipeItemsPrefsSync,
+  completeRecipeItemsPrefsSync,
+} from "../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../stores/startupStore";
 
 defineProps<{
@@ -182,9 +185,11 @@ async function loadCharacters() {
 async function toggleDropdown() {
   if (open.value) {
     open.value = false;
+    prefsWarning.value = "";
     return;
   }
   deleteTarget.value = null;
+  prefsWarning.value = "";
   showAdd.value = false;
   await loadCharacters();
   open.value = true;
@@ -226,22 +231,24 @@ async function doDelete() {
   if (!deleteTarget.value) return;
 
   const char = deleteTarget.value;
-  await invoke("delete_character", {
-    characterName: char.character_name,
-    serverName: char.server_name,
-  });
-  // Backend purged this identity's view prefs on disk. Drop cached refs and
-  // patch the in-memory copy so the next full save cannot resurrect the key
-  // when the same name is re-added.
   prefsWarning.value = "";
+  await prepareRecipeItemsPrefsSync();
   try {
-    await refreshRecipeItemsHiddenPrefs([
+    await invoke("delete_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
+    const warning = await completeRecipeItemsPrefsSync([
       { character: char.character_name, server: char.server_name },
     ]);
+    if (warning) {
+      prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
+    }
   } catch (e) {
-    const reason = e instanceof Error ? e.message : String(e);
-    prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${reason} — restart the app to clear hidden-item state.`;
-    console.error("[CharacterPicker] delete: view-pref reload failed:", e);
+    await completeRecipeItemsPrefsSync([
+      { character: char.character_name, server: char.server_name },
+    ]).catch(() => null);
+    throw e;
   }
   // Re-evaluate after the await: a login or switch may have installed a new
   // identity while the delete was in flight — never clobber it.
@@ -280,21 +287,25 @@ async function addCharacter() {
   const server = newServer.value.trim();
   if (!name || !server) return;
 
-  await invoke("save_user_character", {
-    characterName: name,
-    serverName: server,
-    source: "manual",
-  });
-
-  // A re-added name must read fresh (purged/migrated) prefs, not cached refs
-  // from the deleted character.
   prefsWarning.value = "";
+  await prepareRecipeItemsPrefsSync();
   try {
-    await refreshRecipeItemsHiddenPrefs([{ character: name, server }]);
+    await invoke("save_user_character", {
+      characterName: name,
+      serverName: server,
+      source: "manual",
+    });
+    const warning = await completeRecipeItemsPrefsSync([
+      { character: name, server },
+    ]);
+    if (warning) {
+      prefsWarning.value = `Added, but view preferences could not be refreshed: ${warning} — restart the app to clear hidden-item state.`;
+    }
   } catch (e) {
-    const reason = e instanceof Error ? e.message : String(e);
-    prefsWarning.value = `Added, but view preferences could not be refreshed: ${reason} — restart the app to clear hidden-item state.`;
-    console.error("[CharacterPicker] add: view-pref reload failed:", e);
+    await completeRecipeItemsPrefsSync([{ character: name, server }]).catch(
+      () => null,
+    );
+    throw e;
   }
   newName.value = "";
   newServer.value = "";

@@ -469,8 +469,16 @@ fn migrate_recipe_hidden_view_prefs(
         return None;
     }
     let mut object = prefs?.as_object()?.clone();
-    let value = object.remove(&old_key)?;
-    object.insert(new_key, value);
+    let moved = object.remove(&old_key);
+    // The target can be an orphan from a previously deleted character. Never
+    // let the renamed identity inherit it: overwrite it with the moved list, or
+    // purge it when the source had no list of its own.
+    let orphan = object.remove(&new_key);
+    if let Some(value) = moved {
+        object.insert(new_key, value);
+    } else {
+        orphan?;
+    }
     Some(JsonValue::Object(object))
 }
 
@@ -1491,6 +1499,40 @@ mod tests {
         assert!(purged.get(&doomed).is_none());
         assert_eq!(purged[&other], prefs[&other]);
         assert_eq!(purged["dashboard"], prefs["dashboard"]);
+    }
+
+    #[test]
+    fn rename_into_orphaned_key_does_not_inherit_it() {
+        let old_key = recipe_hidden_pref_key("Bob", "Server");
+        let new_key = recipe_hidden_pref_key("Bobby", "Server");
+        let prefs = json!({
+            old_key.clone(): { "hiddenItemIds": [7] },
+            new_key.clone(): { "hiddenItemIds": [99] },
+            "dashboard": { "widgets": [] }
+        });
+
+        let moved =
+            migrate_recipe_hidden_view_prefs(Some(&prefs), "Bob", "Server", "Bobby", "Server")
+                .expect("a rename with a source key must produce new prefs");
+
+        assert_eq!(moved[&new_key]["hiddenItemIds"], json!([7]));
+        assert!(moved.get(&old_key).is_none());
+
+        // With no source list, the orphaned target is purged rather than kept.
+        let orphan_only = json!({
+            new_key.clone(): { "hiddenItemIds": [99] },
+            "dashboard": { "widgets": [] }
+        });
+        let cleaned = migrate_recipe_hidden_view_prefs(
+            Some(&orphan_only),
+            "Bob",
+            "Server",
+            "Bobby",
+            "Server",
+        )
+        .expect("an orphaned target must produce cleaned prefs");
+        assert!(cleaned.get(&new_key).is_none());
+        assert_eq!(cleaned["dashboard"], orphan_only["dashboard"]);
     }
 
     #[test]

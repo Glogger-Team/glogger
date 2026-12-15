@@ -19,6 +19,6 @@ Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only A
 5. Checks item `SkillReqs` against `game_state_skills` for unmet requirements
 6. Results sorted: known first, then learnable, then missing requirements, alphabetical within each group
 
-Reloads automatically on a debounced fingerprint change: sorted inventory item names, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
+Reloads automatically on a debounced fingerprint change: sorted inventory `item:count` pairs, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
 
 **Data source:** `find_recipe_items_in_inventory` Tauri command. Combines CDN item/recipe data with persisted inventory, storage, recipe, and skill state from SQLite.

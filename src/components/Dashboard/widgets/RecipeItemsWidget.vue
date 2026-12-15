@@ -12,21 +12,23 @@
     <template v-else>
       <!-- Known duplicates (safe to sell/trade) — collapsible, with per-item keep/hide -->
       <div v-if="knownDuplicates.length > 0">
-        <button
-          ref="headingButton"
-          type="button"
-          class="section-heading mb-1.5 w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
-          :aria-expanded="!knownCollapsed"
-          aria-controls="known-items-list"
-          @click="toggleKnownCollapsed"
-        >
-          <span
-            class="text-[10px] text-text-dim w-3 inline-block"
-            aria-hidden="true"
-            >{{ knownCollapsed ? "▶" : "▼" }}</span
+        <h3 class="section-heading mb-1.5">
+          <button
+            ref="headingButton"
+            type="button"
+            class="w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
+            :aria-expanded="!knownCollapsed"
+            aria-controls="known-items-list"
+            @click="toggleKnownCollapsed"
           >
-          Already Known ({{ visibleKnownDuplicates.length }})
-        </button>
+            <span
+              class="text-[10px] text-text-dim w-3 inline-block"
+              aria-hidden="true"
+              >{{ knownCollapsed ? "▶" : "▼" }}</span
+            >
+            Already Known ({{ visibleKnownDuplicates.length }})
+          </button>
+        </h3>
         <div v-show="!knownCollapsed">
           <div
             id="known-items-list"
@@ -243,8 +245,10 @@ const notYetLearnable = computed(() =>
 const restoreButton = ref<HTMLButtonElement | null>(null);
 const headingButton = ref<HTMLButtonElement | null>(null);
 
-// Writes take the identity explicitly and refuse to write for anything but the
-// identity that loaded the visible rows — no cross-character click can leak.
+// Writes take the identity explicitly. The guard is belt-and-braces: every
+// caller passes `loadedIdentity.value`, and the watcher/seq checks already keep
+// visible rows aligned with that identity, but a future caller cannot silently
+// write another identity's key.
 function writeHiddenIds(identity: Identity | null, ids: number[]) {
   if (!identity || loadedIdentity.value !== identity) return;
   getRecipeHiddenPrefs(identity.character, identity.server).update({
@@ -336,11 +340,14 @@ async function load(showLoading = true) {
 
 onMounted(load);
 
-// Debounced reload when inventory item names change — avoids flashing on every
-// single item event.  We watch a lightweight fingerprint (sorted item name list)
-// instead of deep-watching the entire inventory/storage arrays.
+// Debounced reload when inventory contents change — avoids flashing on every
+// single item event.  The fingerprint includes stack counts so a stack-only
+// change also refreshes the list; no deep watch of the whole arrays.
 const inventoryFingerprint = computed(() =>
-  Object.keys(gameState.inventoryItemCounts).sort().join("\0"),
+  Object.entries(gameState.inventoryItemCounts)
+    .map(([name, count]) => `${name}:${count}`)
+    .sort()
+    .join("\0"),
 );
 const storageFingerprint = computed(() =>
   gameState.storage

@@ -467,15 +467,17 @@ impl SettingsManager {
 
     /// Update settings and save to disk
     pub fn update(&self, settings: AppSettings) -> Result<(), String> {
-        // Update in-memory settings
-        *self.settings.write().unwrap() = settings.clone();
-
-        // Save to disk
+        // Write the file first. A failed write must not leave memory claiming a
+        // state the backend never persisted — a later reload would read the
+        // migrated-looking memory and hide the failure from the caller.
         let contents = serde_json::to_string_pretty(&settings)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
 
         std::fs::write(&self.settings_path, contents)
             .map_err(|e| format!("Failed to write settings file: {e}"))?;
+
+        // Only now publish to memory, so in-process readers agree with disk.
+        *self.settings.write().unwrap() = settings;
 
         Ok(())
     }
