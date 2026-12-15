@@ -119,7 +119,16 @@ async function loadMessages() {
     if (!reqGuard.isCurrent(generation)) return;
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
-    if (epoch !== insertEpoch.value) return;
+    if (epoch !== insertEpoch.value) {
+      // A page-0 flight was discarded after reset cleared the rows; reload so
+      // a non-live insert cannot leave a blank window behind the pending gate.
+      if (!wasAppend && reqGuard.isCurrent(generation)) {
+        queueMicrotask(() => {
+          if (epoch !== insertEpoch.value) reset();
+        });
+      }
+      return;
+    }
     if (offset.value === 0) {
       messages.value = newMessages;
     } else {
@@ -128,7 +137,8 @@ async function loadMessages() {
 
     hasMore.value = newMessages.length === LIMIT;
     offset.value += newMessages.length;
-    if (wasAppend) hasOlderPages.value = true;
+    // An empty page proves there is no second page, even at exact LIMIT totals.
+    if (wasAppend && newMessages.length > 0) hasOlderPages.value = true;
     // A post-insert flight has refreshed the window: appends may resume.
     if (epoch === insertEpoch.value) insertPendingGate.value = false;
   } catch (e) {
@@ -143,7 +153,8 @@ async function loadMessages() {
     if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
       insertPendingGate.value = false;
   } finally {
-    if (reqGuard.isCurrent(generation)) loading.value = false;
+    if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
+      loading.value = false;
   }
 }
 

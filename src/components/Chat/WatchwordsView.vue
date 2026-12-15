@@ -829,6 +829,10 @@ function deleteRule(id: number) {
     // loading here instead of latching the spinner.
     reqGuard.begin();
     loading.value = false;
+    // Drop any edit of the deleted rule: saving it would no-op, then select a
+    // dangling rule id.
+    editing.value = false;
+    editingId.value = null;
     messages.value = [];
     offset.value = 0;
     hasMore.value = true;

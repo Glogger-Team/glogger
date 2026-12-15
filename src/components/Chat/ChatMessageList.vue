@@ -633,21 +633,21 @@ watch(
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
-    // A v-show-hidden tab has no layout: zeroed offsets would yank a scrolled
-    // reader to the top. Leave the position untouched until it becomes visible.
-    if (
+    const hidden =
       el.getClientRects().length === 0 ||
-      (typeof el.checkVisibility === "function" && !el.checkVisibility())
-    )
-      return;
-    // A day change owns the position: the new window was already reset to its
-    // top, and the prepend test below cannot tell a fresh superset window that
-    // happens to end on the previous last row from real prepended rows.
+      (typeof el.checkVisibility === "function" && !el.checkVisibility());
+    // Consume a day-reset before the visibility guard: a hidden tab must not
+    // carry the flag into a later messages change after the user re-scrolls.
+    // A day change owns the position; the prepend test below cannot tell a
+    // fresh superset window ending on the previous last row from a prepend.
     if (dayResetPending) {
       dayResetPending = false;
-      el.scrollTop = 0;
+      if (!hidden) el.scrollTop = 0;
       return;
     }
+    // A v-show-hidden tab has no layout: zeroed offsets would yank a scrolled
+    // reader to the top. Leave the position untouched until it becomes visible.
+    if (hidden) return;
     // Prepend (rows above the window) keeps the last row and grows the list;
     // a plain append keeps the first row. Anything else is a fresh window.
     // The container carries `overflow-anchor: none` on purpose: Chromium's own
