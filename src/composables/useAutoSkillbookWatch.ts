@@ -31,13 +31,37 @@ const REBUILD_MAX_WAIT_MS = 3000;
 
 const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
+const REBUILD_MAX_RETRIES = 3;
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 let firstPendingAt = 0;
-let listenersInstalling = false;
-let listenerInstalled = false;
-let controlsWatchInstalled = false;
-let watchersInstalled = false;
+let rebuildGeneration = 0;
+let rebuildRetryCount = 0;
 let needsRebuild = false;
+
+// Installation flags live on globalThis so an HMR re-evaluation cannot
+// register a second listener or controls watcher for the same page.
+const AUTO_WATCH_INSTALL_KEY = Symbol.for("glogger.autoWatch.install");
+const LISTENER_MAX_RETRIES = 3;
+interface AutoWatchInstallState {
+  listenersInstalling: boolean;
+  listenerInstalled: boolean;
+  controlsWatchInstalled: boolean;
+  watchersInstalled: boolean;
+  listenerRetryCount: number;
+  listenerRetryTimer?: ReturnType<typeof setTimeout>;
+}
+const installScope = globalThis as unknown as Record<
+  symbol,
+  AutoWatchInstallState | undefined
+>;
+const install: AutoWatchInstallState = installScope[AUTO_WATCH_INSTALL_KEY] ?? {
+  listenersInstalling: false,
+  listenerInstalled: false,
+  controlsWatchInstalled: false,
+  watchersInstalled: false,
+  listenerRetryCount: 0,
+};
+installScope[AUTO_WATCH_INSTALL_KEY] = install;
 
 /**
  * Auto-watch skillbooks (TODO #17) — composition over the landed pieces.
@@ -194,6 +218,7 @@ export function useAutoSkillbookWatch() {
   async function rebuildAutoWatch(): Promise<void> {
     // A direct rebuild (startup, recursion) supersedes any pending debounce,
     // but the max-wait anchor survives until a successful pass.
+    const generation = rebuildGeneration;
     if (rebuildTimer !== undefined) {
       clearTimeout(rebuildTimer);
       rebuildTimer = undefined;
@@ -225,13 +250,25 @@ export function useAutoSkillbookWatch() {
     } catch (e) {
       failed = true;
       console.error("[auto-watch] Rebuild failed:", e);
-      // Keep the max-wait anchor and retry through the debounced path so a
-      // transient failure cannot drop the pending trigger.
-      if (firstPendingAt === 0) firstPendingAt = Date.now();
-      scheduleRebuild();
+      // Keep the max-wait anchor and retry with bounded backoff so a
+      // transient failure cannot drop the pending trigger, but a persistent
+      // one cannot spin forever.
+      if (rebuildRetryCount < REBUILD_MAX_RETRIES) {
+        rebuildRetryCount++;
+        if (firstPendingAt === 0) firstPendingAt = Date.now();
+        const wait = Math.min(750 * 2 ** (rebuildRetryCount - 1), 3000);
+        rebuildTimer = setTimeout(() => {
+          rebuildTimer = undefined;
+          void rebuildAutoWatch();
+        }, wait);
+      } else {
+        firstPendingAt = 0;
+        console.error("[auto-watch] Rebuild retries exhausted:", e);
+      }
     } finally {
       rebuilding.value = false;
-      if (!failed) firstPendingAt = 0;
+      if (!failed) rebuildRetryCount = 0;
+      if (!failed && rebuildGeneration === generation) firstPendingAt = 0;
       if (needsRebuild) {
         needsRebuild = false;
         await rebuildAutoWatch();
@@ -246,56 +283,62 @@ export function useAutoSkillbookWatch() {
    */
   function scheduleRebuild(): void {
     const now = Date.now();
+    rebuildGeneration++;
     if (firstPendingAt === 0) firstPendingAt = now;
     clearTimeout(rebuildTimer);
     const remaining = REBUILD_MAX_WAIT_MS - (now - firstPendingAt);
     rebuildTimer = setTimeout(
       () => {
         rebuildTimer = undefined;
-        firstPendingAt = 0;
         void rebuildAutoWatch();
       },
       Math.max(0, Math.min(REBUILD_DEBOUNCE_MS, remaining)),
     );
   }
 
-  /** Register the skills-domain listener before the initial rebuild so an
-   * import landing during startup cannot be missed. A rejected registration
-   * is retried and never marks the session installed. */
-  async function installSkillsListener(): Promise<void> {
-    const delays = [0, 250, 500];
-    for (const delay of delays) {
-      if (delay > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
+  /** Single listener attempt. The unlisten handle is deliberately discarded
+   * for the app session; the install flags above prevent HMR duplicates. */
+  async function attachSkillsListener(): Promise<void> {
+    await listen<string[]>("game-state-updated", (event) => {
+      if (event.payload.includes("skills")) scheduleRebuild();
+    });
+  }
+
+  /** Register the skills-domain listener with bounded background retries.
+   * Never throws: a failed listener degrades to controls-only auto-watch
+   * while later attempts restore the live-domain trigger. */
+  async function ensureSkillsListener(): Promise<void> {
+    if (install.listenerInstalled) return;
+    try {
+      await attachSkillsListener();
+      install.listenerInstalled = true;
+      install.listenerRetryCount = 0;
+      if (install.listenerRetryTimer !== undefined) {
+        clearTimeout(install.listenerRetryTimer);
+        install.listenerRetryTimer = undefined;
       }
-      try {
-        await listen<string[]>("game-state-updated", (event) => {
-          if (event.payload.includes("skills")) scheduleRebuild();
-        });
-        return;
-      } catch (e) {
-        if (delay === delays[delays.length - 1]) {
-          console.error("[auto-watch] Failed to register skills listener:", e);
-          throw e;
-        }
+    } catch (e) {
+      console.error("[auto-watch] Failed to register skills listener:", e);
+      if (install.listenerRetryCount < LISTENER_MAX_RETRIES) {
+        install.listenerRetryCount++;
+        const wait = 1000 * 2 ** (install.listenerRetryCount - 1);
+        install.listenerRetryTimer = setTimeout(() => {
+          install.listenerRetryTimer = undefined;
+          void ensureSkillsListener();
+        }, wait);
       }
     }
   }
 
-  /** Install once (called from startup after game state is ready): the live
-   * skills listener first, then the initial rebuild plus watchers for
-   * character/server, toggle, block-list, dismissals, future-skill picks and
-   * manual-rule edits. The unlisten handle is deliberately discarded (app
-   * session lifetime); HMR re-evaluation can leave an extra listener. */
+  /** Install once (called from startup after game state is ready): attempt
+   * the live skills listener, then install the controls watcher and the
+   * initial rebuild regardless of that attempt's outcome. */
   async function initAutoWatch(): Promise<void> {
-    if (watchersInstalled || listenersInstalling) return;
-    listenersInstalling = true;
+    if (install.watchersInstalled || install.listenersInstalling) return;
+    install.listenersInstalling = true;
     try {
-      if (!listenerInstalled) {
-        await installSkillsListener();
-        listenerInstalled = true;
-      }
-      if (!controlsWatchInstalled) {
+      await ensureSkillsListener();
+      if (!install.controlsWatchInstalled) {
         watch(
           () => [
             settingsStore.settings.activeCharacterName,
@@ -310,12 +353,12 @@ export function useAutoSkillbookWatch() {
           () => scheduleRebuild(),
           { deep: true },
         );
-        controlsWatchInstalled = true;
+        install.controlsWatchInstalled = true;
       }
-      watchersInstalled = true;
+      install.watchersInstalled = true;
       await rebuildAutoWatch();
     } finally {
-      listenersInstalling = false;
+      install.listenersInstalling = false;
     }
   }
 

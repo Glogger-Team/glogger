@@ -1336,6 +1336,50 @@ mod tests {
         assert_no_duplicate_emit(handle, &rx);
     }
 
+    /// Exercise the actual poll command, not only its generic body.
+    #[test]
+    fn poll_command_emits_only_for_fresh_imports() {
+        let dir = account_report_dir();
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+        let first =
+            crate::setup_commands::import_latest_report_for_character::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                "TestPlayer".to_string(),
+                Some("Dreva".to_string()),
+            )
+            .expect("first poll command import");
+        assert!(first.is_some());
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh poll command import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "poll command emit payload");
+        let second =
+            crate::setup_commands::import_latest_report_for_character::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                "TestPlayer".to_string(),
+                Some("Dreva".to_string()),
+            )
+            .expect("duplicate poll command import");
+        assert!(second.is_none());
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
     #[test]
     fn account_import_zero_fresh_reports_suppresses_emit() {
         let app = tauri::test::mock_app();
@@ -1417,11 +1461,7 @@ mod tests {
         app.manage(settings);
 
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
 
         let first = crate::setup_commands::import_reports_for_server_with_app(
             &app.state::<DbPool>(),
@@ -1432,9 +1472,10 @@ mod tests {
         )
         .expect("first account import");
         assert_eq!(first, 1, "fixture has one fresh character report");
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("fresh account import emits");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "account emit payload");
 
         let second = crate::setup_commands::import_reports_for_server_with_app(
@@ -1446,11 +1487,7 @@ mod tests {
         )
         .expect("duplicate account import");
         assert_eq!(second, 0, "re-import is a duplicate");
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "duplicate account import must not emit"
-        );
+        assert_no_duplicate_emit(handle, &rx);
     }
 
     fn multi_report_dir() -> std::path::PathBuf {
@@ -1480,11 +1517,7 @@ mod tests {
         app.manage(settings);
 
         let handle = app.handle();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
-        handle.listen("game-state-updated", move |event| {
-            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
-            tx.send(payload).ok();
-        });
+        let rx = listening_events(handle);
         let imported = crate::setup_commands::import_reports_for_server_with_app(
             &app.state::<DbPool>(),
             &app.state::<GameDataState>(),
@@ -1494,15 +1527,12 @@ mod tests {
         )
         .expect("multi-report import");
         assert_eq!(imported, 2, "both characters are fresh");
-        let domains = rx
+        let (name, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("one emit after the loop");
+        assert_eq!(name, "game-state-updated");
         assert_eq!(domains, vec!["skills"], "account emit payload");
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(200))
-                .is_err(),
-            "multi-report import must emit once, not per report"
-        );
+        assert_no_duplicate_emit(handle, &rx);
     }
 
     #[test]

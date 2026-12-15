@@ -408,12 +408,12 @@ mod specta_bindings_tests {
     /// Freshness pin: the checked-in `src/types/skillbookWatch.specta.ts`
     /// must equal what `export_bindings` derives from `SkillWatchInput`.
     /// Specta pins the element shape, not command argument names. This source
-    /// pin closes that gap: renaming `skills` (Rust param or TS payload key)
-    /// would otherwise pass specta freshness and vue-tsc but break at runtime.
+    /// pin closes that gap for every argument: a Rust rename or a TS payload
+    /// key rename would otherwise pass specta freshness and vue-tsc but break
+    /// at runtime.
     #[test]
     fn suggest_command_argument_names_are_pinned() {
         const CFG_TEST: &str = concat!("#[cfg(", "test)]");
-        const SKILLS_PARAM: &str = concat!("skills: Vec<", "SkillWatchInput>,");
         let src = include_str!("skillbook_watch.rs");
         let parts: Vec<&str> = src.split(CFG_TEST).collect();
         assert_eq!(
@@ -421,17 +421,54 @@ mod specta_bindings_tests {
             4,
             "cfg(test) markers must exist exactly thrice"
         );
-        assert_eq!(
-            parts[0].matches(SKILLS_PARAM).count(),
-            1,
-            "command parameter must stay named skills"
-        );
+        let production = parts[0];
+        let signature = production
+            .split("pub async fn suggest_auto_skillbook_rules(")
+            .nth(1)
+            .expect("suggest command signature")
+            .split('{')
+            .next()
+            .expect("signature end");
+        let rust_params = [
+            ("skills", "Vec<SkillWatchInput>"),
+            ("blocked_skills", "Vec<String>"),
+            ("known_abilities", "Vec<String>"),
+            ("owned_names", "Vec<String>"),
+            ("dismissed_names", "Vec<String>"),
+            ("existing_names", "Vec<String>"),
+            ("sound_enabled", "bool"),
+            ("enabled", "bool"),
+            ("next_id", "u64"),
+        ];
+        for (name, ty) in rust_params {
+            let needle = format!("{name}: {ty},");
+            assert_eq!(
+                signature
+                    .lines()
+                    .filter(|line| line.trim() == needle)
+                    .count(),
+                1,
+                "command parameter {name} changed"
+            );
+        }
         let ts = include_str!("../../src/composables/useAutoSkillbookWatch.ts");
-        assert_eq!(
-            ts.lines().filter(|line| line.trim() == "skills,").count(),
-            1,
-            "invoke payload must keep the skills key"
-        );
+        for key in [
+            "skills",
+            "blockedSkills",
+            "knownAbilities",
+            "ownedNames",
+            "dismissedNames",
+            "existingNames",
+            "soundEnabled",
+            "enabled",
+            "nextId",
+        ] {
+            let padded = format!("      {key}");
+            assert!(
+                ts.lines().any(|line| line.starts_with(&padded)),
+                "invoke payload key {key} changed"
+            );
+        }
     }
 
     #[test]
@@ -858,8 +895,8 @@ mod tests {
 
     #[test]
     fn negative_trained_level_does_not_suppress_level_zero_book() {
-        // Level(0) actually reads the clamped current level; a None-requirement
-        // book would bypass the comparison entirely and pin nothing.
+        // Level(0) actually reads the clamped current level (0 <= clamped level),
+        // so removing the clamp makes this book disappear.
         let data = stub_data_with_requirement(SkillbookRequirement::Level(0));
         let mut args = suggest_args();
         args.skills = vec![trained("Sword", -5)];

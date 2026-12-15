@@ -927,10 +927,10 @@ fn rename_character_on_write_conn(
 /// and import it if not already in the database.
 /// When `server_name` is provided, only reports for that server are considered.
 #[tauri::command]
-pub fn import_latest_report_for_character(
+pub fn import_latest_report_for_character<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
-    app: AppHandle,
+    app: AppHandle<R>,
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: Option<String>,
