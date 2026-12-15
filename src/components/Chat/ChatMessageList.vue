@@ -111,19 +111,15 @@
           v-if="hasNewer"
           @click="requestLoadNewer"
           class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover hover:text-text-primary transition-all shadow-lg"
-          :title="
-            rebuilding
-              ? 'Reload the window around newer rows — paging is paused during a rebuild'
-              : 'Rows above the loaded window — click, keep scrolling up, or hold PageUp'
-          "
+          :title="`Rows above the loaded window — click, keep scrolling up, or hold PageUp`"
         >
           <span
             v-if="loading && lastRequest === 'newer'"
             class="w-3.5 h-3.5 border-2 border-border-default border-t-accent-gold rounded-full animate-spin"
           ></span>
           <span v-else>&#9650;</span>
-          {{ rebuilding ? "Reload newer window" : newerLabel
-          }}<template v-if="!rebuilding && newerAbove > 0">
+          {{ newerLabel
+          }}<template v-if="newerAbove > 0">
             · {{ newerAbove.toLocaleString() }} above</template
           >
         </button>
@@ -273,14 +269,9 @@
           v-else-if="hasMore"
           @click="requestLoadMore"
           class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover hover:text-text-primary transition-all shadow-lg"
-          :title="
-            rebuilding
-              ? 'Reload the window — paging is paused during a rebuild'
-              : 'More rows below — click, keep scrolling, or hold PageDown'
-          "
+          title="More rows below — click, keep scrolling, or hold PageDown"
         >
-          &#9660; {{ rebuilding ? "Reload window" : "More messages below"
-          }}{{ progress }}
+          &#9660; More messages below{{ progress }}
         </button>
         <span v-else class="bg-surface-base px-2 py-0.5 text-xs text-text-dim">
           {{ endLabel }}{{ bottomProgress }}
@@ -322,9 +313,6 @@ const props = defineProps<{
   windowStart?: number;
   /** Total rows the current query can load, when the caller knows it */
   windowTotal?: number;
-  /** The caller is rebuilding this window (e.g. after a live insert), so the
-   *  edge affordances perform a reload rather than paging. */
-  rebuilding?: boolean;
 }>();
 
 const isTellView = computed(() => {

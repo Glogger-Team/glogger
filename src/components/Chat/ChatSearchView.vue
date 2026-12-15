@@ -112,7 +112,6 @@
       :messages="messages"
       :loading="loading || insertPending"
       :has-more="hasMore || insertPending"
-      :rebuilding="insertPending"
       :has-newer="hasNewer"
       :show-channel="true"
       :sort-order="sortOrder"
@@ -196,6 +195,13 @@ function scheduleRebuild(): void {
     if (insertMounted) refresh();
   });
 }
+/** A failed load must release the pending latch: otherwise loading stays true
+ *  (spinner) and every edge guard is dead until a manual toolbar refresh. */
+function releasePendingOnFailure(generation: number, epoch: number): void {
+  if (generation === searchGeneration && epoch === insertEpoch) {
+    insertPending.value = false;
+  }
+}
 /** While an insert is pending the snapshot total no longer describes the
  *  window, so neither progress nor the "All N" claim may use it. */
 const windowTotal = computed(() =>
@@ -262,6 +268,9 @@ async function recount(
     ) {
       hasMore.value = true;
     }
+    // A failed count must release the latch too — otherwise loading stays true
+    // and the More affordance that would re-issue it is unreachable.
+    if (epoch === insertEpoch) insertPending.value = false;
   }
 }
 
@@ -309,6 +318,7 @@ async function loadResults(reset: boolean) {
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
+    releasePendingOnFailure(generation, epoch);
   } finally {
     if (epoch !== insertEpoch) {
       // Rows were discarded by an insert. Keep loading true so the empty
@@ -429,6 +439,7 @@ async function seekToTarget(msg: ChatMessage) {
     hasNewer.value = start > 0;
   } catch (e) {
     console.error("Failed to open the message in its day log:", e);
+    releasePendingOnFailure(generation, epoch);
   } finally {
     if (epoch !== insertEpoch) {
       // Rows were discarded by an insert. Keep loading true so the empty
@@ -478,6 +489,7 @@ async function loadDayLogStart() {
     hasNewer.value = false;
   } catch (e) {
     console.error("Failed to load the day log:", e);
+    releasePendingOnFailure(generation, epoch);
   } finally {
     if (epoch !== insertEpoch) {
       // Rows were discarded by an insert. Keep loading true so the empty
@@ -505,6 +517,7 @@ async function loadDayLogMore() {
     // day-log count here would be dead code; seek/day-start own that count.
   } catch (e) {
     console.error("Failed to load the day log:", e);
+    releasePendingOnFailure(generation, epoch);
   } finally {
     if (epoch !== insertEpoch) {
       // Rows were discarded by an insert. Keep loading true so the empty
@@ -545,6 +558,7 @@ async function loadDayLogNewer() {
     // Inserts are intercepted by loadNewer() before this loader runs.
   } catch (e) {
     console.error("Failed to load the day log:", e);
+    releasePendingOnFailure(generation, epoch);
   } finally {
     if (epoch !== insertEpoch) {
       // Rows were discarded by an insert. Keep loading true so the empty
@@ -561,22 +575,12 @@ async function loadDayLogNewer() {
 
 function loadMore() {
   if (loading.value) return;
-  // A matching insert under desc shifts every index: appending from the old
-  // offset duplicates a boundary row (and prepending can gap), so rebuild.
-  if (insertPending.value) {
-    refresh();
-    return;
-  }
   if (dayLogMode.value) void loadDayLogMore();
   else void loadResults(false);
 }
 
 function loadNewer() {
   if (loading.value || !dayLogMode.value) return;
-  if (insertPending.value) {
-    refresh();
-    return;
-  }
   void loadDayLogNewer();
 }
 
