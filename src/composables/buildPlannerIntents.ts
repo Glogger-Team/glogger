@@ -244,7 +244,9 @@ export function changeModTierIntent(
   characterId: string,
   mod: BuildPresetMod,
   tierId: string,
-): SavePresetFullInput {
+): SavePresetFullInput | null {
+  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
+  if (!state.mods.some((m) => m === mod)) return null;
   const tier = parseInt(tierId.replace("id_", ""), 10);
   const mods = state.mods.map((m) => (m === mod ? { ...m, tier } : m));
   return fullIntent(state, characterId, { mods: mods.map(modInput) });
@@ -437,6 +439,9 @@ export function addCpRecipeIntent(
     effect_key: string;
   },
 ): SavePresetFullInput {
+  const slotRecipes = state.cp_recipes.filter(
+    (r) => r.equip_slot === equipSlot,
+  );
   const recipes: BuildPresetCpRecipe[] = [
     ...state.cp_recipes,
     {
@@ -448,8 +453,8 @@ export function addCpRecipeIntent(
       cp_cost: recipe.cp_cost,
       effect_type: recipe.effect_type,
       effect_key: recipe.effect_key,
-      sort_order: state.cp_recipes.filter((r) => r.equip_slot === equipSlot)
-        .length,
+      // max+1, not slot count: a removed recipe must not reuse its sort order.
+      sort_order: Math.max(0, ...slotRecipes.map((r) => r.sort_order)) + 1,
     },
   ];
   return fullIntent(state, characterId, {

@@ -7,15 +7,21 @@ import { describe, it } from "node:test";
 // @ts-ignore: no @types/node on purpose
 import assert from "node:assert/strict";
 import {
+  addCpRecipeIntent,
   addModIntent,
   applyEquippedGearIntent,
+  catalogModIntent,
   changeModTierIntent,
+  clearAbilitySlotIntent,
   clearBarIntent,
   clearSlotItemIntent,
   fullIntent,
+  removeAbilityIntent,
+  removeCpRecipeIntent,
   removeModIntent,
   setAbilityIntent,
   setSlotItemIntent,
+  updatePresetFieldsIntent,
   updateSlotPropsIntent,
   type PresetAggregate,
 } from "./buildPlannerIntents.ts";
@@ -162,8 +168,9 @@ describe("mod intents", () => {
       state.mods[0],
       "id_5",
     );
-    assert.equal(changed.mods[0].tier, 5);
-    assert.equal(changed.mods[0].power_name, "KeepMe");
+    assert.ok(changed);
+    assert.equal(changed!.mods[0].tier, 5);
+    assert.equal(changed!.mods[0].power_name, "KeepMe");
   });
 });
 
@@ -285,6 +292,114 @@ describe("picker apply intent", () => {
     assert.equal(
       intent.slot_items.find((s) => s.equip_slot === "Head")?.item_id,
       42,
+    );
+  });
+});
+
+describe("remaining pure builder coverage", () => {
+  it("catalog add enforces duplicate/capacity and keeps skill constraints", () => {
+    const state = aggregate();
+    const powers = [
+      { internal_name: "KeepMe", key: "keep", skill: "Fire" } as never,
+      { internal_name: "New", key: "new", skill: "Fire" } as never,
+    ];
+    assert.deepEqual(
+      catalogModIntent(
+        state,
+        "Alice@Dreva",
+        "Chest",
+        powers[0],
+        powers,
+        "Epic",
+        4,
+      ),
+      { reason: "duplicate" },
+    );
+    const ok = catalogModIntent(
+      state,
+      "Alice@Dreva",
+      "Chest",
+      powers[1],
+      powers,
+      "Epic",
+      4,
+    );
+    assert.ok("input" in ok);
+    assert.equal((ok as { input: { mods: unknown[] } }).input.mods.length, 2);
+  });
+
+  it("clears one ability slot, removes an ability, and clears a whole bar", () => {
+    const state = aggregate();
+    state.abilities.push({
+      id: 21,
+      preset_id: 1,
+      bar: "secondary",
+      slot_position: 0,
+      ability_id: 6,
+      ability_name: "Other",
+    });
+    assert.equal(
+      clearAbilitySlotIntent(state, "Alice@Dreva", "primary", 0).abilities
+        .length,
+      1,
+    );
+    assert.equal(
+      removeAbilityIntent(state, "Alice@Dreva", state.abilities[0]).abilities
+        .length,
+      1,
+    );
+    assert.equal(
+      clearBarIntent(state, "Alice@Dreva", "primary").abilities.length,
+      1,
+    );
+  });
+
+  it("adds and removes CP recipes with collision-free sort order", () => {
+    const state = aggregate();
+    state.cp_recipes = [
+      {
+        id: 3,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 10,
+        recipe_name: "R1",
+        cp_cost: 1,
+        effect_type: "shamanic_infusion",
+        effect_key: "a",
+        sort_order: 2,
+      },
+    ];
+    const added = addCpRecipeIntent(state, "Alice@Dreva", "Head", {
+      recipe_id: 11,
+      recipe_name: "R2",
+      cp_cost: 2,
+      effect_type: "shamanic_infusion",
+      effect_key: "b",
+    });
+    assert.equal(added.cp_recipes[1].sort_order, 3);
+    const removed = removeCpRecipeIntent(
+      state,
+      "Alice@Dreva",
+      state.cp_recipes[0],
+    );
+    assert.equal(removed.cp_recipes.length, 0);
+  });
+
+  it("updates only the requested base fields", () => {
+    const state = aggregate();
+    const intent = updatePresetFieldsIntent(state, "Alice@Dreva", {
+      target_level: 100,
+    });
+    assert.equal(intent.target_level, 100);
+    assert.equal(intent.name, "Build");
+    assert.equal(intent.skill_primary, "Fire");
+  });
+
+  it("refuses a stale mod reference instead of committing an unchanged aggregate", () => {
+    const state = aggregate();
+    assert.equal(
+      changeModTierIntent(state, "Alice@Dreva", { ...state.mods[0] }, "id_5"),
+      null,
     );
   });
 });

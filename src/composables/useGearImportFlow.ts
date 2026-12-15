@@ -124,12 +124,15 @@ export function useGearImportFlow() {
       const result = await store.fetchEquippedCandidates();
       if (result.reason === "no-preset") {
         error.value = true;
+        pickerUnavailable.value = true;
         message.value = "Select a build before importing equipped gear.";
       } else if (result.reason === "no-character") {
         error.value = true;
+        pickerUnavailable.value = true;
         message.value = "No active character selected.";
       } else if (result.reason === "no-gear") {
         error.value = true;
+        pickerUnavailable.value = true;
         message.value =
           "No equippable items found — import an items report first.";
       } else if (result.reason === null) {
@@ -141,6 +144,7 @@ export function useGearImportFlow() {
       }
     } catch (e) {
       error.value = true;
+      pickerUnavailable.value = true;
       message.value = `Load failed: ${e}`;
     } finally {
       loading.value = false;
@@ -284,6 +288,8 @@ export function useGearImportFlow() {
     // a manual confirm must not eat a still-armed prompt, and a prompt confirm
     // must not eat the next queued token after its own was consumed (H1).
     const session = identity;
+    const sessionToken = session?.token;
+    const noticePresetAtStart = noticePresetId.value;
     if (session) {
       if (
         session.presetId !== store.activePreset?.id ||
@@ -292,7 +298,7 @@ export function useGearImportFlow() {
         error.value = true;
         message.value =
           "Build changed while the picker was open — reopen Import Equipped.";
-        disarm();
+        if (identity === session) disarm();
         clearMessageLater();
         return;
       }
@@ -302,18 +308,29 @@ export function useGearImportFlow() {
         selections,
         session ?? undefined,
       );
-      message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
-      // A successful import resolves the notice for the active build, including
-      // the synthetic apply-failed notice left by a cancelled prompt followed
-      // by a manual import (M1). A notice for another build stays queued.
-      if (noticePresetId.value === store.activePreset?.id) clearNotice();
+      if (count === 0) {
+        // A stale discard or a blocked write is not a successful import.
+        error.value = true;
+        message.value =
+          "Nothing imported — the build changed or a save is in progress.";
+      } else {
+        message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
+        // Only clear the notice this confirm started with, for the build it
+        // belongs to; a switch or retry during the write must not be wiped.
+        if (
+          noticePresetId.value === noticePresetAtStart &&
+          noticePresetAtStart === store.activePreset?.id
+        )
+          clearNotice();
+      }
     } catch (e) {
       error.value = true;
       message.value = `Import failed: ${e}`;
     } finally {
       // Idempotent: the token may already have been consumed by handlePrompt.
-      if (session) store.consumeGearPrompt(session.token);
-      disarm();
+      if (sessionToken !== undefined) store.consumeGearPrompt(sessionToken);
+      // A guard retry may have installed a newer session while we awaited.
+      if (identity === session) disarm();
       clearMessageLater();
     }
   }
