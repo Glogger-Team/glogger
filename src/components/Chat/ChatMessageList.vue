@@ -571,30 +571,43 @@ watch(
     // the bottom (which then fired the bottom loader). This adjustment is the
     // single source of truth for prepend position.
     // Only a caller that tracks a window start can prepend rows above it.
-    // Plain tabs have no `windowStart`: a longer list with the same last row
-    // there is a keep-rows replacement (live-head refresh), not a prepend.
+    // Plain tabs have no `windowStart`: a page-0 keep-rows refresh (live-head)
+    // replaces the list wholesale, even when a full LIMIT page drops its tail.
     const canPrepend = props.windowStart !== undefined;
-    const sameTail =
+    const prepended =
+      canPrepend &&
       !!prev &&
       prev.length > 0 &&
+      next.length > prev.length &&
       next[0]?.id !== prev[0]?.id &&
       next[next.length - 1]?.id === prev[prev.length - 1]?.id;
-    const grewAtHead = sameTail && next.length > (prev?.length ?? 0);
-    const replacedAtHead = sameTail && next.length >= (prev?.length ?? 0);
-    const anchorHeadGrowth = () => {
-      el.scrollTop = scrollTopBefore + (el.scrollHeight - heightBefore);
-    };
-    if (canPrepend && grewAtHead) {
-      anchorHeadGrowth();
+    const heightDelta = el.scrollHeight - heightBefore;
+    if (prepended) {
+      el.scrollTop = scrollTopBefore + heightDelta;
       return;
     }
-    if (!canPrepend && replacedAtHead) {
-      // A live-head replacement is only a "back to top" moment for a reader
-      // already tail-following. Someone reading mid-list keeps their position:
-      // new rows added above shift the anchored row down by the height delta.
-      const wasAtTail = heightBefore - scrollTopBefore - el.clientHeight < 200;
-      if (wasAtTail) el.scrollTop = 0;
-      else anchorHeadGrowth();
+    // A plain-tab keep-rows replacement changes the first row without
+    // shrinking — including a full LIMIT page whose tail rows were dropped.
+    const replaced =
+      !canPrepend &&
+      !!prev &&
+      prev.length > 0 &&
+      next.length >= prev.length &&
+      next[0]?.id !== prev[0]?.id;
+    if (replaced) {
+      if (props.sortOrder === "asc") {
+        // Newest rows arrive at the bottom: a bottom-follower snaps to the
+        // new bottom; a reader higher up keeps the same scroll offset.
+        const wasAtTail =
+          heightBefore - scrollTopBefore - el.clientHeight < 200;
+        el.scrollTop = wasAtTail ? el.scrollHeight : scrollTopBefore;
+      } else {
+        // Desc puts newest rows at the top, where live-head followers sit.
+        // Never yank a reader who is further down; shift them by the height
+        // inserted above instead.
+        el.scrollTop =
+          scrollTopBefore < 200 ? 0 : scrollTopBefore + heightDelta;
+      }
       return;
     }
     if (props.autoScroll) {

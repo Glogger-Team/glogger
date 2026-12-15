@@ -193,9 +193,12 @@ let pendingFocusRestore = false;
 function scheduleRebuild(): void {
   if (!insertMounted || rebuildQueued) return;
   rebuildQueued = true;
+  // A newer load supersedes this rebuild: its focus block must not run and
+  // clobber pendingFocusRestore when the rows it expected never mounted.
+  const generation = searchGeneration;
   void nextTick().then(async () => {
     rebuildQueued = false;
-    if (!insertMounted) return;
+    if (!insertMounted || generation !== searchGeneration) return;
     // An automatic rebuild must not pull focus away from the live search box.
     await refresh(false);
     if (pendingFocusRestore) {
@@ -337,7 +340,12 @@ async function loadResults(reset: boolean) {
       known !== null
         ? offset.value + messages.value.length < known
         : rows.length === LIMIT;
-    if (reset || wasPending || resultCount.value === null) {
+    if (
+      reset ||
+      wasPending ||
+      resultCount.value === null ||
+      rows.length === 0
+    ) {
       // Count over the captured filter (no limit/offset); a page start does
       // not cancel the only in-flight count for this query, and a query with
       // no count yet must re-issue one on its next page.
@@ -549,14 +557,21 @@ async function loadDayLogMore() {
   try {
     const rows = await fetchPage(bounds, start);
     if (generation !== searchGeneration || epoch !== insertEpoch) return;
+    if (rows.length === 0) {
+      // A stale-high total can make an empty page look like exhaustion.
+      // Recount now instead of leaving a More button that only yields empties.
+      hasMore.value = true;
+      void invoke<number>("count_chat_messages", bounds)
+        .then((total) => {
+          if (generation !== searchGeneration || epoch !== insertEpoch) return;
+          dayLogCount.value = total;
+          hasMore.value = offset.value + messages.value.length < total;
+        })
+        .catch((e) => console.error("Failed to recount the day log:", e));
+      return;
+    }
     messages.value = [...messages.value, ...rows];
-    // An empty page cannot prove exhaustion when the cached total is stale:
-    // keep More available so the next click can recount/retry instead of
-    // stranding the window behind a false end marker.
-    hasMore.value =
-      rows.length === 0 || start + rows.length < dayLogCount.value;
-    // An insert is intercepted by loadMore() before this loader runs, so a
-    // day-log count here would be dead code; seek/day-start own that count.
+    hasMore.value = start + rows.length < dayLogCount.value;
   } catch (e) {
     console.error("Failed to load the day log:", e);
     releasePendingOnFailure(generation, epoch);
