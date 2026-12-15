@@ -348,7 +348,10 @@ const exportMessage = ref("");
 const importError = ref("");
 const equipMessage = ref("");
 const equipError = ref(false);
-const skippedGearNotice = ref("");
+/** Skips reported by the create flow, kept so the notice can track filled slots. */
+const skippedSlots = ref<RememberedGearSkip[]>([]);
+/** Build the notice belongs to, so a preset switch retires it (M3). */
+const noticePresetId = ref<number | null>(null);
 
 const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
   "no-remembered": "no saved pick",
@@ -367,24 +370,64 @@ function gearNotice(skipped: RememberedGearSkip[]): string {
   return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. Review in the picker.`;
 }
 
+// Reconcile against the live slot items: a slot the user has since filled (via
+// the picker or the paper doll) is no longer outstanding (L6).
+const outstandingSkips = computed(() =>
+  skippedSlots.value.filter(
+    (s) =>
+      !store.slotItems.some(
+        (si) => si.equip_slot === s.slotId && si.item_id !== 0,
+      ),
+  ),
+);
+const skippedGearNotice = computed(() =>
+  outstandingSkips.value.length > 0 ? gearNotice(outstandingSkips.value) : "",
+);
+
+function clearGearNotice() {
+  skippedSlots.value = [];
+  noticePresetId.value = null;
+}
+
+// Every preset switch — manual selector, create, clone, import, delete — must
+// retire the previous build's notice (M3). The create flow re-arms it below.
+watch(
+  () => store.activePreset?.id ?? null,
+  (id) => {
+    if (id !== noticePresetId.value) clearGearNotice();
+  },
+  { immediate: true },
+);
+
 // A newly created build may not be able to reuse every remembered slot (a type
 // id can match several owned copies, or its augment/imbue was unclear). The
-// store reports those slots; surface a short notice and open the already
-// pre-filled picker so the user can choose instead of inheriting empty slots.
+// store reports those slots against their preset + character; validate both
+// before consuming the token, and open the already pre-filled picker (M5).
 watch(
   () => store.pendingGearPrompt,
-  (token) => {
-    if (token === null) return;
-    store.pendingGearPrompt = null; // consume so a later mount doesn't reopen it
-    if (!store.activePreset) return;
-    skippedGearNotice.value = gearNotice(store.rememberedGearSkipped);
-    void openImportEquipped();
+  async (prompt) => {
+    if (!prompt) return;
+    if (
+      prompt.skipped.length === 0 ||
+      prompt.presetId !== store.activePreset?.id ||
+      prompt.characterId !== store.characterId
+    ) {
+      store.pendingGearPrompt = null;
+      return;
+    }
+    // Surface the notice even if there is no gear to pick from (L4); only the
+    // token consumption waits on a successful open (L7).
+    skippedSlots.value = prompt.skipped;
+    noticePresetId.value = prompt.presetId;
+    const opened = await openImportEquipped();
+    if (!opened) return; // token stays: never consume a guard no-op (L7)
+    store.pendingGearPrompt = null;
   },
   { immediate: true },
 );
 
 function onPresetChange(val: string) {
-  skippedGearNotice.value = "";
+  clearGearNotice();
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
   if (preset) store.selectPreset(preset);
@@ -437,15 +480,22 @@ async function handleImport(code: string) {
 
 async function handleDelete() {
   if (!store.activePreset) return;
-  skippedGearNotice.value = "";
+  clearGearNotice();
   await store.deletePreset(store.activePreset.id);
 }
 
-async function openImportEquipped() {
-  if (!store.activePreset || importingEquipped.value) return;
+/** Returns true only when the picker actually opened (L7). */
+async function openImportEquipped(): Promise<boolean> {
+  if (
+    !store.activePreset ||
+    importingEquipped.value ||
+    showImportEquipped.value
+  )
+    return false;
   importingEquipped.value = true;
   equipMessage.value = "";
   equipError.value = false;
+  let opened = false;
   try {
     const result = await store.fetchEquippedCandidates();
     if (result.reason === "no-character") {
@@ -459,6 +509,7 @@ async function openImportEquipped() {
       equipCandidates.value = result.slots;
       equipRemembered.value = result.remembered;
       showImportEquipped.value = true;
+      opened = true;
     }
   } catch (e) {
     equipError.value = true;
@@ -470,12 +521,13 @@ async function openImportEquipped() {
         equipMessage.value = "";
       }, 5000);
   }
+  return opened;
 }
 
 async function handleImportEquipped(selections: EquippedSelection[]) {
   equipMessage.value = "";
   equipError.value = false;
-  skippedGearNotice.value = "";
+  // Leave skippedSlots intact: the computed notice drops slots now filled (L6).
   try {
     const count = await store.applyEquippedGear(selections);
     equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;

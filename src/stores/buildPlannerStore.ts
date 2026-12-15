@@ -44,6 +44,14 @@ export interface RememberedGearApplyResult {
   skipped: RememberedGearSkip[];
 }
 
+/** A create-flow request to review skipped gear, bound to its preset + character. */
+export interface RememberedGearPrompt {
+  presetId: number;
+  characterId: string;
+  token: number;
+  skipped: RememberedGearSkip[];
+}
+
 export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   // ── State ─────────────────────────────────────────────────────────────────
 
@@ -67,10 +75,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const loadingCpRecipes = ref(false);
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6);
-  /** Slots the create flow could not auto-fill from remembered gear. */
-  const rememberedGearSkipped = ref<RememberedGearSkip[]>([]);
-  /** Token bumped by the create flow to ask the UI to open the gear picker. */
-  const pendingGearPrompt = ref<number | null>(null);
+  /** Create-flow request to review skipped gear, bound to preset + character. */
+  const pendingGearPrompt = ref<RememberedGearPrompt | null>(null);
 
   // Incremented whenever the active character changes, so in-flight loads from
   // the previous identity are discarded instead of overwriting the new one.
@@ -89,6 +95,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const settings = useSettingsStore();
     return `${settings.settings.activeCharacterName ?? "Unknown"}@${settings.settings.activeServerName ?? "Unknown"}`;
   }
+
+  /** Reactive character identity, so UI prompts can be validated against it. */
+  const characterId = computed(() => getCharacterId());
 
   /** Mods for the currently selected slot */
   const selectedSlotMods = computed(() => {
@@ -278,6 +287,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Drop every piece of state tied to the active preset (not the preset list). */
   function clearActivePresetState() {
+    // Invalidate every in-flight load so a deleted preset's mods/items/powers
+    // cannot resurrect themselves after this clear (L1 sweep: loadSlotPowers,
+    // resolveSlotItemData, loadAvailableCpRecipes, selectPreset).
+    generation++;
     activePreset.value = null;
     presetMods.value = [];
     slotItems.value = [];
@@ -286,17 +299,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     selectedSlot.value = null;
     activeBar.value = null;
     slotPowers.value = [];
+    modFilter.value = "";
     resolvedSlotItems.value = {};
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     loadingPowers.value = false;
-    rememberedGearSkipped.value = [];
     pendingGearPrompt.value = null;
   }
 
   /** Drop all per-character state synchronously on a character switch. */
   function clearForCharacter() {
-    generation++;
     presets.value = [];
     clearActivePresetState();
   }
@@ -322,6 +334,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     skillPrimary?: string,
     skillSecondary?: string,
   ) {
+    const generationAtStart = generation;
     const characterId = getCharacterId();
     const id = await invoke<number>("create_build_preset", {
       input: {
@@ -339,9 +352,19 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (preset) await selectPreset(preset);
     // New presets start empty; reuse the confirmed loadout instead of asking again.
     const gear = await autoApplyRememberedGear(id);
-    if (gear.skipped.length > 0) {
-      rememberedGearSkipped.value = gear.skipped;
-      pendingGearPrompt.value = (pendingGearPrompt.value ?? 0) + 1;
+    // A preset/character switch during the apply must not arm a prompt for a
+    // build that is no longer active (M1).
+    if (
+      gear.skipped.length > 0 &&
+      isCurrent(generationAtStart, id) &&
+      characterId === getCharacterId()
+    ) {
+      pendingGearPrompt.value = {
+        presetId: id,
+        characterId,
+        token: (pendingGearPrompt.value?.token ?? 0) + 1,
+        skipped: gear.skipped,
+      };
     }
     return id;
   }
@@ -374,6 +397,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function selectPreset(preset: BuildPreset) {
+    // A prompt belongs to the build that armed it; switching away retires it.
+    if (activePreset.value?.id !== preset.id) pendingGearPrompt.value = null;
     activePreset.value = preset;
     selectedSlot.value = null;
     activeBar.value = null;
@@ -393,7 +418,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         presetId: preset.id,
       }),
     ]);
-    if (generationAtStart !== generation) return;
+    // Bind the commit to the requested build: a later manual selection must
+    // never receive an earlier build's mods/items (M2).
+    if (!isCurrent(generationAtStart, preset.id)) return;
     presetMods.value = mods;
     slotItems.value = items;
     presetAbilities.value = abilities;
@@ -432,20 +459,29 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function deletePreset(id: number) {
     const generationAtStart = generation;
-    const oldIndex = presets.value.findIndex((p) => p.id === id);
+    // Capture a successor by id before the reload: the backend orders by
+    // updated_at with no tiebreaker, so a positional lookup is not stable (L2).
+    const before = presets.value;
+    const oldIndex = before.findIndex((p) => p.id === id);
+    const successorId =
+      oldIndex >= 0 && oldIndex + 1 < before.length
+        ? before[oldIndex + 1].id
+        : oldIndex > 0
+          ? before[oldIndex - 1].id
+          : null;
     await invoke("delete_build_preset", { presetId: id });
     if (!isCurrent(generationAtStart)) return;
-    const wasActive = activePreset.value?.id === id;
-    if (wasActive) clearActivePresetState();
+    if (activePreset.value?.id === id) clearActivePresetState();
+    // clearActivePresetState invalidates in-flight loads, so re-anchor guards.
+    const generationAfterClear = generation;
     await loadPresets();
-    if (!isCurrent(generationAtStart)) return;
-    // Deleting the active build used to blank the tab even with builds left:
-    // the selector lives inside the active-preset branch and unmounted. Keep
-    // the tab usable by selecting the next (or first) remaining build. When
-    // none remain, the empty state's "+ New Build" button is the recovery path.
-    if ((wasActive || !activePreset.value) && presets.value.length > 0) {
-      const next = presets.value[oldIndex] ?? presets.value[0];
-      if (next) await selectPreset(next);
+    if (!isCurrent(generationAfterClear)) return;
+    // Fill only the void we created. If the user selected a build while the
+    // delete was in flight, that choice wins (M2).
+    if (!activePreset.value && presets.value.length > 0) {
+      const next =
+        presets.value.find((p) => p.id === successorId) ?? presets.value[0];
+      await selectPreset(next);
     }
   }
 
@@ -886,24 +922,26 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presetId: number,
   ): Promise<RememberedGearApplyResult> {
     const generationAtStart = generation;
-    const empty: RememberedGearApplyResult = { applied: 0, skipped: [] };
+    const skipped: RememberedGearSkip[] = [];
+    let applied = 0;
     if (
       !isCurrent(generationAtStart, presetId) ||
       slotItems.value.length > 0 ||
       presetMods.value.length > 0
     )
-      return empty;
+      return { applied, skipped };
     try {
       const { reason, slots, remembered } = await fetchEquippedCandidates();
       if (
         !isCurrent(generationAtStart, presetId) ||
         slotItems.value.length > 0 ||
         presetMods.value.length > 0 ||
-        reason !== null
+        // "no-gear" still gives us the remembered slots; report each as
+        // no-candidate instead of dropping them silently (L4).
+        (reason !== null && reason !== "no-gear")
       )
-        return empty;
+        return { applied, skipped };
       const selections: EquippedSelection[] = [];
-      const skipped: RememberedGearSkip[] = [];
       for (const slot of slots) {
         const itemId = remembered[slot.equip_slot];
         if (itemId === undefined) {
@@ -944,13 +982,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         slotItems.value.length === 0 &&
         presetMods.value.length === 0
       ) {
-        await applyEquippedGear(selections);
+        applied = await applyEquippedGear(selections);
       }
-      return { applied: selections.length, skipped };
     } catch (e) {
+      // A throw between slot-item writes and the mods write leaves a half
+      // applied preset. Keep whatever skips we collected so the picker still
+      // opens instead of reporting "applied 0 / skipped none" (L3).
       console.warn("[buildPlanner] Could not reuse remembered gear:", e);
-      return empty;
     }
+    return { applied, skipped };
   }
 
   /**
@@ -1243,9 +1283,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes,
     loadingCpRecipes,
     sidebarSlotCount,
-    rememberedGearSkipped,
     pendingGearPrompt,
     // Computed
+    characterId,
     selectedSlotMods,
     selectedSlotCpRecipes,
     slotModCounts,
