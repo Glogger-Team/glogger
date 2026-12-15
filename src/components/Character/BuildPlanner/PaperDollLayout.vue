@@ -61,7 +61,7 @@
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover disabled:opacity-50 disabled:cursor-wait"
         :disabled="importingEquipped"
         title="Fill slots from your character's equipped gear (latest items report)"
-        @click="openImportEquipped"
+        @click="openImportEquipped()"
       >
         {{ importingEquipped ? "Loading…" : "Import Equipped" }}
       </button>
@@ -252,10 +252,10 @@
     />
 
     <ImportEquippedDialog
-      :show="showImportEquipped"
+      :show="showPicker"
       :slots="equipCandidates"
       :remembered="equipRemembered"
-      @update:show="showImportEquipped = $event"
+      @update:show="setImportEquippedOpen($event)"
       @confirm="handleImportEquipped"
     />
 
@@ -274,12 +274,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
-import {
-  useBuildPlannerStore,
-  type RememberedGearPrompt,
-  type RememberedGearSkip,
-  type RememberedGearSkipReason,
-} from "../../../stores/buildPlannerStore";
+import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { useGearImportFlow } from "../../../composables/useGearImportFlow";
 import { EQUIPMENT_SLOTS, RARITY_DEFS } from "../../../types/buildPlanner";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -288,12 +284,20 @@ import PaperDollSlot from "./PaperDollSlot.vue";
 import PaperDollStats from "./PaperDollStats.vue";
 import AbilityBarSummary from "./AbilityBarSummary.vue";
 import ImportEquippedDialog from "./ImportEquippedDialog.vue";
-import type {
-  EquippedSlotCandidates,
-  EquippedSelection,
-} from "../../../types/buildPlanner";
 
 const store = useBuildPlannerStore();
+const {
+  showPicker,
+  loading: importingEquipped,
+  candidates: equipCandidates,
+  remembered: equipRemembered,
+  message: equipMessage,
+  error: equipError,
+  notice: skippedGearNotice,
+  openManual: openImportEquipped,
+  setPickerOpen: setImportEquippedOpen,
+  confirmSelections: handleImportEquipped,
+} = useGearImportFlow();
 
 // Left column: armor slots (Head, Chest, Legs, Feet, Hands)
 const leftSlots = computed(() =>
@@ -341,204 +345,8 @@ const showRename = ref(false);
 const showClone = ref(false);
 const showDelete = ref(false);
 const showImport = ref(false);
-const showImportEquipped = ref(false);
-const importingEquipped = ref(false);
-const equipCandidates = ref<EquippedSlotCandidates[]>([]);
-const equipRemembered = ref<Record<string, number>>({});
 const exportMessage = ref("");
 const importError = ref("");
-const equipMessage = ref("");
-const equipError = ref(false);
-/** Skips reported by the create flow, kept so the notice can track filled slots. */
-const skippedSlots = ref<RememberedGearSkip[]>([]);
-/** A retry could not open the picker; the notice must not promise one (U-M2). */
-const gearPickerUnavailable = ref(false);
-/** Build the notice belongs to, so a preset switch retires it (M3). */
-const noticePresetId = ref<number | null>(null);
-/** Identity a confirmed picker loadout must still match at apply time (L3). */
-const activePromptIdentity = ref<{
-  presetId: number;
-  characterId: string;
-} | null>(null);
-/**
- * A picker confirm belongs to the create-flow prompt until it is applied.
- * Deliberately not cleared by clearGearNotice: a preset switch clears the
- * identity but must still make a late confirm fail the apply-time guard (B-M).
- */
-const gearPromptAwaitingConfirm = ref(false);
-/** Dedupe the two immediate watchers firing for the same prompt (LOW). */
-let handledPromptKey = "";
-
-const skipReasonLabels: Record<RememberedGearSkipReason, string> = {
-  "no-remembered": "no saved pick",
-  "no-candidate": "not in report",
-  "ambiguous-type": "multiple copies",
-  "augment-uncertain": "augment unclear",
-  "apply-failed": "apply failed — recheck",
-  "fetch-failed": "gear report unavailable",
-  "switched-away": "review after switching back",
-};
-
-function gearNotice(
-  skipped: RememberedGearSkip[],
-  pickerAvailable = true,
-): string {
-  const labelFor = (id: string) =>
-    id === ""
-      ? "Equipped gear"
-      : id === "mods"
-        ? "Gear mods"
-        : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
-  const shown = skipped
-    .slice(0, 3)
-    .map((s) => `${labelFor(s.slotId)} — ${skipReasonLabels[s.reason]}`);
-  const extra = skipped.length > 3 ? ` +${skipped.length - 3} more` : "";
-  const action = pickerAvailable
-    ? "Review in the picker."
-    : "Picker unavailable — check the gear report first.";
-  return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. ${action}`;
-}
-
-// Reconcile against the live slot items: a slot the user has since filled (via
-// the picker or the paper doll) is no longer outstanding (L6).
-const outstandingSkips = computed(() => {
-  // selectPreset swaps activePreset before slotItems reloads; without this
-  // self-guard the notice cross-filters another build's items (L4).
-  if (
-    noticePresetId.value === null ||
-    noticePresetId.value !== store.activePreset?.id
-  )
-    return [];
-  return skippedSlots.value.filter(
-    (s) =>
-      !store.slotItems.some(
-        (si) => si.equip_slot === s.slotId && si.item_id !== 0,
-      ),
-  );
-});
-const skippedGearNotice = computed(() =>
-  outstandingSkips.value.length > 0
-    ? gearNotice(outstandingSkips.value, !gearPickerUnavailable.value)
-    : "",
-);
-
-function clearGearNotice() {
-  skippedSlots.value = [];
-  noticePresetId.value = null;
-  activePromptIdentity.value = null;
-  gearPickerUnavailable.value = false;
-}
-
-/**
- * Consume a create-flow gear prompt. A prompt armed while the user was on a
- * different build is left pending until that build is selected again (M2).
- */
-async function handleGearPrompt(prompt: RememberedGearPrompt) {
-  const token = prompt.token;
-  const stillOurs = () => store.pendingGearPrompt?.token === token;
-  const consume = () => {
-    if (stillOurs()) store.pendingGearPrompt = null;
-  };
-  if (
-    prompt.skipped.length === 0 ||
-    prompt.characterId !== store.characterId ||
-    !stillOurs()
-  ) {
-    consume();
-    return;
-  }
-  if (prompt.presetId !== store.activePreset?.id) return;
-  const key = `${token}:${prompt.presetId}`;
-  if (handledPromptKey === key) return;
-  handledPromptKey = key;
-  skippedSlots.value = prompt.skipped;
-  noticePresetId.value = prompt.presetId;
-  activePromptIdentity.value = {
-    presetId: prompt.presetId,
-    characterId: prompt.characterId,
-  };
-  // Arm as soon as a prompt-driven confirm is outstanding, including when the
-  // picker was already open/in flight; otherwise a preset switch during that
-  // fetch disarms the guard and a stale confirm applies to the wrong build.
-  gearPromptAwaitingConfirm.value = true;
-  const pickerWasOpen = showImportEquipped.value;
-  const opened = await openImportEquipped();
-  if (store.pendingGearPrompt && !stillOurs()) {
-    if (opened) showImportEquipped.value = false;
-    activePromptIdentity.value = null;
-    gearPromptAwaitingConfirm.value = false;
-    return;
-  }
-  if (
-    !stillOurs() ||
-    prompt.presetId !== store.activePreset?.id ||
-    prompt.characterId !== store.characterId
-  ) {
-    if (opened) showImportEquipped.value = false;
-    activePromptIdentity.value = null;
-    gearPromptAwaitingConfirm.value = false;
-    consume();
-    return;
-  }
-  if (!opened && !pickerWasOpen) {
-    // Keep the reported skips (doc intent) but reword the notice: no picker
-    // is available for a failed/no-gear retry fetch (U-M2).
-    gearPickerUnavailable.value = true;
-    gearPromptAwaitingConfirm.value = false;
-  } else {
-    gearPickerUnavailable.value = false;
-  }
-  consume();
-}
-
-// Every preset switch retires the previous build's notice, and re-fires a
-// prompt that was waiting for the build now being selected (M2/M3).
-watch(
-  () => store.activePreset?.id ?? null,
-  (id) => {
-    if (id !== noticePresetId.value) clearGearNotice();
-    const waiting = store.pendingGearPrompt;
-    if (id != null && waiting?.presetId === id) void handleGearPrompt(waiting);
-  },
-  { immediate: true },
-);
-
-watch(
-  () => store.pendingGearPrompt,
-  (prompt) => {
-    if (prompt) void handleGearPrompt(prompt);
-  },
-  { immediate: true },
-);
-
-// Sentinel skips have no matching slot item, so reconcile them when a new
-// item lands on the build the notice belongs to (LOW).
-watch(
-  () => store.slotItems.length,
-  (count, previous) => {
-    if (
-      count > previous &&
-      noticePresetId.value === store.activePreset?.id &&
-      skippedSlots.value.some((s) => s.slotId === "" || s.slotId === "mods")
-    )
-      skippedSlots.value = skippedSlots.value.filter(
-        (s) => s.slotId !== "" && s.slotId !== "mods",
-      );
-  },
-);
-
-// Cancel or confirm closes the picker; a later manual picker must start with
-// no prompt session, otherwise a stale identity blocks its confirm (H1).
-watch(
-  () => showImportEquipped.value,
-  (open) => {
-    if (!open) {
-      gearPromptAwaitingConfirm.value = false;
-      activePromptIdentity.value = null;
-    }
-  },
-);
-
 function onPresetChange(val: string) {
   // The active-preset watcher clears the notice only on a real switch;
   // re-picking the current build must not drop it (B-L1).
@@ -603,96 +411,6 @@ async function handleDelete() {
 }
 
 /** Returns true only when the picker actually opened (L7). */
-async function openImportEquipped(): Promise<boolean> {
-  if (
-    !store.activePreset ||
-    importingEquipped.value ||
-    showImportEquipped.value
-  )
-    return false;
-  importingEquipped.value = true;
-  equipMessage.value = "";
-  equipError.value = false;
-  let opened = false;
-  try {
-    const result = await store.fetchEquippedCandidates();
-    if (result.reason === "no-character") {
-      equipError.value = true;
-      equipMessage.value = "No active character selected.";
-    } else if (result.reason === "no-gear") {
-      equipError.value = true;
-      equipMessage.value =
-        "No equippable items found — import an items report first.";
-    } else if (result.reason === null) {
-      equipCandidates.value = result.slots;
-      equipRemembered.value = result.remembered;
-      showImportEquipped.value = true;
-      gearPickerUnavailable.value = false;
-      opened = true;
-    }
-  } catch (e) {
-    equipError.value = true;
-    equipMessage.value = `Load failed: ${e}`;
-  } finally {
-    importingEquipped.value = false;
-    if (equipError.value)
-      setTimeout(() => {
-        equipMessage.value = "";
-      }, 5000);
-  }
-  return opened;
-}
-
-async function handleImportEquipped(selections: EquippedSelection[]) {
-  equipMessage.value = "";
-  equipError.value = false;
-  // A prompt-driven confirm must still match the build/character that armed
-  // it; a cleared identity means the build changed while the picker was open
-  // and applying these candidates would target the wrong preset (B-M).
-  if (gearPromptAwaitingConfirm.value) {
-    const identity = activePromptIdentity.value;
-    if (
-      !identity ||
-      identity.presetId !== store.activePreset?.id ||
-      identity.characterId !== store.characterId
-    ) {
-      equipError.value = true;
-      equipMessage.value =
-        "Build changed while the picker was open — reopen Import Equipped.";
-      activePromptIdentity.value = null;
-      gearPromptAwaitingConfirm.value = false;
-      setTimeout(() => {
-        equipMessage.value = "";
-      }, 5000);
-      return;
-    }
-  }
-  // Leave skippedSlots intact: the computed notice drops slots now filled (L6).
-  try {
-    const count = await store.applyEquippedGear(
-      selections,
-      activePromptIdentity.value ?? undefined,
-    );
-    equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
-    if (count > 0) {
-      // Sentinel skips never match a slot item; clear them on a successful
-      // import instead of leaving them outstanding forever (LOW).
-      skippedSlots.value = skippedSlots.value.filter(
-        (s) => s.slotId !== "" && s.slotId !== "mods",
-      );
-    }
-  } catch (e) {
-    equipError.value = true;
-    equipMessage.value = `Import failed: ${e}`;
-  } finally {
-    activePromptIdentity.value = null;
-    gearPromptAwaitingConfirm.value = false;
-    setTimeout(() => {
-      equipMessage.value = "";
-    }, 5000);
-  }
-}
-
 async function onRarityChange(val: string) {
   await store.updatePreset({ target_rarity: val });
   await store.onBuildParamsChanged();
