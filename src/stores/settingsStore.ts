@@ -428,10 +428,14 @@ export const useSettingsStore = defineStore("settings", () => {
    * in-memory object would be written back by the next full settings save.
    */
   async function reloadViewPreferences() {
-    const fresh = await invoke<AppSettings>("load_settings");
+    // The Tauri payload is snake_case; run it through the same converter as
+    // initialize() so we never patch the store with an empty camelCase read.
+    const fresh = fromBackendSettings(
+      await invoke<BackendSettings>("load_settings"),
+    );
     settings.value = {
       ...settings.value,
-      viewPreferences: fresh.viewPreferences ?? {},
+      viewPreferences: fresh.viewPreferences,
     };
   }
 

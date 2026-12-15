@@ -100,6 +100,9 @@
           + Add Character
         </button>
       </div>
+      <p v-if="prefsWarning" class="px-3 py-2 text-xs text-amber-400">
+        {{ prefsWarning }}
+      </p>
     </div>
 
     <!-- Delete confirmation -->
@@ -135,7 +138,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
-import { evictRecipeItemsHiddenPrefs } from "../composables/recipeItemsPrefs";
+import { refreshRecipeItemsHiddenPrefs } from "../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../stores/startupStore";
 
 defineProps<{
@@ -151,6 +154,7 @@ const showAdd = ref(false);
 const newName = ref("");
 const newServer = ref("");
 const deleteTarget = ref<UserCharacter | null>(null);
+const prefsWarning = ref("");
 const characters = ref<UserCharacter[]>([]);
 const serverList = ref<string[]>([]);
 const containerRef = ref<HTMLElement | null>(null);
@@ -229,10 +233,14 @@ async function doDelete() {
   // Backend purged this identity's view prefs on disk. Drop cached refs and
   // patch the in-memory copy so the next full save cannot resurrect the key
   // when the same name is re-added.
-  evictRecipeItemsHiddenPrefs(char.character_name, char.server_name);
+  prefsWarning.value = "";
   try {
-    await settingsStore.reloadViewPreferences();
+    await refreshRecipeItemsHiddenPrefs([
+      { character: char.character_name, server: char.server_name },
+    ]);
   } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    prefsWarning.value = `Deleted, but view preferences could not be refreshed: ${reason} — restart the app to clear hidden-item state.`;
     console.error("[CharacterPicker] delete: view-pref reload failed:", e);
   }
   // Re-evaluate after the await: a login or switch may have installed a new
@@ -278,8 +286,16 @@ async function addCharacter() {
     source: "manual",
   });
 
-  // A re-added name must not inherit cached refs from the deleted character.
-  evictRecipeItemsHiddenPrefs(name, server);
+  // A re-added name must read fresh (purged/migrated) prefs, not cached refs
+  // from the deleted character.
+  prefsWarning.value = "";
+  try {
+    await refreshRecipeItemsHiddenPrefs([{ character: name, server }]);
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    prefsWarning.value = `Added, but view preferences could not be refreshed: ${reason} — restart the app to clear hidden-item state.`;
+    console.error("[CharacterPicker] add: view-pref reload failed:", e);
+  }
   newName.value = "";
   newServer.value = "";
   showAdd.value = false;

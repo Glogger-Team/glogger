@@ -390,7 +390,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
-import { evictRecipeItemsHiddenPrefs } from "../../composables/recipeItemsPrefs";
+import { refreshRecipeItemsHiddenPrefs } from "../../composables/recipeItemsPrefs";
 import type { UserCharacter } from "../../stores/startupStore";
 
 const settingsStore = useSettingsStore();
@@ -731,12 +731,13 @@ async function doRename() {
     // The backend moved the identity-scoped view prefs on disk. Evict both
     // cached refs and patch the in-memory copy so the next full settings save
     // cannot resurrect the old key or clobber the migrated one.
-    evictRecipeItemsHiddenPrefs(target.character_name, target.server_name);
-    evictRecipeItemsHiddenPrefs(newName, newServer);
     try {
-      await settingsStore.reloadViewPreferences();
+      await refreshRecipeItemsHiddenPrefs([
+        { character: target.character_name, server: target.server_name },
+        { character: newName, server: newServer },
+      ]);
     } catch (reloadErr) {
-      renameWarn.value = `Renamed, but reloading view preferences failed: ${reloadErr instanceof Error ? reloadErr.message : String(reloadErr)} — switch characters to refresh.`;
+      renameWarn.value = `Renamed, but reloading view preferences failed: ${reloadErr instanceof Error ? reloadErr.message : String(reloadErr)} — restart the app to refresh.`;
     }
     // Same cache invalidation as delete (rows moved identity, not gone):
     // clear cross-character caches + bump generations so in-flight loads

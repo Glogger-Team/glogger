@@ -4,11 +4,11 @@
 
 Shows recipe-teaching items (recipe scrolls, skill books) found in the player's inventory and storage, classified by learnability:
 
-- **Already Known** — all recipes bestowed by the item are already learned. Shown with a green "safe to sell" label. These are duplicates and can be safely sold or traded, but some are kept on purpose. This section is collapsible (state persisted), and each row has a "hide" toggle that removes it from the list. Hidden items are tracked per character by `item_id` and can be restored together with the "N hidden · Show all" action (also reachable while collapsed); the heading counts only visible rows.
+- **Already Known** — all recipes bestowed by the item are already learned. Shown with a green "safe to sell" label. These are duplicates and can be safely sold or traded, but some are kept on purpose. This section is collapsible (state persisted), and each row has a one-way "hide" control that removes it from the list. Hidden items are tracked by `item_id` under a key that includes the active character and server, and can be restored together with the "N hidden · Show all" action (also reachable while collapsed); the heading counts only visible rows.
 - **Ready to Learn** — the player hasn't learned the recipes yet but meets all skill requirements. Shown with a blue "can learn" label.
 - **Missing Requirements** — the player doesn't meet the skill prerequisites. Each entry lists the unmet skills with current/required levels (e.g. "Toolcrafting 12/25").
 
-Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only Already Known rows show a stack count (`xN`) when the stack is greater than 1; Ready to Learn and Missing Requirements rows do not. The Already Known section adds a per-row hide toggle and a restore action; Ready to Learn and Missing Requirements are plain lists. A footer counts the distinct recipe item types found across inventory and storage, not the number of copies.
+Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only Already Known rows show a stack count (`xN`) when the stack is greater than 1; Ready to Learn and Missing Requirements rows do not. The Already Known section adds a per-row one-way hide control and a Show all restore action; Ready to Learn and Missing Requirements are plain lists. A footer counts the distinct recipe item types found across inventory and storage, not the number of copies.
 
 ## Data flow
 
@@ -19,6 +19,6 @@ Each section shows a scrollable list (max 160px) of `ItemInline` entries. Only A
 5. Checks item `SkillReqs` against `game_state_skills` for unmet requirements
 6. Results sorted: known first, then learnable, then missing requirements, alphabetical within each group
 
-Reloads automatically when inventory or storage state changes.
+Reloads automatically on a debounced fingerprint change: sorted inventory item names, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
 
 **Data source:** `find_recipe_items_in_inventory` Tauri command. Combines CDN item/recipe data with persisted inventory, storage, recipe, and skill state from SQLite.

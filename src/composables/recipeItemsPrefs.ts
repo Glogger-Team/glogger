@@ -1,7 +1,8 @@
+import { useSettingsStore } from "../stores/settingsStore";
 import {
   useViewPrefs,
   evictViewPrefs,
-  cancelPendingViewPrefsSaves,
+  cancelViewPrefsSave,
 } from "./useViewPrefs";
 
 /**
@@ -17,6 +18,11 @@ interface HiddenKnownPrefs {
   hiddenItemIds: number[];
 }
 
+interface Identity {
+  character: string;
+  server: string;
+}
+
 type HiddenPrefsEntry = ReturnType<typeof useViewPrefs<HiddenKnownPrefs>>;
 
 const _cache = new Map<string, HiddenPrefsEntry>();
@@ -28,6 +34,14 @@ function escapeIdentityPart(value: string): string {
 
 export function recipeItemsPrefsKey(character: string, server: string): string {
   return `${PREFIX}${escapeIdentityPart(character)}@${escapeIdentityPart(server)}`;
+}
+
+function keysFor(id: Identity): string[] {
+  return [
+    recipeItemsPrefsKey(id.character, id.server),
+    // Pre-escaping key shape, for in-session refs from older builds.
+    `${PREFIX}${id.character}@${id.server}`,
+  ];
 }
 
 export function getRecipeHiddenPrefs(
@@ -53,20 +67,19 @@ export function onRecipeHiddenPrefsEvicted(
   };
 }
 
-/** Drop both the cached ref and the shared ref so the next read is fresh. */
-export function evictRecipeItemsHiddenPrefs(
-  character: string,
-  server: string,
-): void {
-  // No queued write may survive into the settings reload and clobber the
-  // migrated/purged key on disk.
-  cancelPendingViewPrefsSaves();
-  // Include the pre-escaping key shape so in-session refs from older builds are
-  // evicted too; the backend migration/purge touches the escaped key only.
-  const keys = [
-    recipeItemsPrefsKey(character, server),
-    `${PREFIX}${character}@${server}`,
-  ];
+/**
+ * Bring the in-memory prefs in line with a backend rename/delete/add.
+ * Reload FIRST: evicting before the reload lets a re-resolved computed cache a
+ * entry built from the stale store, which would write the old key back later.
+ * Only the affected keys' queued writes are cancelled; unrelated prefs keep
+ * their pending debounced saves.
+ */
+export async function refreshRecipeItemsHiddenPrefs(
+  identities: Identity[],
+): Promise<void> {
+  const keys = identities.flatMap(keysFor);
+  for (const key of keys) cancelViewPrefsSave(key);
+  await useSettingsStore().reloadViewPreferences();
   for (const key of keys) {
     _cache.delete(key);
     evictViewPrefs(key);

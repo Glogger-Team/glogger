@@ -13,9 +13,11 @@
       <!-- Known duplicates (safe to sell/trade) — collapsible, with per-item keep/hide -->
       <div v-if="knownDuplicates.length > 0">
         <button
+          ref="headingButton"
           type="button"
           class="section-heading mb-1.5 w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary"
           :aria-expanded="!knownCollapsed"
+          aria-controls="known-items-list"
           @click="toggleKnownCollapsed"
         >
           <span
@@ -26,7 +28,10 @@
           Already Known ({{ visibleKnownDuplicates.length }})
         </button>
         <div v-show="!knownCollapsed">
-          <div class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1">
+          <div
+            id="known-items-list"
+            class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1"
+          >
             <div
               v-for="item in visibleKnownDuplicates"
               :key="item.item_id"
@@ -236,6 +241,7 @@ const notYetLearnable = computed(() =>
 );
 
 const restoreButton = ref<HTMLButtonElement | null>(null);
+const headingButton = ref<HTMLButtonElement | null>(null);
 
 // Writes take the identity explicitly and refuse to write for anything but the
 // identity that loaded the visible rows — no cross-character click can leak.
@@ -256,6 +262,8 @@ function hideKnownItem(itemId: number) {
 }
 function restoreHiddenKnown() {
   writeHiddenIds(loadedIdentity.value, []);
+  // The restore button unmounts; hand focus back to the section heading.
+  void nextTick(() => headingButton.value?.focus());
 }
 
 async function load(showLoading = true) {
@@ -306,10 +314,16 @@ async function load(showLoading = true) {
     const entry = getRecipeHiddenPrefs(identity.character, identity.server);
     const stored = entry.prefs.value.hiddenItemIds;
     const normalized = normalizeHiddenIds(stored);
-    const presentIds = new Set(rows.map((row) => row.item_id));
-    const pruned = normalized.filter((id) => presentIds.has(id));
-    if (!Array.isArray(stored) || pruned.length !== normalized.length) {
-      entry.update({ hiddenItemIds: pruned });
+    // An empty successful row set is not proof that an item is gone — it can be
+    // a partially loaded inventory. Never persist a wipe on that signal.
+    if (rows.length > 0) {
+      const presentIds = new Set(rows.map((row) => row.item_id));
+      const pruned = normalized.filter((id) => presentIds.has(id));
+      if (!Array.isArray(stored) || pruned.length !== normalized.length) {
+        entry.update({ hiddenItemIds: pruned });
+      }
+    } else if (!Array.isArray(stored)) {
+      entry.update({ hiddenItemIds: [] });
     }
     loadedIdentity.value = identity;
     recipeItems.value = rows;

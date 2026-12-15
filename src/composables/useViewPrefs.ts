@@ -22,9 +22,9 @@ export function evictViewPrefs(screenKey: string): void {
   _sharedRefs.delete(screenKey);
 }
 
-/** Cancel all queued writes before a full settings patch (rename/delete). */
-export function cancelPendingViewPrefsSaves(): void {
-  for (const entry of _sharedRefs.values()) entry.cancelPendingSave();
+/** Cancel only the queued write for one key — unrelated pending saves survive. */
+export function cancelViewPrefsSave(screenKey: string): void {
+  _sharedRefs.get(screenKey)?.cancelPendingSave();
 }
 
 export function useViewPrefs<T extends Record<string, unknown>>(
