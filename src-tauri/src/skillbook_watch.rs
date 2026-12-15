@@ -20,7 +20,7 @@ use std::sync::{Arc, RwLock};
 use tauri::State;
 
 use crate::cdn_commands::GameDataState;
-use crate::game_data::{GameData, SkillbookInfo};
+use crate::game_data::{GameData, SkillbookInfo, UNSATISFIABLE_LEVEL};
 use crate::settings::{ConditionMatch, WatchCondition, WatchNotifyConfig, WatchRule};
 
 /// In-memory session set of auto-generated skillbook rules. Managed Tauri
@@ -183,10 +183,16 @@ pub fn apply_dismissals(
 
 /// Drop books the character cannot use yet: a book's `required_level` must not
 /// exceed their current level for that skill key. Books reached through an
-/// explicit future-skill pick bypass the gate (`future_keys`). A book with a
-/// requirement but no matching level entry is **dropped and logged** — an
-/// unresolvable key is drift, not permission to fire an unusable-book alert.
-/// Books with `required_level == 0` need no level and are always kept.
+/// explicit future-skill pick bypass the gate (`future_keys`).
+///
+/// Two fail-closed branches, both logged: an unusable requirement
+/// ([`UNSATISFIABLE_LEVEL`]: ambiguous multi-key `SkillReqs`, non-integer or
+/// out-of-range value) and — defensively — a requirement with no matching
+/// level entry. The latter is unreachable through `suggest_inner` by
+/// construction: books come from an index bucket keyed by their canonical
+/// `skill`, and levels are keyed by the same resolve-or-raw fallback. The log
+/// stays so any future change to either side cannot silently fail open.
+/// Books with `required_level == 0` genuinely have no requirement and are kept.
 pub fn apply_level_gate(
     books: Vec<SkillbookInfo>,
     levels: &HashMap<String, i32>,
@@ -197,6 +203,13 @@ pub fn apply_level_gate(
         .filter(|book| {
             if future_keys.contains(&book.skill) {
                 return true;
+            }
+            if book.required_level == UNSATISFIABLE_LEVEL {
+                eprintln!(
+                    "[auto-skillbook] book '{}' has an unusable SkillReqs requirement; skipping",
+                    book.name
+                );
+                return false;
             }
             match levels.get(&book.skill) {
                 Some(&level) => book.required_level <= level,
@@ -279,6 +292,12 @@ pub fn suggest_inner(
     let skill_names: Vec<String> = skills.iter().map(|s| s.skill.clone()).collect();
     let allowed = apply_skill_block_list(&skill_names, blocked_skills, data);
     let allowed: HashSet<&str> = allowed.iter().map(String::as_str).collect();
+    let mut allowed = allowed;
+    // The control is labelled "Block trained skills": an explicit future pick
+    // is a deliberate user choice and must survive the block list.
+    for input in skills.iter().filter(|s| s.explicit_future) {
+        allowed.insert(input.skill.as_str());
+    }
 
     // Current levels keyed by resolved internal skill name (the same key the
     // skillbook index uses for `SkillbookInfo.skill`). Future picks are kept
@@ -296,10 +315,13 @@ pub fn suggest_inner(
             // Duplicate inputs for one skill (display + internal + id forms)
             // must not make the result depend on arrival order: the highest
             // current level is the one that decides learnability.
+            // Clamp negative/corrupt levels to zero so a bad value cannot
+            // suppress a book with no requirement (required_level == 0).
+            let level = input.level.max(0);
             levels
                 .entry(key)
-                .and_modify(|current| *current = (*current).max(input.level))
-                .or_insert(input.level);
+                .and_modify(|current| *current = (*current).max(level))
+                .or_insert(level);
         }
     }
 
@@ -785,6 +807,41 @@ mod tests {
             args.skills = skills;
             assert_eq!(suggest_with(&data, &args).len(), 1);
         }
+    }
+
+    #[test]
+    fn unusable_requirement_fails_closed_but_future_pick_bypasses() {
+        let data = stub_data_with_required_level(UNSATISFIABLE_LEVEL);
+        let mut args = suggest_args();
+        // Trained mode: no honest single skill-level pair exists, so the
+        // book is dropped end-to-end (not just by the defensive key branch).
+        args.skills = vec![trained("Sword", 100)];
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "unusable SkillReqs must never fire in trained mode"
+        );
+        // Explicit future pick still bypasses, even for an unusable requirement.
+        args.skills = vec![future("Sword")];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn negative_trained_level_does_not_suppress_requirement_free_book() {
+        let data = stub_data();
+        let mut args = suggest_args();
+        args.skills = vec![trained("Sword", -5)];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn block_list_does_not_eat_explicit_future_picks() {
+        let data = stub_data();
+        let mut args = suggest_args();
+        args.blocked = vec!["Sword".to_string()];
+        // Trained input is blocked, but the user's explicit future pick
+        // survives (the control only claims to block trained skills).
+        args.skills = vec![trained("Sword", 55), future("Sword")];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
     }
 
     #[test]

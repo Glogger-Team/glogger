@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
@@ -18,6 +18,18 @@ macro_rules! startup_log {
     ($($arg:tt)*) => {
         eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
     };
+}
+
+/// Announce that a report import reseeded `game_state_skills`. The auto
+/// skillbook watch listener rebuilds its level gate on the `skills` domain;
+/// without this emit a poll import leaves the session set stale.
+fn emit_skills_updated<R: tauri::Runtime>(app: &AppHandle<R>)
+where
+    AppHandle<R>: Emitter<R>,
+{
+    // Best-effort: a dropped emit only delays the rebuild to the next control
+    // change — the import itself has already succeeded and is durable.
+    app.emit("game-state-updated", vec!["skills"]).ok();
 }
 
 // ── Response Types ──────────────────────────────────────────────────────────
@@ -884,6 +896,7 @@ fn rename_character_on_write_conn(
 pub fn import_latest_report_for_character(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle,
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: Option<String>,
@@ -964,6 +977,7 @@ pub fn import_latest_report_for_character(
     }
 
     startup_log!("Imported character report for {}", character_name);
+    emit_skills_updated(&app);
     Ok(Some(result))
 }
 
@@ -974,6 +988,7 @@ pub fn import_latest_report_for_character(
 pub fn import_reports_for_server(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle,
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {
@@ -1067,6 +1082,7 @@ pub fn import_reports_for_server(
             imported,
             server_name
         );
+        emit_skills_updated(&app);
     }
 
     Ok(imported)
@@ -1275,10 +1291,29 @@ pub fn import_all_inventory_for_server(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
+    use tauri::Listener;
 
     const CHAR: &str = "DeleteMe";
     const SERVER: &str = "TestServer";
     const OTHER: &str = "KeepMe";
+
+    /// Report import reseeds `game_state_skills`; the auto-watch listener
+    /// needs the `skills` domain or its level gate stays stale after a poll.
+    #[test]
+    fn report_import_emits_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        emit_skills_updated(handle);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("skills domain emitted");
+        assert_eq!(domains, vec!["skills"]);
+    }
 
     fn fresh_db() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();

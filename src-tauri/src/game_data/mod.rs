@@ -58,9 +58,17 @@ pub struct SkillbookInfo {
     pub ability: String,
     /// Minimum skill level required to use the book (the value of the single
     /// `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
-    /// requirement — level gating leaves those books alone.
+    /// requirement. [`UNSATISFIABLE_LEVEL`] means the requirement could not be
+    /// honored unambiguously (multi-key object, non-integer or out-of-range
+    /// value): the level gate drops such a book, an explicit future pick
+    /// still bypasses.
     pub required_level: i32,
 }
+
+/// Sentinel for a `SkillReqs` requirement that cannot be honored. Distinct
+/// from zero (genuinely no requirement) so an unusable requirement fails
+/// closed instead of looking like a level-0 book.
+pub const UNSATISFIABLE_LEVEL: i32 = -1;
 
 // ── Re-exports so cdn_commands.rs doesn't need updating ──────────────────────
 pub use abilities::AbilityFamily;
@@ -1302,47 +1310,53 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some(a) => a,
             None => continue,
         };
-        // Keep the `SkillReqs` key (canonicalized below) and its value: the
-        // key selects which current skill level to compare, the value is the
-        // book's minimum level. Values must be non-negative integers that fit
-        // i32; anything else is reported and treated as "no requirement". A
-        // multi-key object is reported and uses the strictest numeric value
-        // so ambiguous CDN drift cannot under-gate a book.
-        let (raw_skill, required_level) = match item
-            .skill_reqs
-            .as_ref()
-            .and_then(|reqs| reqs.as_object())
-        {
-            Some(reqs) if !reqs.is_empty() => {
+        // Keep the `SkillReqs` key (canonicalized below) and its single value:
+        // the key selects which current skill level to compare, the value is
+        // the book's minimum level. A multi-key object has no honest single
+        // pairing (strictest value + arbitrary key under-gates the other
+        // skill), and a present but unparseable value is not "no requirement":
+        // both are reported and marked UNSATISFIABLE so the gate fails closed.
+        // Only an absent/empty `SkillReqs` means genuinely no requirement.
+        let fallback_skill = || {
+            ability_skill_by_internal
+                .get(ability)
+                .map(|s| (*s).to_string())
+                .unwrap_or_else(|| "Unknown".to_string())
+        };
+        let (raw_skill, required_level) = match item.skill_reqs.as_ref() {
+            Some(serde_json::Value::Object(reqs)) if !reqs.is_empty() => {
+                let values: Vec<Option<i32>> = reqs
+                    .values()
+                    .map(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()))
+                    .collect();
                 if reqs.len() > 1 {
                     eprintln!(
-                        "[skillbook-index] item {item_id} has {} SkillReqs keys; using strictest level",
+                        "[skillbook-index] item {item_id} has {} SkillReqs pairs; refusing to pair one level with one key",
                         reqs.len()
                     );
                 }
-                if reqs
-                    .values()
-                    .any(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()).is_none())
-                {
+                if values.iter().any(Option::is_none) {
                     eprintln!(
-                        "[skillbook-index] item {item_id} has a non-integer SkillReqs value; treating as no requirement"
+                        "[skillbook-index] item {item_id} has a non-integer or out-of-range SkillReqs value; requirement is unsatisfiable"
                     );
                 }
+                let usable = reqs.len() == 1 && values.iter().all(Option::is_some);
+                let level = if usable {
+                    values[0].expect("checked above")
+                } else {
+                    UNSATISFIABLE_LEVEL
+                };
                 let key = reqs.keys().next().expect("non-empty SkillReqs");
-                let level = reqs
-                    .values()
-                    .filter_map(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()))
-                    .max()
-                    .unwrap_or(0);
                 (key.clone(), level)
             }
-            _ => (
-                ability_skill_by_internal
-                    .get(ability)
-                    .map(|s| (*s).to_string())
-                    .unwrap_or_else(|| "Unknown".to_string()),
-                0,
-            ),
+            Some(serde_json::Value::Object(_)) => (fallback_skill(), 0),
+            Some(_) => {
+                eprintln!(
+                    "[skillbook-index] item {item_id} has a non-object SkillReqs value; requirement is unsatisfiable"
+                );
+                (fallback_skill(), UNSATISFIABLE_LEVEL)
+            }
+            None => (fallback_skill(), 0),
         };
         let skill = canonical_skill_key
             .get(&raw_skill)
@@ -2197,6 +2211,12 @@ mod tests {
                 "item {} SkillReqs key {key} is not a skill internal name",
                 item.id
             );
+            let value = reqs.values().next().expect("single pair");
+            assert!(
+                value.as_u64().and_then(|n| i32::try_from(n).ok()).is_some(),
+                "item {} SkillReqs value {value:?} is not a usable integer level",
+                item.id
+            );
         }
     }
 
@@ -2240,6 +2260,8 @@ mod tests {
                 5,
                 skillbook_item(5, Some(json!({"SwordInternal": 10, "Unarmed": 30}))),
             ),
+            (6, skillbook_item(6, Some(json!("15")))),
+            (7, skillbook_item(7, Some(json!({})))),
         ]
         .into();
         let indices = indices_for(&items, &HashMap::new());
@@ -2249,8 +2271,17 @@ mod tests {
             .cloned()
             .unwrap_or_default();
         let levels: Vec<i32> = books.iter().map(|b| b.required_level).collect();
-        // String / float / bool / out-of-i32-range all mean "no requirement";
-        // a multi-key object uses the strictest numeric value (30).
-        assert_eq!(levels, vec![0, 0, 0, 0, 30]);
+        // String / float / bool / out-of-i32-range and multi-key objects are
+        // all unsatisfiable (fail closed); no honest single pairing exists.
+        assert_eq!(levels, vec![UNSATISFIABLE_LEVEL; 5]);
+        let fallback = indices
+            .skillbooks_by_skill
+            .get("Unknown")
+            .cloned()
+            .unwrap_or_default();
+        let fallback_levels: Vec<i32> = fallback.iter().map(|b| b.required_level).collect();
+        // Non-object SkillReqs is unsatisfiable; an empty object is simply
+        // "no requirement" (genuinely absent pairs).
+        assert_eq!(fallback_levels, vec![UNSATISFIABLE_LEVEL, 0]);
     }
 }
