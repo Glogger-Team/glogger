@@ -20,7 +20,7 @@ use std::sync::{Arc, RwLock};
 use tauri::State;
 
 use crate::cdn_commands::GameDataState;
-use crate::game_data::{GameData, SkillbookInfo};
+use crate::game_data::{GameData, SkillbookInfo, SkillbookRequirement};
 use crate::settings::{ConditionMatch, WatchCondition, WatchNotifyConfig, WatchRule};
 
 /// In-memory session set of auto-generated skillbook rules. Managed Tauri
@@ -54,7 +54,7 @@ pub const AUTO_SKILLBOOK_SOURCE: &str = "auto_skillbook";
 /// One skill feeding generation, with the level needed to gate its books.
 ///
 /// Mode (1) inputs are the player's live trained skills (`level` set,
-/// `explicit_future: false`) — a book whose `required_level` exceeds that
+/// `explicit_future: false`) — a book whose `Level(n)` requirement exceeds that
 /// level is skipped. Mode (2) inputs are the user's explicit future-skill
 /// picks (`explicit_future: true`); their books bypass the level gate by
 /// design ("watch this even though I can't use it yet").
@@ -181,20 +181,16 @@ pub fn apply_dismissals(
         .collect()
 }
 
-/// Drop books the character cannot use yet: a book's `required_level` must not
-/// exceed their current level for that skill key. Books reached through an
-/// explicit future-skill pick bypass only the *level* comparison
-/// (`future_keys`) — not the unusable-requirement check below.
+/// Drop books the character cannot use yet from their typed
+/// [`SkillbookRequirement`]. `None` is always kept, `Unsatisfiable` is dropped
+/// in every mode (including future picks), and `Level(n)` is compared with
+/// the current level for the book's skill key. An explicit future pick
+/// bypasses only that level comparison.
 ///
-/// An unusable requirement (`UNSATISFIABLE_LEVEL`: ambiguous multi-key
-/// `SkillReqs`, non-integer/out-of-range value or empty object) is dropped in
-/// **every** mode, including future picks: no honest skill-level pair exists,
-/// so there is nothing to bypass. A negative level is treated as unusable.
-/// A requirement with no matching level entry is also dropped and logged
+/// A `Level(n)` book with no matching level entry is also dropped and logged
 /// defensively; through `suggest_inner` that is unreachable by construction
 /// (books come from an index bucket keyed by their canonical `skill`, and
-/// levels are keyed by the same resolve-or-raw fallback). Books with
-/// `required_level == 0` genuinely have no requirement and are kept.
+/// levels are keyed by the same resolve-or-raw fallback).
 pub fn apply_level_gate(
     books: Vec<SkillbookInfo>,
     levels: &HashMap<String, i32>,
@@ -202,28 +198,28 @@ pub fn apply_level_gate(
 ) -> Vec<SkillbookInfo> {
     books
         .into_iter()
-        .filter(|book| {
-            // Fail closed before the future bypass: an ambiguous requirement
-            // cannot be satisfied by any skill level, explicit pick or not.
-            if book.required_level < 0 {
+        .filter(|book| match &book.requirement {
+            SkillbookRequirement::Unsatisfiable => {
                 eprintln!(
                     "[auto-skillbook] book '{}' has an unusable SkillReqs requirement; skipping",
                     book.name
                 );
-                return false;
+                false
             }
-            if future_keys.contains(&book.skill) {
-                return true;
-            }
-            match levels.get(&book.skill) {
-                Some(&level) => book.required_level <= level,
-                None if book.required_level == 0 => true,
-                None => {
-                    eprintln!(
-                        "[auto-skillbook] no current level for skill key '{}' (book '{}' requires {}); skipping",
-                        book.skill, book.name, book.required_level
-                    );
-                    false
+            SkillbookRequirement::None => true,
+            SkillbookRequirement::Level(required) => {
+                if future_keys.contains(&book.skill) {
+                    return true;
+                }
+                match levels.get(&book.skill) {
+                    Some(&level) => *required <= level,
+                    None => {
+                        eprintln!(
+                            "[auto-skillbook] no current level for skill key '{}' (book '{}' requires {}); skipping",
+                            book.skill, book.name, required
+                        );
+                        false
+                    }
                 }
             }
         })
@@ -267,7 +263,7 @@ pub fn build_auto_skillbook_rules(
 /// cross-skill dedupe, level gate, known/owned/dismissed filtering, then one
 /// rule per remaining book.
 ///
-/// Each mode-(1) input carries its current level; books whose `required_level`
+/// Each mode-(1) input carries its current level; books whose `Level(n)` requirement
 /// is higher are dropped. Mode-(2) explicit future picks bypass that gate.
 ///
 /// `existing_names` should be the condition values of the caller's persisted
@@ -320,7 +316,7 @@ pub fn suggest_inner(
             // must not make the result depend on arrival order: the highest
             // current level is the one that decides learnability.
             // Clamp negative/corrupt levels to zero so a bad value cannot
-            // suppress a book with no requirement (required_level == 0).
+            // suppress a book with no requirement (`SkillbookRequirement::None`).
             let level = input.level.max(0);
             levels
                 .entry(key)
@@ -460,7 +456,6 @@ mod specta_bindings_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_data::UNSATISFIABLE_LEVEL;
 
     fn fixture_books() -> Vec<SkillbookInfo> {
         vec![
@@ -469,21 +464,21 @@ mod tests {
                 name: "Unarmed Basics".to_string(),
                 skill: "Unarmed".to_string(),
                 ability: "ability_300".to_string(),
-                required_level: 0,
+                requirement: SkillbookRequirement::None,
             },
             SkillbookInfo {
                 item_id: 1,
                 name: "Sword Basics".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_100".to_string(),
-                required_level: 0,
+                requirement: SkillbookRequirement::None,
             },
             SkillbookInfo {
                 item_id: 2,
                 name: "Sword Advanced".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_200".to_string(),
-                required_level: 0,
+                requirement: SkillbookRequirement::None,
             },
         ]
     }
@@ -523,7 +518,7 @@ mod tests {
                 name: "Sword Basics".to_string(),
                 skill: "SwordInternal".to_string(),
                 ability: "ability_100".to_string(),
-                required_level: 0,
+                requirement: SkillbookRequirement::None,
             }],
         );
         data
@@ -550,7 +545,7 @@ mod tests {
             name: "Shared Primer".to_string(),
             skill: "Unknown".to_string(),
             ability: "ability_700".to_string(),
-            required_level: 0,
+            requirement: SkillbookRequirement::None,
         };
         let merged = merge_books(vec![fixture_books(), vec![shared.clone(), shared]]);
         let ids: Vec<u32> = merged.iter().map(|b| b.item_id).collect();
@@ -687,8 +682,8 @@ mod tests {
         }
     }
 
-    /// Same CDN-shaped stub as `stub_data`, but the book needs `required_level`.
-    fn stub_data_with_required_level(level: i32) -> GameData {
+    /// Same CDN-shaped stub as `stub_data`, with an explicit typed requirement.
+    fn stub_data_with_requirement(requirement: SkillbookRequirement) -> GameData {
         let mut data = stub_data();
         data.skillbooks_by_skill.insert(
             "SwordInternal".to_string(),
@@ -697,7 +692,7 @@ mod tests {
                 name: "Sword Basics".to_string(),
                 skill: "SwordInternal".to_string(),
                 ability: "ability_100".to_string(),
-                required_level: level,
+                requirement,
             }],
         );
         data
@@ -788,7 +783,7 @@ mod tests {
 
     #[test]
     fn above_level_book_is_not_suggested() {
-        let data = stub_data_with_required_level(15);
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
         let mut args = suggest_args();
         args.skills = vec![trained("Sword", 14)];
         assert!(
@@ -799,7 +794,7 @@ mod tests {
 
     #[test]
     fn at_and_under_level_books_are_suggested() {
-        let data = stub_data_with_required_level(15);
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
         let mut args = suggest_args();
         // Exactly at the requirement.
         args.skills = vec![trained("Sword", 15)];
@@ -813,7 +808,7 @@ mod tests {
 
     #[test]
     fn explicit_future_pick_bypasses_level_gate() {
-        let data = stub_data_with_required_level(15);
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
         let mut args = suggest_args();
         // Mode (2): user explicitly asked to watch this skill, even though
         // the character is far below the book's required level.
@@ -828,7 +823,7 @@ mod tests {
 
     #[test]
     fn future_pick_wins_when_skill_is_also_trained_below_level() {
-        let data = stub_data_with_required_level(15);
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
         let mut args = suggest_args();
         // Same skill arrives from both modes; the explicit pick must win
         // regardless of the (sorted/insertion) order of the two inputs.
@@ -843,7 +838,7 @@ mod tests {
 
     #[test]
     fn unusable_requirement_fails_closed_in_every_mode() {
-        let data = stub_data_with_required_level(UNSATISFIABLE_LEVEL);
+        let data = stub_data_with_requirement(SkillbookRequirement::Unsatisfiable);
         let mut args = suggest_args();
         // Trained mode: no honest single skill-level pair exists, so the
         // book is dropped end-to-end (not just by the defensive key branch).
@@ -888,14 +883,14 @@ mod tests {
                 name: "Needs level".to_string(),
                 skill: "DriftedKey".to_string(),
                 ability: "ability_1".to_string(),
-                required_level: 15,
+                requirement: SkillbookRequirement::Level(15),
             },
             SkillbookInfo {
                 item_id: 2,
                 name: "No requirement".to_string(),
                 skill: "DriftedKey".to_string(),
                 ability: "ability_2".to_string(),
-                required_level: 0,
+                requirement: SkillbookRequirement::None,
             },
         ];
         let levels = HashMap::from([("SwordInternal".to_string(), 50)]);
@@ -910,7 +905,7 @@ mod tests {
 
     #[test]
     fn duplicate_trained_inputs_are_order_independent() {
-        let data = stub_data_with_required_level(15);
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
         let mut args = suggest_args();
         // Display + internal forms of one skill: max level wins either way.
         for skills in [

@@ -3,7 +3,7 @@
  *  One skill feeding generation, with the level needed to gate its books.
  * 
  *  Mode (1) inputs are the player's live trained skills (`level` set,
- *  `explicit_future: false`) — a book whose `required_level` exceeds that
+ *  `explicit_future: false`) — a book whose `Level(n)` requirement exceeds that
  *  level is skipped. Mode (2) inputs are the user's explicit future-skill
  *  picks (`explicit_future: true`); their books bypass the level gate by
  *  design ("watch this even though I can't use it yet").

@@ -26,9 +26,13 @@ interface AutoWatchPrefs {
 
 // Shared session state (module scope — every useAutoSkillbookWatch()
 // instance mirrors the same set; see the note at first use below).
+const REBUILD_DEBOUNCE_MS = 750;
+const REBUILD_MAX_WAIT_MS = 3000;
+
 const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
+let firstPendingAt = 0;
 let watchersInstalled = false;
 let needsRebuild = false;
 
@@ -185,6 +189,12 @@ export function useAutoSkillbookWatch() {
   }
 
   async function rebuildAutoWatch(): Promise<void> {
+    // A direct rebuild (startup, recursion) supersedes any pending debounce.
+    if (rebuildTimer !== undefined) {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = undefined;
+    }
+    firstPendingAt = 0;
     if (rebuilding.value) {
       // A control/identity edit landed mid-rebuild: re-run once after this
       // pass so the edit is never silently dropped (a dropped toggle-OFF
@@ -219,11 +229,24 @@ export function useAutoSkillbookWatch() {
     }
   }
 
+  /**
+   * Trailing debounce with a hard max-wait: sustained XP ticks keep resetting
+   * the 750 ms tail, but the gated set still refreshes within 3 s of the first
+   * pending trigger.
+   */
   function scheduleRebuild(): void {
+    const now = Date.now();
+    if (firstPendingAt === 0) firstPendingAt = now;
     clearTimeout(rebuildTimer);
-    rebuildTimer = setTimeout(() => {
-      void rebuildAutoWatch();
-    }, 750);
+    const remaining = REBUILD_MAX_WAIT_MS - (now - firstPendingAt);
+    rebuildTimer = setTimeout(
+      () => {
+        rebuildTimer = undefined;
+        firstPendingAt = 0;
+        void rebuildAutoWatch();
+      },
+      Math.max(0, Math.min(REBUILD_DEBOUNCE_MS, remaining)),
+    );
   }
 
   /** Install once (called from startup after game state is ready): initial

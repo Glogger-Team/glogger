@@ -641,15 +641,25 @@ export type SkillbookInfo = {
 	/**  Bestowed ability internal name (item `BestowAbility` field). */
 	ability: string,
 	/**
-	 *  Minimum skill level required to use the book (the value of the single
-	 *  `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
-	 *  requirement. [`UNSATISFIABLE_LEVEL`] means the requirement could not be
-	 *  honored unambiguously (multi-key or empty object, non-integer or
-	 *  out-of-range value): the level gate drops it in every mode, including
-	 *  explicit future picks.
+	 *  Parsed requirement from the item's `SkillReqs`. `None` means no
+	 *  requirement, `Level(n)` gates on `n <= current level`, and
+	 *  `Unsatisfiable` is dropped in every mode (including future picks).
 	 */
-	required_level: number,
+	requirement: SkillbookRequirement,
 };
+
+/**
+ *  The single `SkillReqs` entry parsed into an explicit shape. A multi-key or
+ *  empty object, a non-object value, or a non-integer/out-of-range level has
+ *  no honest skill-level pair, so it is `Unsatisfiable` and fails closed.
+ */
+export type SkillbookRequirement = 
+/**  No `SkillReqs` at all: no requirement, book always kept. */
+"None" | 
+/**  Single integer `SkillReqs` value: minimum skill level. */
+{ Level: number } | 
+/**  Ambiguous or unusable requirement: dropped in every mode. */
+"Unsatisfiable";
 
 /**  A single TSys power eligible for a specific equipment slot, with resolved effect text. */
 export type SlotTsysPower = {

@@ -95,10 +95,8 @@ export const useCharacterStore = defineStore("character", () => {
       const gameState = useGameStateStore();
       await gameState.refreshDomain("storage");
       await gameState.refreshDomain("favor");
-      // Skills feed the auto-watch level gate; the backend emits the domain
-      // on a fresh import (duplicates suppress it), and this immediate refresh
-      // keeps the UI in step on manual import.
-      await gameState.refreshDomain("skills");
+      // Skills arrive via the backend `skills` domain on every fresh import
+      // path; gameStateStore's listener refreshes them (duplicates suppress it).
 
       return result;
     } catch (e) {

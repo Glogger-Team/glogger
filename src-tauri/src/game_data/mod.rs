@@ -56,19 +56,24 @@ pub struct SkillbookInfo {
     pub skill: String,
     /// Bestowed ability internal name (item `BestowAbility` field).
     pub ability: String,
-    /// Minimum skill level required to use the book (the value of the single
-    /// `SkillReqs` entry). Zero when the item has no `SkillReqs`, i.e. no
-    /// requirement. [`UNSATISFIABLE_LEVEL`] means the requirement could not be
-    /// honored unambiguously (multi-key or empty object, non-integer or
-    /// out-of-range value): the level gate drops it in every mode, including
-    /// explicit future picks.
-    pub required_level: i32,
+    /// Parsed requirement from the item's `SkillReqs`. `None` means no
+    /// requirement, `Level(n)` gates on `n <= current level`, and
+    /// `Unsatisfiable` is dropped in every mode (including future picks).
+    pub requirement: SkillbookRequirement,
 }
 
-/// Sentinel for a `SkillReqs` requirement that cannot be honored. Distinct
-/// from zero (genuinely no requirement) so an unusable requirement fails
-/// closed instead of looking like a level-0 book.
-pub const UNSATISFIABLE_LEVEL: i32 = -1;
+/// The single `SkillReqs` entry parsed into an explicit shape. A multi-key or
+/// empty object, a non-object value, or a non-integer/out-of-range level has
+/// no honest skill-level pair, so it is `Unsatisfiable` and fails closed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+pub enum SkillbookRequirement {
+    /// No `SkillReqs` at all: no requirement, book always kept.
+    None,
+    /// Single integer `SkillReqs` value: minimum skill level.
+    Level(i32),
+    /// Ambiguous or unusable requirement: dropped in every mode.
+    Unsatisfiable,
+}
 
 // ── Re-exports so cdn_commands.rs doesn't need updating ──────────────────────
 pub use abilities::AbilityFamily;
@@ -1320,15 +1325,15 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
         // pairing (strictest value + arbitrary key under-gates the other
         // skill), and a present but unparseable value is not "no requirement":
         // both are reported and marked UNSATISFIABLE so the gate fails closed.
-        // Only an absent `SkillReqs` means genuinely no requirement; an empty
-        // object is present-but-unusable and is marked UNSATISFIABLE below.
+        // Only an absent `SkillReqs` maps to `None`; an empty object is
+        // present-but-unusable and maps to `Unsatisfiable` below.
         let fallback_skill = || {
             ability_skill_by_internal
                 .get(ability)
                 .map(|s| (*s).to_string())
                 .unwrap_or_else(|| "Unknown".to_string())
         };
-        let (raw_skill, required_level) = match item.skill_reqs.as_ref() {
+        let (raw_skill, requirement) = match item.skill_reqs.as_ref() {
             Some(serde_json::Value::Object(reqs)) if !reqs.is_empty() => {
                 let values: Vec<Option<i32>> = reqs
                     .values()
@@ -1346,27 +1351,27 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
                     );
                 }
                 let usable = reqs.len() == 1 && values.iter().all(Option::is_some);
-                let level = if usable {
-                    values[0].expect("checked above")
+                let requirement = if usable {
+                    SkillbookRequirement::Level(values[0].expect("checked above"))
                 } else {
-                    UNSATISFIABLE_LEVEL
+                    SkillbookRequirement::Unsatisfiable
                 };
                 let key = reqs.keys().next().expect("non-empty SkillReqs");
-                (key.clone(), level)
+                (key.clone(), requirement)
             }
             Some(serde_json::Value::Object(_)) => {
                 eprintln!(
                     "[skillbook-index] item {item_id} has an empty SkillReqs object; requirement is unsatisfiable"
                 );
-                (fallback_skill(), UNSATISFIABLE_LEVEL)
+                (fallback_skill(), SkillbookRequirement::Unsatisfiable)
             }
             Some(_) => {
                 eprintln!(
                     "[skillbook-index] item {item_id} has a non-object SkillReqs value; requirement is unsatisfiable"
                 );
-                (fallback_skill(), UNSATISFIABLE_LEVEL)
+                (fallback_skill(), SkillbookRequirement::Unsatisfiable)
             }
-            None => (fallback_skill(), 0),
+            None => (fallback_skill(), SkillbookRequirement::None),
         };
         let skill = resolve_canonical(&raw_skill).unwrap_or(raw_skill);
         skillbooks_by_skill
@@ -1377,7 +1382,7 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
                 name: item.name.clone(),
                 skill,
                 ability: ability.to_string(),
-                required_level,
+                requirement,
             });
     }
     for books in skillbooks_by_skill.values_mut() {
@@ -2103,7 +2108,7 @@ mod tests {
         assert_eq!(unarmed[0].item_id, 1);
         assert_eq!(unarmed[0].ability, "Headbutt2");
         // `SkillReqs: {"Unarmed": 15}` value survives the index build.
-        assert_eq!(unarmed[0].required_level, 15);
+        assert_eq!(unarmed[0].requirement, SkillbookRequirement::Level(15));
         assert_eq!(unarmed[0].skill, "Unarmed");
         let unknown = indices
             .skillbooks_by_skill
@@ -2114,8 +2119,8 @@ mod tests {
         assert_eq!(unknown[0].item_id, 2);
         assert_eq!(unknown[1].item_id, 3);
         // No `SkillReqs` on either fallback book → no level requirement.
-        assert_eq!(unknown[0].required_level, 0);
-        assert_eq!(unknown[1].required_level, 0);
+        assert_eq!(unknown[0].requirement, SkillbookRequirement::None);
+        assert_eq!(unknown[1].requirement, SkillbookRequirement::None);
     }
 
     fn skillbook_item(id: u32, skill_reqs: Option<serde_json::Value>) -> items::ItemInfo {
@@ -2266,7 +2271,8 @@ mod tests {
                         .and_then(|n| i32::try_from(n).ok())
                         .expect("integer level");
                     assert_eq!(
-                        book.required_level, expected,
+                        book.requirement,
+                        SkillbookRequirement::Level(expected),
                         "item {} required level must match the fixture",
                         book.item_id
                     );
@@ -2274,7 +2280,12 @@ mod tests {
                 } else {
                     // Fallback books (no SkillReqs, e.g. FoxInABox) have no
                     // requirement and land under the ability skill / Unknown.
-                    assert_eq!(book.required_level, 0, "item {}", book.item_id);
+                    assert_eq!(
+                        book.requirement,
+                        SkillbookRequirement::None,
+                        "item {}",
+                        book.item_id
+                    );
                 }
                 indexed += 1;
             }
@@ -2317,9 +2328,13 @@ mod tests {
             canonical.iter().all(|b| b.skill == "SwordInternal"),
             "stored skill must equal the canonical bucket, not the raw key"
         );
-        assert_eq!(canonical[0].required_level, 20);
-        assert_eq!(canonical[1].required_level, 10);
-        assert_eq!(canonical[2].required_level, 12, "011 resolves as id 11");
+        assert_eq!(canonical[0].requirement, SkillbookRequirement::Level(20));
+        assert_eq!(canonical[1].requirement, SkillbookRequirement::Level(10));
+        assert_eq!(
+            canonical[2].requirement,
+            SkillbookRequirement::Level(12),
+            "011 resolves as id 11"
+        );
         // Unresolvable keys keep the raw key; the gate drops such books when
         // they claim a requirement and no current level can be matched.
         assert!(indices.skillbooks_by_skill.contains_key("NoSuchSkill"));
@@ -2350,20 +2365,20 @@ mod tests {
             .cloned()
             .unwrap_or_default();
         assert_eq!(sword.len(), 1);
-        assert_eq!(sword[0].required_level, 7);
+        assert_eq!(sword[0].requirement, SkillbookRequirement::Level(7));
         let numeric = indices
             .skillbooks_by_skill
             .get("RealInternal")
             .cloned()
             .unwrap_or_default();
         assert_eq!(numeric.len(), 1);
-        assert_eq!(numeric[0].required_level, 9);
+        assert_eq!(numeric[0].requirement, SkillbookRequirement::Level(9));
         assert!(!indices.skillbooks_by_skill.contains_key("NumericName"));
         assert!(!indices.skillbooks_by_skill.contains_key("Sword"));
     }
 
     #[test]
-    fn skillbook_required_level_handles_odd_shapes_explicitly() {
+    fn skillbook_requirement_handles_odd_shapes_explicitly() {
         use serde_json::json;
         let items: HashMap<u32, items::ItemInfo> = [
             (1, skillbook_item(1, Some(json!({"SwordInternal": "20"})))),
@@ -2387,21 +2402,26 @@ mod tests {
             .get("SwordInternal")
             .cloned()
             .unwrap_or_default();
-        let levels: Vec<i32> = books.iter().map(|b| b.required_level).collect();
+        let requirements: Vec<SkillbookRequirement> =
+            books.iter().map(|b| b.requirement.clone()).collect();
         // String / float / bool / out-of-i32-range and multi-key objects are
         // all unsatisfiable (fail closed); no honest single pairing exists.
-        assert_eq!(levels, vec![UNSATISFIABLE_LEVEL; 5]);
+        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 5]);
         let fallback = indices
             .skillbooks_by_skill
             .get("Unknown")
             .cloned()
             .unwrap_or_default();
-        let fallback_levels: Vec<i32> = fallback.iter().map(|b| b.required_level).collect();
+        let fallback_reqs: Vec<SkillbookRequirement> =
+            fallback.iter().map(|b| b.requirement.clone()).collect();
         // A non-object or empty SkillReqs is unsatisfiable; only an absent
-        // SkillReqs means "no requirement".
+        // SkillReqs maps to None.
         assert_eq!(
-            fallback_levels,
-            vec![UNSATISFIABLE_LEVEL, UNSATISFIABLE_LEVEL]
+            fallback_reqs,
+            vec![
+                SkillbookRequirement::Unsatisfiable,
+                SkillbookRequirement::Unsatisfiable
+            ]
         );
     }
 }
