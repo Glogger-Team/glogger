@@ -721,7 +721,11 @@ async function subscribeToInserts(): Promise<void> {
           subscriptionFailed = false;
           insertEpoch += 1;
           insertPending.value = false;
-          await reloadResults();
+          // Abort the loader that was in flight while the listener was down;
+          // its generation guard will discard the result on resume. Queue the
+          // rebuild instead of re-entering it inside the subscribe promise.
+          searchGeneration += 1;
+          scheduleRebuild();
         }
       } else stop();
     } catch (e) {

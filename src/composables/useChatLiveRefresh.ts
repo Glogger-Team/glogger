@@ -92,10 +92,11 @@ export function useChatLiveRefresh(options: {
       // lost focus) on every live insert batch.
       options.reset(true);
     } else {
+      // Parked (asc / past-day / multi-page) readers keep their rows and the
+      // pill. A reset here would clear pendingCount and reload page 0,
+      // truncating the history the pill exists to protect. The gate stays
+      // armed until the user clicks the pill (showNewest) or reloads.
       pendingCount.value += count;
-      // A non-live reader keeps its rows, but the gate must not stay latched
-      // forever: run a post-insert flight so a successful page releases it.
-      options.reset(true);
     }
   }
 

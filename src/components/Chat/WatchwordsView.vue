@@ -786,7 +786,13 @@ async function subscribeToInserts(): Promise<void> {
           subscriptionFailed = false;
           insertEpoch.value += 1;
           insertPendingGate.value = false;
-          await loadMessages();
+          // Supersede the loader that ran while the listener was down, then
+          // open a fresh page-0 window; never resume from its advanced offset.
+          reqGuard.begin();
+          messages.value = [];
+          offset.value = 0;
+          hasMore.value = true;
+          void loadMessages();
         }
       } else stop();
     } catch (e) {
