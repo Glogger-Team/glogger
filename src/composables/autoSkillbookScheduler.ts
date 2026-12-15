@@ -40,7 +40,7 @@ export interface AutoSkillbookSchedulerState {
 
 export type AutoSkillbookSchedulerInput =
   | { type: "tick"; now: number }
-  | { type: "rebuildStart"; now: number }
+  | { type: "rebuildStart"; now: number; fromBackoff?: boolean }
   | { type: "rebuildSuccess"; now: number }
   | { type: "rebuildFailure"; now: number }
   | { type: "controlChange"; now: number }
@@ -49,16 +49,19 @@ export type AutoSkillbookSchedulerInput =
       ok: boolean;
       lateAttach: boolean;
       now: number;
-    };
+    }
+  | { type: "listenerRetryReset"; now: number };
+
+export interface ScheduleAction {
+  type: "schedule";
+  delayMs: number;
+  channel?: "rebuild" | "listener";
+  /** Timer fired from a failure backoff: its start is allowed to consume it. */
+  fromBackoff?: boolean;
+}
 
 export type SchedulerAction =
-  | {
-      type: "schedule";
-      delayMs: number;
-      channel?: "rebuild" | "listener";
-    }
-  | { type: "rebuild" }
-  | { type: "none" };
+  ScheduleAction | { type: "rebuild" } | { type: "none" };
 
 export interface SchedulerResult {
   state: AutoSkillbookSchedulerState;
@@ -84,7 +87,7 @@ export function createSchedulerState(): AutoSkillbookSchedulerState {
 function schedule(
   delayMs: number,
   channel: "rebuild" | "listener" = "rebuild",
-): SchedulerAction {
+): ScheduleAction {
   return { type: "schedule", delayMs, channel };
 }
 
@@ -135,12 +138,16 @@ export function reduceScheduler(
       break;
     }
     case "rebuildStart": {
-      if (state.backoffArmed || state.passInFlight) {
+      if (state.passInFlight || (state.backoffArmed && !input.fromBackoff)) {
         next.needsRebuild = true;
         break;
       }
+      // The backoff timer's own start consumes the flag; a direct start
+      // during backoff is refused above.
+      next.backoffArmed = false;
       next.passInFlight = true;
       next.pending = false;
+      next.needsRebuild = false;
       actions.push({ type: "rebuild" });
       break;
     }
@@ -172,9 +179,12 @@ export function reduceScheduler(
         );
         next.pending = true;
         next.backoffArmed = true;
-        actions.push(schedule(wait));
+        actions.push({ ...schedule(wait), fromBackoff: true });
       } else {
+        // No backoff timer is armed after exhaustion, so ticks can reach the
+        // one-shot re-arm branch above.
         next.firstPendingAt = 0;
+        next.backoffArmed = false;
       }
       break;
     }
@@ -215,6 +225,11 @@ export function reduceScheduler(
       } else {
         next.listenerPending = false;
       }
+      break;
+    }
+    case "listenerRetryReset": {
+      next.listenerRetryCount = 0;
+      next.listenerPending = false;
       break;
     }
   }

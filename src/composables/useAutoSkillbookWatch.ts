@@ -38,6 +38,7 @@ const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
 let scheduler = createSchedulerState();
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
+let rebuildTimerFromBackoff = false;
 let listenerRetryTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 
 // Installation flags live on globalThis so an HMR re-evaluation cannot
@@ -229,17 +230,24 @@ export function useAutoSkillbookWatch() {
         }, action.delayMs);
       } else {
         if (rebuildTimer !== undefined) clearTimeout(rebuildTimer);
+        rebuildTimerFromBackoff = action.fromBackoff ?? false;
         rebuildTimer = setTimeout(() => {
+          const fromBackoff = rebuildTimerFromBackoff;
           rebuildTimer = undefined;
-          void rebuildAutoWatch();
+          rebuildTimerFromBackoff = false;
+          void rebuildAutoWatch(fromBackoff);
         }, action.delayMs);
       }
     }
     return result.actions;
   }
 
-  async function rebuildAutoWatch(): Promise<void> {
-    const proceed = dispatch({ type: "rebuildStart", now: Date.now() });
+  async function rebuildAutoWatch(fromBackoff = false): Promise<void> {
+    const proceed = dispatch({
+      type: "rebuildStart",
+      now: Date.now(),
+      fromBackoff,
+    });
     if (!proceed.some((action) => action.type === "rebuild")) return;
     if (rebuildTimer !== undefined) {
       clearTimeout(rebuildTimer);
@@ -341,6 +349,8 @@ export function useAutoSkillbookWatch() {
           clearTimeout(listenerRetryTimer);
           listenerRetryTimer = undefined;
         }
+        // Give an exhausted listener a fresh bounded retry episode.
+        dispatch({ type: "listenerRetryReset", now: Date.now() });
         void ensureSkillsListener();
       }
       return;
