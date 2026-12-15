@@ -1,5 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { useViewPrefs } from "./useViewPrefs";
@@ -14,17 +15,13 @@ import type {
   GameStateStorageItem,
 } from "../types/gameState";
 import type { SkillInfo } from "../types/gameData";
+// Specta-generated from `SkillWatchInput` in skillbook_watch.rs (freshness
+// pinned by `test_skillbook_watch_specta_bindings_are_fresh`).
+import type { SkillWatchInput } from "../types/skillbookWatch.specta";
 
 interface AutoWatchPrefs {
   futureSkills: string[];
   [key: string]: unknown;
-}
-
-/** Command-payload shape mirroring `SkillWatchInput` in skillbook_watch.rs. */
-interface SkillWatchInput {
-  skill: string;
-  level: number;
-  explicit_future: boolean;
 }
 
 // Shared session state (module scope — every useAutoSkillbookWatch()
@@ -204,12 +201,12 @@ export function useAutoSkillbookWatch() {
         return;
       }
       const trained = await loadTrainedSkills();
-      // Mode (2) picks go first so cross-skill dedupe keeps their books: an
-      // explicitly selected future skill bypasses the backend level gate.
+      // Explicit future picks carry their own bypass flag; the backend gate is
+      // order-independent (a future-key set), so input order is not load-bearing.
       const selected: SkillWatchInput[] = prefs.value.futureSkills.map(
         (skill) => ({ skill, level: 0, explicit_future: true }),
       );
-      const rules = await suggestFor([...selected, ...trained]);
+      const rules = await suggestFor([...trained, ...selected]);
       await setSessionRules(rules);
     } catch (e) {
       console.error("[auto-watch] Rebuild failed:", e);
@@ -231,11 +228,19 @@ export function useAutoSkillbookWatch() {
 
   /** Install once (called from startup after game state is ready): initial
    * rebuild plus watchers for character/server, toggle, block-list,
-   * dismissals, future-skill picks, and manual-rule edits (dedupe). */
+   * dismissals, future-skill picks, manual-rule edits (dedupe), and live
+   * skill-level changes (the level gate). */
   function initAutoWatch(): void {
     if (watchersInstalled) return;
     watchersInstalled = true;
     void rebuildAutoWatch();
+    // Crossing a book's required level is a game-state change, not a settings
+    // change: without this listener the auto set stays stale until a control
+    // toggle or manual refresh. Module scope lives for the app session (same
+    // lifetime as the watch() below), so no teardown is needed.
+    void listen<string[]>("game-state-updated", (event) => {
+      if (event.payload.includes("skills")) scheduleRebuild();
+    });
     watch(
       () => [
         settingsStore.settings.activeCharacterName,

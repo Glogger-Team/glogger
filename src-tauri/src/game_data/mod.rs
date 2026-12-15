@@ -1283,35 +1283,71 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some((internal, skill))
         })
         .collect();
+    // Canonicalize every skill reference to the internal name so
+    // `SkillbookInfo.skill` lives in the same key space as
+    // `GameData::resolve_skill(..).internal_name` — the level gate in
+    // `skillbook_watch` compares the two. Display names and numeric ids seen
+    // in CDN drift therefore still land on the right key.
+    let mut canonical_skill_key: HashMap<String, String> = HashMap::new();
+    for skill in skills.values() {
+        let canonical = skill.internal_name.clone();
+        canonical_skill_key.insert(canonical.clone(), canonical.clone());
+        canonical_skill_key.insert(skill.name.clone(), canonical.clone());
+        canonical_skill_key.insert(skill.id.to_string(), canonical);
+    }
+
     let mut skillbooks_by_skill: HashMap<String, Vec<SkillbookInfo>> = HashMap::new();
     for (item_id, item) in items {
         let ability = match item.bestow_ability.as_deref() {
             Some(a) => a,
             None => continue,
         };
-        // Keep the `SkillReqs` value as well as its key: the key is the skill
-        // to compare levels against, the value is the book's minimum level.
-        // Non-numeric/absent values mean "no requirement" (zero).
-        let (skill, required_level) = item
+        // Keep the `SkillReqs` key (canonicalized below) and its value: the
+        // key selects which current skill level to compare, the value is the
+        // book's minimum level. Values must be non-negative integers that fit
+        // i32; anything else is reported and treated as "no requirement". A
+        // multi-key object is reported and uses the strictest numeric value
+        // so ambiguous CDN drift cannot under-gate a book.
+        let (raw_skill, required_level) = match item
             .skill_reqs
             .as_ref()
             .and_then(|reqs| reqs.as_object())
-            .and_then(|obj| obj.iter().next())
-            .map(|(key, value)| {
-                (
-                    key.clone(),
-                    value
-                        .as_i64()
-                        .and_then(|n| i32::try_from(n).ok())
-                        .unwrap_or(0),
-                )
-            })
-            .or_else(|| {
+        {
+            Some(reqs) if !reqs.is_empty() => {
+                if reqs.len() > 1 {
+                    eprintln!(
+                        "[skillbook-index] item {item_id} has {} SkillReqs keys; using strictest level",
+                        reqs.len()
+                    );
+                }
+                if reqs
+                    .values()
+                    .any(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()).is_none())
+                {
+                    eprintln!(
+                        "[skillbook-index] item {item_id} has a non-integer SkillReqs value; treating as no requirement"
+                    );
+                }
+                let key = reqs.keys().next().expect("non-empty SkillReqs");
+                let level = reqs
+                    .values()
+                    .filter_map(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()))
+                    .max()
+                    .unwrap_or(0);
+                (key.clone(), level)
+            }
+            _ => (
                 ability_skill_by_internal
                     .get(ability)
-                    .map(|s| ((*s).to_string(), 0))
-            })
-            .unwrap_or_else(|| ("Unknown".to_string(), 0));
+                    .map(|s| (*s).to_string())
+                    .unwrap_or_else(|| "Unknown".to_string()),
+                0,
+            ),
+        };
+        let skill = canonical_skill_key
+            .get(&raw_skill)
+            .cloned()
+            .unwrap_or(raw_skill);
         skillbooks_by_skill
             .entry(skill.clone())
             .or_default()
@@ -2059,5 +2095,162 @@ mod tests {
         // No `SkillReqs` on either fallback book → no level requirement.
         assert_eq!(unknown[0].required_level, 0);
         assert_eq!(unknown[1].required_level, 0);
+    }
+
+    fn skillbook_item(id: u32, skill_reqs: Option<serde_json::Value>) -> items::ItemInfo {
+        items::ItemInfo {
+            id,
+            name: format!("Book {id}"),
+            description: None,
+            icon_id: None,
+            value: None,
+            max_stack_size: None,
+            keywords: Vec::new(),
+            effect_descs: Vec::new(),
+            internal_name: None,
+            food_desc: None,
+            equip_slot: None,
+            num_uses: None,
+            skill_reqs,
+            behaviors: None,
+            bestow_recipes: None,
+            bestow_ability: Some(format!("Ability{id}")),
+            bestow_quest: None,
+            bestow_title: None,
+            craft_points: None,
+            crafting_target_level: None,
+            tsys_profile: None,
+            raw_json: serde_json::Value::Null,
+        }
+    }
+
+    fn test_skill(id: u32, name: &str, internal_name: &str) -> SkillInfo {
+        SkillInfo {
+            id,
+            name: name.to_string(),
+            internal_name: internal_name.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        }
+    }
+
+    fn indices_for(
+        items: &HashMap<u32, items::ItemInfo>,
+        skills: &HashMap<u32, SkillInfo>,
+    ) -> GameDataIndices {
+        let abilities: HashMap<u32, abilities::AbilityInfo> = HashMap::new();
+        build_all_indices(&GameDataSources {
+            items,
+            skills,
+            abilities: &abilities,
+            recipes: &HashMap::new(),
+            npcs: &HashMap::new(),
+            quests: &HashMap::new(),
+            sources: &sources::SourcesData::empty(),
+            areas: &HashMap::new(),
+            tsys: &tsys::TsysData::empty(),
+        })
+    }
+
+    /// The gate compares `SkillbookInfo.skill` to
+    /// `resolve_skill(..).internal_name`. Pin the invariant on the real CDN
+    /// fixture: each SkillReqs book has exactly one key and that key is a
+    /// live skill internal name. Drift here is what made the gate fail open.
+    #[test]
+    fn real_cdn_skillbook_keys_are_single_and_canonical() {
+        let items = items::parse(include_str!("../../../docs/CDN-full-examples/items.json"))
+            .expect("items fixture");
+        let skills = skills::parse(include_str!("../../../docs/CDN-full-examples/skills.json"))
+            .expect("skills fixture");
+        let books: Vec<_> = items
+            .values()
+            .filter(|i| i.bestow_ability.is_some() && i.skill_reqs.is_some())
+            .collect();
+        assert!(!books.is_empty(), "fixture must contain skillbooks");
+        for item in books {
+            let reqs = item
+                .skill_reqs
+                .as_ref()
+                .and_then(|r| r.as_object())
+                .expect("SkillReqs object");
+            assert_eq!(
+                reqs.len(),
+                1,
+                "item {} must have exactly one SkillReqs key",
+                item.id
+            );
+            let key = reqs.keys().next().expect("non-empty");
+            assert!(
+                skills.values().any(|s| s.internal_name == *key),
+                "item {} SkillReqs key {key} is not a skill internal name",
+                item.id
+            );
+        }
+    }
+
+    #[test]
+    fn skillbook_index_canonicalizes_display_and_numeric_keys() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"Sword Arts": 20})))),
+            (2, skillbook_item(2, Some(json!({"11": 10})))),
+            (3, skillbook_item(3, Some(json!({"NoSuchSkill": 5})))),
+        ]
+        .into();
+        let skills: HashMap<u32, SkillInfo> =
+            [(11, test_skill(11, "Sword Arts", "SwordInternal"))].into();
+        let indices = indices_for(&items, &skills);
+        let canonical = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(canonical.len(), 2, "display and numeric keys converge");
+        assert_eq!(canonical[0].required_level, 20);
+        assert_eq!(canonical[1].required_level, 10);
+        // Unresolvable keys keep the raw key; the gate drops such books when
+        // they claim a requirement and no current level can be matched.
+        assert!(indices.skillbooks_by_skill.contains_key("NoSuchSkill"));
+    }
+
+    #[test]
+    fn skillbook_required_level_handles_odd_shapes_explicitly() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"SwordInternal": "20"})))),
+            (2, skillbook_item(2, Some(json!({"SwordInternal": 12.5})))),
+            (3, skillbook_item(3, Some(json!({"SwordInternal": true})))),
+            (
+                4,
+                skillbook_item(4, Some(json!({"SwordInternal": 4294967296u64}))),
+            ),
+            (
+                5,
+                skillbook_item(5, Some(json!({"SwordInternal": 10, "Unarmed": 30}))),
+            ),
+        ]
+        .into();
+        let indices = indices_for(&items, &HashMap::new());
+        let books = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        let levels: Vec<i32> = books.iter().map(|b| b.required_level).collect();
+        // String / float / bool / out-of-i32-range all mean "no requirement";
+        // a multi-key object uses the strictest numeric value (30).
+        assert_eq!(levels, vec![0, 0, 0, 0, 30]);
     }
 }
