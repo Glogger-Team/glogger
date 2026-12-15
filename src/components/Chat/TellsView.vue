@@ -166,10 +166,10 @@ async function loadMessages() {
     // An insert invalidates the fetched window's indices: never commit rows or
     // advance offset from a flight that started before that insert.
     if (epoch !== insertEpoch.value) {
-      // An insert shifted every index in the current window. Reload page 0
-      // deliberately (keeping rows/pendingCount/gate) — re-fetching at the
-      // stale pre-insert offset would append duplicated rows.
-      if (reqGuard.isCurrent(generation)) reloadWindowAfterInsert();
+      // An insert superseded this flight. Keep the loaded window: the pending
+      // pill is the contract for new rows, and reloading page 0 would truncate
+      // a multi-page history and yank the reader.
+      if (reqGuard.isCurrent(generation)) recoverAfterInsert();
       return;
     }
     if (offset.value === 0) {
@@ -187,10 +187,10 @@ async function loadMessages() {
   } catch (e) {
     console.error("Failed to load messages:", e);
     if (!reqGuard.isCurrent(generation)) return;
-    // Superseded by an insert, or failed during one: reload a consistent
-    // window at page 0, preserving pendingCount and the pending pill.
+    // Superseded by an insert, or failed during one: preserve the window and
+    // rely on the pending pill; only an empty window needs a reload.
     if (epoch !== insertEpoch.value) {
-      if (reqGuard.isCurrent(generation)) reloadWindowAfterInsert();
+      if (reqGuard.isCurrent(generation)) recoverAfterInsert();
       return;
     }
     // Only a page-0 (keep-rows/user reset) failure must clear; a pagination
@@ -203,12 +203,17 @@ async function loadMessages() {
   }
 }
 
-/** An insert shifted every index in the current window. Restart deliberately
- *  at page 0 — keeping rows, pendingCount and the gate intact — rather than
- *  re-fetching at the stale pre-insert offset, which would append duplicates. */
-function reloadWindowAfterInsert() {
-  offset.value = 0;
-  loadMessages();
+/** An insert superseded a flight. Keep a loaded multi-page window intact: the
+ *  pending pill is the contract for new rows, and reloading page 0 here would
+ *  truncate it and yank a mid-history reader. Only a window emptied by a
+ *  superseded page-0 reset needs a reload, to avoid a false empty claim. */
+function recoverAfterInsert() {
+  if (messages.value.length === 0) {
+    offset.value = 0;
+    loadMessages();
+    return;
+  }
+  loading.value = false;
 }
 
 function loadMore() {

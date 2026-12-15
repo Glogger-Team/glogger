@@ -664,17 +664,11 @@ async function loadDayLogNewer() {
         .catch((e) => console.error("Failed to recount the day log:", e));
       return;
     }
-    // A full block must butt against the old window: its last row is the
-    // window's old first row. A non-event purge/import can shift indices so a
-    // full-length block covers the wrong rows; committing it would gap or
-    // duplicate. Rebuild the window deliberately instead.
-    if (
-      String(rows[rows.length - 1]?.id ?? "") !==
-      String(messages.value[0]?.id ?? "")
-    ) {
-      void loadDayLogStart();
-      return;
-    }
+    // The block [start, offset) is fetched by index against the same filter,
+    // so a full-length result (the guard above) is already contiguous with the
+    // window: rows[last] is at offset-1 and messages[0] at offset — adjacent,
+    // never the same row. An id-equality check here could never pass and reset
+    // the window on every successful load, losing the centred day-log context.
     messages.value = [...rows, ...messages.value];
     // fetchPage(bounds, start, missing) returned the full block [start, offset)
     // — the rows immediately ABOVE the old window. After prepending, the first
