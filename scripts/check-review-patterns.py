@@ -279,7 +279,7 @@ _INVOKE_ANCHOR_RE = re.compile(
     r"|if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|\}\s*else\s+if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*"
     r"|\}\s*else\s*\{\s*|else\s*\{\s*"
     r"|while\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|for\s*\([\s\S]*?\)\s*\{\s*)*"
-    r"(?:invoke\s*(?:<[^;]*>)?\s*\(\s*[\"']([^\"']+)[\"']|(?:[\w$]+\.)*reloadFromBackend\s*\()"
+    r"(?:invoke\s*(?:<[\s\S]*?>)?\s*\(\s*[\"']([^\"']+)[\"']|(?:[\w$]+\.)*reloadFromBackend\s*\()"
 )
 
 
@@ -346,7 +346,7 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
                 if (
                     call_close is not None
                     and not re.search(
-                        r"\binvoke\s*(?:<[^;]*>)?\s*\(",
+                        r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(",
                         receiver[: banner_match.start()],
                     )
                     and ".then(" not in receiver[call_close + 1 :]
@@ -361,7 +361,7 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
             # the catch's failure subject.
             resolve_match = re.search(r"\.resolveItem\s*\(", receiver)
             if resolve_match and not re.search(
-                r"\binvoke\s*(?:<[^;]*>)?\s*\(", receiver[: resolve_match.start()]
+                r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(", receiver[: resolve_match.start()]
             ):
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
@@ -1405,6 +1405,22 @@ fn claim_receipt(
         "enclosing invoke disqualifies banner exemption",
         console_only_invoke_catch_findings(
             'invoke("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "semicolon-generic enclosing invoke disqualifies banner exemption",
+        console_only_invoke_catch_findings(
+            'invoke<{a: string; b: number}>("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "semicolon-generic anchored invoke catch fires",
+        console_only_invoke_catch_findings(
+            'invoke<{a: string; b: number}>("x").catch((e) => console.error(e));',
             "t.ts",
         )
         != [],

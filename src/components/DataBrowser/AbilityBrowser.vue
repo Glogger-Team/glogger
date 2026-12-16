@@ -710,6 +710,7 @@ function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
   iconLoading.value = false;
+  tiersLoading.value = false;
   resolvedTiers.value = [];
   relatedTsys.value = [];
   relatedTsysError.value = "";
