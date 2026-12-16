@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, type Ref } from "vue";
+import { onUnmounted, ref, type Ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /**
@@ -9,9 +9,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
  * (a new-day arrival postdates the cached list), then reloads the sidebar
  * list via `onInsert` when the view provides one. When the view is parked at
  * the live head (descending order, no older pages loaded, active day
- * latest-or-unset) the hook calls `reset()` to refetch through the view's own
- * loader — which stays under the existing `useChatRequestGuard` generation
- * guard. Otherwise the batch count accumulates in `pendingCount` for the
+ * latest-or-unset) the hook calls `reset(true)` to refetch through the view's
+ * own loader while keeping rows mounted (no blank spinner / scroll jump);
+ * it stays under the existing `useChatRequestGuard` generation guard.
+ * Otherwise the batch count accumulates in `pendingCount` for the
  * view's N-new-messages pill, whose click calls `showNewest()`: plain
  * `reset()` would repeat the stale window (oldest page under asc order, or
  * the selected past day) and clear the count without showing the messages.
@@ -31,10 +32,16 @@ export function useChatLiveRefresh(options: {
     loadDays: () => Promise<void>;
     jumpToDay: (day: string | null) => void;
   };
-  reset: () => void;
+  /** `keepRows` is set for live-head refreshes: the list stays mounted (no
+   *  blank spinner / scroll jump) until the replacement page arrives. */
+  reset: (keepRows?: boolean) => void;
   onInsert?: () => void;
 }) {
   const pendingCount = ref(0);
+  // Per-view instance state: each mounted tab marks its own pending/epoch on
+  // the shared event and clears only after its own post-insert flight commits.
+  const insertEpoch = ref(0);
+  const insertPendingGate = ref(false);
   let unlisten: UnlistenFn | null = null;
   let mounted = true;
 
@@ -68,6 +75,10 @@ export function useChatLiveRefresh(options: {
   }
 
   async function handleInsert(count: number): Promise<void> {
+    // Supersede every in-flight load before the async classification window,
+    // and block appends until a post-insert flight has committed.
+    insertEpoch.value += 1;
+    insertPendingGate.value = true;
     try {
       await options.dateNav.loadDays();
     } catch {
@@ -76,27 +87,69 @@ export function useChatLiveRefresh(options: {
     options.onInsert?.();
     if (!mounted) return;
     if (isLiveHead()) {
-      options.reset();
+      // Keep the rendered rows until the new page replaces them: clearing
+      // here unmounts the scroll container (blank spinner, yanked scroll,
+      // lost focus) on every live insert batch.
+      options.reset(true);
     } else {
+      // Parked (asc / past-day / multi-page) readers keep their rows and the
+      // pill. A reset here would clear pendingCount and reload page 0,
+      // truncating the history the pill exists to protect. The gate stays
+      // armed until the user clicks the pill (showNewest) or reloads.
       pendingCount.value += count;
     }
   }
 
-  onMounted(async () => {
-    const stop = await listen<number>("chat-messages-inserted", (event) => {
-      void handleInsert(typeof event.payload === "number" ? event.payload : 1);
-    });
-    if (mounted) {
-      unlisten = stop;
-    } else {
-      stop();
-    }
-  });
+  // Retryable subscription. Every load entry point awaits subscribe(), so a
+  // transient listen() failure is retried on the next load instead of leaving
+  // the tab deaf for the whole mount. There is no success-only `ready` latch.
+  let subscribeInFlight: Promise<void> | null = null;
+  let subscriptionFailed = false;
+  async function subscribe(): Promise<void> {
+    if (unlisten || !mounted) return;
+    if (subscribeInFlight) return subscribeInFlight;
+    subscribeInFlight = (async () => {
+      try {
+        const stop = await listen<number>("chat-messages-inserted", (event) => {
+          void handleInsert(
+            typeof event.payload === "number" ? event.payload : 1,
+          );
+        });
+        if (mounted) {
+          unlisten = stop;
+          // A load may have completed while the listener was down; an insert
+          // in that gap was missed and its offset window is stale. Invalidate
+          // it and reload page 0 now that registration finally succeeded.
+          if (subscriptionFailed) {
+            subscriptionFailed = false;
+            insertEpoch.value += 1;
+            options.reset(false);
+          }
+        } else {
+          stop();
+        }
+      } catch (e) {
+        console.error("Failed to subscribe to chat inserts:", e);
+        subscriptionFailed = true;
+        // No listener installed: the next load retries. The load still runs
+        // so no view hangs on an empty, non-spinning list.
+      } finally {
+        subscribeInFlight = null;
+      }
+    })();
+    return subscribeInFlight;
+  }
 
   onUnmounted(() => {
     mounted = false;
     if (unlisten) unlisten();
   });
 
-  return { pendingCount, showNewest };
+  return {
+    pendingCount,
+    showNewest,
+    insertEpoch,
+    insertPendingGate,
+    subscribe,
+  };
 }

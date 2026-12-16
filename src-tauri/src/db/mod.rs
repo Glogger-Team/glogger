@@ -63,6 +63,9 @@ pub trait DbRead {
     where
         P: rusqlite::Params,
         F: FnOnce(&rusqlite::Row<'_>) -> Result<T>;
+    /// Begin a deferred read transaction so several statements share one
+    /// SQLite snapshot (see `get_chat_page`'s count + page pair).
+    fn transaction(&self) -> Result<rusqlite::Transaction<'_>, rusqlite::Error>;
 }
 
 impl ReadConn {
@@ -111,6 +114,10 @@ impl<'conn> ReadStatement<'conn> {
 }
 
 impl DbRead for ReadConn {
+    fn transaction(&self) -> Result<rusqlite::Transaction<'_>, rusqlite::Error> {
+        ReadConn::transaction(self)
+    }
+
     fn prepare(&self, sql: &str) -> Result<ReadStatement<'_>> {
         Connection::prepare(&self.0, sql).map(ReadStatement)
     }
@@ -125,6 +132,10 @@ impl DbRead for ReadConn {
 }
 
 impl DbRead for Connection {
+    fn transaction(&self) -> Result<rusqlite::Transaction<'_>, rusqlite::Error> {
+        rusqlite::Transaction::new_unchecked(self, rusqlite::TransactionBehavior::Deferred)
+    }
+
     fn prepare(&self, sql: &str) -> Result<ReadStatement<'_>> {
         Connection::prepare(self, sql).map(ReadStatement)
     }

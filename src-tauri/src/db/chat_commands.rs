@@ -142,6 +142,35 @@ pub struct ChatItemLinkRow {
     pub item_id: Option<i64>,
 }
 
+/// One snapshot-consistent page: rows and the total they were selected against.
+/// The client stops inferring exhaustion from a stale, separately fetched count.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPage {
+    pub rows: Vec<ChatMessageRow>,
+    #[specta(type = u32)]
+    pub total: i64,
+    pub has_more: bool,
+}
+
+/// A day-log window centred on a target, derived from ONE read snapshot: the
+/// day total, the count up to the target, its same-second group and the rows
+/// are all read inside one transaction, so a non-event purge cannot shift the
+/// centre between statements.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSeekWindow {
+    pub rows: Vec<ChatMessageRow>,
+    #[specta(type = u32)]
+    pub total: i64,
+    #[specta(type = u32)]
+    pub offset: i64,
+    pub has_more: bool,
+    /// False when a >limit same-second group pushed the target out of the page
+    /// (or it was purged); the caller must not leave a jump highlight armed.
+    pub found: bool,
+}
+
 pub fn get_chat_messages<C: DbRead + ?Sized>(
     conn: &C,
     filter: &ChatMessageFilter,
@@ -212,6 +241,88 @@ pub fn count_chat_messages<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(&query)?;
     let count: i64 = stmt.query_row(params_refs.as_slice(), |row| row.get(0))?;
     Ok(count)
+}
+
+/// Rows plus the total and exhaustion flag from ONE read snapshot: a deferred
+/// read transaction spans COUNT and the page SELECT, so a WAL writer that does
+/// not emit an insert event cannot land between the two statements.
+pub fn get_chat_page<C: DbRead + ?Sized>(conn: &C, filter: &ChatMessageFilter) -> Result<ChatPage> {
+    get_chat_page_snapshot(conn, filter, || {})
+}
+
+/// Same as `get_chat_page`, with a hook between COUNT and SELECT for the
+/// snapshot test (a concurrent write there must not change either result).
+fn get_chat_page_snapshot<C: DbRead + ?Sized>(
+    conn: &C,
+    filter: &ChatMessageFilter,
+    between: impl FnOnce(),
+) -> Result<ChatPage> {
+    let tx = conn.transaction()?;
+    let total = count_chat_messages(&*tx, filter)?;
+    between();
+    let rows = get_chat_messages(&*tx, filter)?;
+    // Read-only: dropping the transaction rolls it back; there is nothing to
+    // commit, and no write lock is ever taken.
+    drop(tx);
+    let has_more = filter.offset.saturating_add(rows.len() as i64) < total;
+    Ok(ChatPage {
+        rows,
+        total,
+        has_more,
+    })
+}
+
+/// Centre a day-log window on `target_id` within `filter` using one snapshot.
+pub fn get_chat_seek_window<C: DbRead + ?Sized>(
+    conn: &C,
+    filter: &ChatMessageFilter,
+    timestamp: &str,
+    target_id: i64,
+) -> Result<ChatSeekWindow> {
+    let tx = conn.transaction()?;
+    let total = count_chat_messages(&*tx, filter)?;
+    let up_to = count_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            end_time: Some(timestamp.to_string()),
+            ..filter.clone()
+        },
+    )?;
+    let group = count_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            start_time: Some(timestamp.to_string()),
+            end_time: Some(timestamp.to_string()),
+            ..filter.clone()
+        },
+    )?;
+
+    // A run larger than the page cannot all fit; centre on the capped span and
+    // report `found` so the caller can drop an unshowable highlight token.
+    let limit = filter.limit.max(1);
+    let run_span = group.clamp(1, limit);
+    let run_start = if filter.sort_order == "asc" {
+        up_to.saturating_sub(group)
+    } else {
+        total.saturating_sub(up_to)
+    };
+    let start = (run_start - (limit - run_span) / 2).clamp(0, (total - limit).max(0));
+    let rows = get_chat_messages(
+        &*tx,
+        &ChatMessageFilter {
+            offset: start,
+            ..filter.clone()
+        },
+    )?;
+    let found = rows.iter().any(|row| row.id == target_id);
+    let has_more = start.saturating_add(rows.len() as i64) < total;
+    Ok(ChatSeekWindow {
+        rows,
+        total,
+        offset: start,
+        has_more,
+        found,
+    })
 }
 
 /// Escape LIKE metacharacters so a token matches literally. Used with
@@ -870,6 +981,258 @@ mod tests {
             search_text: search_text.map(|s| s.to_string()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn test_get_chat_page_bounded_window() {
+        let conn = setup();
+        for i in 0..5 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 2,
+                offset: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.total, 5);
+        assert!(page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_identity_filter_includes_legacy_null_rows() {
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "alice");
+        msg_with(&conn, "2026-01-01 00:00:02", "Global", "Bob", "bob");
+        // Legacy rows predate the sender column and carry NULL.
+        conn.execute(
+            "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+             VALUES ('2026-01-01 00:00:03', 'Global', NULL, 'legacy', 0, 'Chat-test.log', NULL)",
+            [],
+        )
+        .unwrap();
+        let all = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        assert_eq!(all.total, 3);
+        assert_eq!(all.rows.len(), 3);
+        let alice = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                sender: Some("Alice".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(alice.total, 1);
+        assert_eq!(alice.rows[0].message, "alice");
+        assert!(!alice.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_inverted_window() {
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        msg_with(&conn, "2026-01-01 00:00:02", "Global", "Alice", "two");
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                offset: 10,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.total, 2);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_empty_result() {
+        let conn = setup();
+        let page = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.total, 0);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_has_more_false_at_exact_boundary() {
+        let conn = setup();
+        for i in 0..4 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let page = get_chat_page(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 4,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 4);
+        assert_eq!(page.total, 4);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn test_get_chat_page_serializes_camel_case_field_names() {
+        // The TS mirror reads page.hasMore; a snake_case wire field would be
+        // undefined at runtime while both the direct-struct tests and the
+        // hand-written type still pass. Pin the actual serialized JSON keys.
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        let page = get_chat_page(&*conn, &ChatMessageFilter::default()).unwrap();
+        let json = serde_json::to_value(&page).unwrap();
+        assert!(json.get("rows").is_some());
+        assert_eq!(json.get("total").and_then(|v| v.as_i64()), Some(1));
+        assert_eq!(json.get("hasMore").and_then(|v| v.as_bool()), Some(false));
+        assert!(json.get("has_more").is_none());
+    }
+
+    #[test]
+    fn test_get_chat_page_snapshot_ignores_concurrent_write() {
+        // A WAL writer (scan/purge emits no insert event) commits between COUNT
+        // and SELECT. The transaction must keep both statements on one snapshot.
+        let path = std::env::temp_dir().join(format!(
+            "glogger-chat-page-snapshot-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        run_migrations(&reader, None).unwrap();
+        reader.execute(
+            "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+             VALUES ('2026-01-01 00:00:01', 'Global', 'Alice', 'before', 0, 'Chat-test.log', 0)",
+            [],
+        )
+        .unwrap();
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        let page = get_chat_page_snapshot(&reader, &ChatMessageFilter::default(), || {
+            writer
+                .execute(
+                    "INSERT INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
+                     VALUES ('2026-01-01 00:00:02', 'Global', 'Alice', 'after', 0, 'Chat-test.log', 0)",
+                    [],
+                )
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].message, "before");
+        assert!(!page.has_more);
+        drop(writer);
+        drop(reader);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn test_get_chat_seek_window_centres_on_target() {
+        let conn = setup();
+        for i in 0..7 {
+            msg_with(
+                &conn,
+                &format!("2026-01-01 00:00:0{i}"),
+                "Global",
+                "Alice",
+                &format!("msg {i}"),
+            );
+        }
+        let target = get_chat_messages(
+            &*conn,
+            &ChatMessageFilter {
+                offset: 3,
+                limit: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap()[0]
+            .id;
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 5,
+                ..Default::default()
+            },
+            "2026-01-01 00:00:03",
+            target,
+        )
+        .unwrap();
+        assert!(window.found);
+        assert_eq!(window.total, 7);
+        assert!(window.offset <= 3);
+        assert!(window.rows.iter().any(|row| row.id == target));
+    }
+
+    #[test]
+    fn test_get_chat_seek_window_reports_unshowable_target() {
+        let conn = setup();
+        let mut ids = Vec::new();
+        for i in 0..5 {
+            msg_with(
+                &conn,
+                "2026-01-01 00:00:01",
+                "Global",
+                "Alice",
+                &format!("same-second {i}"),
+            );
+            ids.push(conn.last_insert_rowid());
+        }
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter {
+                limit: 2,
+                ..Default::default()
+            },
+            "2026-01-01 00:00:01",
+            ids[0],
+        )
+        .unwrap();
+        assert!(!window.found);
+        assert!(window.rows.len() <= 2);
+    }
+
+    #[test]
+    fn test_get_chat_seek_window_serializes_camel_case_field_names() {
+        // The TS mirror reads hasMore; a snake_case wire field would be
+        // undefined while the direct-struct tests and specta types pass.
+        let conn = setup();
+        msg_with(&conn, "2026-01-01 00:00:01", "Global", "Alice", "one");
+        let id = conn.last_insert_rowid();
+        let window = get_chat_seek_window(
+            &*conn,
+            &ChatMessageFilter::default(),
+            "2026-01-01 00:00:01",
+            id,
+        )
+        .unwrap();
+        let json = serde_json::to_value(&window).unwrap();
+        assert!(json.get("rows").is_some());
+        assert!(json.get("total").is_some());
+        assert!(json.get("offset").is_some());
+        assert!(json.get("hasMore").is_some());
+        assert_eq!(json.get("found").and_then(|v| v.as_bool()), Some(true));
+        assert!(json.get("has_more").is_none());
     }
 
     #[test]

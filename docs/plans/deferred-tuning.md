@@ -54,10 +54,15 @@ machine — pure tuning, no correctness bug.
 replaced this path. Current shape in [ChatMessageList.vue](../../src/components/Chat/ChatMessageList.vue):
 
 - The `dateNav.activeDay` watcher is `{ flush: 'post' }`, so it *does* see the jump's `highlightId`
-  prop, and it returns early for a highlight (the row's own scroll-into-view owns the position).
+  prop. It returns early only for a fresh, unconsumed highlight (the row's own scroll-into-view owns
+  the position); once that highlight is consumed, a later day change resets normally.
 - A `dayResetPending` flag hands the position to the `messages` watcher on the next window arrival, so
   the parent's late `messages` assignment can no longer re-clamp a reset that fired against the old
   scroll height — which is the failure this item described.
+- A replacement landing while its tab is `v-show`-hidden is deferred, not discarded: the last visible
+  `scrollTop`, first row id and row offsets are cached on scroll **and** at every `messages` watcher
+  pre-flush while the list has layout, then replayed by the container's `ResizeObserver` on reveal,
+  so a reader returning to the tab keeps their place instead of landing unanchored.
 
 Items below are kept for reference only; re-verify live before touching this path again (the app has
 no test for it). The "no scroll fight" constraint still holds and is now enforced by that flag.
@@ -92,4 +97,8 @@ statically provable. Needs live observation.
       re-check ordering here.
 - [x] Do NOT add a scroll fight: any fix must keep the
       "scroll to highlight" watcher winning when `highlightId` is set.
-      **Still true** — the early `return` on `highlightId` is the guard.
+      **Still true** — the guard is the conditional early `return` on an
+      unconsumed `highlightId`, not an unconditional one. The lost-anchor
+      fallback takes the last preserved predecessor at/above the viewport top
+      (`atOrAbove.last`), falling back to the nearest row from below when the
+      viewport-top row was dropped — never blindly the first surviving row.

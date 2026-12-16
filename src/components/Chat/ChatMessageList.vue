@@ -85,10 +85,25 @@
       v-else-if="!loading && messages.length === 0"
       class="flex flex-col items-center justify-center flex-1 text-text-muted"
     >
-      <p class="my-1">No messages found</p>
-      <p class="text-sm text-text-dim">
-        Try importing chat logs from the Management tab
-      </p>
+      <template v-if="loadFailed">
+        <p class="my-1">Couldn't load messages</p>
+        <p class="text-sm text-text-dim">
+          Something went wrong while loading. Try again.
+        </p>
+      </template>
+      <template v-else>
+        <p class="my-1">No messages found</p>
+        <p class="text-sm text-text-dim">
+          Try importing chat logs from the Management tab
+        </p>
+      </template>
+      <button
+        v-if="(hasMore || loadFailed) && !appendPending"
+        @click="requestLoadMore"
+        class="mt-3 px-3 py-1.5 rounded-full border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover"
+      >
+        Retry loading messages
+      </button>
     </div>
     <div
       v-else
@@ -145,6 +160,7 @@
           <div
             v-for="msg in group.messages"
             :key="msg.id"
+            :data-message-id="msg.id"
             class="flex mb-1"
             :class="msg.from_player ? 'justify-end' : 'justify-start'"
           >
@@ -200,6 +216,7 @@
           <div
             v-for="msg in group.messages"
             :key="msg.id"
+            :data-message-id="msg.id"
             :ref="
               (el) => {
                 if (highlightId === msg.id) highlightEl = el as HTMLElement;
@@ -263,10 +280,10 @@
           <span
             class="w-3.5 h-3.5 border-2 border-border-default border-t-accent-gold rounded-full animate-spin"
           ></span>
-          Loading more messages&#8230;{{ progress }}
+          Loading messages&#8230;{{ progress }}
         </span>
         <button
-          v-else-if="hasMore"
+          v-else-if="hasMore && !appendPending"
           @click="requestLoadMore"
           class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover hover:text-text-primary transition-all shadow-lg"
           title="More rows below — click, keep scrolling, or hold PageDown"
@@ -274,10 +291,10 @@
           &#9660; More messages below{{ progress }}
         </button>
         <span
-          v-else
-          class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-dim"
+          v-else-if="!appendPending"
+          class="bg-surface-base px-2 py-0.5 text-xs text-text-dim"
         >
-          &#9632; End of the loaded window{{ progress }}
+          {{ endLabel }}{{ bottomProgress }}
         </span>
       </div>
     </div>
@@ -285,7 +302,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import type { ChatMessage } from "../../types/database";
 import MessageWithItemLinks from "./MessageWithItemLinks.vue";
 import ChatHighlighted, { type HighlightTerm } from "./ChatHighlighted.vue";
@@ -295,12 +312,27 @@ import {
 } from "../../composables/useTimestamp";
 import { displayDayOf } from "../../utils/displayDay";
 import type { ChatDateNav } from "../../composables/useChatDateNav";
+import {
+  capturePagerSnapshot,
+  classifyChange,
+  computeHeightDelta,
+  deferredReplayScrollTop,
+  restoreScrollTop,
+  shouldReplayDeferred,
+  type PagerSnapshot as AnchorSnapshot,
+  type RowBox,
+} from "../../composables/chatPager";
 
 const props = defineProps<{
   messages: ChatMessage[];
   loading: boolean;
   showChannel?: boolean;
   hasMore?: boolean;
+  /** An insert is pending and appends are gated: hide the inert More button */
+  appendPending?: boolean;
+  /** The current load failed: the empty branch shows an error state instead
+   *  of "No messages found", and its Retry is offered regardless of hasMore. */
+  loadFailed?: boolean;
   /** Rows newer than the loaded window exist (set when a day jump lands mid-day) */
   hasNewer?: boolean;
   autoScroll?: boolean;
@@ -316,6 +348,9 @@ const props = defineProps<{
   windowStart?: number;
   /** Total rows the current query can load, when the caller knows it */
   windowTotal?: number;
+  /** Incremented by the caller on every new seek/jump so a re-seek to the same
+   *  message id can re-centre even though the highlight prop is unchanged. */
+  seekToken?: number;
 }>();
 
 const isTellView = computed(() => {
@@ -380,6 +415,14 @@ let loadNewerEmitted = false;
 /** Set when a day change takes over the position, so the messages watcher lets
  *  that reset stand instead of re-anchoring */
 let dayResetPending = false;
+/** A jump's highlight is consumed once: later appends with the same highlight
+ *  prop must not yank the viewport back to the target row. */
+let consumedHighlightId: number | null = null;
+// A new seek (or a cleared/changed highlight) owns the position again; appends
+// under an unchanged seek token must not re-centre.
+watch([() => props.seekToken, () => props.highlightId], () => {
+  consumedHighlightId = null;
+});
 /** Which edge the in-flight request came from, so the right pinned pill shows
  *  a spinner (a "newer" load must not read as "loading more" at the bottom) */
 const lastRequest = ref<"more" | "newer" | null>(null);
@@ -398,31 +441,48 @@ const newerLabel = computed(
 const loadedEnd = computed(
   () => (props.windowStart ?? 0) + props.messages.length,
 );
-/** " · 300 of 4,656" when the caller knows the query's total */
+/** " · 300 of 4,656" when the caller knows the query's total. Suppress it on
+ *  every surface once the loaded count reaches the total: X===Y adds nothing
+ *  on an exact-end page, and X>Y is a stale snapshot after a non-event import. */
 const progress = computed(() =>
-  props.windowTotal === undefined
+  props.windowTotal === undefined || loadedEnd.value >= props.windowTotal
     ? ""
     : ` · ${loadedEnd.value.toLocaleString()} of ${props.windowTotal.toLocaleString()}`,
 );
 /** Rows known to exist above the loaded window */
 const newerAbove = computed(() => props.windowStart ?? 0);
-/** Whole window loaded — say so instead of leaving the bottom silent. `!hasMore`
- *  is already proof in every caller (`rows.length === LIMIT` in the plain views,
- *  an explicit total comparison in the day-log paths), so the total is optional
- *  here and only upgrades the pill with a count. */
+/** Bottom boundary reached: no older rows are being fetched and the list is
+ *  non-empty. The marker is a neutral note — see `endLabel` on why no count
+ *  claim is made from a fetch-time snapshot. */
 const showEnd = computed(
-  () => !props.loading && !props.hasMore && props.messages.length > 0,
+  () =>
+    !props.appendPending &&
+    !props.loading &&
+    !props.hasMore &&
+    props.messages.length > 0,
 );
+/** Plain boundary note. A total is a fetch-time snapshot: bulk import/purge
+ *  and other non-live mutations need not emit an insert event, so no caller
+ *  can vouch that "All N loaded" is still true. Never claim completeness. */
+const endLabel = "End of the loaded window";
+/** The end marker uses the same suppressed readout as button and spinner. */
+const bottomProgress = computed(() => progress.value);
 
 function requestLoadMore() {
-  if (props.loading || !props.hasMore) return;
+  // A failed load retries even when the failed page left hasMore false.
+  if (
+    props.loading ||
+    (!props.hasMore && !props.loadFailed) ||
+    props.appendPending
+  )
+    return;
   loadMoreEmitted = true;
   lastRequest.value = "more";
   emit("load-more");
 }
 
 function requestLoadNewer() {
-  if (props.loading || !props.hasNewer) return;
+  if (props.loading || !props.hasNewer || props.appendPending) return;
   loadNewerEmitted = true;
   lastRequest.value = "newer";
   emit("load-newer");
@@ -432,6 +492,10 @@ function onScroll() {
   if (!messagesContainer.value) return;
 
   const el = messagesContainer.value;
+
+  // Cache a real anchor while the list has layout: a live replacement during a
+  // v-show-hidden visit can only be re-anchored from a previously visible read.
+  captureVisibleAnchor();
 
   // Show "Jump to Present" when scrolled more than 300px from the top
   showJumpToPresent.value = el.scrollTop > 300;
@@ -537,21 +601,236 @@ function formatSender(msg: ChatMessage): string {
   return msg.sender || "Unknown";
 }
 
+/** Consume a fresh jump highlight once, but only after its exact row is
+ *  rendered and attached — a missed/short seek window must keep the token. */
+function tryConsumeHighlight(): boolean {
+  if (!props.highlightId || props.highlightId === consumedHighlightId) {
+    return false;
+  }
+  const target = highlightEl.value;
+  const container = messagesContainer.value;
+  // A v-show-hidden tab has no layout: scrollIntoView there is a no-op. Keep
+  // the token unconsumed so it can centre when the tab becomes visible again.
+  const hasLayout =
+    !!container &&
+    container.getClientRects().length > 0 &&
+    (typeof container.checkVisibility !== "function" ||
+      container.checkVisibility());
+  if (
+    hasLayout &&
+    target?.isConnected &&
+    container.contains(target) &&
+    target.dataset.messageId === String(props.highlightId)
+  ) {
+    target.scrollIntoView({ block: "center" });
+    consumedHighlightId = props.highlightId;
+    // Settle the cache on the row just centred, not a later scroll event.
+    captureVisibleAnchor();
+    return true;
+  }
+  return false;
+}
+
+/** v-show hides with display:none, where offsetTop/scrollTop read zero. The
+ *  last visible reading is the only valid anchor a hidden replacement can use. */
+function isVisible(el: HTMLElement): boolean {
+  return (
+    el.getClientRects().length > 0 &&
+    (typeof el.checkVisibility !== "function" || el.checkVisibility())
+  );
+}
+
+// Thin DOM adapter: measure rows here, delegate every decision to chatPager.
+function measureRows(el: HTMLElement): RowBox[] {
+  return Array.from(el.querySelectorAll<HTMLElement>("[data-message-id]")).map(
+    (r) => ({ id: r.dataset.messageId ?? "", top: r.offsetTop }),
+  );
+}
+
+let lastVisibleAnchor: AnchorSnapshot = {
+  scrollTop: 0,
+  anchorTop: 0,
+  rowTops: new Map(),
+  prevIds: new Set(),
+  topSnap: true,
+};
+/** Refresh the cache from the actual DOM, not only on scroll: a tab can be
+ *  hidden before any scroll event, leaving the cache empty at replacement. */
+function captureVisibleAnchor(): void {
+  const el = messagesContainer.value;
+  if (!el || !isVisible(el)) return;
+  lastVisibleAnchor = capturePagerSnapshot(
+    el.scrollTop,
+    measureRows(el),
+    props.windowStart === undefined,
+  );
+}
+// A replacement while the tab is v-show-hidden is applied on reveal instead of
+// discarded, so a returning reader keeps their place in the loaded history.
+let deferredAnchor: AnchorSnapshot | null = null;
+let deferredDayReset = false;
+
+function restoreAnchor(
+  el: HTMLElement,
+  s: AnchorSnapshot,
+  topSnap = s.topSnap,
+): void {
+  el.scrollTop = restoreScrollTop(s, measureRows(el), topSnap);
+  // The watcher captured `lastVisibleAnchor` pre-render (the previous
+  // window); recapture now so the cache describes the settled window even
+  // if no scroll event follows the jump.
+  captureVisibleAnchor();
+}
+
+function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
+  if (!shouldReplayDeferred(s, isVisible(el))) return;
+  el.scrollTop = deferredReplayScrollTop(s, measureRows(el));
+  captureVisibleAnchor();
+}
+
+/** Callers that clear rows before a day change must mark it pre-flush, or the
+ *  arriving window would restore the old window's anchor instead of the top. */
+function markDayReset(): void {
+  dayResetPending = true;
+}
+
+// Returning to a hidden tab restores layout without a Vue activation hook
+// (App.vue uses v-show); re-attempt a still-unconsumed jump highlight, then
+// replay a replacement anchor that was deferred while the tab had no layout.
+let highlightObserver: ResizeObserver | null = null;
+if (typeof ResizeObserver !== "undefined") {
+  highlightObserver = new ResizeObserver(() => {
+    if (tryConsumeHighlight()) {
+      deferredAnchor = null;
+      deferredDayReset = false;
+      return;
+    }
+    const el = messagesContainer.value;
+    if (!el || !isVisible(el)) return;
+    if (deferredDayReset) {
+      deferredDayReset = false;
+      deferredAnchor = null;
+      el.scrollTop = 0;
+      captureVisibleAnchor();
+      return;
+    }
+    const snapshot = deferredAnchor;
+    if (!snapshot) return;
+    deferredAnchor = null;
+    applyDeferredAnchor(snapshot, el);
+  });
+}
+// The container only exists in the non-empty branch and remounts on page-0
+// clears; (re)observe whenever the template ref changes, unobserving the old
+// detached element so hidden-tab returns can still re-centre a jump.
+watch(
+  messagesContainer,
+  (el, old) => {
+    if (!highlightObserver) return;
+    if (old) highlightObserver.unobserve(old);
+    if (el) highlightObserver.observe(el);
+  },
+  { flush: "post" },
+);
+onUnmounted(() => highlightObserver?.disconnect());
+
 watch(
   () => props.messages,
   async (next, prev) => {
-    // Pre-flush: the DOM still holds the previous rows here, so this is the
-    // height to re-anchor against when rows arrive above the window.
-    const heightBefore = messagesContainer.value?.scrollHeight ?? 0;
+    // Pre-flush: the DOM still holds the previous rows here. Refresh the
+    // visible anchor even if no scroll event fired before a hide/rebuild.
+    captureVisibleAnchor();
+    // A hidden tab has no layout (display:none), so use the last visible
+    // reading rather than the zeroed offsets it would report.
+    const before = messagesContainer.value;
+    // A clear unmounts the container (page-0 replacement); a hidden tab merely
+    // has no layout. Both need cached fields, but only the unmounted case is a
+    // top-snap replacement — a hidden-mounted Search prepend must shift-anchor.
+    const unmounted = !before;
+    const hiddenBefore = !!before && !isVisible(before);
+    const usingCache = unmounted || hiddenBefore;
+    const heightBefore = usingCache ? 0 : (before?.scrollHeight ?? 0);
+    const scrollTopBefore = usingCache
+      ? lastVisibleAnchor.scrollTop
+      : (before?.scrollTop ?? 0);
+    // Remember the row currently at the viewport top so a replacement can
+    // re-anchor on that exact message after the new rows render.
+    const rowsBefore = Array.from(
+      before?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
+    );
+    const anchorRow =
+      rowsBefore.find((r) => r.offsetTop >= scrollTopBefore) ??
+      rowsBefore[rowsBefore.length - 1];
+    const anchorId = usingCache
+      ? lastVisibleAnchor.anchorId
+      : anchorRow?.dataset.messageId;
+    const anchorTopBefore = usingCache
+      ? (lastVisibleAnchor.rowTops.get(anchorId ?? "") ??
+        lastVisibleAnchor.anchorTop)
+      : (anchorRow?.offsetTop ?? scrollTopBefore);
+    // Capture every row's pre-render offset so a preserved predecessor can
+    // give the exact inserted height (including heterogeneous row heights).
+    const rowTops = usingCache
+      ? lastVisibleAnchor.rowTops
+      : new Map(
+          rowsBefore.map((r) => [r.dataset.messageId ?? "", r.offsetTop]),
+        );
     await nextTick();
     const el = messagesContainer.value;
     if (!el) return;
-    // A day change owns the position: the new window was already reset to its
-    // top, and the prepend test below cannot tell a fresh superset window that
-    // happens to end on the previous last row from real prepended rows.
+    const hidden = !isVisible(el);
+    // A visible-path change has already anchored its own position: retire any
+    // snapshot left from a hidden change so the ResizeObserver cannot replay it
+    // on a later resize and double-shift the viewport.
+    if (!hidden) {
+      deferredAnchor = null;
+      deferredDayReset = false;
+    }
+    // Consume a day-reset before the visibility guard: a hidden tab must not
+    // carry the flag into a later messages change after the user re-scrolls.
+    // A day change owns the position; the prepend test below cannot tell a
+    // fresh superset window ending on the previous last row from a prepend.
     if (dayResetPending) {
       dayResetPending = false;
-      el.scrollTop = 0;
+      if (hidden) deferredDayReset = true;
+      else {
+        el.scrollTop = 0;
+        captureVisibleAnchor();
+      }
+      return;
+    }
+    // A v-show-hidden tab has no layout: applying zeroed offsets now would
+    // yank a scrolled reader. Defer the replacement anchor to the reveal path.
+    if (hidden) {
+      deferredAnchor = {
+        scrollTop: scrollTopBefore,
+        anchorId,
+        anchorTop: anchorTopBefore,
+        rowTops,
+        // Search's clear-then-load rebuild leaves the prev prop empty; the
+        // onScroll cache holds the ids that were actually visible at hide.
+        prevIds: lastVisibleAnchor.prevIds,
+        // A clear-then-load (unmounted container) is a page-0 replacement and
+        // snaps a top-parked reader; a mounted Search prepend keeps its shift.
+        topSnap: unmounted || props.windowStart === undefined,
+      };
+      return;
+    }
+    // Clear-then-load: the cached anchor was captured before the container
+    // unmounted. Use the same exact -> predecessor -> top policy as the other
+    // paths, so a dropped anchor row still keeps the reader's place.
+    if (usingCache) {
+      // A fresh jump owns the position; do not wait for the resize observer's
+      // first delivery to centre it after this clear-then-load arrival.
+      if (tryConsumeHighlight()) return;
+      restoreAnchor(el, {
+        scrollTop: scrollTopBefore,
+        anchorId,
+        anchorTop: anchorTopBefore,
+        rowTops,
+        prevIds: lastVisibleAnchor.prevIds,
+        topSnap: true,
+      });
       return;
     }
     // Prepend (rows above the window) keeps the last row and grows the list;
@@ -561,46 +840,117 @@ watch(
     // compensations stacked into a double shift that landed the viewport near
     // the bottom (which then fired the bottom loader). This adjustment is the
     // single source of truth for prepend position.
-    const prepended =
-      !!prev &&
-      prev.length > 0 &&
-      next.length > prev.length &&
-      next[0]?.id !== prev[0]?.id &&
-      next[next.length - 1]?.id === prev[prev.length - 1]?.id;
-    if (prepended) {
-      el.scrollTop += el.scrollHeight - heightBefore;
+    // Only a caller that tracks a window start can prepend rows above it.
+    // Plain tabs have no `windowStart`: a page-0 keep-rows refresh (live-head)
+    // replaces the list wholesale, even when a full LIMIT page drops its tail.
+    const canPrepend = props.windowStart !== undefined;
+    const change = classifyChange(
+      (prev ?? []).map((m) => String(m.id)),
+      next.map((m) => String(m.id)),
+      canPrepend,
+    );
+    const heightDelta = computeHeightDelta(heightBefore, el.scrollHeight);
+    if (change === "prepend") {
+      // A highlight arriving via a prepend gets the same one-shot centring;
+      // only an untouched anchor shifts with the inserted height. Measure it
+      // on a preserved row — total scrollHeight also includes the bottom
+      // sticky affordance appearing/disappearing.
+      if (tryConsumeHighlight()) return;
+      const firstOldId = String(prev?.[0]?.id ?? "");
+      const rowsNow = Array.from(
+        el.querySelectorAll<HTMLElement>("[data-message-id]"),
+      );
+      if (rowsNow.some((r) => rowTops.has(r.dataset.messageId ?? ""))) {
+        // Same exact -> predecessor policy, anchored on the old first row;
+        // prepend never top-snaps.
+        restoreAnchor(
+          el,
+          {
+            scrollTop: scrollTopBefore,
+            anchorId: firstOldId,
+            anchorTop: rowTops.get(firstOldId) ?? 0,
+            rowTops,
+            prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+            topSnap: false,
+          },
+          false,
+        );
+      } else {
+        // Whole window changed: the inserted-height delta is the only anchor.
+        el.scrollTop = scrollTopBefore + heightDelta;
+        captureVisibleAnchor();
+      }
+      return;
+    }
+    // A plain-tab keep-rows replacement changes the first row of a non-empty
+    // list (full LIMIT page, short page, or shrink). Only live-head refresh
+    // keeps rows and it only runs in desc order, so there is no asc case here.
+    if (change === "replace") {
+      // Same policy as the deferred and clear-then-load paths: a top-parked
+      // follower snaps to 0, otherwise exact row -> preserved predecessor ->
+      // top only if the whole window changed.
+      restoreAnchor(
+        el,
+        {
+          scrollTop: scrollTopBefore,
+          anchorId,
+          anchorTop: anchorTopBefore,
+          rowTops,
+          prevIds: new Set((prev ?? []).map((m) => String(m.id))),
+          topSnap: true,
+        },
+        true,
+      );
       return;
     }
     if (props.autoScroll) {
       el.scrollTop = el.scrollHeight;
+      captureVisibleAnchor();
       return;
     }
-    if (props.highlightId) {
-      // Instant, not smooth: a smooth scroll fires intermediate scroll events
-      // (scrollTop < 200 on the way up) that would trip the top edge auto-loader
-      // and prepend a page right out from under the row being scrolled to.
-      highlightEl.value?.scrollIntoView({ block: "center" });
-    }
+    // Instant, not smooth: a smooth scroll fires intermediate scroll events
+    // (scrollTop < 200 on the way up) that would trip the top edge auto-loader.
+    // A consumed highlight recaptures inside tryConsumeHighlight; an append
+    // or fresh fallthrough moves nothing, so settle the cache here instead
+    // of leaving it describing the previous window.
+    if (!tryConsumeHighlight()) captureVisibleAnchor();
   },
 );
 
 // Day jumps/clears load a new window, but the scroll container keeps its old
 // position. Reset to the top of the new window — correct for BOTH sort orders
-// (desc = newest of the day, asc = oldest of the day). A jump highlighted to a
-// specific row skips the reset: that row's own scroll-into-view positions the
-// window. `post` flush so the guard sees the highlight prop in the same flush
-// the jump set it (pre-flush watchers still hold the previous props).
+// (desc = newest of the day, asc = oldest of the day). A fresh, not-yet-
+// consumed jump highlight owns the position instead. `post` flush so the guard
+// sees the highlight prop in the same flush the jump set it.
 watch(
   () => props.dateNav?.activeDay.value,
   async () => {
-    if (!props.dateNav || !messagesContainer.value) return;
-    await nextTick();
-    if (props.highlightId) return;
+    if (!props.dateNav) return;
+    // Only a fresh (unconsumed) jump highlight owns the position; after it has
+    // been scrolled to, a later day change may reset normally.
+    if (props.highlightId && props.highlightId !== consumedHighlightId) return;
+    // Mark BEFORE the container check: a clear-first reload (all plain views)
+    // unmounts the container, but the arriving window still needs a top reset.
     dayResetPending = true;
+    if (!messagesContainer.value) return;
+    await nextTick();
     messagesContainer.value.scrollTop = 0;
+    captureVisibleAnchor();
   },
   { flush: "post" },
 );
 
-defineExpose({ pageScroll, focus });
+/** Lets a parent that rebuilds the window restore keyboard focus afterwards:
+ *  clearing rows unmounts the scroll container and drops activeElement. */
+function isFocused(): boolean {
+  return messagesContainer.value?.contains(document.activeElement) ?? false;
+}
+
+defineExpose({
+  pageScroll,
+  focus,
+  isFocused,
+  captureAnchor: captureVisibleAnchor,
+  markDayReset,
+});
 </script>
