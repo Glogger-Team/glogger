@@ -75,6 +75,9 @@
       <span v-if="importError" class="text-xs text-red-400">{{
         importError
       }}</span>
+      <span v-if="actionError" class="text-xs text-red-400">{{
+        actionError
+      }}</span>
       <span
         v-if="equipMessage"
         class="text-xs"
@@ -367,9 +370,16 @@ const showDelete = ref(false);
 const showImport = ref(false);
 const exportMessage = ref("");
 const importError = ref("");
+const actionError = ref("");
+function reportActionError(action: string, e: unknown) {
+  actionError.value = `${action} failed: ${e}`;
+  setTimeout(() => {
+    actionError.value = "";
+  }, 5000);
+}
 function onPresetChange(val: string) {
-  // The active-preset watcher clears the notice only on a real switch;
-  // re-picking the current build must not drop it (B-L1).
+  // The active-preset watcher suppresses the notice on a switch away (it
+  // resurrects on return); re-picking the current build must not drop it (B-L1).
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
   if (preset)
@@ -380,17 +390,29 @@ function onPresetChange(val: string) {
 
 async function handleCreate(name: string) {
   if (!name) return;
-  await store.createPreset(name);
+  try {
+    await store.createPreset(name);
+  } catch (e) {
+    reportActionError("Create", e);
+  }
 }
 
 async function handleRename(name: string) {
   if (!name || name === store.activePreset?.name) return;
-  await store.updatePreset({ name });
+  try {
+    await store.updatePreset({ name });
+  } catch (e) {
+    reportActionError("Rename", e);
+  }
 }
 
 async function handleClone(name: string) {
   if (!name || !store.activePreset) return;
-  await store.clonePreset(store.activePreset.id, name);
+  try {
+    await store.clonePreset(store.activePreset.id, name);
+  } catch (e) {
+    reportActionError("Clone", e);
+  }
 }
 
 async function handleExport() {
@@ -426,34 +448,55 @@ async function handleImport(code: string) {
 async function handleDelete() {
   if (!store.activePreset) return;
   // A rejected/cancelled delete must keep the notice; a successful delete
-  // clears it via the active-preset watcher (B-L1).
-  await store.deletePreset(store.activePreset.id);
+  // drops its queued reports in the store and the watcher suppresses any
+  // leftover notice for the vanished build (B-L1).
+  try {
+    await store.deletePreset(store.activePreset.id);
+  } catch (e) {
+    reportActionError("Delete", e);
+  }
 }
 
 async function onRarityChange(val: string) {
   if (store.presetLoadError) return;
-  await store.updatePreset({ target_rarity: val });
-  await store.onBuildParamsChanged();
+  try {
+    await store.updatePreset({ target_rarity: val });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update rarity", e);
+  }
 }
 
 async function onPrimarySkillChange(val: string) {
   if (store.presetLoadError) return;
-  await store.updatePreset({ skill_primary: val || null });
-  await store.onBuildParamsChanged();
+  try {
+    await store.updatePreset({ skill_primary: val || null });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update skill", e);
+  }
 }
 
 async function onSecondarySkillChange(val: string) {
   if (store.presetLoadError) return;
-  await store.updatePreset({ skill_secondary: val || null });
-  await store.onBuildParamsChanged();
+  try {
+    await store.updatePreset({ skill_secondary: val || null });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update skill", e);
+  }
 }
 
 async function onLevelChange(e: Event) {
   if (store.presetLoadError) return;
   const val = Number((e.target as HTMLInputElement).value);
   if (val >= 1 && val <= 125) {
-    await store.updatePreset({ target_level: val });
-    await store.onBuildParamsChanged();
+    try {
+      await store.updatePreset({ target_level: val });
+      await store.onBuildParamsChanged();
+    } catch (e) {
+      reportActionError("Update level", e);
+    }
   }
 }
 </script>

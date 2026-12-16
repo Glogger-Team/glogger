@@ -234,7 +234,9 @@ export function removeModIntent(
   state: PresetAggregate,
   characterId: string,
   mod: BuildPresetMod,
-): SavePresetFullInput {
+): SavePresetFullInput | null {
+  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
+  if (!state.mods.some((m) => m === mod)) return null;
   const mods = state.mods.filter((m) => m !== mod);
   return fullIntent(state, characterId, { mods: mods.map(modInput) });
 }
@@ -420,7 +422,9 @@ export function removeAbilityIntent(
   state: PresetAggregate,
   characterId: string,
   ability: BuildPresetAbility,
-): SavePresetFullInput {
+): SavePresetFullInput | null {
+  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
+  if (!state.abilities.some((a) => a === ability)) return null;
   const abilities = state.abilities.filter((a) => a !== ability);
   return fullIntent(state, characterId, {
     abilities: abilities.map(abilityInput),
@@ -466,7 +470,9 @@ export function removeCpRecipeIntent(
   state: PresetAggregate,
   characterId: string,
   recipe: BuildPresetCpRecipe,
-): SavePresetFullInput {
+): SavePresetFullInput | null {
+  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
+  if (!state.cp_recipes.some((r) => r === recipe)) return null;
   const recipes = state.cp_recipes.filter((r) => r !== recipe);
   return fullIntent(state, characterId, {
     cp_recipes: recipes.map(cpRecipeInput),

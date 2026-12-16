@@ -32,6 +32,9 @@
       >
         + New Build
       </button>
+      <span v-if="createError" class="text-xs text-red-400">{{
+        createError
+      }}</span>
     </div>
 
     <!-- Three-panel PaneLayout -->
@@ -104,9 +107,18 @@ function onSelectPreset(val: string) {
       .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
 }
 
+const createError = ref("");
+
 async function handleCreate(name: string) {
   if (!name) return;
-  await store.createPreset(name);
+  try {
+    await store.createPreset(name);
+  } catch (e) {
+    createError.value = `Create failed: ${e}`;
+    setTimeout(() => {
+      createError.value = "";
+    }, 5000);
+  }
 }
 
 async function reloadForCharacter() {

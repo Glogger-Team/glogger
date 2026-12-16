@@ -216,7 +216,10 @@ export function useGearImportFlow() {
     // Compute the guard BEFORE assigning session state (B11 M1): a prompt
     // arriving during a manual picker load/open must not be inherited by
     // that manual confirm. Retry re-enters once the blocker clears.
-    const guardBlocked = showPicker.value || loading.value;
+    // presetLoadError too: confirming while the aggregate failed to load is
+    // guaranteed to apply 0; the retry watcher re-fires after a good reload.
+    const guardBlocked =
+      showPicker.value || loading.value || store.presetLoadError;
     if (guardBlocked) {
       noticeSuppressed.value = true;
       handledKey = "";
@@ -227,20 +230,27 @@ export function useGearImportFlow() {
     skipped.value = prompt.skipped;
     noticePresetId.value = prompt.presetId;
     // The pending path owns the notice; unsuppress the mount/switch default.
+    // Availability is re-derived by the fetch below, so reset any stale flag.
     noticeSuppressed.value = false;
+    pickerUnavailable.value = false;
     identity = {
       presetId: prompt.presetId,
       characterId: prompt.characterId,
       token,
     };
+    const session = identity;
     phase.value = "prompting";
     const opened = await openPicker();
 
     if (store.pendingGearPrompt && !stillOurs()) {
-      // A newer prompt took over: leave it armed and disarm this session.
+      // A newer prompt took over: leave it armed and disarm this session —
+      // but only if the shared session slot is still ours; a retry during
+      // the await may already have installed the newer session.
       if (opened) showPicker.value = false;
-      disarm();
-      handledKey = "";
+      if (identity === session) {
+        disarm();
+        if (handledKey === key) handledKey = "";
+      }
       return;
     }
     if (
@@ -312,7 +322,7 @@ export function useGearImportFlow() {
         // A stale discard or a blocked write is not a successful import.
         error.value = true;
         message.value =
-          "Nothing imported — the build changed or a save is in progress.";
+          "Nothing imported — the build may have changed, is still loading, or a save is in progress.";
       } else {
         message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
         // Only clear the notice this confirm started with, for the build it
@@ -335,8 +345,9 @@ export function useGearImportFlow() {
     }
   }
 
-  // A real preset switch retires the notice; a prompt waiting on the new build
-  // re-fires when that build becomes active.
+  // A real preset switch suppresses the notice (it resurrects on return to
+  // its build); a prompt waiting on the new build re-fires when that build
+  // becomes active.
   watch(
     () => store.activePreset?.id ?? null,
     (id) => {
@@ -346,6 +357,10 @@ export function useGearImportFlow() {
       // Suppress the notice on a switch away/back without wiping an in-flight
       // session's identity or handled key (B10 LOW).
       noticeSuppressed.value = id !== noticePresetId.value;
+      // Returning to the notice's build re-derives picker availability on
+      // the next open; don't let a stale "unavailable" label stick.
+      if (id !== null && id === noticePresetId.value)
+        pickerUnavailable.value = false;
       const waiting = store.pendingGearPrompt;
       if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
     },
@@ -369,6 +384,14 @@ export function useGearImportFlow() {
   }
   watch([showPicker, loading], retryPrompt);
   watch(() => store.characterId, retryPrompt);
+  // A prompt guard-blocked by a failed aggregate load retries once a reload
+  // succeeds (presetLoadError clears); the preset id itself may not change.
+  watch(
+    () => store.presetLoadError,
+    (failed) => {
+      if (!failed) retryPrompt();
+    },
+  );
   return {
     showPicker,
     loading,

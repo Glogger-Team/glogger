@@ -159,7 +159,7 @@ describe("mod intents", () => {
   it("removes only the targeted mod and changes a tier in place", () => {
     const state = aggregate();
     assert.equal(
-      removeModIntent(state, "Alice@Dreva", state.mods[0]).mods.length,
+      removeModIntent(state, "Alice@Dreva", state.mods[0])!.mods.length,
       0,
     );
     const changed = changeModTierIntent(
@@ -326,6 +326,50 @@ describe("remaining pure builder coverage", () => {
     );
     assert.ok("input" in ok);
     assert.equal((ok as { input: { mods: unknown[] } }).input.mods.length, 2);
+    // Full: the slot already holds maxMods regular mods.
+    assert.deepEqual(
+      catalogModIntent(
+        state,
+        "Alice@Dreva",
+        "Chest",
+        powers[1],
+        powers,
+        "Epic",
+        1,
+      ),
+      { reason: "full" },
+    );
+    // No-room: three Fire mods already claim the per-skill cap (3) at Epic,
+    // so a fourth Fire mod has no valid config even below maxMods.
+    const capped = aggregate();
+    capped.mods = [1, 2, 3].map((n) => ({
+      id: 10 + n,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: `Fire${n}`,
+      tier: 3,
+      is_augment: false,
+      sort_order: n - 1,
+    }));
+    const cappedPowers = [
+      ...[1, 2, 3].map(
+        (n) =>
+          ({ internal_name: `Fire${n}`, key: `f${n}`, skill: "Fire" }) as never,
+      ),
+      { internal_name: "Fire4", key: "f4", skill: "Fire" } as never,
+    ];
+    assert.deepEqual(
+      catalogModIntent(
+        capped,
+        "Alice@Dreva",
+        "Chest",
+        cappedPowers[3],
+        cappedPowers,
+        "Epic",
+        4,
+      ),
+      { reason: "no-room" },
+    );
   });
 
   it("clears one ability slot, removes an ability, and clears a whole bar", () => {
@@ -344,7 +388,7 @@ describe("remaining pure builder coverage", () => {
       1,
     );
     assert.equal(
-      removeAbilityIntent(state, "Alice@Dreva", state.abilities[0]).abilities
+      removeAbilityIntent(state, "Alice@Dreva", state.abilities[0])!.abilities
         .length,
       1,
     );
@@ -382,7 +426,7 @@ describe("remaining pure builder coverage", () => {
       "Alice@Dreva",
       state.cp_recipes[0],
     );
-    assert.equal(removed.cp_recipes.length, 0);
+    assert.equal(removed!.cp_recipes.length, 0);
   });
 
   it("updates only the requested base fields", () => {
@@ -399,6 +443,37 @@ describe("remaining pure builder coverage", () => {
     const state = aggregate();
     assert.equal(
       changeModTierIntent(state, "Alice@Dreva", { ...state.mods[0] }, "id_5"),
+      null,
+    );
+  });
+
+  it("refuses stale references in the three remove builders too", () => {
+    const state = aggregate();
+    state.cp_recipes = [
+      {
+        id: 3,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 10,
+        recipe_name: "R1",
+        cp_cost: 1,
+        effect_type: "shamanic_infusion",
+        effect_key: "a",
+        sort_order: 0,
+      },
+    ];
+    // Cloned (value-equal, reference-stale) objects must not commit an
+    // unchanged aggregate with an updated_at bump.
+    assert.equal(
+      removeModIntent(state, "Alice@Dreva", { ...state.mods[0] }),
+      null,
+    );
+    assert.equal(
+      removeAbilityIntent(state, "Alice@Dreva", { ...state.abilities[0] }),
+      null,
+    );
+    assert.equal(
+      removeCpRecipeIntent(state, "Alice@Dreva", { ...state.cp_recipes[0] }),
       null,
     );
   });

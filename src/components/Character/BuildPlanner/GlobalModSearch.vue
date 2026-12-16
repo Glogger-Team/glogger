@@ -262,6 +262,12 @@ function reasonText(reason?: string): string {
       return "mod doesn't fit that slot";
     case "no-preset":
       return "no build selected";
+    case "save-failed":
+      return "save failed — try again";
+    case "preset-changed":
+      return "build changed while applying";
+    case "load-failed":
+      return "build still loading";
     default:
       return reason ?? "unknown error";
   }
