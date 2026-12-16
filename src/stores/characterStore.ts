@@ -95,6 +95,8 @@ export const useCharacterStore = defineStore("character", () => {
       const gameState = useGameStateStore();
       await gameState.refreshDomain("storage");
       await gameState.refreshDomain("favor");
+      // Skills arrive via the backend `skills` domain on every fresh import
+      // path; gameStateStore's listener refreshes them (duplicates suppress it).
 
       return result;
     } catch (e) {

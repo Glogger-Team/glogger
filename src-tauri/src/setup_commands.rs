@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
@@ -18,6 +18,52 @@ macro_rules! startup_log {
     ($($arg:tt)*) => {
         eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
     };
+}
+
+/// Announce that a report import reseeded `game_state_skills`. The auto
+/// skillbook watch listener rebuilds its level gate on the `skills` domain;
+/// without this emit a poll import leaves the session set stale.
+pub(crate) fn emit_skills_updated<R: tauri::Runtime>(app: &AppHandle<R>)
+where
+    AppHandle<R>: Emitter<R>,
+{
+    // Best-effort: a dropped emit only delays the rebuild to the next control
+    // change — the import itself has already succeeded and is durable.
+    app.emit("game-state-updated", vec!["skills"]).ok();
+}
+
+/// Runtime-generic body of the poll import path: a duplicate re-import must
+/// not emit, a fresh import does. Kept separate from the file-discovery
+/// command so both behaviors are executable in tests.
+pub(crate) fn import_latest_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    file_path: &str,
+    character_name: &str,
+) -> Result<Option<crate::db::character_commands::ImportResult>, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
+    let result =
+        crate::db::character_commands::import_character_report_internal(db, file_path, cdn)?;
+    if result.was_duplicate {
+        return Ok(None);
+    }
+    startup_log!("Imported character report for {}", character_name);
+    emit_skills_updated(app);
+    Ok(Some(result))
+}
+
+/// Runtime-generic tail of the account-wide import: emit exactly once and
+/// only when at least one fresh report landed (duplicates leave imported=0).
+pub(crate) fn emit_skills_if_any<R: tauri::Runtime>(app: &AppHandle<R>, imported: u32)
+where
+    AppHandle<R>: Emitter<R>,
+{
+    if imported > 0 {
+        emit_skills_updated(app);
+    }
 }
 
 // ── Response Types ──────────────────────────────────────────────────────────
@@ -881,9 +927,10 @@ fn rename_character_on_write_conn(
 /// and import it if not already in the database.
 /// When `server_name` is provided, only reports for that server are considered.
 #[tauri::command]
-pub fn import_latest_report_for_character(
+pub fn import_latest_report_for_character<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle<R>,
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: Option<String>,
@@ -955,28 +1002,35 @@ pub fn import_latest_report_for_character(
     };
 
     let file_path_str = file_path.to_string_lossy().to_string();
-    let result =
-        crate::db::character_commands::import_character_report_internal(&db, &file_path_str, &cdn)?;
-
-    // If it was a duplicate, return None (already imported)
-    if result.was_duplicate {
-        return Ok(None);
-    }
-
-    startup_log!("Imported character report for {}", character_name);
-    Ok(Some(result))
+    import_latest_with_app(&db, &cdn, &app, &file_path_str, &character_name)
 }
 
 /// Import the latest Character_*.json report for every character on a given server.
 /// Scans the Reports directory once, groups by character, and imports each.
 /// Skips duplicates (already-imported snapshots). Returns the count of new imports.
 #[tauri::command]
-pub fn import_reports_for_server(
+pub fn import_reports_for_server<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle<R>,
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {
+    import_reports_for_server_with_app(&db, &cdn, &app, &settings_manager, &server_name)
+}
+
+/// Runtime-generic body of the account-wide command so a mock app can drive
+/// the real import loop and its duplicate suppression in tests.
+pub(crate) fn import_reports_for_server_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    settings_manager: &Arc<SettingsManager>,
+    server_name: &str,
+) -> Result<u32, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1038,9 +1092,9 @@ pub fn import_reports_for_server(
     for (character, (_, file_path)) in &best_per_character {
         let file_path_str = file_path.to_string_lossy().to_string();
         match crate::db::character_commands::import_character_report_internal(
-            &db,
+            db,
             &file_path_str,
-            &cdn,
+            cdn,
         ) {
             Ok(result) if !result.was_duplicate => {
                 startup_log!(
@@ -1068,6 +1122,7 @@ pub fn import_reports_for_server(
             server_name
         );
     }
+    emit_skills_if_any(app, imported);
 
     Ok(imported)
 }
@@ -1275,10 +1330,29 @@ pub fn import_all_inventory_for_server(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
+    use tauri::Listener;
 
     const CHAR: &str = "DeleteMe";
     const SERVER: &str = "TestServer";
     const OTHER: &str = "KeepMe";
+
+    /// Report import reseeds `game_state_skills`; the auto-watch listener
+    /// needs the `skills` domain or its level gate stays stale after a poll.
+    #[test]
+    fn report_import_emits_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        emit_skills_updated(handle);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("skills domain emitted");
+        assert_eq!(domains, vec!["skills"]);
+    }
 
     fn fresh_db() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();

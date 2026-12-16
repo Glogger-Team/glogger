@@ -5,6 +5,7 @@ use crate::game_data::GameData;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for character report import and querying
 use std::collections::HashMap;
+use tauri::AppHandle;
 use tauri::State;
 
 // ── JSON Deserialization Structs (match game's Character export format: Export Character as JSON in Settings → VIP) ───────
@@ -191,12 +192,35 @@ pub struct SkillDiff {
 // ── Commands ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn import_character_report(
+pub fn import_character_report<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     cdn: State<'_, GameDataState>,
+    app: AppHandle<R>,
     file_path: String,
 ) -> Result<ImportResult, String> {
-    import_character_report_internal(&db, &file_path, &cdn)
+    import_character_report_with_app(&db, &cdn, &app, &file_path)
+}
+
+/// Runtime-generic body of the manual-picker command so a mock app can pin
+/// the emit in tests. Three of the four production skill-reseeding paths use
+/// this helper or the setup_commands emitters; the coordinator calls its
+/// `emit_character_report_domains_if_fresh` helper.
+fn import_character_report_with_app<R: tauri::Runtime>(
+    db: &DbPool,
+    cdn: &GameDataState,
+    app: &AppHandle<R>,
+    file_path: &str,
+) -> Result<ImportResult, String>
+where
+    AppHandle<R>: tauri::Emitter<R>,
+{
+    let result = import_character_report_internal(db, file_path, cdn)?;
+    if !result.was_duplicate {
+        // The manual picker reseeds game_state_skills too; without this the
+        // auto-watch level gate stays stale until some other control changes.
+        crate::setup_commands::emit_skills_updated(app);
+    }
+    Ok(result)
 }
 
 /// Internal import logic, callable without Tauri State wrapper.
@@ -1101,7 +1125,11 @@ fn seed_game_state_from_snapshot(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
+    use crate::settings::SettingsManager;
+    use std::path::Path;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use tauri::{Emitter, Listener, Manager};
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -1168,6 +1196,408 @@ mod tests {
     }
 
     const FIXTURE: &str = "../test_data/inventory/completeState/Character_TestPlayer_Dreva.json";
+
+    /// One channel for real emits and a distinct sentinel, so duplicate
+    /// suppression is proven by ordering rather than a negative timeout.
+    fn listening_events(
+        handle: &tauri::AppHandle<tauri::test::MockRuntime>,
+    ) -> std::sync::mpsc::Receiver<(String, Vec<String>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let domain_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            domain_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        handle.listen("dedupe-sentinel", move |event| {
+            tx.send((
+                "dedupe-sentinel".to_string(),
+                vec![event.payload().to_string()],
+            ))
+            .ok();
+        });
+        rx
+    }
+
+    fn assert_no_duplicate_emit(
+        handle: &tauri::AppHandle<tauri::test::MockRuntime>,
+        rx: &std::sync::mpsc::Receiver<(String, Vec<String>)>,
+    ) {
+        handle
+            .emit("dedupe-sentinel", "marker")
+            .expect("sentinel emit");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
+    }
+
+    /// The manual picker reseeds game_state_skills too. Without the emit its
+    /// level gate stays stale until another control changes.
+    #[test]
+    fn manual_report_import_emits_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(payload).ok();
+        });
+        app.manage(pool());
+        app.manage(empty_game_data());
+        let result = import_character_report_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            FIXTURE,
+        )
+        .expect("manual import");
+        assert!(!result.was_duplicate);
+        let domains = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("skills domain emitted");
+        assert_eq!(domains, vec!["skills"], "manual emit payload");
+    }
+
+    /// Exercise the actual Tauri command wrapper, not only its generic body.
+    #[test]
+    fn manual_command_emits_only_for_fresh_imports() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        app.manage(pool());
+        app.manage(empty_game_data());
+        let result = import_character_report::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            FIXTURE.to_string(),
+        )
+        .expect("manual command import");
+        assert!(!result.was_duplicate);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh command import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "manual command emit payload");
+        let duplicate = import_character_report::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            FIXTURE.to_string(),
+        )
+        .expect("duplicate manual command import");
+        assert!(duplicate.was_duplicate);
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
+    fn manual_import_duplicate_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let db = pool();
+        let cdn = empty_game_data();
+        let first = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
+            .expect("first manual import");
+        assert!(!first.was_duplicate);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh manual import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "manual emit payload");
+        let second = import_character_report_with_app(&db, &cdn, handle, FIXTURE)
+            .expect("duplicate manual import");
+        assert!(second.was_duplicate);
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
+    fn poll_import_duplicate_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let db = pool();
+        let cdn = empty_game_data();
+        let first =
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
+                .expect("first poll import");
+        assert!(first.is_some());
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh poll import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "poll emit payload");
+        let second =
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, FIXTURE, "TestPlayer")
+                .expect("duplicate poll import");
+        assert!(second.is_none());
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    /// Exercise the actual poll command, not only its generic body.
+    #[test]
+    fn poll_command_emits_only_for_fresh_imports() {
+        let dir = account_report_dir();
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+        let first =
+            crate::setup_commands::import_latest_report_for_character::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                "TestPlayer".to_string(),
+                Some("Dreva".to_string()),
+            )
+            .expect("first poll command import");
+        assert!(first.is_some());
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh poll command import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "poll command emit payload");
+        let second =
+            crate::setup_commands::import_latest_report_for_character::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                "TestPlayer".to_string(),
+                Some("Dreva".to_string()),
+            )
+            .expect("duplicate poll command import");
+        assert!(second.is_none());
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
+    fn account_import_zero_fresh_reports_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        crate::setup_commands::emit_skills_if_any(handle, 0);
+        assert_no_duplicate_emit(handle, &rx);
+        crate::setup_commands::emit_skills_if_any(handle, 1);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh account import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "account emit payload");
+    }
+
+    #[test]
+    fn coordinator_character_report_domains_include_skills() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        crate::coordinator::emit_character_report_domains_if_fresh(handle, false);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("coordinator emitted a domain batch");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(
+            domains,
+            vec![
+                "skills",
+                "recipes",
+                "favor",
+                "vendor",
+                "currencies",
+                "storage",
+                "currency_estimate"
+            ],
+            "coordinator emit payload"
+        );
+    }
+
+    #[test]
+    fn coordinator_duplicate_report_suppresses_emit() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        crate::coordinator::emit_character_report_domains_if_fresh(handle, true);
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    fn account_report_dir() -> std::path::PathBuf {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-account-import-{}-{}",
+            std::process::id(),
+            n
+        ));
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        std::fs::copy(
+            Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/Character_TestPlayer_Dreva.json"
+            )),
+            dir.join("Reports").join("Character_TestPlayer_Dreva.json"),
+        )
+        .expect("fixture copy");
+        dir
+    }
+
+    #[test]
+    fn account_import_command_duplicate_suppresses_emit() {
+        let dir = account_report_dir();
+        let app = tauri::test::mock_app();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let handle = app.handle();
+        let rx = listening_events(handle);
+
+        let first = crate::setup_commands::import_reports_for_server::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            app.state::<Arc<SettingsManager>>(),
+            "Dreva".to_string(),
+        )
+        .expect("first account import");
+        assert_eq!(first, 1, "fixture has one fresh character report");
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh account import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "account emit payload");
+
+        let second = crate::setup_commands::import_reports_for_server::<tauri::test::MockRuntime>(
+            app.state::<DbPool>(),
+            app.state::<GameDataState>(),
+            handle.clone(),
+            app.state::<Arc<SettingsManager>>(),
+            "Dreva".to_string(),
+        )
+        .expect("duplicate account import");
+        assert_eq!(second, 0, "re-import is a duplicate");
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    fn multi_report_dir() -> std::path::PathBuf {
+        let dir = account_report_dir();
+        let path = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
+        let contents = std::fs::read_to_string(&path).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("TestPlayer2");
+        std::fs::write(
+            dir.join("Reports").join("Character_TestPlayer2_Dreva.json"),
+            serde_json::to_string_pretty(&value).expect("second report json"),
+        )
+        .expect("second report write");
+        dir
+    }
+
+    #[test]
+    fn account_multi_report_import_emits_once_after_loop() {
+        let dir = multi_report_dir();
+        let app = tauri::test::mock_app();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        settings.update(current).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let imported = crate::setup_commands::import_reports_for_server_with_app(
+            &app.state::<DbPool>(),
+            &app.state::<GameDataState>(),
+            handle,
+            &app.state::<Arc<SettingsManager>>(),
+            "Dreva",
+        )
+        .expect("multi-report import");
+        assert_eq!(imported, 2, "both characters are fresh");
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("one emit after the loop");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(domains, vec!["skills"], "account emit payload");
+        assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
+    fn failed_imports_do_not_emit_skills_domain() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let rx = listening_events(handle);
+        let db = pool();
+        let cdn = empty_game_data();
+        let missing = "C:\\glogger-no-such-report.json";
+        assert!(
+            import_character_report_with_app(&db, &cdn, handle, missing).is_err(),
+            "manual helper must propagate read errors"
+        );
+        assert!(
+            crate::setup_commands::import_latest_with_app(&db, &cdn, handle, missing, "Nobody")
+                .is_err(),
+            "poll helper must propagate read errors"
+        );
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let no_reports =
+            std::env::temp_dir().join(format!("glogger-no-reports-dir-{}-{n}", std::process::id()));
+        let no_reports_settings =
+            Arc::new(SettingsManager::new(no_reports.join("settings")).expect("settings"));
+        let mut current = no_reports_settings.get();
+        current.game_data_path = no_reports.to_string_lossy().to_string();
+        no_reports_settings
+            .update(current)
+            .expect("settings update");
+        let count = crate::setup_commands::import_reports_for_server_with_app(
+            &db,
+            &cdn,
+            handle,
+            &no_reports_settings,
+            "Dreva",
+        )
+        .expect("account import with no Reports directory");
+        assert_eq!(count, 0, "no Reports directory means no clean import");
+
+        // A valid header reaches the per-file Err arm when the full report
+        // cannot deserialize (missing Skills).
+        let broken =
+            std::env::temp_dir().join(format!("glogger-broken-report-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(broken.join("Reports")).expect("reports dir");
+        std::fs::write(
+            broken.join("Reports").join("Character_Broken_Dreva.json"),
+            r#"{"Character":"Broken","ServerName":"Dreva","Timestamp":"26-12-15 12:00:00","Report":"CharacterSheet","Race":"Human"}"#,
+        )
+        .expect("broken report write");
+        let broken_settings =
+            Arc::new(SettingsManager::new(broken.join("settings")).expect("settings"));
+        let mut current = broken_settings.get();
+        current.game_data_path = broken.to_string_lossy().to_string();
+        broken_settings.update(current).expect("settings update");
+        let count = crate::setup_commands::import_reports_for_server_with_app(
+            &db,
+            &cdn,
+            handle,
+            &broken_settings,
+            "Dreva",
+        )
+        .expect("account import with a broken report");
+        assert_eq!(count, 0, "per-file Err arm must not count a clean import");
+        assert_no_duplicate_emit(handle, &rx);
+    }
 
     #[test]
     fn import_persists_skill_abilities_from_fixture() {
