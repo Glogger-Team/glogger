@@ -276,6 +276,11 @@ export const useGameStateStore = defineStore("gameState", () => {
   // overwrite fresher state. Domains dropped while identity was missing queue
   // in pendingDomains, flushed on the next loadAll.
   const domainSeq = new Map<string, number>();
+  // Sequential guard for the four API-only domains (tips, blood, warden,
+  // wallet): their fetchers carry identity guards but no seq, so an
+  // out-of-order same-identity pair could install the older snapshot until
+  // the next emit. Last-started fetch wins.
+  const trailingFetchSeq = new Map<string, number>();
   const pendingDomains = new Set<string>();
   const world = ref<GameStateWorld>({
     weather: null,
@@ -827,14 +832,17 @@ export const useGameStateStore = defineStore("gameState", () => {
     const characterName = getCharacterName();
     const serverName = getServerName();
     if (!characterName || !serverName) return;
+    const seq = (trailingFetchSeq.get("arenaTips") ?? 0) + 1;
+    trailingFetchSeq.set("arenaTips", seq);
     try {
       const tips = await invoke<ArenaTip[]>("get_arena_tips", {
         characterName,
         serverName,
       });
-      // Rapid character switch during the await: a newer load owns the
-      // state now — refuse to plant the previous character's tips.
+      // Rapid character switch or a newer tips fetch during the await:
+      // refuse to plant stale tips under the current identity.
       if (
+        seq !== trailingFetchSeq.get("arenaTips") ||
         getCharacterName() !== characterName ||
         getServerName() !== serverName
       )
@@ -850,14 +858,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     const characterName = getCharacterName();
     const serverName = getServerName();
     if (!characterName || !serverName) return;
+    const seq = (trailingFetchSeq.get("bloodTarget") ?? 0) + 1;
+    trailingFetchSeq.set("bloodTarget", seq);
     try {
       const target = await invoke<BloodTarget | null>("get_blood_target_cmd", {
         characterName,
         serverName,
       });
-      // Same stale-switch guard as fetchArenaTips: refuse to plant the
-      // previous character's target.
+      // Same stale-switch / newer-fetch guard as fetchArenaTips.
       if (
+        seq !== trailingFetchSeq.get("bloodTarget") ||
         getCharacterName() !== characterName ||
         getServerName() !== serverName
       )
@@ -873,14 +883,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     const characterName = getCharacterName();
     const serverName = getServerName();
     if (!characterName || !serverName) return;
+    const seq = (trailingFetchSeq.get("wardenReport") ?? 0) + 1;
+    trailingFetchSeq.set("wardenReport", seq);
     try {
       const report = await invoke<WardenReport | null>(
         "get_warden_alerts_cmd",
         { characterName, serverName },
       );
-      // Same stale-switch guard as fetchArenaTips: refuse to plant the
-      // previous character's report.
+      // Same stale-switch / newer-fetch guard as fetchArenaTips.
       if (
+        seq !== trailingFetchSeq.get("wardenReport") ||
         getCharacterName() !== characterName ||
         getServerName() !== serverName
       )
@@ -903,14 +915,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     const characterName = getCharacterName();
     const serverName = getServerName();
     if (!characterName || !serverName) return;
+    const seq = (trailingFetchSeq.get("currencyEstimate") ?? 0) + 1;
+    trailingFetchSeq.set("currencyEstimate", seq);
     try {
       const estimate = await invoke<CurrencyEstimate | null>(
         "get_currency_estimate",
         { characterName, serverName },
       );
-      // Same stale-switch guard as fetchArenaTips: refuse to plant the
-      // previous character's wallet estimate.
+      // Same stale-switch / newer-fetch guard as fetchArenaTips.
       if (
+        seq !== trailingFetchSeq.get("currencyEstimate") ||
         getCharacterName() !== characterName ||
         getServerName() !== serverName
       )
