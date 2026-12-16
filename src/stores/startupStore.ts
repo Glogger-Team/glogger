@@ -272,7 +272,13 @@ export const useStartupStore = defineStore("startup", () => {
         characterName,
         serverName,
       });
-      settingsStore.installFromBackend(backend);
+      if (!settingsStore.installFromBackend(backend)) {
+        // A newer local snapshot won: the final convergence check below
+        // decides success; make the refusal visible in the startup log.
+        log(
+          "Backend settings snapshot was older than the local revision; identity convergence will be re-checked",
+        );
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (!message.includes("[settings-follow]")) throw e;

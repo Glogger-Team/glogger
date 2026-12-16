@@ -246,6 +246,17 @@ function identityMatches(target: ExpectedIdentity): boolean {
   );
 }
 
+/** A committed operation returned a snapshot older than the local revision:
+ *  verify the active identity instead of assuming the refused install landed. */
+async function handleRefusedInstall(target: ExpectedIdentity, label: string) {
+  await settingsStore
+    .reloadFromBackend()
+    .catch((e) => console.error("backend settings reload failed:", e));
+  if (identityMatches(target)) return;
+  warningTarget = target;
+  prefsWarning.value = `${label} committed in the database, but a newer local settings snapshot kept a different active identity. Re-run the operation to retry.`;
+}
+
 /** Re-read the backend identity and keep the warning until it really matches. */
 async function handleFollowFailure(
   message: string,
@@ -331,7 +342,15 @@ async function switchTo(char: UserCharacter) {
       characterName: char.character_name,
       serverName: char.server_name,
     });
-    settingsStore.installFromBackend(backend);
+    if (
+      !settingsStore.installFromBackend(backend) &&
+      settingsStore.settings.activeCharacterName !== char.character_name
+    ) {
+      await handleRefusedInstall(
+        { character: char.character_name, server: char.server_name },
+        "Switch",
+      );
+    }
     backendDone = true;
 
     gameStateStore.clearSessionForCharacter();
@@ -384,7 +403,12 @@ async function doDelete() {
       characterName: char.character_name,
       serverName: char.server_name,
     });
-    settingsStore.installFromBackend(backend);
+    if (!settingsStore.installFromBackend(backend) && deletedWasActive) {
+      // The deleted identity was active: a refused snapshot means the
+      // local active identity may still point at a deleted character.
+      prefsWarning.value =
+        "Delete committed, but a newer settings snapshot kept a different active identity. Refresh to verify.";
+    }
     backendDone = true;
 
     // The backend result is authoritative; no local intent assignment.
@@ -456,7 +480,12 @@ async function addCharacter() {
       characterName: name,
       serverName: server,
     });
-    settingsStore.installFromBackend(backend);
+    if (
+      !settingsStore.installFromBackend(backend) &&
+      settingsStore.settings.activeCharacterName !== name
+    ) {
+      await handleRefusedInstall({ character: name, server }, "Add");
+    }
 
     // The backend result is installed only when newer; if a third identity
     // arrived mid-await, the store keeps that newer state — no local assignment.

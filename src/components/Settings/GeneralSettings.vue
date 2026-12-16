@@ -901,7 +901,13 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
-    settingsStore.installFromBackend(backend);
+    if (
+      !settingsStore.installFromBackend(backend) &&
+      settingsStore.settings.activeCharacterName !== newName
+    ) {
+      renameWarn.value =
+        "Renamed in the database, but a newer local settings snapshot kept a different active identity. Refresh to verify.";
+    }
     committed = true;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
