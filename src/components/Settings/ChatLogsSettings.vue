@@ -236,13 +236,20 @@ onUnmounted(() => {
 });
 
 async function selectAndParseFile() {
-  const selected = await open({
-    multiple: false,
-    defaultPath: settingsStore.settings.gameDataPath
-      ? settingsStore.settings.gameDataPath + "/ChatLogs"
-      : undefined,
-    filters: [{ name: "Chat Log Files", extensions: ["log", "txt"] }],
-  });
+  let selected: string | string[] | null;
+  try {
+    selected = await open({
+      multiple: false,
+      defaultPath: settingsStore.settings.gameDataPath
+        ? settingsStore.settings.gameDataPath + "/ChatLogs"
+        : undefined,
+      filters: [{ name: "Chat Log Files", extensions: ["log", "txt"] }],
+    });
+  } catch (e: any) {
+    parseError.value = `Import failed: ${e}`;
+    console.error("Failed to open chat log file:", e);
+    return;
+  }
   if (selected) {
     parseResult.value = null;
     parseError.value = null;
@@ -263,13 +270,20 @@ async function selectAndParseFile() {
 }
 
 async function parseFolder() {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-    defaultPath: settingsStore.settings.gameDataPath
-      ? settingsStore.settings.gameDataPath + "/ChatLogs"
-      : undefined,
-  });
+  let selected: string | string[] | null;
+  try {
+    selected = await open({
+      directory: true,
+      multiple: false,
+      defaultPath: settingsStore.settings.gameDataPath
+        ? settingsStore.settings.gameDataPath + "/ChatLogs"
+        : undefined,
+    });
+  } catch (e: any) {
+    parseError.value = `Import failed: ${e}`;
+    console.error("Failed to open chat log folder:", e);
+    return;
+  }
   if (selected) {
     parseResult.value = null;
     parseError.value = null;

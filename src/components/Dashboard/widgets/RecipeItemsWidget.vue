@@ -484,7 +484,12 @@ async function load(showLoading = true) {
   const writeSeqAtLoad = hiddenWriteSeq;
   const commitSeqAtLoad = hiddenCommitSeq;
 
-  if (showLoading) loading.value = true;
+  if (showLoading) {
+    loading.value = true;
+    // Clear a prior failure so an identical-message failure re-fires the
+    // loadError watch (focus) instead of a no-op same-string assignment.
+    loadError.value = "";
+  }
   try {
     const identity: Identity = { character: characterName, server: serverName };
     // One snapshot: items and hidden ids are read together in the backend.

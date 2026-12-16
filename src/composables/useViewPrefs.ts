@@ -93,7 +93,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
     // Debounced save to avoid write storms. Only this key's value is carried;
     // on a CAS retry it is rebased onto the fresh map for that one key.
-    debounceTimer = setTimeout(() => saveNow(gen, 0), 500);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      saveNow(gen, 0);
+    }, 500);
   }
 
   // Flush a pending debounce when the page is hidden/going away so the
@@ -101,9 +104,8 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // pagehide does not fire on every abrupt termination.
   if (typeof document !== "undefined" && typeof window !== "undefined") {
     const flushOnHide = () => {
-      if (!debounceTimer) return;
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
+      if (!debounceTimer && !retryTimer) return;
+      clearTimers();
       saveNow(generation, 0);
     };
     document.addEventListener("visibilitychange", () => {
