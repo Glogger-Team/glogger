@@ -672,6 +672,7 @@ let insertMounted = false;
 /** Any deliberate fresh window retires the pending pill and the More gate. */
 function beginFreshWindow() {
   pendingCount.value = 0;
+  loadFailed.value = false;
   listRef.value?.markDayReset();
   insertPendingGate.value = false;
   messages.value = [];
