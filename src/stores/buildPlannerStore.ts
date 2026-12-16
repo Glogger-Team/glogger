@@ -983,6 +983,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
     const slotId = selectedSlot.value;
+    // Skill lookup for the run-time constraint re-derivation: the slot
+    // browser's loaded powers for this (entry-time selected) slot.
+    const powersAtEntry = slotPowers.value;
     await commitFull(
       () =>
         addModIntent(
@@ -996,6 +999,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           // cap at run time): a slot switch during the queued wait must not
           // drop this add or over-fill the target slot.
           getMaxModsForSlot(slotId),
+          getSlotRarity(slotId),
+          powersAtEntry,
         ),
       presetId,
       generationAtStart,

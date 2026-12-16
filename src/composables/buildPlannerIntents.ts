@@ -124,8 +124,19 @@ function nextOrder(mods: BuildPresetMod[], slotId: string): number {
   );
 }
 
-/** Add a mod to one slot; `null` means the existing capacity/duplicate rules
- * rejected it (no write is attempted). */
+/**
+ * Add a mod to one slot; `null` means the run-time rules rejected it (no
+ * write is attempted). All checks re-derive from `state` at execution time
+ * (the store queues writes, so entry-time gates in the slot browser see a
+ * pre-write projection): duplicate, capacity, and — for regular mods —
+ * skill/generic rarity constraints mirroring catalogModIntent. An augment
+ * add REPLACES any existing augment in the slot (last click wins, matching
+ * the slot-browser replace flow) instead of being dropped.
+ *
+ * `rarity`/`powers` are the slot's at run time (powers captured at entry
+ * from the slot browser's loaded list — predecessor clicks came from the
+ * same list, so their skills resolve).
+ */
 export function addModIntent(
   state: PresetAggregate,
   characterId: string,
@@ -134,6 +145,8 @@ export function addModIntent(
   isAugment: boolean,
   tierId: string | undefined,
   maxMods: number,
+  rarity: string = "Epic",
+  powers: SlotTsysPower[] = [],
 ): SavePresetFullInput | null {
   const powerName = power.internal_name ?? power.key;
   if (
@@ -146,13 +159,35 @@ export function addModIntent(
     (m) => m.equip_slot === slotId && !m.is_augment,
   );
   if (!isAugment && regular.length >= maxMods) return null;
-  if (
-    isAugment &&
-    state.mods.some((m) => m.equip_slot === slotId && m.is_augment)
-  )
-    return null;
+  if (!isAugment) {
+    const skillCounts = new Map<string, number>();
+    let genCount = 0;
+    for (const m of regular) {
+      const p = powers.find(
+        (sp) => (sp.internal_name ?? sp.key) === m.power_name,
+      );
+      const s = p?.skill;
+      if (!s || s === "AnySkill" || s === "Endurance") genCount++;
+      else skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
+    }
+    const isGeneric =
+      !power.skill || power.skill === "AnySkill" || power.skill === "Endurance";
+    const constraints = computeSlotConstraints(rarity, skillCounts, genCount);
+    if (
+      (isGeneric && !constraints.canAddGeneric) ||
+      (!isGeneric &&
+        (skillCounts.has(power.skill!)
+          ? !constraints.canAddSkillMod
+          : !constraints.canAddNewSkill))
+    )
+      return null;
+  }
+  // Augment replace: drop any existing augment in this slot at run time.
+  const baseMods = isAugment
+    ? state.mods.filter((m) => !(m.equip_slot === slotId && m.is_augment))
+    : state.mods;
   const mods: BuildPresetMod[] = [
-    ...state.mods,
+    ...baseMods,
     {
       id: -Date.now(),
       preset_id: state.preset.id,
@@ -160,7 +195,7 @@ export function addModIntent(
       power_name: powerName,
       tier: tierId ? parseInt(tierId.replace("id_", ""), 10) : null,
       is_augment: isAugment,
-      sort_order: nextOrder(state.mods, slotId),
+      sort_order: nextOrder(baseMods, slotId),
     },
   ];
   return fullIntent(state, characterId, { mods: mods.map(modInput) });

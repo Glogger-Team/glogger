@@ -156,6 +156,72 @@ describe("mod intents", () => {
     );
   });
 
+  it("re-derives skill constraints and augment replacement at run time", () => {
+    const char = "Alice@Dreva";
+    // Skill cap: three Fire regulars already claim the Epic per-skill cap;
+    // a fourth Fire add (second rapid click queued behind the first) must
+    // be refused at run time, not persisted past the cap.
+    const capped = aggregate();
+    capped.mods = [1, 2, 3].map((n) => ({
+      id: 10 + n,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: `Fire${n}`,
+      tier: 3,
+      is_augment: false,
+      sort_order: n - 1,
+    }));
+    const powers = [
+      ...[1, 2, 3].map(
+        (n) =>
+          ({ internal_name: `Fire${n}`, key: `f${n}`, skill: "Fire" }) as never,
+      ),
+      { internal_name: "Fire4", key: "f4", skill: "Fire" } as never,
+    ];
+    assert.equal(
+      addModIntent(
+        capped,
+        char,
+        "Chest",
+        powers[3],
+        false,
+        undefined,
+        4,
+        "Epic",
+        powers,
+      ),
+      null,
+    );
+    // Augment replace at run time: an augment queued behind another augment
+    // replaces it (last click wins) instead of being silently dropped.
+    const withAug = aggregate();
+    withAug.mods.push({
+      id: 11,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: "OldAug",
+      tier: 2,
+      is_augment: true,
+      sort_order: 1,
+    });
+    const replaced = addModIntent(
+      withAug,
+      char,
+      "Chest",
+      { internal_name: "NewAug", key: "na" } as never,
+      true,
+      undefined,
+      4,
+      "Epic",
+      [],
+    );
+    assert.ok(replaced);
+    assert.deepEqual(replaced!.mods.map((m) => m.power_name).sort(), [
+      "KeepMe",
+      "NewAug",
+    ]);
+  });
+
   it("removes only the targeted mod and changes a tier in place", () => {
     const state = aggregate();
     assert.equal(

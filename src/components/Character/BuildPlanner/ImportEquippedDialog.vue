@@ -115,9 +115,10 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
-// Latched on confirm until the next open: the 150ms leave transition keeps
-// the button clickable, and a second emit would repeat the apply+remember
-// (and lose the prompt-session identity binding on the duplicate).
+// Latched on confirm OR cancel until the next open: the 150ms leave
+// transition keeps buttons clickable — a second confirm emit would repeat
+// the apply+remember (losing prompt-session identity on the duplicate),
+// and a confirm after Cancel would apply the just-cancelled selections.
 const submitted = ref(false);
 
 const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
@@ -224,6 +225,10 @@ function confirm() {
 }
 
 function cancel() {
+  // Same latch as confirm: a click on Import during the leave transition
+  // after Cancel must not apply the just-cancelled selections.
+  if (submitted.value) return;
+  submitted.value = true;
   emit("update:show", false);
 }
 
