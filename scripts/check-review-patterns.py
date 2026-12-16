@@ -312,7 +312,9 @@ def _ts_statements(text: str) -> list[tuple[int, int]]:
             depth = max(0, depth - 1)
         elif ch == "<" and i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_$>]"):
             angle += 1
-        elif ch == ">" and angle > 0:
+        elif ch == ">" and angle > 0 and (i == 0 or text[i - 1] != "="):
+            # `=>` inside a generic argument (function type) must not
+            # decrement: the arrow's `>` is not a generic close.
             angle -= 1
         elif ch == ";" and depth == 0 and angle == 0:
             spans.append((start, i))
@@ -328,14 +330,21 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
         for m in re.finditer(r"\.catch\s*\(", seg):
             receiver = seg[: m.start()]
             # Banner-inside methods surface failures themselves (central
-            # saveError banner set before rethrow): exempt their receivers.
-            if re.search(
+            # saveError banner set before rethrow in updateViewPrefs;
+            # updateSettings returns false and never rethrows, so it is
+            # moot there): exempt their receivers ONLY when no .then()
+            # work is chained after the exempted call — a trailing
+            # .then's failure is the catch's real subject.
+            banner_match = re.search(
                 r"(?:updateViewPrefs|updateSettings)\s*(?:<[\s\S]*?>)?\s*\(", receiver
-            ):
+            )
+            if banner_match and ".then(" not in receiver[banner_match.end() :]:
                 continue
             # Best-effort display enrichment resolvers: the caller presets
             # the fallback value (raw reference) before invoking, so a
             # failed resolve degrades to the correct display by design.
+            # Unlike banner methods, the enrichment .then() IS the
+            # intended work product itself, so no suffix disqualifier.
             if re.search(r"\.resolveItem\s*\(", receiver):
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
@@ -1358,6 +1367,30 @@ fn claim_receipt(
             "t.ts",
         )
         != [],
+    )
+    check(
+        "banner method with trailing then fires",
+        console_only_invoke_catch_findings(
+            'settingsStore.updateViewPrefs("k", v).then(() => realWork()).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "arrow-in-generic receiver silent",
+        console_only_invoke_catch_findings(
+            'settingsStore.updateViewPrefs<{f: (x: string) => void; g: number}>("k", {}).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "resolveItem enrichment chain silent",
+        console_only_invoke_catch_findings(
+            "gameData.resolveItem(ref).then((i) => use(i)).catch((e) => console.error(e));",
+            "t.ts",
+        )
+        == [],
     )
     check(
         "else-braced invoke catch fires",

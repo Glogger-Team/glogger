@@ -270,6 +270,7 @@ const gameData = useGameDataStore();
 const sources = ref<EntitySources | null>(null);
 const sourcesLoading = ref(false);
 const sourcesError = ref("");
+let sourcesGen = 0;
 
 const evaluated = computed(() => {
   if (!props.quest)
@@ -288,29 +289,27 @@ const reuseTime = computed(() =>
 watch(
   () => props.quest,
   (quest) => {
+    const gen = ++sourcesGen;
     sources.value = null;
     sourcesError.value = "";
     if (!quest) return;
 
     sourcesLoading.value = true;
-    sourcesError.value = "";
-    const questKey = quest.internal_name;
     gameData
       .getQuestSources(quest.internal_name)
       .then((s) => {
-        if (props.quest?.internal_name === questKey) sources.value = s;
+        if (gen === sourcesGen) sources.value = s;
       })
       .catch((e) => {
         console.warn("Sources fetch failed:", e);
-        if (props.quest?.internal_name === questKey) {
+        if (gen === sourcesGen) {
           sourcesError.value = `Failed to load sources: ${
             e instanceof Error ? e.message : String(e)
           }`;
         }
       })
       .finally(() => {
-        if (props.quest?.internal_name === questKey)
-          sourcesLoading.value = false;
+        if (gen === sourcesGen) sourcesLoading.value = false;
       });
   },
 );

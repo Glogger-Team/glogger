@@ -484,6 +484,8 @@ async function selectSkill(skill: SkillInfo) {
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
+  relatedGen++;
+  relatedError.value = "";
 
   // Load icon if present
   if (skill.icon_id) {
@@ -499,8 +501,7 @@ async function selectSkill(skill: SkillInfo) {
   }
 
   // Load related abilities, recipes, NPCs, and quests in parallel
-  const relatedGenForFetch = ++relatedGen;
-  relatedError.value = "";
+  const relatedGenForFetch = relatedGen;
   Promise.all([
     store.getAbilitiesForSkill(skill.name),
     store.getRecipesForSkill(skill.name),

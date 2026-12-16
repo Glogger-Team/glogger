@@ -621,6 +621,8 @@ function levelRange(family: AbilityFamily): string {
 }
 
 async function selectFamily(family: AbilityFamily) {
+  const famGen = ++relatedTsysGen;
+  relatedTsysError.value = "";
   selected.value = family;
   iconSrc.value = null;
   expandedTierId.value = null;
@@ -637,9 +639,10 @@ async function selectFamily(family: AbilityFamily) {
   try {
     const tierPromises = family.tier_ids.map((id) => store.resolveAbility(id));
     const tiers = await Promise.all(tierPromises);
-    resolvedTiers.value = tiers.filter((t): t is AbilityInfo => t !== null);
+    if (famGen === relatedTsysGen)
+      resolvedTiers.value = tiers.filter((t): t is AbilityInfo => t !== null);
   } finally {
-    tiersLoading.value = false;
+    if (famGen === relatedTsysGen) tiersLoading.value = false;
   }
 
   // Load icon from base tier
@@ -647,19 +650,18 @@ async function selectFamily(family: AbilityFamily) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(family.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (famGen === relatedTsysGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (famGen === relatedTsysGen) iconLoading.value = false;
     }
   }
 
   // Load related treasure mods (from base tier)
   if (family.tier_ids.length > 0) {
-    const gen = ++relatedTsysGen;
+    const gen = famGen;
     relatedTsysLoading.value = true;
-    relatedTsysError.value = "";
     store
       .getTsysForAbility(family.tier_ids[0])
       .then((t) => {
