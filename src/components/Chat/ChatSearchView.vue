@@ -106,6 +106,10 @@
       </div>
     </div>
 
+    <div v-if="searchError" class="mt-2 text-accent-red text-xs" role="alert">
+      {{ searchError }}
+    </div>
+
     <!-- Results / day log -->
     <ChatMessageList
       ref="listRef"
@@ -148,6 +152,7 @@ const sortOrder = ref<"asc" | "desc">("desc");
 const searchInput = ref<HTMLInputElement>();
 const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const resultCount = ref<number | null>(null);
+const searchError = ref("");
 const LIMIT = 100;
 
 // Date navigation
@@ -205,6 +210,7 @@ function fetchPage(
 
 async function loadResults(reset: boolean) {
   loading.value = true;
+  searchError.value = "";
   if (reset) {
     offset.value = 0;
     resultCount.value = null;
@@ -242,6 +248,14 @@ async function loadResults(reset: boolean) {
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
+    if (generation === searchGeneration) {
+      searchError.value = `Failed to search messages: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+      // A failed reset must not leave the previous query's rows rendered
+      // under the new query.
+      if (reset) messages.value = [];
+    }
   } finally {
     if (generation === searchGeneration) loading.value = false;
   }

@@ -1124,6 +1124,7 @@ const recipesFetchError = ref("");
 const npcsFetchError = ref("");
 const keywordRecipesError = ref("");
 let itemFetchGen = 0;
+let searchGen = 0;
 const listRef = ref<HTMLElement | null>(null);
 
 interface ItemDropSource {
@@ -1369,6 +1370,8 @@ watch(
     selectedIndex.value = 0;
     const q = query.value.trim();
     if (!q && !hasActiveFilters.value) {
+      searchGen++;
+      searching.value = false;
       results.value = [];
       return;
     }
@@ -1404,6 +1407,7 @@ function applyNegatedKeywords(items: ItemInfo[]): ItemInfo[] {
 }
 
 async function doSearch() {
+  const gen = ++searchGen;
   searching.value = true;
   try {
     const q = textQuery.value;
@@ -1448,6 +1452,10 @@ async function doSearch() {
       });
     }
 
+    // A superseded (or cleared) search must not filter/install stale rows
+    // against the current query.
+    if (gen !== searchGen) return;
+
     // Apply exact phrase matching from parsed query
     if (parsedQuery.value.exactPhrases.length > 0) {
       items = items.filter((item) => {
@@ -1469,13 +1477,14 @@ async function doSearch() {
 
     results.value = applyNegatedKeywords(filterUnobtainable(items));
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
 async function selectItem(item: ItemInfo) {
   selected.value = item;
   iconSrc.value = null;
+  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "item",
     reference: item.name,
@@ -1678,11 +1687,11 @@ async function selectItem(item: ItemInfo) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(item.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (fetchGen === itemFetchGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (fetchGen === itemFetchGen) iconLoading.value = false;
     }
   }
 }
@@ -1700,6 +1709,7 @@ function searchByKeyword(kw: string) {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   sources.value = null;
   sourcesFetchError.value = "";
   sourcesLoading.value = false;

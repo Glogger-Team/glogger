@@ -2071,6 +2071,52 @@ mod tests {
     }
 
     #[test]
+    fn rename_refuses_retained_inventory_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover adopted
+        // inventory row — the GAME_STATE_TABLES segment of the blanket
+        // guard is the one that must refuse.
+        conn.execute(
+            "INSERT INTO game_state_inventory (character_name,server_name,instance_id,item_name,item_type_id,stack_size,slot_index,last_confirmed_at,source) VALUES (?1,?2,7,'Sword',1,1,0,'2026-01-01','log')",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("game_state_inventory still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "game_state_inventory", OTHER), 1);
+    }
+
+    #[test]
+    fn rename_refuses_retained_snapshot_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover character
+        // snapshot — the SNAPSHOT_PARENT_TABLES segment of the blanket
+        // guard is the one that must refuse.
+        conn.execute(
+            "INSERT INTO character_snapshots (character_name,server_name,snapshot_timestamp,raw_json) VALUES (?1,?2,'2026-01-01','{}')",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("character_snapshots still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "character_snapshots", OTHER), 1);
+    }
+
+    #[test]
     fn rename_character_refuses_target_with_retained_presets() {
         let mut conn = fresh_db();
         seed_character(&conn, CHAR);

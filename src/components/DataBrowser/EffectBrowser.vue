@@ -306,11 +306,15 @@ const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const searching = ref(false);
 
+let iconGen = 0;
+let searchGen = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(query, (val) => {
   if (debounceTimer) clearTimeout(debounceTimer);
   if (!val.trim()) {
+    searchGen++;
+    searching.value = false;
     results.value = [];
     return;
   }
@@ -318,11 +322,13 @@ watch(query, (val) => {
 });
 
 async function doSearch(q: string) {
+  const gen = ++searchGen;
   searching.value = true;
   try {
-    results.value = await store.searchEffects(q, 50);
+    const found = await store.searchEffects(q, 50);
+    if (gen === searchGen) results.value = found;
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
@@ -342,8 +348,10 @@ useKeyboard({
 });
 
 async function selectEffect(effect: EffectInfo) {
+  const gen = ++iconGen;
   selected.value = effect;
   iconSrc.value = null;
+  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "effect",
     reference: String(effect.id),
@@ -354,11 +362,11 @@ async function selectEffect(effect: EffectInfo) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(effect.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (gen === iconGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (gen === iconGen) iconLoading.value = false;
     }
   }
 }
@@ -366,6 +374,8 @@ async function selectEffect(effect: EffectInfo) {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
+  iconGen++;
 }
 
 function formatDuration(duration: unknown): string {

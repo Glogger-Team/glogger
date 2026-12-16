@@ -367,6 +367,7 @@ const relatedAbilities = ref<AbilityTsysXref[]>([]);
 const relatedAbilitiesLoading = ref(false);
 const relatedAbilitiesError = ref("");
 let relatedAbilitiesGen = 0;
+let searchGen = 0;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -426,6 +427,8 @@ async function loadAll() {
 watch(query, (val) => {
   if (debounceTimer) clearTimeout(debounceTimer);
   if (!val.trim()) {
+    searchGen++;
+    searching.value = false;
     results.value = allEntries.value;
     return;
   }
@@ -433,11 +436,13 @@ watch(query, (val) => {
 });
 
 async function doSearch(q: string) {
+  const gen = ++searchGen;
   searching.value = true;
   try {
-    results.value = await store.searchTsys(q, 200);
+    const found = await store.searchTsys(q, 200);
+    if (gen === searchGen) results.value = found;
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 

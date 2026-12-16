@@ -230,6 +230,10 @@ export const useCharacterStore = defineStore("character", () => {
   async function selectCharacter(character: CharacterInfo) {
     snapshotSelectionGen++;
     inventorySelectionGen++;
+    // The bumped generations make any in-flight detail load's guarded
+    // finally skip its loading clear — reset here so the flag cannot
+    // orphan true and disable the snapshot selects.
+    loading.value = false;
     selectedCharacter.value = character;
     selectedSnapshot.value = null;
     skills.value = [];

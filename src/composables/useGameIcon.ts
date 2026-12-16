@@ -7,21 +7,30 @@ export function useGameIcon() {
   const iconSrc = ref<string | null>(null);
   const iconLoading = ref(false);
   let loadedIconId: number | null = null;
+  let loadGen = 0;
 
   async function loadIcon(iconId: number | null | undefined) {
-    if (iconId == null) return;
+    if (iconId == null) {
+      // Invalidate any in-flight load and clear the display.
+      loadGen++;
+      loadedIconId = null;
+      iconSrc.value = null;
+      iconLoading.value = false;
+      return;
+    }
     if (iconId === loadedIconId) return;
+    const gen = ++loadGen;
     loadedIconId = iconId;
 
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(iconId);
-      iconSrc.value = convertFileSrc(path);
+      if (gen === loadGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn(`Icon load failed for id ${iconId}:`, e);
-      iconSrc.value = null;
+      if (gen === loadGen) iconSrc.value = null;
     } finally {
-      iconLoading.value = false;
+      if (gen === loadGen) iconLoading.value = false;
     }
   }
 

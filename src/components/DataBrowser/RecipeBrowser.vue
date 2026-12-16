@@ -690,12 +690,15 @@ const { query, filtered: skillFilteredRecipes } = useDataBrowserSearch(
 
 // For "All Skills" mode, do Tauri search on query change
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let searchGen = 0;
 const tauriSearchResults = ref<RecipeInfo[]>([]);
 
 watch(query, (val) => {
   if (selectedSkillFilter.value !== "All") return; // client-side handles it
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
+    searchGen++;
+    loading.value = false;
     tauriSearchResults.value = [];
     return;
   }
@@ -703,11 +706,13 @@ watch(query, (val) => {
 });
 
 async function doSearch(q: string) {
+  const gen = ++searchGen;
   loading.value = true;
   try {
-    tauriSearchResults.value = await store.searchRecipes(q, 50);
+    const found = await store.searchRecipes(q, 50);
+    if (gen === searchGen) tauriSearchResults.value = found;
   } finally {
-    loading.value = false;
+    if (gen === searchGen) loading.value = false;
   }
 }
 
@@ -737,6 +742,7 @@ useKeyboard({
 async function selectRecipe(recipe: RecipeInfo) {
   selected.value = recipe;
   iconSrc.value = null;
+  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "recipe",
     reference: recipe.name,
@@ -775,20 +781,21 @@ async function selectRecipe(recipe: RecipeInfo) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(recipe.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (gen === sourcesGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (gen === sourcesGen) iconLoading.value = false;
     }
   }
 
   // Load ingredient items
   if (recipe.ingredient_item_ids.length > 0) {
     try {
-      ingredientItems.value = await store.resolveItemsBatch(
+      const resolved = await store.resolveItemsBatch(
         recipe.ingredient_item_ids.map(String),
       );
+      if (gen === sourcesGen) ingredientItems.value = resolved;
     } catch (e) {
       console.warn("Failed to load ingredient items:", e);
     }
@@ -797,9 +804,10 @@ async function selectRecipe(recipe: RecipeInfo) {
   // Load result items
   if (recipe.result_item_ids.length > 0) {
     try {
-      resultItems.value = await store.resolveItemsBatch(
+      const resolved = await store.resolveItemsBatch(
         recipe.result_item_ids.map(String),
       );
+      if (gen === sourcesGen) resultItems.value = resolved;
     } catch (e) {
       console.warn("Failed to load result items:", e);
     }
@@ -809,7 +817,9 @@ async function selectRecipe(recipe: RecipeInfo) {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   sources.value = null;
+  sourcesLoading.value = false;
   sourcesError.value = "";
   sourcesGen++;
   ingredientItems.value = {};
