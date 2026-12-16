@@ -4,26 +4,30 @@ import { listen } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { useViewPrefs } from "./useViewPrefs";
-import type {
-  CharacterSnapshotSummary,
-  SnapshotSkillAbility,
-  WatchRule,
-} from "../types/database";
-import type {
-  GameStateInventoryItem,
-  GameStateSkill,
-  GameStateStorageItem,
-} from "../types/gameState";
+import type { WatchRule } from "../types/database";
 import type { SkillInfo } from "../types/gameData";
 // Specta-generated from `SkillWatchInput` in skillbook_watch.rs (freshness
 // pinned by `test_skillbook_watch_specta_bindings_are_fresh`).
 import type { SkillWatchInput } from "../types/skillbookWatch.specta";
 // All retry/debounce/episode decisions live in the pure scheduler; this file
-// only owns Vue state, timers, listeners and Tauri calls.
+// only owns Vue state, timers, listeners and Tauri calls. Pure mapping and
+// listener/timer wiring live in autoSkillbookAdapter.
+import {
+  clearListenerRetryTimer,
+  createSkillsListenerAdapter,
+  dispatchSchedulerInput,
+  enabledRuleConditionValues,
+  loadKnownAbilityKeys,
+  loadOwnedItemNames,
+  loadTrainedSkillInputs,
+  mapFutureSkills,
+  type AutoWatchTimerDeps,
+  type AutoWatchTimeout,
+} from "./autoSkillbookAdapter";
 import {
   createSchedulerState,
-  reduceScheduler,
   type AutoSkillbookSchedulerInput,
+  type AutoSkillbookSchedulerState,
   type SchedulerAction,
 } from "./autoSkillbookScheduler";
 
@@ -40,10 +44,10 @@ const AUTO_WATCH_SESSION_KEY = Symbol.for("glogger.autoWatch.session");
 interface AutoWatchSessionState {
   ephemeralRules: Ref<WatchRule[]>;
   rebuilding: Ref<boolean>;
-  scheduler: ReturnType<typeof createSchedulerState>;
-  rebuildTimer?: ReturnType<typeof setTimeout>;
+  scheduler: AutoSkillbookSchedulerState;
+  rebuildTimer?: AutoWatchTimeout;
   rebuildTimerFromBackoff: boolean;
-  listenerRetryTimer?: ReturnType<typeof setTimeout>;
+  listenerRetryTimer?: AutoWatchTimeout;
 }
 const sessionScope = globalThis as unknown as Record<
   symbol,
@@ -122,55 +126,7 @@ export function useAutoSkillbookWatch() {
    * character cannot use yet.
    */
   async function loadTrainedSkills(): Promise<SkillWatchInput[]> {
-    const identity = requireIdentity();
-    if (!identity) return [];
-    const skills = await invoke<GameStateSkill[]>(
-      "get_game_state_skills",
-      identity,
-    );
-    return skills.map((s) => ({
-      skill: s.skill_name,
-      level: s.level,
-      explicit_future: false,
-    }));
-  }
-
-  /** Known ability keys from the latest character report snapshot. Empty when no report exists. */
-  async function loadKnownAbilities(): Promise<string[]> {
-    const identity = requireIdentity();
-    if (!identity) return [];
-    const snapshots = await invoke<CharacterSnapshotSummary[]>(
-      "get_character_snapshots",
-      {
-        characterName: identity.characterName,
-        serverName: identity.serverName,
-      },
-    );
-    if (snapshots.length === 0) return [];
-    // get_character_snapshots returns timestamp DESC, so index 0 is the
-    // latest — never max id (a never-before-seen older report can insert
-    // with a fresh id and outrank the true latest).
-    const abilities = await invoke<SnapshotSkillAbility[]>(
-      "get_snapshot_skill_abilities",
-      {
-        snapshotId: snapshots[0].id,
-      },
-    );
-    return abilities.map((a) => a.ability_key);
-  }
-
-  /** Owned book names from live inventory + storage (any case; backend matches case-insensitively). */
-  async function loadOwnedNames(): Promise<string[]> {
-    const identity = requireIdentity();
-    if (!identity) return [];
-    const [inventory, storage] = await Promise.all([
-      invoke<GameStateInventoryItem[]>("get_game_state_inventory", identity),
-      invoke<GameStateStorageItem[]>("get_game_state_storage", identity),
-    ]);
-    return [
-      ...inventory.map((i) => i.item_name),
-      ...storage.map((s) => s.item_name),
-    ];
+    return loadTrainedSkillInputs(requireIdentity(), invoke);
   }
 
   /** All CDN skills for the mode-(2) picker (display names). */
@@ -190,15 +146,14 @@ export function useAutoSkillbookWatch() {
     }
     if (skills.length === 0) return [];
     const s = settingsStore.settings;
+    const identity = requireIdentity();
     const [knownAbilities, ownedNames] = await Promise.all([
-      loadKnownAbilities(),
-      loadOwnedNames(),
+      loadKnownAbilityKeys(identity, invoke),
+      loadOwnedItemNames(identity, invoke),
     ]);
     // Dedupe against ENABLED persisted (manual) rules: same book never double-fires.
     // Disabled rules fire nothing, so they must not suppress the auto twin either.
-    const existingNames = s.watchRules
-      .filter((r) => r.enabled)
-      .flatMap((r) => r.conditions.map((c) => c.value));
+    const existingNames = enabledRuleConditionValues(s.watchRules);
     return invoke<WatchRule[]>("suggest_auto_skillbook_rules", {
       skills,
       blockedSkills: s.autoSkillbookBlockedSkills,
@@ -232,32 +187,32 @@ export function useAutoSkillbookWatch() {
     session.ephemeralRules.value = [...rules];
   }
 
+  const skillsListener = createSkillsListenerAdapter(install, {
+    listen: (event, handler) =>
+      listen<string[]>(event, (e) => handler({ payload: e.payload })),
+    dispatch: (input) => dispatch(input),
+    scheduleRebuild: () => scheduleRebuild(),
+    isLateAttach: () => install.watchersInstalled,
+    clearListenerRetryTimer: () => clearListenerRetryTimer(session, timerDeps),
+    logError: (message, error) => console.error(message, error),
+    now: () => Date.now(),
+  });
+  const ensureSkillsListener = skillsListener.ensureSkillsListener;
+
+  const timerDeps: AutoWatchTimerDeps = {
+    setTimeoutFn: (cb, delayMs) => setTimeout(cb, delayMs),
+    clearTimeoutFn: (handle) => clearTimeout(handle),
+    onRebuildTimer: (fromBackoff) => {
+      void rebuildAutoWatch(fromBackoff);
+    },
+    onListenerRetryTimer: () => {
+      void ensureSkillsListener();
+    },
+  };
+
   /** Feed one input to the pure scheduler and execute its timer actions. */
   function dispatch(input: AutoSkillbookSchedulerInput): SchedulerAction[] {
-    const result = reduceScheduler(session.scheduler, input);
-    session.scheduler = result.state;
-    for (const action of result.actions) {
-      if (action.type !== "schedule") continue;
-      if (action.channel === "listener") {
-        if (session.listenerRetryTimer !== undefined)
-          clearTimeout(session.listenerRetryTimer);
-        session.listenerRetryTimer = setTimeout(() => {
-          session.listenerRetryTimer = undefined;
-          void ensureSkillsListener();
-        }, action.delayMs);
-      } else {
-        if (session.rebuildTimer !== undefined)
-          clearTimeout(session.rebuildTimer);
-        session.rebuildTimerFromBackoff = action.fromBackoff ?? false;
-        session.rebuildTimer = setTimeout(() => {
-          const fromBackoff = session.rebuildTimerFromBackoff;
-          session.rebuildTimer = undefined;
-          session.rebuildTimerFromBackoff = false;
-          void rebuildAutoWatch(fromBackoff);
-        }, action.delayMs);
-      }
-    }
-    return result.actions;
+    return dispatchSchedulerInput(session, input, timerDeps);
   }
 
   async function rebuildAutoWatch(fromBackoff = false): Promise<void> {
@@ -283,8 +238,8 @@ export function useAutoSkillbookWatch() {
       const trained = await loadTrainedSkills();
       // Explicit future picks carry their own bypass flag; the backend gate is
       // order-independent (a future-key set), so input order is not load-bearing.
-      const selected: SkillWatchInput[] = prefs.value.futureSkills.map(
-        (skill) => ({ skill, level: 0, explicit_future: true }),
+      const selected: SkillWatchInput[] = mapFutureSkills(
+        prefs.value.futureSkills,
       );
       const rules = await suggestFor([...trained, ...selected]);
       await setSessionRules(rules);
@@ -312,47 +267,6 @@ export function useAutoSkillbookWatch() {
     );
   }
 
-  /** Single listener attempt. The unlisten handle is deliberately discarded
-   * for the app session; the install flags above prevent HMR duplicates. */
-  async function attachSkillsListener(): Promise<void> {
-    await listen<string[]>("game-state-updated", (event) => {
-      if (event.payload.includes("skills")) scheduleRebuild();
-    });
-  }
-
-  /** Register the skills-domain listener with bounded background retries.
-   * Never throws: a failed listener degrades to controls-only auto-watch
-   * while later attempts restore the live-domain trigger. */
-  async function ensureSkillsListener(): Promise<void> {
-    if (install.listenerInstalled || install.listenerAttaching) return;
-    const lateAttach = install.watchersInstalled;
-    install.listenerAttaching = true;
-    try {
-      await attachSkillsListener();
-      install.listenerInstalled = true;
-      if (session.listenerRetryTimer !== undefined) {
-        clearTimeout(session.listenerRetryTimer);
-        session.listenerRetryTimer = undefined;
-      }
-      dispatch({
-        type: "listenerAttachResult",
-        ok: true,
-        lateAttach,
-        now: Date.now(),
-      });
-    } catch (e) {
-      console.error("[auto-watch] Failed to register skills listener:", e);
-      dispatch({
-        type: "listenerAttachResult",
-        ok: false,
-        lateAttach,
-        now: Date.now(),
-      });
-    } finally {
-      install.listenerAttaching = false;
-    }
-  }
-
   /** Install once (called from startup after game state is ready): attempt
    * the live skills listener, then install the controls watcher and the
    * initial rebuild regardless of that attempt's outcome. */
@@ -363,10 +277,7 @@ export function useAutoSkillbookWatch() {
       // It can restore a listener whose bounded retries were exhausted, and
       // ensureSkillsListener schedules a catch-up rebuild on late success.
       if (!install.listenerInstalled) {
-        if (session.listenerRetryTimer !== undefined) {
-          clearTimeout(session.listenerRetryTimer);
-          session.listenerRetryTimer = undefined;
-        }
+        clearListenerRetryTimer(session, timerDeps);
         // Give an exhausted listener a fresh bounded retry episode.
         dispatch({ type: "listenerRetryReset", now: Date.now() });
         void ensureSkillsListener();
