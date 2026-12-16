@@ -264,14 +264,22 @@ def _handler_is_console_only(handler: str) -> bool:
         if end is None:
             return False
         body = body[: m.start()] + " " + body[end + 1 :]
+    # Cache/promise resets are retry plumbing, not user-visible surfacing:
+    # a handler that only logs + resets its load promise still swallows.
+    for _ in range(3):
+        stripped = re.sub(r"[\w$]*(?:Promise|Cache)[\w$]*\s*=\s*[^;]+;", " ", body)
+        if stripped == body:
+            break
+        body = stripped
     return re.sub(r"[\s;{}]+", "", body) == ""
 
 
 _INVOKE_ANCHOR_RE = re.compile(
     r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|[\w$]+\s*=\s+"
-    r"|if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|\}\s*else\s*\{\s*|else\s*\{\s*"
+    r"|if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|\}\s*else\s+if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*"
+    r"|\}\s*else\s*\{\s*|else\s*\{\s*"
     r"|while\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|for\s*\([\s\S]*?\)\s*\{\s*)*"
-    r"invoke\s*(?:<[^;]*>)?\s*\(\s*[\"']([^\"']+)[\"']"
+    r"(?:invoke\s*(?:<[^;]*>)?\s*\(\s*[\"']([^\"']+)[\"']|(?:[\w$]+\.)*reloadFromBackend\s*\()"
 )
 
 
@@ -1364,6 +1372,38 @@ fn claim_receipt(
         != [],
     )
     check(
+        "else-if prefixed invoke catch fires",
+        console_only_invoke_catch_findings(
+            'if (a) { b(); } else if (c) { invoke("x").catch((e) => console.error(e)); }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "cache-reset-only invoke catch fires",
+        console_only_invoke_catch_findings(
+            'invoke("x").catch((e) => { console.error(e); skillsLoadPromise = null; });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "reloadFromBackend console-only catch fires",
+        console_only_invoke_catch_findings(
+            "await settingsStore.reloadFromBackend().catch((e) => console.warn(e));",
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "reloadFromBackend abort-pattern silent",
+        console_only_invoke_catch_findings(
+            "const ok = await settingsStore.reloadFromBackend().then(() => true, (e) => { console.warn(e); return false; });",
+            "t.ts",
+        )
+        == [],
+    )
+    check(
         "generic invoke then-chain catch fires",
         console_only_invoke_catch_findings(
             'invoke<number>("x").then((n) => { val = n; }).catch((e) => console.error(e));',
@@ -1374,7 +1414,7 @@ fn claim_receipt(
     check(
         "store-method receiver catch silent",
         console_only_invoke_catch_findings(
-            "await settingsStore.reloadFromBackend().catch((e) => console.warn(e));",
+            "await settingsStore.updateViewPrefs(k, v).catch((e) => console.error(e));",
             "t.ts",
         )
         == [],

@@ -42,6 +42,13 @@ export const useCharacterStore = defineStore("character", () => {
   const loading = ref(false);
   let reportWatchInterval: ReturnType<typeof setInterval> | null = null;
 
+  // Selection generations: every snapshot selection (UI click or init body)
+  // bumps its counter; detail/list installs check theirs after each await
+  // so a slower earlier selection can never overwrite a newer one's arrays
+  // (direct UI selectSnapshot calls bypass the init queue by design).
+  let snapshotSelectionGen = 0;
+  let inventorySelectionGen = 0;
+
   // Single-flight queue for character init tails: distinct callers (picker
   // switch, login handler, mount) must never interleave — a slower earlier
   // init would install its captured identity's snapshots over a newer one.
@@ -221,6 +228,8 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function selectCharacter(character: CharacterInfo) {
+    snapshotSelectionGen++;
+    inventorySelectionGen++;
     selectedCharacter.value = character;
     selectedSnapshot.value = null;
     skills.value = [];
@@ -235,24 +244,27 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function loadSnapshots(characterName: string, serverName?: string) {
+    const gen = ++snapshotSelectionGen;
     try {
-      snapshots.value = await invoke<CharacterSnapshotSummary[]>(
+      const result = await invoke<CharacterSnapshotSummary[]>(
         "get_character_snapshots",
         { characterName, serverName },
       );
+      if (gen === snapshotSelectionGen) snapshots.value = result;
     } catch (e) {
-      error.value = String(e);
+      if (gen === snapshotSelectionGen) error.value = String(e);
     }
   }
 
   async function selectSnapshot(snapshot: CharacterSnapshotSummary) {
+    const gen = ++snapshotSelectionGen;
     selectedSnapshot.value = snapshot;
     skillDiffs.value = [];
     snapshotAbilities.value = [];
-    await loadSnapshotDetails(snapshot.id);
+    await loadSnapshotDetails(snapshot.id, gen);
   }
 
-  async function loadSnapshotDetails(snapshotId: number) {
+  async function loadSnapshotDetails(snapshotId: number, gen: number) {
     try {
       loading.value = true;
       const [
@@ -278,6 +290,7 @@ export const useCharacterStore = defineStore("character", () => {
           snapshotId,
         }),
       ]);
+      if (gen !== snapshotSelectionGen) return;
       skills.value = skillsResult;
       snapshotAbilities.value = abilitiesResult;
       npcFavor.value = favorResult;
@@ -286,9 +299,9 @@ export const useCharacterStore = defineStore("character", () => {
       currencies.value = currenciesResult;
       activeQuests.value = questsResult;
     } catch (e) {
-      error.value = String(e);
+      if (gen === snapshotSelectionGen) error.value = String(e);
     } finally {
-      loading.value = false;
+      if (gen === snapshotSelectionGen) loading.value = false;
     }
   }
 
@@ -456,17 +469,20 @@ export const useCharacterStore = defineStore("character", () => {
     characterName: string,
     serverName?: string,
   ) {
+    const gen = ++inventorySelectionGen;
     try {
-      inventorySnapshots.value = await invoke<InventorySnapshotSummary[]>(
+      const result = await invoke<InventorySnapshotSummary[]>(
         "get_inventory_snapshots",
         { characterName, serverName },
       );
+      if (gen === inventorySelectionGen) inventorySnapshots.value = result;
     } catch (e) {
-      error.value = String(e);
+      if (gen === inventorySelectionGen) error.value = String(e);
     }
   }
 
   async function selectInventorySnapshot(snapshot: InventorySnapshotSummary) {
+    const gen = ++inventorySelectionGen;
     selectedInventorySnapshot.value = snapshot;
     try {
       loading.value = true;
@@ -478,12 +494,13 @@ export const useCharacterStore = defineStore("character", () => {
           snapshotId: snapshot.id,
         }),
       ]);
+      if (gen !== inventorySelectionGen) return;
       inventoryItems.value = items;
       inventorySummary.value = summary;
     } catch (e) {
-      error.value = String(e);
+      if (gen === inventorySelectionGen) error.value = String(e);
     } finally {
-      loading.value = false;
+      if (gen === inventorySelectionGen) loading.value = false;
     }
   }
 

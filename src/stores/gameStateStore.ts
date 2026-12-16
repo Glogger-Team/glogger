@@ -1700,9 +1700,14 @@ export const useGameStateStore = defineStore("gameState", () => {
     // Backend writes settings BEFORE emitting: install its snapshot rather
     // than mutating fields (local mutation races revision-monotonic
     // installs from picker/wizard switches).
-    await settingsStore
-      .reloadFromBackend()
-      .catch((e) => console.warn("Server-detected settings reload failed:", e));
+    const reloaded = await settingsStore.reloadFromBackend().then(
+      () => true,
+      (e) => {
+        console.warn("Server-detected settings reload failed:", e);
+        return false;
+      },
+    );
+    if (!reloaded) return;
   });
 
   listen<string>("character-login", async () => {
@@ -1712,9 +1717,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     // picker/wizard switches. During startup catch-up the startup
     // sequence still handles loading explicitly after the poll; the
     // install keeps the UI identity current either way.
-    await settingsStore
-      .reloadFromBackend()
-      .catch((e) => console.warn("Character-login settings reload failed:", e));
+    const reloaded = await settingsStore.reloadFromBackend().then(
+      () => true,
+      (e) => {
+        console.warn("Character-login settings reload failed:", e);
+        return false;
+      },
+    );
+    // Reload failed: do not clear/reload the session under the stale
+    // identity while the backend ingests for the new one.
+    if (!reloaded) return;
 
     if (!startupComplete.value) return;
 

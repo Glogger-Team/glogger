@@ -58,6 +58,7 @@ const TOP_NONCOMBAT_SKILLS = 2;
 // Module-level cache of CDN skill metadata — shared across every composable
 // instance (StatehelmView + the dashboard widget both call useStatehelmTracker).
 const cachedSkills = ref<SkillInfo[]>([]);
+const skillMetaError = ref("");
 let skillsLoadPromise: Promise<void> | null = null;
 
 async function ensureSkillMeta() {
@@ -66,9 +67,13 @@ async function ensureSkillMeta() {
     skillsLoadPromise = invoke<SkillInfo[]>("get_all_skills")
       .then((skills) => {
         cachedSkills.value = skills;
+        skillMetaError.value = "";
       })
       .catch((e) => {
         console.error("Failed to load skill metadata:", e);
+        skillMetaError.value = `Failed to load skill metadata: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
         skillsLoadPromise = null;
       });
   }
@@ -661,6 +666,7 @@ export function useStatehelmTracker() {
     loading,
     loadGiftLog,
     loadSkillMeta: ensureSkillMeta,
+    skillMetaError,
     addGift,
     removeGift,
     nextWeekStart,

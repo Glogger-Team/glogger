@@ -1,5 +1,12 @@
 <template>
   <div class="flex flex-col gap-2">
+    <div
+      v-if="tracker.skillMetaError.value"
+      class="text-[11px] text-amber-400"
+      role="alert"
+    >
+      {{ tracker.skillMetaError.value }}
+    </div>
     <p v-if="plannableCount === 0" class="text-sm text-text-dim">
       All Statehelm NPCs are at their weekly gift cap.
     </p>

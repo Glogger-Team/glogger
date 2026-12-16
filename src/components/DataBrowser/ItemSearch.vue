@@ -826,6 +826,13 @@
 
             <!-- You Own -->
             <div
+              v-if="vaultZonesError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ vaultZonesError }}
+            </div>
+            <div
               v-if="ownershipError"
               class="text-accent-red text-xs"
               role="alert"
@@ -877,6 +884,7 @@
               v-if="
                 projectNeedsLoading ||
                 projectNeedsError ||
+                projectsLoadError ||
                 (projectNeeds !== null && craftingStore.projects.length > 0)
               "
               class="flex flex-col gap-1.5"
@@ -903,6 +911,13 @@
                 role="alert"
               >
                 {{ projectNeedsError }}
+              </div>
+              <div
+                v-else-if="projectsLoadError"
+                class="text-accent-red text-xs px-2"
+                role="alert"
+              >
+                {{ projectsLoadError }}
               </div>
               <div
                 v-else-if="!projectNeeds || projectNeeds.length === 0"
@@ -1130,6 +1145,8 @@ let ownershipGen = 0;
 const vaultZoneMap = ref(
   new Map<string, { label: string; area: string | null }>(),
 );
+const vaultZonesError = ref("");
+const projectsLoadError = ref("");
 
 function vaultLabel(location: string): string {
   if (location === "Inventory") return "Inventory";
@@ -1232,11 +1249,17 @@ onMounted(async () => {
     })
     .catch((e) => {
       console.warn("Failed to load vault zones:", e);
+      vaultZonesError.value = `Failed to load vault zones: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
     });
 
   // Project list so the Needed For Projects panel knows whether any exist
   craftingStore.loadProjects().catch((e) => {
     console.warn("Failed to load projects:", e);
+    projectsLoadError.value = `Failed to load projects: ${
+      e instanceof Error ? e.message : String(e)
+    }`;
   });
 
   try {
