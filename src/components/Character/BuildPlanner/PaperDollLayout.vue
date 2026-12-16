@@ -391,7 +391,7 @@ function onPresetChange(val: string) {
   if (preset)
     void store
       .selectPreset(preset)
-      .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
+      .catch((e) => reportActionError("Select", e));
 }
 
 async function handleCreate(name: string) {

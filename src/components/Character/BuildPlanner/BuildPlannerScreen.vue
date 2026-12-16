@@ -105,7 +105,7 @@ function onSelectPreset(val: string) {
   if (preset)
     void store
       .selectPreset(preset)
-      .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
+      .catch((e) => setCreateError(`Select failed: ${e}`));
 }
 
 const { message: createError, setMessage: setCreateError } =
