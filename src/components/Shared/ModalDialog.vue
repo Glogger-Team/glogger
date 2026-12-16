@@ -137,6 +137,12 @@ function handleConfirm() {
   if (closing) return;
   if (props.type === "prompt" && !inputValue.value.trim()) return;
   closing = true;
+  // Self-heal after the leave window: if a parent ignores update:show=false
+  // (keeps the dialog open, e.g. async validation), the latch must not
+  // brick the dialog permanently.
+  setTimeout(() => {
+    closing = false;
+  }, 300);
   emit("confirm", inputValue.value.trim());
   emit("update:show", false);
 }
@@ -144,6 +150,9 @@ function handleConfirm() {
 function handleCancel() {
   if (closing) return;
   closing = true;
+  setTimeout(() => {
+    closing = false;
+  }, 300);
   emit("cancel");
   emit("update:show", false);
 }

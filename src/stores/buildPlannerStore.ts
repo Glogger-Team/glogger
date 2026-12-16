@@ -1320,7 +1320,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (!applied) return 0;
     // Remembering is best-effort: the aggregate itself was already written.
     // Bound to the captured character, not the current one: a switch during
-    // the write must not silently un-remember a confirmed pick.
+    // the remember invoke must not silently un-remember a confirmed pick.
+    // (A switch during the save above discards the response and returns 0
+    // before this point — see TODO.)
     try {
       await rememberEquippedGear(selections, characterAtStart);
     } catch (e) {
