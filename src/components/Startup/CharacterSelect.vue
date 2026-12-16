@@ -9,6 +9,24 @@
       </div>
 
       <div class="card p-6">
+        <div
+          v-if="startupStore.userCharactersError"
+          class="mb-4 text-[11px] text-amber-400 flex items-center gap-2"
+          role="alert"
+        >
+          <span>{{ startupStore.userCharactersError }}</span>
+          <button
+            type="button"
+            class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            @click="startupStore.loadUserCharacters()"
+          >
+            Retry
+          </button>
+        </div>
+        <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
+          {{ error }}
+        </div>
+
         <!-- Existing characters -->
         <div
           v-if="startupStore.userCharacters.length > 0"
@@ -28,7 +46,10 @@
           </button>
         </div>
 
-        <div v-else class="text-text-muted text-sm text-center mb-6 py-4">
+        <div
+          v-else-if="!startupStore.userCharactersError"
+          class="text-text-muted text-sm text-center mb-6 py-4"
+        >
           No characters found. Add one below.
         </div>
 
@@ -78,14 +99,25 @@ const startupStore = useStartupStore();
 const showAdd = ref(false);
 const newName = ref("");
 const newServer = ref("");
+const error = ref("");
 
 async function select(characterName: string, serverName: string) {
-  await startupStore.selectCharacter(characterName, serverName);
+  error.value = "";
+  try {
+    await startupStore.selectCharacter(characterName, serverName);
+  } catch (e) {
+    error.value = `Could not select the character: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 async function addAndSelect() {
   const name = newName.value.trim();
-  await startupStore.saveCharacter(name, newServer.value, "manual");
-  await startupStore.selectCharacter(name, newServer.value);
+  error.value = "";
+  try {
+    await startupStore.saveCharacter(name, newServer.value, "manual");
+    await startupStore.selectCharacter(name, newServer.value);
+  } catch (e) {
+    error.value = `Could not add the character: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 </script>

@@ -194,6 +194,7 @@ Function-level timings are opt-in. Set `GLOGGER_STARTUP_PROFILE=1` in the enviro
 
 | Failure | Behavior |
 |---------|----------|
+| Settings load fails | Startup halts before any task starts. StartupProgress renders with an empty task list and the error banner (no spinner-only dead end); restart after fixing the settings file. |
 | Game data load fails | Task 1 halts; deferred backfills still start. Error shown in StartupProgress with red X and message. |
 | Log watcher start fails | Task 2 completes with warning. App continues but no live data flows. |
 | Character report import fails | Task 3 completes with "Partial" note. App continues with empty character data. |

@@ -398,17 +398,26 @@ function queueHiddenIdsUpdate(
   hiddenItemIds.value = nextIds;
   saving.value = true;
   // An unresolved failure stays visible until a write actually succeeds.
-  hiddenWriteChain = hiddenWriteChain.then(async () => {
-    if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
+  // The tail link owns the busy flag: a superseded write must not clear a
+  // newer write's busy state, but the last queued write always releases it
+  // (identity invalidation included), and a rejected link must never poison
+  // the chain for later writes.
+  let link: Promise<void>;
+  link = hiddenWriteChain.then(async () => {
     try {
+      if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
       await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
     } finally {
-      // Clear on identity invalidation too: that write's seq was bumped by
-      // clearHiddenState, so it cannot rely on the normal seq match.
-      if (writeSeq === hiddenWriteSeq || !loadedIdentity.value) {
+      if (hiddenWriteChain === link || !loadedIdentity.value) {
         saving.value = false;
       }
     }
+  });
+  hiddenWriteChain = link.catch((e) => {
+    console.error(
+      "[RecipeItemsWidget] hidden-id write failed unexpectedly:",
+      e,
+    );
   });
 }
 

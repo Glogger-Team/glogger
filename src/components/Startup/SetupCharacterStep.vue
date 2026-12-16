@@ -7,6 +7,13 @@
     <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
       {{ error }}
     </div>
+    <div
+      v-if="startupStore.discoveredCharactersError"
+      class="mb-4 text-[11px] text-amber-400"
+      role="alert"
+    >
+      {{ startupStore.discoveredCharactersError }}
+    </div>
 
     <!-- Discovered characters from Reports -->
     <div v-if="startupStore.discoveredCharacters.length > 0" class="mb-6">

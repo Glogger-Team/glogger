@@ -69,6 +69,10 @@ export const useStartupStore = defineStore("startup", () => {
   const serverList = ref<string[]>([]);
   const startupTasks = ref<StartupTask[]>([]);
   const error = ref<string | null>(null);
+  // Surfaced load failures: an empty list must stay distinguishable from a
+  // failed load (which previously rendered as "no characters found").
+  const userCharactersError = ref("");
+  const discoveredCharactersError = ref("");
   // Buffer for startup-detail events that arrive before tasks are created
   const lastDetailByTask: Record<number, string> = {};
 
@@ -104,27 +108,36 @@ export const useStartupStore = defineStore("startup", () => {
 
     // Register startup detail listener early so we catch events from
     // the Rust CDN background task that starts during Tauri setup()
-    await listen<{ task: number; detail: string }>(
-      "startup-detail",
-      (event) => {
-        const { task, detail } = event.payload;
-        const t = startupTasks.value[task];
-        if (t) {
-          // Only update if the task is currently running
-          if (t.status === "running") {
-            updateTask(task, "running", detail);
+    try {
+      await listen<{ task: number; detail: string }>(
+        "startup-detail",
+        (event) => {
+          const { task, detail } = event.payload;
+          const t = startupTasks.value[task];
+          if (t) {
+            // Only update if the task is currently running
+            if (t.status === "running") {
+              updateTask(task, "running", detail);
+            }
+          } else {
+            // Task not created yet — buffer the detail so it shows when task starts
+            lastDetailByTask[task] = detail;
           }
-        } else {
-          // Task not created yet — buffer the detail so it shows when task starts
-          lastDetailByTask[task] = detail;
-        }
-      },
-    );
-    await listen<boolean>("startup-backfills-complete", (event) => {
-      log(
-        event.payload ? "Backfills complete" : "Backfills finished with errors",
+        },
       );
-    });
+      await listen<boolean>("startup-backfills-complete", (event) => {
+        log(
+          event.payload
+            ? "Backfills complete"
+            : "Backfills finished with errors",
+        );
+      });
+    } catch (e) {
+      // Listener registration is progress decoration; a failure here must not
+      // blank the splash screen before the settings gate even runs.
+      console.error("Failed to register startup listeners:", e);
+      log(`Startup listener registration failed: ${e}`);
+    }
 
     // Load settings first.
     if (!(await settingsStore.initialize())) {
@@ -161,12 +174,18 @@ export const useStartupStore = defineStore("startup", () => {
     }
   }
 
+  let validatePathSeq = 0;
+
   async function validatePath(path: string): Promise<GameDataPathValidation> {
+    const seq = ++validatePathSeq;
     const result = await invoke<GameDataPathValidation>(
       "validate_game_data_path",
       { path },
     );
-    pathValidation.value = result;
+    // A slow validation for an older path must not overwrite the newest one.
+    if (seq === validatePathSeq) {
+      pathValidation.value = result;
+    }
     return result;
   }
 
@@ -176,9 +195,11 @@ export const useStartupStore = defineStore("startup", () => {
         "scan_reports_for_characters",
         { path },
       );
+      discoveredCharactersError.value = "";
     } catch (e) {
       console.error("Failed to scan for characters:", e);
       discoveredCharacters.value = [];
+      discoveredCharactersError.value = `Could not scan for characters: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -187,9 +208,11 @@ export const useStartupStore = defineStore("startup", () => {
       userCharacters.value = await invoke<UserCharacter[]>(
         "get_user_characters",
       );
+      userCharactersError.value = "";
     } catch (e) {
       console.error("Failed to load user characters:", e);
       userCharacters.value = [];
+      userCharactersError.value = `Could not load your characters: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -553,6 +576,8 @@ export const useStartupStore = defineStore("startup", () => {
     serverList,
     startupTasks,
     error,
+    userCharactersError,
+    discoveredCharactersError,
     isSetupWizard,
     setupStepIndex,
     initialize,

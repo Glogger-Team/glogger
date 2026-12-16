@@ -533,22 +533,36 @@ export const useSettingsStore = defineStore("settings", () => {
     const snapshot = viewPrefBaselines.has(key)
       ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
       : baselineFor<T>(settings.value.viewPreferences, key);
-    await persistWithRebase((current) => {
-      const existing = current.viewPreferences[key] as T | undefined;
-      const next =
-        typeof value === "function"
-          ? (value as (c: T | undefined) => T)(existing)
-          : // Value form: replay only fields changed since our snapshot, so a
-            // concurrent writer's other fields of this same key survive.
-            {
-              ...(existing ?? {}),
-              ...deltaFrom(snapshot, value),
-            };
-      return {
-        ...current,
-        viewPreferences: { ...current.viewPreferences, [key]: next },
-      };
-    }, isCurrent);
+    try {
+      await persistWithRebase((current) => {
+        const existing = current.viewPreferences[key] as T | undefined;
+        const next =
+          typeof value === "function"
+            ? (value as (c: T | undefined) => T)(existing)
+            : // Value form: replay only fields changed since our snapshot, so a
+              // concurrent writer's other fields of this same key survive.
+              {
+                ...(existing ?? {}),
+                ...deltaFrom(snapshot, value),
+              };
+        return {
+          ...current,
+          viewPreferences: { ...current.viewPreferences, [key]: next },
+        };
+      }, isCurrent);
+      saveError.value = "";
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      // Mirror updateSettings: supersession means the backend accepted the
+      // write (a newer generation owns the save), so only a real failure
+      // deserves the visible banner. Direct callers previously logged to the
+      // console only, losing prefs silently on restart.
+      if (!message.includes("superseded")) {
+        saveError.value = `Preferences could not be saved: ${message}`;
+        console.error("view prefs save failed:", e);
+      }
+      throw e;
+    }
   }
 
   /** Save a mutation, rebasing on fresh settings until writes quiesce (capped). */

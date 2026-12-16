@@ -72,5 +72,9 @@ const props = defineProps<{
   errorMessage?: string | null;
 }>();
 
-const hasError = computed(() => props.tasks.some((t) => t.status === "error"));
+// A settings-load failure halts before any task exists: the empty task list
+// must still surface the startup error instead of a blank "Starting up…".
+const hasError = computed(
+  () => props.tasks.some((t) => t.status === "error") || !!props.errorMessage,
+);
 </script>
