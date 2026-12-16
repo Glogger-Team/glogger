@@ -617,7 +617,12 @@ const ingredientItems = ref<Record<string, ItemInfo>>({});
 const resultItems = ref<Record<string, ItemInfo>>({});
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
-const loading = ref(false);
+// The All-mode search and the skill-list load share the template spinner;
+// own the flag per path so a stale finally cannot clear a newer one.
+const searchLoading = ref(false);
+const listLoading = ref(false);
+const loading = computed(() => searchLoading.value || listLoading.value);
+let listGen = 0;
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 
@@ -637,54 +642,67 @@ watch(
 );
 
 async function loadSkillList() {
-  loading.value = true;
+  const gen = ++listGen;
+  listLoading.value = true;
   try {
-    allSkills.value = await store.getAllSkills();
-    allSkills.value.sort((a, b) => a.name.localeCompare(b.name));
+    const skills = await store.getAllSkills();
+    if (gen !== listGen) return;
+    skills.sort((a, b) => a.name.localeCompare(b.name));
 
-    // Count recipes per skill to filter out empty skills
-    skillRecipeCounts.value = {};
-    for (const skill of allSkills.value) {
+    // Count recipes per skill to filter out empty skills.
+    const counts: Record<string, number> = {};
+    for (const skill of skills) {
       const recipes = await store.getRecipesForSkill(skill.name);
-      skillRecipeCounts.value[skill.name] = recipes.length;
+      if (gen !== listGen) return;
+      counts[skill.name] = recipes.length;
     }
+    if (gen !== listGen) return;
+    allSkills.value = skills;
+    skillRecipeCounts.value = counts;
   } finally {
-    loading.value = false;
+    if (gen === listGen) listLoading.value = false;
   }
 }
 
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
+    // Invalidate any in-flight skill load; no All-branch install to guard.
+    listGen++;
+    listLoading.value = false;
     allRecipes.value = [];
     // The query may have been edited during skill mode (the query
     // watcher early-returns there): re-run the All-mode search for the
     // CURRENT query instead of resurfacing stale results for an old one.
     if (searchTimer) clearTimeout(searchTimer);
     searchGen++;
+    searchLoading.value = false;
     if (query.value.trim()) {
       void doSearch(query.value.trim());
     } else {
       tauriSearchResults.value = [];
-      loading.value = false;
     }
     return;
   }
   // Entering skill mode supersedes any All-mode search (pending timer
   // or in flight): cancel both so their finally cannot clear this
   // load's spinner or install into the hidden results ref.
+  const gen = ++listGen;
   if (searchTimer) clearTimeout(searchTimer);
   searchGen++;
-  loading.value = true;
+  searchLoading.value = false;
+  listLoading.value = true;
   try {
     const recipes = await store.getRecipesForSkill(skillName);
-    allRecipes.value = recipes.sort(
-      (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
-    );
+    if (gen === listGen) {
+      allRecipes.value = recipes.sort(
+        (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
+      );
+    }
   } catch (e) {
     console.warn("Failed to load recipes:", e);
-    allRecipes.value = [];
+    if (gen === listGen) allRecipes.value = [];
   } finally {
-    loading.value = false;
+    if (gen === listGen) listLoading.value = false;
   }
 });
 
@@ -714,7 +732,7 @@ watch(query, (val) => {
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
     searchGen++;
-    loading.value = false;
+    searchLoading.value = false;
     tauriSearchResults.value = [];
     return;
   }
@@ -725,7 +743,7 @@ watch(query, (val) => {
 
 async function doSearch(q: string) {
   const gen = ++searchGen;
-  loading.value = true;
+  searchLoading.value = true;
   try {
     const found = await store.searchRecipes(q, 50);
     if (gen === searchGen) tauriSearchResults.value = found;
@@ -735,7 +753,7 @@ async function doSearch(q: string) {
     // as this query's results.
     if (gen === searchGen) tauriSearchResults.value = [];
   } finally {
-    if (gen === searchGen) loading.value = false;
+    if (gen === searchGen) searchLoading.value = false;
   }
 }
 

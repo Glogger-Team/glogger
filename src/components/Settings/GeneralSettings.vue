@@ -408,7 +408,12 @@ import type { UserCharacter } from "../../stores/startupStore";
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
-const settingsError = ref("");
+// Separate error slots per saver family: a successful path save must not
+// erase a still-visible persist() error (and vice versa). One banner shows
+// the most recent non-empty slot.
+const persistError = ref("");
+const pathError = ref("");
+const settingsError = computed(() => persistError.value || pathError.value);
 const localGameDataPath = ref(settingsStore.settings.gameDataPath);
 const autoTailChat = ref(settingsStore.settings.autoTailChat);
 const autoTailPlayerLog = ref(settingsStore.settings.autoTailPlayerLog);
@@ -690,10 +695,17 @@ function saveFailureMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function surfaceSaveFailure(e: unknown, revert?: () => void) {
-  settingsError.value = `Settings could not be saved: ${saveFailureMessage(e)}`;
+function surfaceSaveFailure(
+  e: unknown,
+  revert?: () => void,
+  target: "persist" | "path" = "persist",
+) {
+  const message = `Settings could not be saved: ${saveFailureMessage(e)}`;
+  if (target === "path") pathError.value = message;
+  else persistError.value = message;
   revert?.(); // v-model locals stay flipped on failure — put them back.
   console.error("settings save failed:", e);
+  return message;
 }
 
 /** Per-field sequence so a late failure/success cannot clobber a newer toggle. */
@@ -707,7 +719,7 @@ function persist(partial: Partial<AppSettings>, revert?: () => void) {
   const current = () => saveSequences.get(key) === seq;
   void settingsStore.updateSettings(partial, current).then((ok) => {
     if (!current()) return;
-    if (ok) settingsError.value = "";
+    if (ok) persistError.value = "";
     else surfaceSaveFailure(new Error("settings save failed"), revert);
   });
 }
@@ -723,7 +735,7 @@ async function savePath(
   const current = () => pathSeq === seq;
   try {
     await operation();
-    if (current()) settingsError.value = "";
+    if (current()) pathError.value = "";
     return true;
   } catch (e) {
     if (current()) prefsWarningForPaths(e, revert);
@@ -732,9 +744,8 @@ async function savePath(
 }
 
 function prefsWarningForPaths(e: unknown, revert?: () => void) {
-  surfaceSaveFailure(e, revert);
+  pathStatus.value = surfaceSaveFailure(e, revert, "path");
   pathStatusError.value = true;
-  pathStatus.value = settingsError.value;
 }
 
 function handleAutoDetectPathsToggle() {

@@ -364,8 +364,17 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
-/** Detached persisted baseline per viewPrefs key, captured at load/install. */
-const viewPrefBaselines = new Map<string, unknown>();
+/** Detached persisted baseline per viewPrefs key, captured at load/install.
+ *  Lives on globalThis so Vite HMR re-executing this module does not clear
+ *  the baselines and degrade later saves to the live-copy fallback. */
+const VIEW_PREF_BASELINES_KEY = Symbol.for("glogger.viewPref.baselines");
+const baselineScope = globalThis as unknown as Record<
+  symbol,
+  Map<string, unknown> | undefined
+>;
+const viewPrefBaselines: Map<string, unknown> =
+  baselineScope[VIEW_PREF_BASELINES_KEY] ?? new Map<string, unknown>();
+baselineScope[VIEW_PREF_BASELINES_KEY] = viewPrefBaselines;
 
 function seedViewPrefBaselines(settings: AppSettings) {
   viewPrefBaselines.clear();
