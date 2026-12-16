@@ -129,7 +129,7 @@ The Pinia `settingsStore` mirrors the Rust settings as reactive state:
 
 - **`initialize()`** - Called once on app startup. Invokes `load_settings` to hydrate the store, and `get_settings_file_path` to display the file location.
 - **Individual updaters** (`updateLogFilePath`, `updateGameDataPath`, etc.) - Each persists via `persistWithRebase` (revision-CAS with per-key rebase on stale rejection) and installs only the backend-accepted snapshot; local state is never written ahead of the backend.
-- **`updateSettings(partial)`** - Merges a partial settings object onto the freshest settings and CAS-saves with rebase; returns `false` (and sets the visible `saveError` banner) on failure instead of throwing.
+- **`updateSettings(partial)`** - Merges a partial settings object onto the freshest settings and CAS-saves with rebase; returns `false` on failure instead of throwing, setting the visible `saveError` banner except when superseded by a newer save (the accepted write already landed).
 
 ### Case Conversion
 
