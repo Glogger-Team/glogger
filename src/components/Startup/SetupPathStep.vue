@@ -72,7 +72,11 @@ const settingsStore = useSettingsStore();
 
 const localPath = ref(settingsStore.settings.gameDataPath);
 const validation = computed(() => startupStore.pathValidation);
-const canProceed = computed(() => validation.value?.path_exists === true);
+const canProceed = computed(
+  () =>
+    validation.value?.path_exists === true &&
+    startupStore.pathValidationFor === localPath.value,
+);
 const error = ref("");
 const busy = ref(false);
 
@@ -82,12 +86,16 @@ onMounted(() => {
 
 async function validate() {
   error.value = "";
+  const pathAtCall = localPath.value;
   try {
-    await startupStore.validatePath(localPath.value);
+    await startupStore.validatePath(pathAtCall);
   } catch (e) {
-    // A failed validation must not leave the previous path's checkmarks
-    // (or an enabled Next) behind for the path now in the box.
+    // Only the failure for the path still in the box may clear the stored
+    // validation or show the error — a slow failure for an older path must
+    // not null a newer path's fresh success.
+    if (localPath.value !== pathAtCall) return;
     startupStore.pathValidation = null;
+    startupStore.pathValidationFor = "";
     error.value = `Could not validate the folder: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
@@ -95,6 +103,10 @@ async function validate() {
 async function onPathChange() {
   if (localPath.value) {
     await validate();
+  } else {
+    // Clearing the box invalidates the stored validation immediately.
+    startupStore.pathValidation = null;
+    startupStore.pathValidationFor = "";
   }
 }
 
@@ -118,6 +130,14 @@ async function next() {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  // Re-validate the path in the box right now: the stored result may belong
+  // to an earlier path, or a blur validation may still be in flight.
+  await validate();
+  if (error.value || !canProceed.value) {
+    busy.value = false;
+    return;
+  }
+  const reportsFound = validation.value?.reports_found === true;
   try {
     await settingsStore.updateGameDataPath(localPath.value);
   } catch (e) {
@@ -130,7 +150,7 @@ async function next() {
   try {
     // Scan for characters while we're at it; a scan failure is surfaced on
     // the character step via startupStore.discoveredCharactersError.
-    if (validation.value?.reports_found) {
+    if (reportsFound) {
       await startupStore.scanForCharacters(localPath.value);
     }
     startupStore.goToPhase("setup-watchers");

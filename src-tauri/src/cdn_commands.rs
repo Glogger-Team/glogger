@@ -4838,9 +4838,15 @@ pub async fn find_recipe_items_in_inventory(
 ) -> Result<RecipeItemsPayload, String> {
     let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
     let data = state.read().await;
+    // One deferred read transaction pins all five reads below (inventory,
+    // storage, recipes, skills, hidden ids) to a single SQLite snapshot.
+    // Started after the await above: rusqlite::Transaction is !Send.
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Database error: {e}"))?;
 
     // Get all inventory items
-    let mut inv_stmt = conn
+    let mut inv_stmt = tx
         .prepare(
             "SELECT item_name, item_type_id, stack_size
          FROM game_state_inventory
@@ -4864,7 +4870,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get all storage items
-    let mut storage_stmt = conn
+    let mut storage_stmt = tx
         .prepare(
             "SELECT item_name, item_type_id, stack_size
          FROM game_state_storage
@@ -4888,7 +4894,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get known recipes — row existence marks known; completion_count is 0 on learn
-    let mut recipe_stmt = conn
+    let mut recipe_stmt = tx
         .prepare(
             "SELECT recipe_id FROM game_state_recipes
          WHERE character_name = ?1 AND server_name = ?2",
@@ -4905,7 +4911,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get current skill levels
-    let mut skill_stmt = conn
+    let mut skill_stmt = tx
         .prepare(
             "SELECT skill_name, level FROM game_state_skills
          WHERE character_name = ?1 AND server_name = ?2",
@@ -5018,9 +5024,9 @@ pub async fn find_recipe_items_in_inventory(
             .then(a.item_name.cmp(&b.item_name))
     });
 
-    // Hidden ids are read in the same command from the same read connection,
-    // so the widget never merges two independently fetched snapshots.
-    let mut hidden_stmt = conn
+    // Hidden ids are read in the same deferred transaction, so the widget
+    // never merges two independently fetched snapshots.
+    let mut hidden_stmt = tx
         .prepare(
             "SELECT item_id FROM recipe_items_hidden
              WHERE character_name = ?1 AND server_name = ?2 ORDER BY item_id",

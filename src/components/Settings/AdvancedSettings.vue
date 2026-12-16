@@ -285,15 +285,16 @@ async function startReplay() {
   replayResultText.value = null;
   replayError.value = null;
 
-  // Listen for progress events
-  unlistenProgress = await listen<ReplayProgressEvent>(
-    "replay-progress",
-    (event) => {
-      replayProgress.value = event.payload;
-    },
-  );
-
   try {
+    // Listen for progress events (inside the try: a registration failure
+    // lands in the catch below and the finally still releases the flag).
+    unlistenProgress = await listen<ReplayProgressEvent>(
+      "replay-progress",
+      (event) => {
+        replayProgress.value = event.payload;
+      },
+    );
+
     const result = await invoke<{
       chat_messages_processed: number;
       chat_status_events_emitted: number;

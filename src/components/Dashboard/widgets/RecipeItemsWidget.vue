@@ -402,23 +402,27 @@ function queueHiddenIdsUpdate(
   // newer write's busy state, but the last queued write always releases it
   // (identity invalidation included), and a rejected link must never poison
   // the chain for later writes.
-  let link: Promise<void>;
-  link = hiddenWriteChain.then(async () => {
+  // Compare against the catch-wrapped tail actually stored in the chain:
+  // link.catch() returns a new promise, so comparing against the raw link
+  // would never match and the busy flag would strand.
+  let tail: Promise<void>;
+  const link = hiddenWriteChain.then(async () => {
     try {
       if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
       await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
     } finally {
-      if (hiddenWriteChain === link || !loadedIdentity.value) {
+      if (hiddenWriteChain === tail || !loadedIdentity.value) {
         saving.value = false;
       }
     }
   });
-  hiddenWriteChain = link.catch((e) => {
+  tail = link.catch((e) => {
     console.error(
       "[RecipeItemsWidget] hidden-id write failed unexpectedly:",
       e,
     );
   });
+  hiddenWriteChain = tail;
 }
 
 /** Rebase the failed op on the live optimistic ids, never a stale snapshot. */

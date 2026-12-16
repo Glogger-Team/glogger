@@ -17,7 +17,8 @@
           <span>{{ startupStore.userCharactersError }}</span>
           <button
             type="button"
-            class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+            :disabled="busy"
             @click="startupStore.loadUserCharacters()"
           >
             Retry
@@ -35,8 +36,9 @@
           <button
             v-for="char in startupStore.userCharacters"
             :key="char.id"
+            :disabled="busy"
             @click="select(char.character_name, char.server_name)"
-            class="w-full text-left px-4 py-3 rounded border border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary transition-colors"
+            class="w-full text-left px-4 py-3 rounded border border-border-default bg-surface-card text-text-secondary hover:border-border-hover hover:text-text-primary transition-colors disabled:opacity-40"
           >
             <span class="font-bold">{{ char.character_name }}</span>
             <span class="text-text-muted ml-2">{{ char.server_name }}</span>
@@ -58,10 +60,11 @@
           <div class="flex gap-2 mb-2">
             <input
               v-model="newName"
+              :disabled="busy"
               placeholder="Character name"
               class="input flex-1"
             />
-            <select v-model="newServer" class="input">
+            <select v-model="newServer" class="input" :disabled="busy">
               <option value="" disabled>Server</option>
               <option v-for="s in startupStore.serverList" :key="s" :value="s">
                 {{ s }}
@@ -69,12 +72,16 @@
             </select>
           </div>
           <div class="flex gap-2 justify-end">
-            <button @click="showAdd = false" class="btn btn-secondary">
+            <button
+              @click="showAdd = false"
+              :disabled="busy"
+              class="btn btn-secondary"
+            >
               Cancel
             </button>
             <button
               @click="addAndSelect"
-              :disabled="!newName.trim() || !newServer"
+              :disabled="busy || !newName.trim() || !newServer"
               class="btn btn-primary"
             >
               Add & Launch
@@ -82,7 +89,12 @@
           </div>
         </div>
 
-        <button v-else @click="showAdd = true" class="btn btn-secondary w-full">
+        <button
+          v-else
+          @click="showAdd = true"
+          :disabled="busy"
+          class="btn btn-secondary w-full"
+        >
           + Add Character
         </button>
       </div>
@@ -100,24 +112,44 @@ const showAdd = ref(false);
 const newName = ref("");
 const newServer = ref("");
 const error = ref("");
+const busy = ref(false);
 
 async function select(characterName: string, serverName: string) {
+  if (busy.value) return;
+  busy.value = true;
   error.value = "";
   try {
-    await startupStore.selectCharacter(characterName, serverName);
+    const started = await startupStore.selectCharacter(
+      characterName,
+      serverName,
+    );
+    if (!started) {
+      error.value =
+        "Character was selected in the database, but settings could not be updated. Retry to finish loading.";
+    }
   } catch (e) {
     error.value = `Could not select the character: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    busy.value = false;
   }
 }
 
 async function addAndSelect() {
+  if (busy.value) return;
   const name = newName.value.trim();
+  busy.value = true;
   error.value = "";
   try {
     await startupStore.saveCharacter(name, newServer.value, "manual");
-    await startupStore.selectCharacter(name, newServer.value);
+    const started = await startupStore.selectCharacter(name, newServer.value);
+    if (!started) {
+      error.value =
+        "Character was added in the database, but settings could not be updated. Retry to finish loading.";
+    }
   } catch (e) {
     error.value = `Could not add the character: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    busy.value = false;
   }
 }
 </script>

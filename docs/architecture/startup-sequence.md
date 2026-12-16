@@ -198,7 +198,7 @@ Function-level timings are opt-in. Set `GLOGGER_STARTUP_PROFILE=1` in the enviro
 | Game data load fails | Task 1 halts; deferred backfills still start. Error shown in StartupProgress with red X and message. |
 | Log watcher start fails | Task 2 completes with warning. App continues but no live data flows. |
 | Character report import fails | Task 3 completes with "Partial" note. App continues with empty character data. |
-| Game state load fails | Task 4 shows error. App continues — some features may show empty state. |
+| Game state load fails | Task 4 is marked error in task state and logged, then startup continues to ready (the error is not held on the loading screen) — some features may show empty state. |
 
 ## Key Files
 

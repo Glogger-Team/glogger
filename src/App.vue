@@ -388,7 +388,15 @@ provideEntityNavigation((target) => {
 let unlistenDevToast: UnlistenFn | null = null;
 
 onMounted(async () => {
-  await startup.initialize();
+  try {
+    await startup.initialize();
+  } catch (e) {
+    // A startup throw must still land on the loading view with an error,
+    // never a silent splash (the settings-failure shape).
+    console.error("Startup failed:", e);
+    startup.error = `Startup failed: ${e instanceof Error ? e.message : String(e)}`;
+    startup.phase = "loading";
+  }
   updateStore.startPolling();
 
   // Listen for toast events from the dev panel window

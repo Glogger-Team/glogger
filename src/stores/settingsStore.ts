@@ -533,6 +533,7 @@ export const useSettingsStore = defineStore("settings", () => {
     const snapshot = viewPrefBaselines.has(key)
       ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
       : baselineFor<T>(settings.value.viewPreferences, key);
+    const bannerAtStart = saveError.value;
     try {
       await persistWithRebase((current) => {
         const existing = current.viewPreferences[key] as T | undefined;
@@ -550,7 +551,9 @@ export const useSettingsStore = defineStore("settings", () => {
           viewPreferences: { ...current.viewPreferences, [key]: next },
         };
       }, isCurrent);
-      saveError.value = "";
+      // Clear only if nobody else replaced the banner while we saved: a
+      // concurrent writer's fresh failure must not be erased by our success.
+      if (saveError.value === bannerAtStart) saveError.value = "";
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       // Mirror updateSettings: supersession means the backend accepted the
@@ -625,12 +628,13 @@ export const useSettingsStore = defineStore("settings", () => {
     newSettings: Partial<AppSettings>,
     isCurrent: () => boolean = () => true,
   ): Promise<boolean> {
+    const bannerAtStart = saveError.value;
     try {
       await persistWithRebase(
         (current) => ({ ...current, ...newSettings }),
         isCurrent,
       );
-      saveError.value = "";
+      if (saveError.value === bannerAtStart) saveError.value = "";
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

@@ -64,6 +64,8 @@ export interface StartupTask {
 export const useStartupStore = defineStore("startup", () => {
   const phase = ref<StartupPhase>("splash");
   const pathValidation = ref<GameDataPathValidation | null>(null);
+  /** Path the stored validation belongs to; a result for any other path is stale. */
+  const pathValidationFor = ref("");
   const discoveredCharacters = ref<DiscoveredCharacter[]>([]);
   const userCharacters = ref<UserCharacter[]>([]);
   const serverList = ref<string[]>([]);
@@ -185,6 +187,7 @@ export const useStartupStore = defineStore("startup", () => {
     // A slow validation for an older path must not overwrite the newest one.
     if (seq === validatePathSeq) {
       pathValidation.value = result;
+      pathValidationFor.value = path;
     }
     return result;
   }
@@ -284,10 +287,15 @@ export const useStartupStore = defineStore("startup", () => {
 
   /** Set active character and immediately run the full startup sequence.
    *  Used by CharacterSelect (non-wizard flow). */
-  async function selectCharacter(characterName: string, serverName: string) {
-    if (!(await setActiveCharacter(characterName, serverName))) return;
+  /** Returns false when the backend identity did not converge (no phase change). */
+  async function selectCharacter(
+    characterName: string,
+    serverName: string,
+  ): Promise<boolean> {
+    if (!(await setActiveCharacter(characterName, serverName))) return false;
     phase.value = "loading";
     await runStartupTasks();
+    return true;
   }
 
   async function completeSetup() {
@@ -326,7 +334,20 @@ export const useStartupStore = defineStore("startup", () => {
 
   // ── Main startup sequence ─────────────────────────────────────────────
 
+  let runStartupTasksActive = false;
+
   async function runStartupTasks() {
+    // Re-entry must never register the live listeners twice.
+    if (runStartupTasksActive) return;
+    runStartupTasksActive = true;
+    try {
+      await runStartupTasksBody();
+    } finally {
+      runStartupTasksActive = false;
+    }
+  }
+
+  async function runStartupTasksBody() {
     const TASK_GAME_DATA = 0;
     const TASK_LOG_CATCHUP = 1;
     const TASK_CHARACTER = 2;
@@ -475,9 +496,20 @@ export const useStartupStore = defineStore("startup", () => {
       updateTask(TASK_LOG_CATCHUP, "done");
     } catch (e) {
       console.warn("Log watcher startup error:", e);
-      updateTask(TASK_LOG_CATCHUP, "done", "Some watchers failed to start");
-      // Start polling anyway so live tailing still works
-      await coordinator.startPolling();
+      updateTask(TASK_LOG_CATCHUP, "running", "Retrying live polling...");
+      try {
+        // Start polling anyway so live tailing still works — but a failed
+        // retry must surface as an error task, not propagate out of
+        // runStartupTasks and strand the loading screen pending forever.
+        await coordinator.startPolling();
+        updateTask(TASK_LOG_CATCHUP, "done", "Some watchers failed to start");
+      } catch (retryErr) {
+        log(`Live polling retry FAILED: ${retryErr}`);
+        updateTask(TASK_LOG_CATCHUP, "error", String(retryErr));
+        error.value = `Log catch-up failed: ${retryErr}`;
+        startBackfills();
+        return;
+      }
     }
 
     // Refresh settings from backend — the catch-up may have updated
@@ -571,6 +603,7 @@ export const useStartupStore = defineStore("startup", () => {
   return {
     phase,
     pathValidation,
+    pathValidationFor,
     discoveredCharacters,
     userCharacters,
     serverList,

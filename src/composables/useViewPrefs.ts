@@ -56,13 +56,17 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // both timers and its own sequence, so counters cannot burn across updates.
   function saveNow(gen: number, retries: number) {
     if (gen !== generation) return;
+    const bannerAtStart = settingsStore.saveError;
     void settingsStore
       .updateViewPrefs(screenKey, { ...prefs.value }, () => gen === generation)
       .then(() => {
         if (gen !== generation) return;
         settledGeneration = gen;
-        // A later successful save resolves the previously surfaced failure.
-        settingsStore.saveError = "";
+        // A later successful save resolves the previously surfaced failure,
+        // unless another writer replaced the banner while this save ran.
+        if (settingsStore.saveError === bannerAtStart) {
+          settingsStore.saveError = "";
+        }
       })
       .catch((e) => {
         if (gen !== generation) return;
