@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   clearListenerRetryTimer,
+  collectSkillWatchInputs,
   createSkillsListenerAdapter,
   dispatchSchedulerInput,
   enabledRuleConditionValues,
@@ -114,32 +115,41 @@ function createAdapterHarness() {
   const deferred: Array<() => void> = [];
   const errors: string[] = [];
 
-  const controller = createSkillsListenerAdapter(install, {
-    listen: (event, handler) => {
-      listenCalls++;
-      listenEvent = event;
-      const register = () => {
-        if (failAttempts > 0) {
-          failAttempts--;
-          throw new Error("attach failed");
-        }
-        handlers.push(handler);
-      };
-      if (deferNext) {
-        deferNext = false;
-        const { promise, resolve, reject } = Promise.withResolvers<void>();
-        deferred.push(() => {
-          try {
-            register();
-            resolve();
-          } catch (e) {
-            reject(e);
-          }
-        });
-        return promise;
+  async function listen<T>(
+    event: string,
+    handler: (event: { payload: T }) => void,
+  ): Promise<void> {
+    listenCalls++;
+    listenEvent = event;
+    const register = () => {
+      if (failAttempts > 0) {
+        failAttempts--;
+        throw new Error("attach failed");
       }
-      return Promise.resolve().then(register);
-    },
+      // Test fake: the adapter attaches with payload T = string[].
+      handlers.push(
+        handler as unknown as (event: { payload: string[] }) => void,
+      );
+    };
+    if (deferNext) {
+      deferNext = false;
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      deferred.push(() => {
+        try {
+          register();
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      });
+      return promise;
+    }
+    await Promise.resolve();
+    register();
+  }
+
+  const controller = createSkillsListenerAdapter(install, {
+    listen,
     dispatch: (input) => dispatchSchedulerInput(state, input, timers.deps),
     scheduleRebuild: () => {
       scheduleRebuildCalls++;
@@ -261,6 +271,48 @@ describe("auto-skillbook adapter mappings", () => {
     assert.deepEqual(calls, [{ cmd: "get_game_state_skills", args: identity }]);
   });
 
+  it("collectSkillWatchInputs feeds trained skills then future picks at level 0", async () => {
+    const { calls, invoke } = createInvoke((cmd) => {
+      assert.equal(cmd, "get_game_state_skills");
+      return [
+        {
+          skill_id: 1,
+          skill_name: "Cooking",
+          level: 12,
+          base_level: 4,
+          bonus_levels: 8,
+          xp: 0,
+          tnl: 100,
+          max_level: 80,
+          last_confirmed_at: "",
+          source: "log",
+        },
+      ];
+    });
+
+    assert.deepEqual(
+      await collectSkillWatchInputs(identity, invoke, [
+        "Fishing",
+        "Swordsmanship",
+      ]),
+      [
+        { skill: "Cooking", level: 12, explicit_future: false },
+        { skill: "Fishing", level: 0, explicit_future: true },
+        { skill: "Swordsmanship", level: 0, explicit_future: true },
+      ],
+    );
+    assert.deepEqual(calls, [{ cmd: "get_game_state_skills", args: identity }]);
+
+    const noIdentity = createInvoke(() => {
+      throw new Error("must not call IPC without identity");
+    });
+    assert.deepEqual(
+      await collectSkillWatchInputs(null, noIdentity.invoke, ["Fishing"]),
+      [{ skill: "Fishing", level: 0, explicit_future: true }],
+    );
+    assert.deepEqual(noIdentity.calls, []);
+  });
+
   it("loadKnownAbilityKeys uses the latest snapshot (index 0, not max id)", async () => {
     const { calls, invoke } = createInvoke((cmd, args) => {
       if (cmd === "get_character_snapshots") {
@@ -379,7 +431,7 @@ describe("auto-skillbook adapter mappings", () => {
 });
 
 describe("auto-skillbook listener and retry wiring", () => {
-  it("attaches a game-state-updated listener that rebuilds only for skills payloads", async () => {
+  it("unwraps game-state-updated payloads and rebuilds only for the skills domain", async () => {
     const h = createAdapterHarness();
     await h.controller.ensureSkillsListener();
 

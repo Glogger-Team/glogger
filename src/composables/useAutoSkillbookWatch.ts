@@ -14,13 +14,13 @@ import type { SkillWatchInput } from "../types/skillbookWatch.specta";
 // listener/timer wiring live in autoSkillbookAdapter.
 import {
   clearListenerRetryTimer,
+  collectSkillWatchInputs,
   createSkillsListenerAdapter,
   dispatchSchedulerInput,
   enabledRuleConditionValues,
   loadKnownAbilityKeys,
   loadOwnedItemNames,
   loadTrainedSkillInputs,
-  mapFutureSkills,
   type AutoWatchTimerDeps,
   type AutoWatchTimeout,
 } from "./autoSkillbookAdapter";
@@ -188,8 +188,7 @@ export function useAutoSkillbookWatch() {
   }
 
   const skillsListener = createSkillsListenerAdapter(install, {
-    listen: (event, handler) =>
-      listen<string[]>(event, (e) => handler({ payload: e.payload })),
+    listen,
     dispatch: (input) => dispatch(input),
     scheduleRebuild: () => scheduleRebuild(),
     isLateAttach: () => install.watchersInstalled,
@@ -235,13 +234,12 @@ export function useAutoSkillbookWatch() {
         await setSessionRules([]);
         return;
       }
-      const trained = await loadTrainedSkills();
-      // Explicit future picks carry their own bypass flag; the backend gate is
-      // order-independent (a future-key set), so input order is not load-bearing.
-      const selected: SkillWatchInput[] = mapFutureSkills(
+      const skills = await collectSkillWatchInputs(
+        requireIdentity(),
+        invoke,
         prefs.value.futureSkills,
       );
-      const rules = await suggestFor([...trained, ...selected]);
+      const rules = await suggestFor(skills);
       await setSessionRules(rules);
     } catch (e) {
       failed = true;

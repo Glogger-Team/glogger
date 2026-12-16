@@ -96,6 +96,16 @@ export async function loadTrainedSkillInputs(
   return mapTrainedSkills(skills);
 }
 
+/** Production rebuild feed: live trained skills followed by explicit future picks. */
+export async function collectSkillWatchInputs(
+  identity: AutoWatchIdentity | null,
+  invoke: AutoWatchInvoke,
+  futureSkills: readonly string[],
+): Promise<SkillWatchInput[]> {
+  const trained = await loadTrainedSkillInputs(identity, invoke);
+  return [...trained, ...mapFutureSkills(futureSkills)];
+}
+
 export async function loadKnownAbilityKeys(
   identity: AutoWatchIdentity | null,
   invoke: AutoWatchInvoke,
@@ -194,11 +204,13 @@ export interface SkillsListenerState {
   listenerAttaching: boolean;
 }
 
+export type AutoWatchEventListen = <T>(
+  event: string,
+  handler: (event: { payload: T }) => void,
+) => Promise<unknown>;
+
 export interface SkillsListenerDeps {
-  listen: (
-    event: string,
-    handler: (event: { payload: string[] }) => void,
-  ) => Promise<unknown>;
+  listen: AutoWatchEventListen;
   dispatch: (input: AutoSkillbookSchedulerInput) => SchedulerAction[];
   scheduleRebuild: () => void;
   isLateAttach: () => boolean;
@@ -215,7 +227,7 @@ export function createSkillsListenerAdapter(
   ensureSkillsListener: () => Promise<void>;
 } {
   async function attachSkillsListener(): Promise<void> {
-    await deps.listen("game-state-updated", (event) => {
+    await deps.listen<string[]>("game-state-updated", (event) => {
       if (isSkillsDomainUpdate(event.payload)) deps.scheduleRebuild();
     });
   }
