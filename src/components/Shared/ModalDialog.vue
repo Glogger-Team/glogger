@@ -99,6 +99,17 @@ const inputValue = ref("");
 // Set on first confirm/cancel: the leave transition keeps buttons clickable
 // for ~150ms, so a double-click must not emit (or create) twice.
 let closing = false;
+let closingTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Latch closed and schedule the self-heal; a stale timer must never clear
+ * a later lifecycle's latch, so clear any pending timer first. */
+function latchClosing() {
+  closing = true;
+  if (closingTimer) clearTimeout(closingTimer);
+  closingTimer = setTimeout(() => {
+    closing = false;
+  }, 300);
+}
 // Focus restore: dialogs steal focus on open; return it on close so
 // keyboard users don't lose their place.
 let previouslyFocused: HTMLElement | null = null;
@@ -114,6 +125,8 @@ watch(
   async (open) => {
     if (open) {
       closing = false;
+      if (closingTimer) clearTimeout(closingTimer);
+      closingTimer = undefined;
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -136,23 +149,17 @@ watch(
 function handleConfirm() {
   if (closing) return;
   if (props.type === "prompt" && !inputValue.value.trim()) return;
-  closing = true;
   // Self-heal after the leave window: if a parent ignores update:show=false
   // (keeps the dialog open, e.g. async validation), the latch must not
   // brick the dialog permanently.
-  setTimeout(() => {
-    closing = false;
-  }, 300);
+  latchClosing();
   emit("confirm", inputValue.value.trim());
   emit("update:show", false);
 }
 
 function handleCancel() {
   if (closing) return;
-  closing = true;
-  setTimeout(() => {
-    closing = false;
-  }, 300);
+  latchClosing();
   emit("cancel");
   emit("update:show", false);
 }
