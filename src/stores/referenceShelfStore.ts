@@ -28,15 +28,15 @@ export const useReferenceShelfStore = defineStore("referenceShelf", () => {
 
   function persist() {
     const settingsStore = useSettingsStore();
-    settingsStore.updateSettings({
-      viewPreferences: {
-        ...settingsStore.settings.viewPreferences,
-        [PREFS_KEY]: {
+    void settingsStore
+      .updateViewPrefs<{ pins: PinnedEntity[]; collapsed: boolean }>(
+        PREFS_KEY,
+        {
           pins: pins.value,
           collapsed: collapsed.value,
         },
-      },
-    });
+      )
+      .catch((e) => console.error("reference shelf pref save failed:", e));
   }
 
   function isPinned(type: EntityType, reference: string): boolean {

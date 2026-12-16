@@ -136,6 +136,7 @@ export const useCoordinatorStore = defineStore("coordinator", () => {
       await invoke("start_background_polling");
     } catch (e) {
       console.error("Failed to start background polling:", e);
+      throw e;
     }
   }
 

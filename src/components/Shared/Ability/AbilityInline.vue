@@ -76,9 +76,12 @@ async function loadData() {
   }
   // Resolve from reference
   if (props.reference) {
+    const reference = props.reference;
     try {
-      const ability = await store.resolveAbility(props.reference);
-      if (ability) {
+      const ability = await store.resolveAbility(reference);
+      // The referenced ability changed while resolving: a stale install
+      // would pair the old ability (and icon) with the new reference.
+      if (ability && props.reference === reference) {
         resolvedAbility.value = ability;
         await loadIcon();
       }
@@ -89,10 +92,12 @@ async function loadData() {
 }
 
 async function loadIcon() {
-  if (iconSrc.value || !resolvedAbility.value?.icon_id) return;
+  const target = resolvedAbility.value;
+  if (iconSrc.value || !target?.icon_id) return;
+  const iconId = target.icon_id;
   try {
-    const path = await store.getIconPath(resolvedAbility.value.icon_id);
-    iconSrc.value = convertFileSrc(path);
+    const path = await store.getIconPath(iconId);
+    if (resolvedAbility.value === target) iconSrc.value = convertFileSrc(path);
   } catch (e) {
     console.warn(`Icon load failed for ability: ${displayName.value}`, e);
   }

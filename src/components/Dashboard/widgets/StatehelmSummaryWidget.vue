@@ -1,5 +1,8 @@
 <template>
   <div class="flex flex-col gap-3">
+    <div v-if="skillMetaError" class="text-[11px] text-amber-400" role="alert">
+      {{ skillMetaError }}
+    </div>
     <div v-if="loading" class="flex flex-col gap-3">
       <SkeletonLoader variant="rect" height="h-4" width="w-2/3" />
       <SkeletonLoader variant="rect" height="h-1.5" />
@@ -110,6 +113,7 @@ const {
   loading,
   loadGiftLog,
   loadSkillMeta,
+  skillMetaError,
   nextWeekStart,
 } = useStatehelmTracker();
 

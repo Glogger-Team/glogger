@@ -4820,21 +4820,33 @@ pub struct UnmetRequirement {
     pub current: u32,
 }
 
-/// Find recipe items in the player's inventory and classify them.
-/// Returns items that bestow recipes, indicating whether recipes are already
-/// known and whether the player meets the skill requirements.
+/// One invoke for the widget: classified items plus this character's hidden ids.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct RecipeItemsPayload {
+    pub items: Vec<RecipeItemMatch>,
+    pub hidden_item_ids: Vec<u32>,
+}
+
+/// Find recipe items in the player's inventory and classify them, together
+/// with the per-character hidden ids, in a single snapshot.
 #[tauri::command]
 pub async fn find_recipe_items_in_inventory(
     character_name: String,
     server_name: String,
     db: State<'_, DbPool>,
     state: State<'_, GameDataState>,
-) -> Result<Vec<RecipeItemMatch>, String> {
+) -> Result<RecipeItemsPayload, String> {
     let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
     let data = state.read().await;
+    // One deferred read transaction pins all five reads below (inventory,
+    // storage, recipes, skills, hidden ids) to a single SQLite snapshot.
+    // Started after the await above: rusqlite::Transaction is !Send.
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Database error: {e}"))?;
 
     // Get all inventory items
-    let mut inv_stmt = conn
+    let mut inv_stmt = tx
         .prepare(
             "SELECT item_name, item_type_id, stack_size
          FROM game_state_inventory
@@ -4858,7 +4870,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get all storage items
-    let mut storage_stmt = conn
+    let mut storage_stmt = tx
         .prepare(
             "SELECT item_name, item_type_id, stack_size
          FROM game_state_storage
@@ -4882,7 +4894,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get known recipes — row existence marks known; completion_count is 0 on learn
-    let mut recipe_stmt = conn
+    let mut recipe_stmt = tx
         .prepare(
             "SELECT recipe_id FROM game_state_recipes
          WHERE character_name = ?1 AND server_name = ?2",
@@ -4899,7 +4911,7 @@ pub async fn find_recipe_items_in_inventory(
         .collect();
 
     // Get current skill levels
-    let mut skill_stmt = conn
+    let mut skill_stmt = tx
         .prepare(
             "SELECT skill_name, level FROM game_state_skills
          WHERE character_name = ?1 AND server_name = ?2",
@@ -5012,7 +5024,29 @@ pub async fn find_recipe_items_in_inventory(
             .then(a.item_name.cmp(&b.item_name))
     });
 
-    Ok(results)
+    // Hidden ids are read in the same deferred transaction, so the widget
+    // never merges two independently fetched snapshots.
+    let mut hidden_stmt = tx
+        .prepare(
+            "SELECT item_id FROM recipe_items_hidden
+             WHERE character_name = ?1 AND server_name = ?2 ORDER BY item_id",
+        )
+        .map_err(|e| format!("Query error: {e}"))?;
+    let hidden_rows = hidden_stmt
+        .query_map(
+            rusqlite::params![character_name, server_name],
+            |row: &rusqlite::Row| row.get::<_, i64>(0),
+        )
+        .map_err(|e| format!("Query error: {e}"))?;
+    let mut hidden_item_ids = Vec::new();
+    for row in hidden_rows {
+        hidden_item_ids.push(row.map_err(|e| format!("Row parse error: {e}"))? as u32);
+    }
+
+    Ok(RecipeItemsPayload {
+        items: results,
+        hidden_item_ids,
+    })
 }
 
 // ── Lorebook query commands ─────────────────────────────────────────────────
@@ -7064,6 +7098,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<AbilityTsysXref>()
         .register::<RecipeItemMatch>()
         .register::<UnmetRequirement>()
+        .register::<RecipeItemsPayload>()
         .register::<MonsterEntry>()
         .register::<GardeningChainItem>()
         .register::<GardeningChainRecipe>()

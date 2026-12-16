@@ -36,6 +36,15 @@
           class="flex-1 flex flex-col p-4 min-h-0 transition-[padding] duration-250 ease-out"
           :style="{ paddingTop: `${menuHeight}px` }"
         >
+          <!-- Inside the menu-padded content: the fixed opaque MenuBar would
+               cover an in-flow banner placed before it. -->
+          <div
+            v-if="settingsStore.saveError"
+            class="mb-2 text-[11px] text-amber-400"
+            role="alert"
+          >
+            {{ settingsStore.saveError }}
+          </div>
           <div class="flex-1 min-h-0">
             <div
               v-if="visited.has('dashboard')"
@@ -224,9 +233,11 @@ import ReferenceShelf from "./components/Shared/ReferenceShelf/ReferenceShelf.vu
 import CdnUpdateModal from "./components/Shared/CdnUpdateModal.vue";
 import { useToast } from "./composables/useToast";
 import { useViewPrefs } from "./composables/useViewPrefs";
+import { useSettingsStore } from "./stores/settingsStore";
 import type { SearchResult } from "./composables/useUnifiedSearch";
 
 const toast = useToast();
+const settingsStore = useSettingsStore();
 const startup = useStartupStore();
 const updateStore = useUpdateStore();
 const gameDataStore = useGameDataStore();
@@ -251,10 +262,39 @@ async function handleCdnRestart() {
 const { prefs: appPrefs, update: updateAppPrefs } = useViewPrefs("app", {
   currentView: "dashboard" as string,
 });
-const currentView = ref<AppView>(
-  (appPrefs.value.currentView as AppView) || "dashboard",
-);
+const APP_VIEWS: AppView[] = [
+  "dashboard",
+  "character",
+  "combat",
+  "inventory",
+  "crafting",
+  "economics",
+  "chat",
+  "search",
+  "settings",
+];
+
+function validView(value: unknown): AppView {
+  return APP_VIEWS.includes(value as AppView)
+    ? (value as AppView)
+    : "dashboard";
+}
+
+const currentView = ref<AppView>(validView(appPrefs.value.currentView));
 const visited = reactive(new Set<AppView>([currentView.value]));
+
+// useViewPrefs re-seeds "app" prefs after settings load; mirror that into the
+// plain view refs so the restored currentView (and its visited card) is shown.
+watch(
+  () => appPrefs.value.currentView,
+  (restored) => {
+    const view = validView(restored);
+    if (view === currentView.value) return;
+    currentView.value = view;
+    visited.add(view);
+  },
+);
+
 const menuBarRef = ref<InstanceType<typeof MenuBar> | null>(null);
 const activeSubTab = ref("");
 
@@ -348,7 +388,15 @@ provideEntityNavigation((target) => {
 let unlistenDevToast: UnlistenFn | null = null;
 
 onMounted(async () => {
-  await startup.initialize();
+  try {
+    await startup.initialize();
+  } catch (e) {
+    // A startup throw must still land on the loading view with an error,
+    // never a silent splash (the settings-failure shape).
+    console.error("Startup failed:", e);
+    startup.error = `Startup failed: ${e instanceof Error ? e.message : String(e)}`;
+    startup.phase = "loading";
+  }
   updateStore.startPolling();
 
   // Listen for toast events from the dev panel window

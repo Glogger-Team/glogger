@@ -1,6 +1,39 @@
 <template>
-  <div class="flex flex-col gap-3 text-sm">
+  <div ref="widgetRoot" class="flex flex-col gap-3 text-sm">
+    <div
+      v-if="saveError"
+      class="text-[11px] text-amber-400 flex items-center gap-2"
+      role="alert"
+    >
+      <span>{{ saveError }}</span>
+      <button
+        ref="retryButton"
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+        :disabled="saving"
+        @click="retryHiddenSave"
+      >
+        Retry
+      </button>
+    </div>
+
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
+
+    <div
+      v-else-if="loadError"
+      class="text-[11px] text-amber-400 flex items-center gap-2"
+      role="alert"
+    >
+      <span>{{ loadError }}</span>
+      <button
+        ref="loadRetryButton"
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        @click="load(true)"
+      >
+        Retry
+      </button>
+    </div>
 
     <EmptyState
       v-else-if="recipeItems.length === 0"
@@ -10,29 +43,66 @@
     />
 
     <template v-else>
-      <!-- Known duplicates (safe to sell/trade) -->
+      <!-- Known duplicates (safe to sell/trade) — collapsible, with per-item keep/hide -->
       <div v-if="knownDuplicates.length > 0">
         <h3 class="section-heading mb-1.5">
-          Already Known ({{ knownDuplicates.length }})
-        </h3>
-        <div class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1">
-          <div
-            v-for="item in knownDuplicates"
-            :key="item.item_id"
-            class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
+          <button
+            ref="headingButton"
+            type="button"
+            class="w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            :aria-expanded="!knownCollapsed"
+            aria-controls="known-items-list"
+            @click="toggleKnownCollapsed"
           >
-            <ItemInline :reference="item.item_name" />
             <span
-              v-if="item.stack_size > 1"
-              class="text-text-muted font-mono shrink-0"
+              class="text-[10px] text-text-dim w-3 inline-block"
+              aria-hidden="true"
+              >{{ knownCollapsed ? "▶" : "▼" }}</span
             >
-              x{{ item.stack_size }}
-            </span>
-            <span class="ml-auto text-green-400 text-xs shrink-0"
-              >safe to sell</span
+            Already Known ({{ visibleKnownDuplicates.length }})
+          </button>
+        </h3>
+        <div v-show="!knownCollapsed">
+          <div
+            id="known-items-list"
+            class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1"
+          >
+            <div
+              v-for="item in visibleKnownDuplicates"
+              :key="item.item_id"
+              class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
             >
+              <ItemInline :reference="item.item_name" />
+              <span
+                v-if="item.stack_size > 1"
+                class="text-text-muted font-mono shrink-0"
+              >
+                x{{ item.stack_size }}
+              </span>
+              <button
+                type="button"
+                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+                :disabled="saving"
+                :title="`Hide ${item.item_name} from this list`"
+                :aria-label="`Hide ${item.item_name} from Already Known`"
+                @click="hideKnownItem(item.item_id)"
+              >
+                hide
+              </button>
+              <span class="text-green-400 text-xs shrink-0">safe to sell</span>
+            </div>
           </div>
         </div>
+        <button
+          v-if="hiddenKnownCount > 0"
+          ref="restoreButton"
+          type="button"
+          class="mt-1 text-[11px] text-text-dim hover:text-accent-blue cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+          :disabled="saving"
+          @click="restoreHiddenKnown"
+        >
+          {{ hiddenKnownCount }} hidden · Show all
+        </button>
       </div>
 
       <!-- Ready to learn (meets requirements, not yet known) -->
@@ -86,17 +156,18 @@
         {{ recipeItems.length }} recipe item{{
           recipeItems.length !== 1 ? "s" : ""
         }}
-        in inventory
+        in inventory &amp; storage
       </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
+import { useViewPrefs } from "../../../composables/useViewPrefs";
 import EmptyState from "../../Shared/EmptyState.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 import ItemInline from "../../Shared/Item/ItemInline.vue";
@@ -119,13 +190,111 @@ interface RecipeItemMatch {
   unmet_requirements: UnmetRequirement[];
 }
 
+interface RecipeItemsPayload {
+  items: RecipeItemMatch[];
+  hidden_item_ids: number[];
+}
+
+interface KnownSectionPrefs {
+  [key: string]: unknown;
+  collapsed: boolean;
+}
+
+interface Identity {
+  character: string;
+  server: string;
+}
+
+/** Value key for identity comparison; escaping avoids '@'/% delimiter collisions. */
+function identityKey(id: Identity): string {
+  const escape = (value: string) =>
+    value.replace(/%/g, "%25").replace(/@/g, "%40");
+  return `${escape(id.character)}@${escape(id.server)}`;
+}
+
+function normalizeHiddenIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (v): v is number => typeof v === "number" && Number.isInteger(v),
+  );
+}
+
 const settings = useSettingsStore();
 const gameState = useGameStateStore();
 const recipeItems = ref<RecipeItemMatch[]>([]);
+const hiddenItemIds = ref<number[]>([]);
 const loading = ref(false);
+const loadError = ref("");
+const loadedIdentity = ref<Identity | null>(null);
+let loadSeq = 0;
+let hiddenWriteChain: Promise<void> = Promise.resolve();
+let hiddenWriteSeq = 0;
+let hiddenCommitSeq = 0;
+const saveError = ref("");
+const saving = ref(false);
+let pendingFocus: "retry" | "restore" | "heading" | null = null;
+
+// Focus only after the busy flag clears: the target button is disabled while
+// saving, and Chromium drops focus to body if we focus a disabled element.
+watch(saving, (busy) => {
+  if (busy) return;
+  const target = pendingFocus;
+  pendingFocus = null;
+  if (!target) return;
+  void nextTick(() => {
+    if (target === "retry") focusControl(retryButton.value);
+    else if (target === "heading") focusControl(headingButton.value);
+    else focusControl(restoreButton.value ?? headingButton.value);
+  });
+});
+// Retry rebases a delta op on live optimistic ids — never a stale snapshot.
+type FailedHiddenOp = {
+  identity: Identity;
+  apply: (ids: number[]) => number[];
+};
+let lastFailedOp: FailedHiddenOp | null = null;
+
+function clearHiddenState() {
+  ++loadSeq;
+  ++hiddenWriteSeq; // invalidate queued writes from the previous identity
+  ++hiddenCommitSeq;
+  recipeItems.value = [];
+  hiddenItemIds.value = [];
+  loadedIdentity.value = null;
+  saveError.value = "";
+  loadError.value = "";
+  lastFailedOp = null;
+  // A switch invalidates the queued write; its seq-guarded finally will not
+  // clear the busy flag, so release it here before the next character loads.
+  saving.value = false;
+  loading.value = false;
+}
+
+// Collapsed state of the "Already Known" section, persisted app-wide.
+const { prefs: sectionPrefs, update: updateSectionPrefs } =
+  useViewPrefs<KnownSectionPrefs>("dashboard.recipe-items-known", {
+    collapsed: false,
+  });
+const knownCollapsed = computed({
+  get: () =>
+    typeof sectionPrefs.value.collapsed === "boolean"
+      ? sectionPrefs.value.collapsed
+      : false,
+  set: (collapsed: boolean) => updateSectionPrefs({ collapsed }),
+});
+function toggleKnownCollapsed() {
+  knownCollapsed.value = !knownCollapsed.value;
+}
 
 const knownDuplicates = computed(() =>
   recipeItems.value.filter((i) => i.all_known),
+);
+const hiddenKnownIdSet = computed(() => new Set(hiddenItemIds.value));
+const visibleKnownDuplicates = computed(() =>
+  knownDuplicates.value.filter((i) => !hiddenKnownIdSet.value.has(i.item_id)),
+);
+const hiddenKnownCount = computed(
+  () => knownDuplicates.value.length - visibleKnownDuplicates.value.length,
 );
 const readyToLearn = computed(() =>
   recipeItems.value.filter((i) => !i.all_known && i.meets_requirements),
@@ -134,34 +303,244 @@ const notYetLearnable = computed(() =>
   recipeItems.value.filter((i) => !i.all_known && !i.meets_requirements),
 );
 
+const restoreButton = ref<HTMLButtonElement | null>(null);
+const headingButton = ref<HTMLButtonElement | null>(null);
+const retryButton = ref<HTMLButtonElement | null>(null);
+const loadRetryButton = ref<HTMLButtonElement | null>(null);
+
+// A load failure lands focus on its Retry control (same outside-widget
+// guard as the save-settle focus path).
+watch(loadError, (err) => {
+  if (!err) return;
+  void nextTick(() => focusControl(loadRetryButton.value));
+});
+const widgetRoot = ref<HTMLDivElement | null>(null);
+
+/** Don't steal focus from a control outside this widget when settling a write. */
+function focusControl(el: HTMLElement | null) {
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    active !== document.body &&
+    !widgetRoot.value?.contains(active)
+  ) {
+    return;
+  }
+  el?.focus();
+}
+
+function isCurrentIdentity(identity: Identity): boolean {
+  // Value comparison only: loadSeq measures load freshness, not write validity.
+  // A reload starting mid-write must not neuter revert/error handling.
+  return (
+    loadedIdentity.value !== null &&
+    identityKey(loadedIdentity.value) === identityKey(identity) &&
+    settings.settings.activeCharacterName === identity.character &&
+    settings.settings.activeServerName === identity.server
+  );
+}
+
+type HiddenIdsOp = (current: number[]) => number[];
+
+async function persistHiddenIds(
+  identity: Identity,
+  ids: number[],
+  writeSeq: number,
+  previousIds: number[],
+  apply: HiddenIdsOp,
+) {
+  if (!isCurrentIdentity(identity)) return;
+  try {
+    await invoke("set_hidden_recipe_item_ids", {
+      characterName: identity.character,
+      serverName: identity.server,
+      itemIds: ids,
+    });
+  } catch (e) {
+    console.error("[RecipeItemsWidget] Failed to save hidden items:", e);
+    // Only the current write may surface/revert — an older failure must not
+    // roll back a newer optimistic click.
+    const stillCurrent = () =>
+      writeSeq === hiddenWriteSeq && isCurrentIdentity(identity);
+    if (stillCurrent()) {
+      // Revert to DB truth, not the pre-click snapshot, which can itself hold
+      // optimistic ids from an earlier write that never persisted.
+      try {
+        const persisted = await invoke<number[]>("get_hidden_recipe_item_ids", {
+          characterName: identity.character,
+          serverName: identity.server,
+        });
+        if (stillCurrent()) hiddenItemIds.value = normalizeHiddenIds(persisted);
+      } catch {
+        if (stillCurrent()) hiddenItemIds.value = previousIds;
+      }
+      // The revert fetch can span a character switch — recheck before leaving
+      // a stale Retry that would apply the old op to the new character's ids.
+      if (stillCurrent()) {
+        lastFailedOp = { identity, apply };
+        saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
+        // The Show-all button may have just unmounted on the revert; queue
+        // focus for the retry control once `saving` clears (it is disabled now).
+        if (stillCurrent()) pendingFocus = "retry";
+      }
+    }
+    return;
+  }
+  // A switch/reload or a newer click during the stalled write must not have
+  // its ids replaced by this older response.
+  if (writeSeq !== hiddenWriteSeq || !isCurrentIdentity(identity)) return;
+  ++hiddenCommitSeq; // a snapshot read before this commit must not land after it
+  hiddenItemIds.value = ids;
+  lastFailedOp = null;
+  saveError.value = "";
+  pendingFocus = "restore";
+}
+
+/** Optimistic update + serialized writes: the Rust setter replaces all ids. */
+function queueHiddenIdsUpdate(
+  identity: Identity,
+  nextIds: number[],
+  apply: HiddenIdsOp = () => nextIds,
+) {
+  const writeSeq = ++hiddenWriteSeq;
+  const previousIds = hiddenItemIds.value;
+  hiddenItemIds.value = nextIds;
+  saving.value = true;
+  // An unresolved failure stays visible until a write actually succeeds.
+  // The tail link owns the busy flag: a superseded write must not clear a
+  // newer write's busy state, but the last queued write always releases it
+  // (identity invalidation included), and a rejected link must never poison
+  // the chain for later writes.
+  // Compare against the catch-wrapped tail actually stored in the chain:
+  // link.catch() returns a new promise, so comparing against the raw link
+  // would never match and the busy flag would strand.
+  let tail: Promise<void>;
+  const link = hiddenWriteChain.then(async () => {
+    try {
+      if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
+      await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
+    } finally {
+      if (hiddenWriteChain === tail || !loadedIdentity.value) {
+        saving.value = false;
+      }
+    }
+  });
+  tail = link.catch((e) => {
+    console.error(
+      "[RecipeItemsWidget] hidden-id write failed unexpectedly:",
+      e,
+    );
+    if (writeSeq === hiddenWriteSeq) {
+      saveError.value = `Could not save hidden items: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
+  });
+  hiddenWriteChain = tail;
+}
+
+/** Rebase the failed op on the live optimistic ids, never a stale snapshot. */
+function retryHiddenSave() {
+  const failed = lastFailedOp;
+  if (!failed) return;
+  lastFailedOp = null;
+  saveError.value = "";
+  queueHiddenIdsUpdate(
+    failed.identity,
+    failed.apply(hiddenItemIds.value),
+    failed.apply,
+  );
+}
+
+function hideKnownItem(itemId: number) {
+  const identity = loadedIdentity.value;
+  if (!identity || hiddenItemIds.value.includes(itemId)) return;
+  const apply: HiddenIdsOp = (current) =>
+    current.includes(itemId) ? current : [...current, itemId];
+  queueHiddenIdsUpdate(identity, apply(hiddenItemIds.value), apply);
+  // Focus waits for the write: on failure the optimistic row is reverted and
+  // the Show-all button unmounts, so focusing it here would lose focus.
+}
+
+function restoreHiddenKnown() {
+  const identity = loadedIdentity.value;
+  if (!identity) return;
+  const clearAll: HiddenIdsOp = () => [];
+  queueHiddenIdsUpdate(identity, [], clearAll);
+  pendingFocus = "heading";
+}
+
 async function load(showLoading = true) {
   const characterName = settings.settings.activeCharacterName;
   const serverName = settings.settings.activeServerName;
-  if (!characterName || !serverName) return;
+  if (!characterName || !serverName) {
+    clearHiddenState();
+    return;
+  }
 
-  if (showLoading) loading.value = true;
+  if (
+    loadedIdentity.value &&
+    identityKey(loadedIdentity.value) !==
+      identityKey({ character: characterName, server: serverName })
+  ) {
+    clearHiddenState();
+  }
+  const seq = ++loadSeq;
+  const writeSeqAtLoad = hiddenWriteSeq;
+  const commitSeqAtLoad = hiddenCommitSeq;
+
+  if (showLoading) {
+    loading.value = true;
+    // Clear a prior failure so an identical-message failure re-fires the
+    // loadError watch (focus) instead of a no-op same-string assignment.
+    loadError.value = "";
+  }
   try {
-    recipeItems.value = await invoke<RecipeItemMatch[]>(
+    const identity: Identity = { character: characterName, server: serverName };
+    // One snapshot: items and hidden ids are read together in the backend.
+    const payload = await invoke<RecipeItemsPayload>(
       "find_recipe_items_in_inventory",
-      {
-        characterName,
-        serverName,
-      },
+      { characterName, serverName },
     );
+    // The character may have switched while the command was in flight.
+    if (
+      seq !== loadSeq ||
+      settings.settings.activeCharacterName !== characterName ||
+      settings.settings.activeServerName !== serverName
+    ) {
+      return;
+    }
+    loadedIdentity.value = identity;
+    // A hide/restore clicked during the reload already owns the ids; the
+    // snapshot fetched before that click must not overwrite it.
+    if (
+      writeSeqAtLoad === hiddenWriteSeq &&
+      commitSeqAtLoad === hiddenCommitSeq
+    ) {
+      hiddenItemIds.value = normalizeHiddenIds(payload.hidden_item_ids);
+    }
+    recipeItems.value = payload.items;
+    loadError.value = "";
   } catch (e) {
-    console.error("[RecipeItemsWidget] Failed to load:", e);
+    if (seq === loadSeq) {
+      loadError.value = `Could not load recipe items: ${e instanceof Error ? e.message : String(e)}`;
+      console.error("[RecipeItemsWidget] Failed to load:", e);
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 onMounted(load);
 
-// Debounced reload when inventory item names change — avoids flashing on every
-// single item event.  We watch a lightweight fingerprint (sorted item name list)
-// instead of deep-watching the entire inventory/storage arrays.
+// Debounced reload when inventory contents change — avoids flashing on every
+// single item event. The fingerprint includes stack counts so a stack-only
+// change also refreshes the list; no deep watch of the whole arrays.
 const inventoryFingerprint = computed(() =>
-  Object.keys(gameState.inventoryItemCounts).sort().join("\0"),
+  Object.entries(gameState.inventoryItemCounts)
+    .map(([name, count]) => `${name}:${count}`)
+    .sort()
+    .join("\0"),
 );
 const storageFingerprint = computed(() =>
   gameState.storage
@@ -178,6 +557,20 @@ function scheduleReload() {
 
 watch(inventoryFingerprint, scheduleReload);
 watch(storageFingerprint, scheduleReload);
+
+// A character/server switch is synchronous; the inventory fingerprint reload is
+// debounced. Drop the previous character's rows and invalidate any in-flight
+// response immediately so no stale row can be displayed or clicked meanwhile.
+watch(
+  [
+    () => settings.settings.activeCharacterName,
+    () => settings.settings.activeServerName,
+  ],
+  () => {
+    clearHiddenState();
+    scheduleReload();
+  },
+);
 
 onUnmounted(() => clearTimeout(reloadTimer));
 </script>

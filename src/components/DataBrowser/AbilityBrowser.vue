@@ -284,7 +284,7 @@
 
           <!-- Related Treasure Mods (for the base ability) -->
           <div
-            v-if="relatedTsysLoading || relatedTsys.length"
+            v-if="relatedTsysLoading || relatedTsys.length || relatedTsysError"
             class="flex flex-col gap-1.5"
           >
             <div
@@ -300,6 +300,13 @@
               class="text-accent-gold text-xs animate-spin"
             >
               ⟳
+            </div>
+            <div
+              v-else-if="relatedTsysError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ relatedTsysError }}
             </div>
             <div v-else class="flex flex-col gap-1.5">
               <div
@@ -453,6 +460,15 @@ const resolvedTiers = ref<AbilityInfo[]>([]);
 const tiersLoading = ref(false);
 const relatedTsys = ref<TsysAbilityXref[]>([]);
 const relatedTsysLoading = ref(false);
+const relatedTsysError = ref("");
+let relatedTsysGen = 0;
+/** Guards the families list installs (skill loads + All-mode search)
+ *  that share `allFamilies`/`tauriSearchResults` and the loading flag.
+ *  The skill-counts list has its OWN generation: it must not be
+ *  invalidated by search keystrokes, or its install is lost forever
+ *  (nothing re-fires loadSkillList). */
+let listGen = 0;
+let skillListGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -499,44 +515,57 @@ watch(
 );
 
 async function loadSkillList() {
+  const gen = ++skillListGen;
   loading.value = true;
   try {
     const counts = await store.getSkillsWithAbilityCounts(
       showMonsterAbilities.value,
     );
-    skillsWithCounts.value = counts
-      .filter(([, count]) => count > 0)
-      .map(([name, count]) => ({ name, count }));
+    if (gen === skillListGen) {
+      skillsWithCounts.value = counts
+        .filter(([, count]) => count > 0)
+        .map(([name, count]) => ({ name, count }));
+    }
   } finally {
-    loading.value = false;
+    if (gen === skillListGen) loading.value = false;
   }
 }
 
 async function loadFamiliesForSkill(skillName: string) {
+  const gen = ++listGen;
   loading.value = true;
   try {
-    allFamilies.value = await store.getAbilityFamiliesForSkill(
+    const families = await store.getAbilityFamiliesForSkill(
       skillName,
       showMonsterAbilities.value,
     );
+    if (gen === listGen) allFamilies.value = families;
   } catch (e) {
     console.warn("Failed to load ability families:", e);
-    allFamilies.value = [];
+    if (gen === listGen) allFamilies.value = [];
   } finally {
-    loading.value = false;
+    if (gen === listGen) loading.value = false;
   }
 }
 
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
     allFamilies.value = [];
+    // Supersede any in-flight skill load before switching modes.
+    listGen++;
+    if (searchTimer) clearTimeout(searchTimer);
     // If there's a query active, trigger Tauri search
     if (query.value.trim()) {
       searchFamilies(query.value.trim());
+    } else {
+      tauriSearchResults.value = [];
+      loading.value = false;
     }
     return;
   }
-  // Load all families for this skill (client-side composable handles filtering)
+  // Load all families for this skill (client-side composable handles filtering).
+  // Cancel any pending All-mode debounce so it cannot supersede this load.
+  if (searchTimer) clearTimeout(searchTimer);
   loadFamiliesForSkill(skillName);
 });
 
@@ -550,6 +579,7 @@ watch(showMonsterAbilities, async () => {
   } else if (query.value.trim()) {
     searchFamilies(query.value.trim());
   } else {
+    listGen++;
     allFamilies.value = [];
   }
 });
@@ -572,27 +602,36 @@ watch(query, (val) => {
   if (selectedSkillFilter.value !== "All") return; // client-side handles it
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
+    listGen++;
+    loading.value = false;
     tauriSearchResults.value = [];
     return;
   }
+  // Invalidate any in-flight search now, not when the timer fires.
+  listGen++;
   searchTimer = setTimeout(() => searchFamilies(val.trim()), 250);
 });
 
 async function searchFamilies(q: string) {
+  const gen = ++listGen;
   loading.value = true;
   try {
     const skill =
       selectedSkillFilter.value !== "All"
         ? selectedSkillFilter.value
         : undefined;
-    tauriSearchResults.value = await store.searchAbilityFamilies(
+    const found = await store.searchAbilityFamilies(
       q,
       skill,
       50,
       showMonsterAbilities.value,
     );
+    if (gen === listGen) tauriSearchResults.value = found;
+  } catch (e) {
+    console.warn("Ability family search failed:", e);
+    if (gen === listGen) tauriSearchResults.value = [];
   } finally {
-    loading.value = false;
+    if (gen === listGen) loading.value = false;
   }
 }
 
@@ -612,6 +651,10 @@ function levelRange(family: AbilityFamily): string {
 }
 
 async function selectFamily(family: AbilityFamily) {
+  const famGen = ++relatedTsysGen;
+  relatedTsysError.value = "";
+  iconLoading.value = false;
+  relatedTsysLoading.value = false;
   selected.value = family;
   iconSrc.value = null;
   expandedTierId.value = null;
@@ -628,37 +671,48 @@ async function selectFamily(family: AbilityFamily) {
   try {
     const tierPromises = family.tier_ids.map((id) => store.resolveAbility(id));
     const tiers = await Promise.all(tierPromises);
-    resolvedTiers.value = tiers.filter((t): t is AbilityInfo => t !== null);
+    if (famGen === relatedTsysGen)
+      resolvedTiers.value = tiers.filter((t): t is AbilityInfo => t !== null);
   } finally {
-    tiersLoading.value = false;
+    if (famGen === relatedTsysGen) tiersLoading.value = false;
   }
+
+  if (famGen !== relatedTsysGen) return;
 
   // Load icon from base tier
   if (family.icon_id) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(family.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (famGen === relatedTsysGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (famGen === relatedTsysGen) iconLoading.value = false;
     }
   }
 
+  if (famGen !== relatedTsysGen) return;
+
   // Load related treasure mods (from base tier)
   if (family.tier_ids.length > 0) {
+    const gen = famGen;
     relatedTsysLoading.value = true;
     store
       .getTsysForAbility(family.tier_ids[0])
       .then((t) => {
-        relatedTsys.value = t;
+        if (gen === relatedTsysGen) relatedTsys.value = t;
       })
       .catch((e) => {
         console.warn("TSys xref fetch failed:", e);
+        if (gen === relatedTsysGen) {
+          relatedTsysError.value = `Failed to load treasure mods: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       })
       .finally(() => {
-        relatedTsysLoading.value = false;
+        if (gen === relatedTsysGen) relatedTsysLoading.value = false;
       });
   }
 }
@@ -685,8 +739,13 @@ const abilityFlags = computed(() => {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
+  tiersLoading.value = false;
   resolvedTiers.value = [];
   relatedTsys.value = [];
+  relatedTsysError.value = "";
+  relatedTsysLoading.value = false;
+  relatedTsysGen++;
 }
 
 useKeyboard({

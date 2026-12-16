@@ -871,21 +871,25 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = {
-      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
-    };
-    const current = new Set(dynamicItems[keyword] ?? []);
+    // Returned so callers can await the backend-accepted install before
+    // re-reading settings (installs land only on backend accept now). The
+    // catch keeps the promise non-rejecting: failure banners centrally and
+    // the re-read then correctly shows the unchanged set.
+    return settingsStore
+      .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
+        const dynamicItems = { ...(stored ?? {}) };
+        const current = new Set(dynamicItems[keyword] ?? []);
 
-    if (disabled) {
-      current.add(itemId);
-    } else {
-      current.delete(itemId);
-    }
+        if (disabled) {
+          current.add(itemId);
+        } else {
+          current.delete(itemId);
+        }
 
-    dynamicItems[keyword] = Array.from(current);
-    allPrefs.dynamicItems = dynamicItems;
-    settingsStore.updateSettings({ viewPreferences: allPrefs });
+        dynamicItems[keyword] = Array.from(current);
+        return dynamicItems;
+      })
+      .catch((e) => console.error("dynamic item pref save failed:", e));
   }
 
   /**
@@ -897,19 +901,19 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    const allPrefs = { ...(settingsStore.settings.viewPreferences ?? {}) };
-    const dynamicItems = {
-      ...((allPrefs.dynamicItems as Record<string, number[]>) ?? {}),
-    };
-
-    if (disabled) {
-      dynamicItems[keyword] = [...itemIds];
-    } else {
-      dynamicItems[keyword] = [];
-    }
-
-    allPrefs.dynamicItems = dynamicItems;
-    settingsStore.updateSettings({ viewPreferences: allPrefs });
+    // Returned for the same await-before-re-read contract as
+    // setDynamicItemDisabled above.
+    return settingsStore
+      .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
+        const dynamicItems = { ...(stored ?? {}) };
+        if (disabled) {
+          dynamicItems[keyword] = [...itemIds];
+        } else {
+          dynamicItems[keyword] = [];
+        }
+        return dynamicItems;
+      })
+      .catch((e) => console.error("dynamic item pref save failed:", e));
   }
 
   /**

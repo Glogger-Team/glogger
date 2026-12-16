@@ -10,7 +10,8 @@
       <label class="flex items-center gap-3 cursor-pointer text-text-primary">
         <input
           type="checkbox"
-          v-model="autoTailPlayerLog"
+          v-model="startupStore.setupAutoTailPlayerLog"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -24,7 +25,8 @@
       <label class="flex items-center gap-3 cursor-pointer text-text-primary">
         <input
           type="checkbox"
-          v-model="autoTailChat"
+          v-model="startupStore.setupAutoTailChat"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -36,9 +38,17 @@
       </label>
     </div>
 
+    <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
+      {{ error }}
+    </div>
+
     <div class="flex justify-between">
-      <button @click="back" class="btn btn-secondary">Back</button>
-      <button @click="next" class="btn btn-primary">Next</button>
+      <button @click="back" :disabled="busy" class="btn btn-secondary">
+        Back
+      </button>
+      <button @click="next" :disabled="busy" class="btn btn-primary">
+        {{ busy ? "Saving…" : "Next" }}
+      </button>
     </div>
   </div>
 </template>
@@ -51,18 +61,32 @@ import { useSettingsStore } from "../../stores/settingsStore";
 const startupStore = useStartupStore();
 const settingsStore = useSettingsStore();
 
-const autoTailPlayerLog = ref(true);
-const autoTailChat = ref(true);
+const error = ref("");
+const busy = ref(false);
 
 function back() {
   startupStore.goToPhase("setup-path");
 }
 
 async function next() {
-  await settingsStore.updateSettings({
-    autoTailPlayerLog: autoTailPlayerLog.value,
-    autoTailChat: autoTailChat.value,
-  });
-  startupStore.goToPhase("setup-character");
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    const saved = await settingsStore.updateSettings({
+      autoTailPlayerLog: startupStore.setupAutoTailPlayerLog,
+      autoTailChat: startupStore.setupAutoTailChat,
+    });
+    if (!saved) {
+      // The saveError banner only renders in the ready phase; surface the
+      // failure on this step and stay put instead of advancing unsaved.
+      error.value =
+        settingsStore.saveError || "Could not save startup preferences.";
+      return;
+    }
+    startupStore.goToPhase("setup-character");
+  } finally {
+    busy.value = false;
+  }
 }
 </script>

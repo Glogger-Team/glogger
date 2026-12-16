@@ -4,6 +4,16 @@
     <p class="text-text-muted text-sm mb-6">
       Choose a character to use as your active character, or add one manually.
     </p>
+    <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
+      {{ error }}
+    </div>
+    <div
+      v-if="startupStore.discoveredCharactersError"
+      class="mb-4 text-[11px] text-amber-400"
+      role="alert"
+    >
+      {{ startupStore.discoveredCharactersError }}
+    </div>
 
     <!-- Discovered characters from Reports -->
     <div v-if="startupStore.discoveredCharacters.length > 0" class="mb-6">
@@ -12,6 +22,7 @@
         <button
           v-for="char in startupStore.discoveredCharacters"
           :key="`${char.character_name}-${char.server_name}`"
+          :disabled="busy"
           @click="selectDiscovered(char)"
           class="w-full text-left px-4 py-3 rounded border transition-colors"
           :class="
@@ -43,11 +54,17 @@
       <div class="flex gap-2">
         <input
           v-model="manualName"
+          :disabled="busy"
           placeholder="Character name"
           class="input flex-1"
           @input="clearSelection"
         />
-        <select v-model="manualServer" class="input" @change="clearSelection">
+        <select
+          v-model="manualServer"
+          class="input"
+          :disabled="busy"
+          @change="clearSelection"
+        >
           <option value="" disabled>Server</option>
           <option v-for="s in startupStore.serverList" :key="s" :value="s">
             {{ s }}
@@ -62,6 +79,7 @@
         <input
           type="checkbox"
           v-model="autoLoadLast"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -74,9 +92,15 @@
     </div>
 
     <div class="flex justify-between">
-      <button @click="back" class="btn btn-secondary">Back</button>
-      <button @click="finish" :disabled="!hasSelection" class="btn btn-primary">
-        Finish Setup
+      <button @click="back" :disabled="busy" class="btn btn-secondary">
+        Back
+      </button>
+      <button
+        @click="finish"
+        :disabled="!hasSelection || busy"
+        class="btn btn-primary"
+      >
+        {{ busy ? "Finishing…" : "Finish Setup" }}
       </button>
     </div>
   </div>
@@ -98,6 +122,8 @@ const selectedServer = ref("");
 const manualName = ref("");
 const manualServer = ref("");
 const autoLoadLast = ref(true);
+const error = ref("");
+const busy = ref(false);
 
 const hasSelection = computed(() => {
   if (selectedName.value && selectedServer.value) return true;
@@ -110,6 +136,7 @@ function isSelected(name: string, server: string) {
 }
 
 function selectDiscovered(char: DiscoveredCharacter) {
+  error.value = "";
   selectedName.value = char.character_name;
   selectedServer.value = char.server_name;
   manualName.value = "";
@@ -117,6 +144,7 @@ function selectDiscovered(char: DiscoveredCharacter) {
 }
 
 function clearSelection() {
+  error.value = "";
   selectedName.value = "";
   selectedServer.value = "";
 }
@@ -126,22 +154,38 @@ function back() {
 }
 
 async function finish() {
+  if (busy.value || !hasSelection.value) return;
+  busy.value = true;
+  error.value = "";
   const charName = selectedName.value || manualName.value.trim();
   const serverName = selectedServer.value || manualServer.value;
   const source = selectedName.value ? "report" : "manual";
+  try {
+    await startupStore.saveCharacter(charName, serverName, source);
 
-  // Save character to database
-  await startupStore.saveCharacter(charName, serverName, source);
+    // Every await/boolean is checked — no dead button with a silent failure.
+    if (!(await startupStore.setActiveCharacter(charName, serverName))) {
+      error.value =
+        "Character was selected in the database, but settings could not be updated. Retry before finishing setup.";
+      return;
+    }
 
-  // Set as active character in backend + settings (but don't run startup tasks yet)
-  await startupStore.setActiveCharacter(charName, serverName);
+    if (
+      !(await settingsStore.updateSettings({
+        autoLoadLastCharacter: autoLoadLast.value,
+      }))
+    ) {
+      error.value =
+        settingsStore.saveError || "Could not save the auto-load preference.";
+      return;
+    }
 
-  // Save auto-load preference
-  await settingsStore.updateSettings({
-    autoLoadLastCharacter: autoLoadLast.value,
-  });
-
-  // Complete setup — this triggers the full startup task sequence
-  await startupStore.completeSetup();
+    // Complete setup — this triggers the full startup task sequence
+    await startupStore.completeSetup();
+  } catch (e) {
+    error.value = `Setup failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    busy.value = false;
+  }
 }
 </script>

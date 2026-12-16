@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
-use crate::settings::SettingsManager;
+use crate::settings::{AppSettings, SettingsManager};
 
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
@@ -307,70 +307,90 @@ pub fn set_active_character(
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: String,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
+) -> Result<AppSettings, String> {
+    {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
 
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin transaction: {e}"))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
-    // Existence gate first: the clear-all below is destructive, so a typo'd
-    // name must fail with the flags untouched rather than deactivating
-    // every character and committing a no-op SET.
-    let exists: bool = tx
+        // Existence gate first: the clear-all below is destructive, so a typo'd
+        // name must fail with the flags untouched rather than deactivating
+        // every character and committing a no-op SET.
+        let exists: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM user_characters WHERE character_name = ?1 AND server_name = ?2)",
             rusqlite::params![character_name, server_name],
             |row| row.get(0),
         )
         .map_err(|e| format!("Failed to look up character: {e}"))?;
-    if !exists {
-        drop(tx); // rollback: no rows touched yet, but be explicit
-        return Err(format!(
-            "Unknown character: {character_name} on {server_name}"
-        ));
-    }
+        if !exists {
+            drop(tx); // rollback: no rows touched yet, but be explicit
+            return Err(format!(
+                "Unknown character: {character_name} on {server_name}"
+            ));
+        }
 
-    // Clear all active flags
-    tx.execute("UPDATE user_characters SET is_active = 0", [])
-        .map_err(|e| format!("Failed to clear active flags: {e}"))?;
+        // Clear all active flags
+        tx.execute("UPDATE user_characters SET is_active = 0", [])
+            .map_err(|e| format!("Failed to clear active flags: {e}"))?;
 
-    // Set the selected character as active. `exists` was just verified, so
-    // rows == 1 is expected; treat anything else as a race and roll back
-    // rather than committing a flag-less state or writing settings.
-    let rows = tx
-        .execute(
-            "UPDATE user_characters SET is_active = 1, updated_at = CURRENT_TIMESTAMP
+        // Set the selected character as active. `exists` was just verified, so
+        // rows == 1 is expected; treat anything else as a race and roll back
+        // rather than committing a flag-less state or writing settings.
+        let rows = tx
+            .execute(
+                "UPDATE user_characters SET is_active = 1, updated_at = CURRENT_TIMESTAMP
          WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![character_name, server_name],
-        )
-        .map_err(|e| format!("Failed to set active character: {e}"))?;
-    if rows != 1 {
-        drop(tx); // rollback
-        return Err(format!(
-            "Failed to set active character: {character_name} on {server_name} (updated {rows} rows)"
-        ));
-    }
+                rusqlite::params![character_name, server_name],
+            )
+            .map_err(|e| format!("Failed to set active character: {e}"))?;
+        if rows != 1 {
+            drop(tx); // rollback
+            return Err(format!(
+                "Failed to set active character: {character_name} on {server_name} (updated {rows} rows)"
+            ));
+        }
 
-    tx.commit()
-        .map_err(|e| format!("Failed to commit transaction: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to commit transaction: {e}"))?;
+    } // release the DB writer before any settings disk write
 
-    // Update settings only after a committed, verified activation.
-    let mut settings = settings_manager.get();
-    settings.active_character_name = Some(character_name);
-    settings.active_server_name = Some(server_name);
-    settings_manager.update(settings)?;
+    // Update settings only after a committed, verified activation, under the
+    // same lock as every other settings writer so a stale snapshot cannot
+    // revert another writer's committed identity.
+    let updated = settings_manager
+        .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(character_name.as_str())
+                && settings.active_server_name.as_deref() == Some(server_name.as_str())
+            {
+                return false;
+            }
+            settings.active_character_name = Some(character_name);
+            settings.active_server_name = Some(server_name);
+            true
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB activation committed but settings update failed: {e}")
+        })?;
 
-    Ok(())
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn complete_setup(settings_manager: State<'_, Arc<SettingsManager>>) -> Result<(), String> {
-    let mut settings = settings_manager.get();
-    settings.setup_completed = true;
-    settings_manager.update(settings)
+pub fn complete_setup(
+    settings_manager: State<'_, Arc<SettingsManager>>,
+) -> Result<AppSettings, String> {
+    settings_manager.update_with(None, |settings| {
+        if settings.setup_completed {
+            return false; // nothing changed — don't bump revision or stale-reject peers
+        }
+        settings.setup_completed = true;
+        true
+    })
 }
 
 /// Character-scoped tables for the delete/rename lifecycle ops. Every
@@ -421,6 +441,7 @@ const SCOPED_TABLES: &[&str] = &[
     "player_messages",
     "player_milking_log",
     "player_pooping_log",
+    "recipe_items_hidden",
     "quest_accepts",
     "survey_uses",
     "survey_sessions",
@@ -429,6 +450,12 @@ const SCOPED_TABLES: &[&str] = &[
     "words_of_power",
     "chat_xp_awards",
 ];
+
+/// Snapshot parent tables moved by rename after the scoped loops (children
+/// keyed by snapshot id follow their parents). `character_item_snapshots`
+/// also appears in `SCOPED_TABLES` above; both sites share this const so
+/// the retained-rows guard and the UPDATE loop can never drift apart.
+const SNAPSHOT_PARENT_TABLES: &[&str] = &["character_snapshots", "character_item_snapshots"];
 
 /// Delete a character and all their character-scoped data.
 ///
@@ -453,26 +480,37 @@ pub fn delete_character(
     settings_manager: State<'_, Arc<SettingsManager>>,
     character_name: String,
     server_name: String,
-) -> Result<(), String> {
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
-
-    // If the deleted character was the active one, clear it from settings
-    let settings = settings_manager.get();
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
+) -> Result<AppSettings, String> {
     {
-        let mut updated = settings;
-        updated.active_character_name = None;
-        updated.active_server_name = None;
-        settings_manager.update(updated).ok();
-    }
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        delete_character_on_write_conn(&mut conn, &character_name, &server_name)?;
+    } // release the DB writer before the settings disk write
+
+    // If the deleted character was the active one, clear it from settings.
+    // update_with takes a fresh snapshot under the write lock; a stale get()
+    // here could resurrect an identity installed by a concurrent writer.
+    let deleted_character = character_name.clone();
+    let deleted_server = server_name.clone();
+    let updated = settings_manager
+        .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(&deleted_character)
+                && settings.active_server_name.as_deref() == Some(&deleted_server)
+            {
+                settings.active_character_name = None;
+                settings.active_server_name = None;
+                true
+            } else {
+                false
+            }
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB delete committed but settings cleanup failed: {e}")
+        })?;
 
     eprintln!("[setup] Deleted character {character_name} on {server_name}");
-    Ok(())
+    Ok(updated)
 }
 
 /// Transaction body of [`delete_character`], split out so tests can run it
@@ -663,47 +701,57 @@ pub fn rename_character(
     server_name: String,
     new_character_name: String,
     new_server_name: String,
-) -> Result<(), String> {
+) -> Result<AppSettings, String> {
     let new_character_name = new_character_name.trim().to_string();
     let new_server_name = new_server_name.trim().to_string();
     if new_character_name.is_empty() || new_server_name.is_empty() {
         return Err("new character and server names must be non-empty".to_string());
     }
     if new_character_name == character_name && new_server_name == server_name {
-        return Ok(());
+        return Ok(settings_manager.get());
     }
 
-    let mut conn = db
-        .get_write()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-
-    rename_character_on_write_conn(
-        &mut conn,
-        &character_name,
-        &server_name,
-        &new_character_name,
-        &new_server_name,
-    )?;
+    {
+        let mut conn = db
+            .get_write()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        rename_character_on_write_conn(
+            &mut conn,
+            &character_name,
+            &server_name,
+            &new_character_name,
+            &new_server_name,
+        )?;
+    } // release the DB writer before the settings disk write
 
     // Active identity follows the rename. The DB tx already committed, so a
-    // settings-write failure can't roll anything back — log it loudly
-    // instead of returning Ok into a stale persisted identity.
-    let settings = settings_manager.get();
-    if settings.active_character_name.as_deref() == Some(&character_name)
-        && settings.active_server_name.as_deref() == Some(&server_name)
-    {
-        let mut updated = settings;
-        updated.active_character_name = Some(new_character_name.clone());
-        updated.active_server_name = Some(new_server_name.clone());
-        if let Err(e) = settings_manager.update(updated) {
-            eprintln!("[setup] rename committed but settings follow failed: {e}");
-        }
-    }
+    // settings-write failure can't roll anything back — return a marked error
+    // instead of Ok into a stale persisted identity. update_with reads a fresh
+    // snapshot under the lock instead of reverting a concurrent writer.
+    let old_character_for_settings = character_name.clone();
+    let old_server_for_settings = server_name.clone();
+    let new_character_for_settings = new_character_name.clone();
+    let new_server_for_settings = new_server_name.clone();
+    let updated = settings_manager
+        .update_with(None, move |settings| {
+            if settings.active_character_name.as_deref() == Some(&old_character_for_settings)
+                && settings.active_server_name.as_deref() == Some(&old_server_for_settings)
+            {
+                settings.active_character_name = Some(new_character_for_settings);
+                settings.active_server_name = Some(new_server_for_settings);
+                true
+            } else {
+                false
+            }
+        })
+        .map_err(|e| {
+            format!("[settings-follow] DB rename committed but settings follow failed: {e}")
+        })?;
 
     eprintln!(
         "[setup] Renamed character {character_name} on {server_name} to {new_character_name} on {new_server_name}"
     );
-    Ok(())
+    Ok(updated)
 }
 
 /// Transaction body of [`rename_character`], split out so tests can run it
@@ -746,6 +794,33 @@ fn rename_character_on_write_conn(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
+    // Retained-rows guard: the pre-tx probe above only sees user_characters,
+    // but an adopted identity (game_state/snapshot rows without a
+    // user_characters row — the hidden-id setter legitimizes those) must
+    // also refuse: moving source rows onto it would merge two histories.
+    // Covers every table the UPDATE loops below move; this tx rolls back on
+    // any Err. Check BEFORE the loops move anything.
+    for table in GAME_STATE_TABLES
+        .iter()
+        .chain(SCOPED_TABLES.iter())
+        .chain(SNAPSHOT_PARENT_TABLES.iter())
+    {
+        let retained: i64 = conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM {table} WHERE character_name = ?1 AND server_name = ?2"
+                ),
+                rusqlite::params![new_character_name, new_server_name],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Query failed: {e}"))?;
+        if retained > 0 {
+            return Err(format!(
+                "cannot rename: {table} still holds rows under {new_character_name}@{new_server_name}"
+            ));
+        }
+    }
+
     for table in GAME_STATE_TABLES {
         conn.execute(
             &format!(
@@ -776,7 +851,7 @@ fn rename_character_on_write_conn(
     }
     // Parent rows: children keyed by snapshot/item-snapshot id follow
     // automatically; survey/death/kill children follow their renamed parents.
-    for table in ["character_snapshots", "character_item_snapshots"] {
+    for table in SNAPSHOT_PARENT_TABLES {
         conn.execute(
             &format!(
                 "UPDATE {table} SET character_name = ?1, server_name = ?2 WHERE character_name = ?3 AND server_name = ?4"
@@ -896,6 +971,7 @@ fn rename_character_on_write_conn(
             "cannot rename: build_remembered_gear still holds history under {new_id}"
         ));
     }
+
     // Build-planner presets: keyed by the `Name@Server` identity string the
     // frontend builds in `buildPlannerStore.getCharacterId()`, stored
     // opaquely backend-side. A server-only move changes the key too, so
@@ -1459,6 +1535,11 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO enemy_kills (enemy_name,enemy_entity_id,killing_ability,killed_at,character_name,server_name) VALUES ('Rat','e1','Sword','2026-01-01',?1,?2)",
             rusqlite::params![who, SERVER],
         )
@@ -1638,6 +1719,7 @@ mod tests {
         "player_milking_log",
         "player_pooping_log",
         "quest_accepts",
+        "recipe_items_hidden",
         "survey_sessions",
         "survey_uses",
         "tracked_skills",
@@ -1965,6 +2047,73 @@ mod tests {
                 .unwrap();
             assert_eq!(kept, 1, "{table} owner rows must stay under {CHAR}");
         }
+    }
+
+    #[test]
+    fn rename_refuses_retained_hidden_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover hidden row.
+        conn.execute(
+            "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("recipe_items_hidden still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "recipe_items_hidden", CHAR), 1);
+    }
+
+    #[test]
+    fn rename_refuses_retained_inventory_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover adopted
+        // inventory row — the GAME_STATE_TABLES segment of the blanket
+        // guard is the one that must refuse.
+        conn.execute(
+            "INSERT INTO game_state_inventory (character_name,server_name,instance_id,item_name,item_type_id,stack_size,slot_index,last_confirmed_at,source) VALUES (?1,?2,7,'Sword',1,1,0,'2026-01-01','log')",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("game_state_inventory still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "game_state_inventory", OTHER), 1);
+    }
+
+    #[test]
+    fn rename_refuses_retained_snapshot_rows_at_destination() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        // No user_characters row for OTHER, but a leftover character
+        // snapshot — the SNAPSHOT_PARENT_TABLES segment of the blanket
+        // guard is the one that must refuse.
+        conn.execute(
+            "INSERT INTO character_snapshots (character_name,server_name,snapshot_timestamp,raw_json) VALUES (?1,?2,'2026-01-01','{}')",
+            rusqlite::params![OTHER, SERVER],
+        )
+        .unwrap();
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, OTHER, SERVER).unwrap_err();
+        assert!(
+            err.contains("character_snapshots still holds rows"),
+            "unexpected error: {err}"
+        );
+        // Nothing moved.
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+        assert_eq!(count(&conn, "character_snapshots", OTHER), 1);
     }
 
     #[test]

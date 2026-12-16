@@ -937,14 +937,20 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             // (it has no `is_live` gate), and the frontend reads the result of
             // the whole poll.
             if let Some((name, server)) = self.active_character_server() {
-                let mut settings = self.settings.get();
-                if settings.active_character_name.as_deref() != Some(name.as_str())
-                    || settings.active_server_name.as_deref() != Some(server.as_str())
-                {
+                let name = name.clone();
+                let server = server.clone();
+                if let Err(e) = self.settings.update_with(None, move |settings| {
+                    if settings.active_character_name.as_deref() == Some(name.as_str())
+                        && settings.active_server_name.as_deref() == Some(server.as_str())
+                    {
+                        return false;
+                    }
                     startup_log!("Catch-up identity: {} on {}", name, server);
                     settings.active_character_name = Some(name);
                     settings.active_server_name = Some(server);
-                    self.settings.update(settings).ok();
+                    true
+                }) {
+                    eprintln!("[coordinator] catch-up identity settings write failed: {e}");
                 }
             } else {
                 startup_log!(
@@ -1138,16 +1144,25 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                 "Live login line re-armed the unset active character: '{}'",
                                 character_name
                             );
-                            let mut settings = self.settings.get();
-                            settings.active_character_name = Some(character_name.clone());
+                            let name = character_name.clone();
                             // Player.log login lines carry no server: a stale
                             // ambient server (previous session, shared PC)
                             // would key every tagless line to the wrong
                             // server until the chat marker fires. Fail closed
                             // (lines skip dispatch without identity) rather
                             // than persist a guess.
-                            settings.active_server_name = None;
-                            self.settings.update(settings).ok();
+                            if let Err(e) = self.settings.update_with(None, move |settings| {
+                                if settings.active_character_name.as_deref() == Some(name.as_str())
+                                    && settings.active_server_name.is_none()
+                                {
+                                    return false;
+                                }
+                                settings.active_character_name = Some(name);
+                                settings.active_server_name = None;
+                                true
+                            }) {
+                                eprintln!("[coordinator] live login settings write failed: {e}");
+                            }
                             self.game_state.set_active_character_name(&character_name);
                             self.game_state.clear_active_server_name();
                         }
@@ -1704,9 +1719,15 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Store timezone offset for chat timestamp conversion
                     if let Some(offset) = timezone_offset_seconds {
                         startup_log!("Timezone offset detected: {}s from UTC", offset);
-                        let mut settings = self.settings.get();
-                        settings.timezone_offset_seconds = Some(offset);
-                        self.settings.update(settings).ok();
+                        if let Err(e) = self.settings.update_with(None, move |settings| {
+                            if settings.timezone_offset_seconds == Some(offset) {
+                                return false;
+                            }
+                            settings.timezone_offset_seconds = Some(offset);
+                            true
+                        }) {
+                            eprintln!("[coordinator] timezone settings write failed: {e}");
+                        }
                     }
 
                     // Auto-create server record
@@ -1718,19 +1739,36 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         .ok();
                     }
 
-                    // Update active server in settings
-                    let mut settings = self.settings.get();
-                    settings.active_server_name = Some(server_name.clone());
-                    self.settings.update(settings).ok();
+                    // Update active server in settings. The emit below is
+                    // gated on this write: the frontend installs the backend
+                    // snapshot on signal, so emitting after a failed write
+                    // would install a stale/mismatched pair half.
+                    let server = server_name.clone();
+                    let server_write_ok = match self.settings.update_with(None, move |settings| {
+                        if settings.active_server_name.as_deref() == Some(server.as_str()) {
+                            return false;
+                        }
+                        settings.active_server_name = Some(server);
+                        true
+                    }) {
+                        Ok(_) => true,
+                        Err(e) => {
+                            eprintln!("[coordinator] active server settings write failed: {e}");
+                            false
+                        }
+                    };
 
                     // Update game state so the chat drain attributes to this server
+                    // (unconditional: ingest identity must move even if the
+                    // settings write failed, or the drain stalls).
                     self.game_state.set_active_server_name(&server_name);
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
 
-                    // Emit to frontend
-                    self.app_handle.emit("server-detected", &server_name).ok();
+                    if server_write_ok {
+                        self.app_handle.emit("server-detected", &server_name).ok();
+                    }
                 }
                 LogEvent::CharacterLogin {
                     character_name,
@@ -1738,11 +1776,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     timestamp,
                     ..
                 } => {
-                    // Chat log also detects character login — update active character
-                    // and emit so player_watcher can stay in sync
-                    self.app_handle
-                        .emit("character-login", &character_name)
-                        .ok();
+                    // Chat log also detects character login — update active
+                    // character first, emit last (mirrors the server arm:
+                    // the frontend installs the backend snapshot on reload,
+                    // so the write must land before the signal).
 
                     // Prefer the server from the login line itself: the chat
                     // marker declares it, and ambient active_server may still
@@ -1767,11 +1804,30 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         ).ok();
                     }
 
-                    // Update active character in settings
-                    let mut settings = self.settings.get();
-                    settings.active_character_name = Some(character_name.clone());
+                    // Update the active PAIR in settings atomically: one
+                    // write setting both fields (no-op only when both
+                    // already match), so a transient failure cannot persist
+                    // a mismatched half-pair (new name + stale server).
+                    let name = character_name.clone();
                     let server = login_server.unwrap_or_else(|| "Unknown".to_string());
-                    self.settings.update(settings).ok();
+                    let server_for_write = server.clone();
+                    let pair_write_ok = match self.settings.update_with(None, move |settings| {
+                        if settings.active_character_name.as_deref() == Some(name.as_str())
+                            && settings.active_server_name.as_deref()
+                                == Some(server_for_write.as_str())
+                        {
+                            return false;
+                        }
+                        settings.active_character_name = Some(name);
+                        settings.active_server_name = Some(server_for_write);
+                        true
+                    }) {
+                        Ok(_) => true,
+                        Err(e) => {
+                            eprintln!("[coordinator] active identity settings write failed: {e}");
+                            false
+                        }
+                    };
 
                     self.game_state.set_active_character(
                         &character_name,
@@ -1782,6 +1838,14 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
+                    // Emit only when the pair actually persisted (above);
+                    // on failure the frontend keeps its coherent old pair
+                    // instead of installing a mismatched snapshot.
+                    if pair_write_ok {
+                        self.app_handle
+                            .emit("character-login", &character_name)
+                            .ok();
+                    }
                 }
                 LogEvent::CharacterLogout { character_name, .. } => {
                     // A logout ends the session: trailing `None`-tagged lines

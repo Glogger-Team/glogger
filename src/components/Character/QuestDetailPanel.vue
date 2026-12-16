@@ -191,6 +191,9 @@
       </div>
 
       <!-- Sources -->
+      <div v-if="sourcesError" class="text-accent-red text-xs" role="alert">
+        {{ sourcesError }}
+      </div>
       <SourcesPanel :sources="sources" :loading="sourcesLoading" />
 
       <!-- Keywords -->
@@ -266,6 +269,8 @@ const gameData = useGameDataStore();
 
 const sources = ref<EntitySources | null>(null);
 const sourcesLoading = ref(false);
+const sourcesError = ref("");
+let sourcesGen = 0;
 
 const evaluated = computed(() => {
   if (!props.quest)
@@ -284,20 +289,30 @@ const reuseTime = computed(() =>
 watch(
   () => props.quest,
   (quest) => {
+    const gen = ++sourcesGen;
     sources.value = null;
-    if (!quest) return;
+    sourcesError.value = "";
+    if (!quest) {
+      sourcesLoading.value = false;
+      return;
+    }
 
     sourcesLoading.value = true;
     gameData
       .getQuestSources(quest.internal_name)
       .then((s) => {
-        sources.value = s;
+        if (gen === sourcesGen) sources.value = s;
       })
       .catch((e) => {
         console.warn("Sources fetch failed:", e);
+        if (gen === sourcesGen) {
+          sourcesError.value = `Failed to load sources: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       })
       .finally(() => {
-        sourcesLoading.value = false;
+        if (gen === sourcesGen) sourcesLoading.value = false;
       });
   },
 );

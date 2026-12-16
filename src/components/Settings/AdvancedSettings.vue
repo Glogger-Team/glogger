@@ -228,14 +228,19 @@ const reportWatchInterval = ref(
   settingsStore.settings.reportWatchIntervalSeconds,
 );
 
-function saveReportWatchSettings() {
+async function saveReportWatchSettings() {
   const interval = Math.max(5, Math.min(300, reportWatchInterval.value));
   reportWatchInterval.value = interval;
-  settingsStore.updateSettings({
-    autoWatchReports: autoWatchReports.value,
-    reportWatchIntervalSeconds: interval,
-  });
-  // Restart watching with new settings
+  // Restart only after the new interval is persisted; characterStore reads
+  // settings at start time, so an earlier restart would keep the old interval.
+  if (
+    !(await settingsStore.updateSettings({
+      autoWatchReports: autoWatchReports.value,
+      reportWatchIntervalSeconds: interval,
+    }))
+  ) {
+    return;
+  }
   characterStore.stopReportWatching();
   if (autoWatchReports.value) {
     characterStore.startReportWatching();
@@ -260,15 +265,22 @@ const replayError = ref<string | null>(null);
 let unlistenProgress: UnlistenFn | null = null;
 
 async function pickChatLogForReplay() {
-  const selected = await open({
-    multiple: false,
-    defaultPath: settingsStore.settings.gameDataPath
-      ? settingsStore.settings.gameDataPath + "/ChatLogs"
-      : undefined,
-    filters: [{ name: "Log Files", extensions: ["log", "txt"] }],
-  });
-  if (selected) {
-    replayChatPath.value = selected;
+  try {
+    const selected = await open({
+      multiple: false,
+      defaultPath: settingsStore.settings.gameDataPath
+        ? settingsStore.settings.gameDataPath + "/ChatLogs"
+        : undefined,
+      filters: [{ name: "Log Files", extensions: ["log", "txt"] }],
+    });
+    if (selected) {
+      replayChatPath.value = selected;
+      replayError.value = null;
+      replayResultText.value = null;
+    }
+  } catch (e) {
+    replayResultText.value = null;
+    replayError.value = e instanceof Error ? e.message : String(e);
   }
 }
 
@@ -280,15 +292,16 @@ async function startReplay() {
   replayResultText.value = null;
   replayError.value = null;
 
-  // Listen for progress events
-  unlistenProgress = await listen<ReplayProgressEvent>(
-    "replay-progress",
-    (event) => {
-      replayProgress.value = event.payload;
-    },
-  );
-
   try {
+    // Listen for progress events (inside the try: a registration failure
+    // lands in the catch below and the finally still releases the flag).
+    unlistenProgress = await listen<ReplayProgressEvent>(
+      "replay-progress",
+      (event) => {
+        replayProgress.value = event.payload;
+      },
+    );
+
     const result = await invoke<{
       chat_messages_processed: number;
       chat_status_events_emitted: number;

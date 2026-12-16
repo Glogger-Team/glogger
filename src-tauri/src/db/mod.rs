@@ -27,6 +27,7 @@ pub mod poem_commands;
 #[allow(dead_code)]
 pub mod price_helper_commands;
 pub mod queries;
+pub mod recipe_items_commands;
 pub mod resuscitate_commands;
 pub mod roulette_commands;
 pub mod stall_tracker_commands;

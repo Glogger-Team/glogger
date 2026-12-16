@@ -147,6 +147,7 @@ const craftingStore = useCraftingStore();
 
 const loading = ref(true);
 const loadingItems = ref(false);
+let keywordGen = 0;
 const keywords = ref<KeywordEntry[]>([]);
 const selectedKeyword = ref<string | null>(null);
 const currentItems = ref<ItemInfo[]>([]);
@@ -192,32 +193,39 @@ function getItemCount(keyword: string): number {
   return itemCountCache.value.get(keyword) ?? 0;
 }
 
-function toggleItem(itemId: number) {
+async function toggleItem(itemId: number) {
   if (!selectedKeyword.value) return;
+  const keyword = selectedKeyword.value;
   const enabled = isEnabled(itemId);
-  craftingStore.setDynamicItemDisabled(selectedKeyword.value, itemId, enabled);
-  // Update local cache
-  refreshDisabledCache(selectedKeyword.value);
+  // Await the write before refreshing the cache: updateViewPrefs installs
+  // only after the backend accepts, so an immediate re-read would show the
+  // pre-toggle set (and a failed write correctly leaves it unchanged).
+  // Capture the keyword up front: a mid-flight keyword switch must not
+  // redirect the refresh to the new keyword (selectKeyword refreshes it).
+  await craftingStore.setDynamicItemDisabled(keyword, itemId, enabled);
+  refreshDisabledCache(keyword);
 }
 
-function enableAll() {
+async function enableAll() {
   if (!selectedKeyword.value) return;
-  craftingStore.setAllDynamicItems(
-    selectedKeyword.value,
+  const keyword = selectedKeyword.value;
+  await craftingStore.setAllDynamicItems(
+    keyword,
     currentItems.value.map((i) => i.id),
     false,
   );
-  refreshDisabledCache(selectedKeyword.value);
+  refreshDisabledCache(keyword);
 }
 
-function disableAll() {
+async function disableAll() {
   if (!selectedKeyword.value) return;
-  craftingStore.setAllDynamicItems(
-    selectedKeyword.value,
+  const keyword = selectedKeyword.value;
+  await craftingStore.setAllDynamicItems(
+    keyword,
     currentItems.value.map((i) => i.id),
     true,
   );
-  refreshDisabledCache(selectedKeyword.value);
+  refreshDisabledCache(keyword);
 }
 
 function refreshDisabledCache(keyword: string) {
@@ -227,19 +235,22 @@ function refreshDisabledCache(keyword: string) {
 }
 
 async function selectKeyword(keyword: string) {
+  const gen = ++keywordGen;
   selectedKeyword.value = keyword;
   filterQuery.value = "";
   loadingItems.value = true;
   try {
     const items = await gameData.getItemsByKeyword(keyword);
-    currentItems.value = items;
+    // A newer keyword selection superseded this load: cache writes are
+    // keyed by keyword and stay valid, the display list does not.
     itemCountCache.value.set(keyword, items.length);
     refreshDisabledCache(keyword);
+    if (gen === keywordGen) currentItems.value = items;
   } catch (e) {
     console.error("[crafting] Failed to load items for keyword:", keyword, e);
-    currentItems.value = [];
+    if (gen === keywordGen) currentItems.value = [];
   } finally {
-    loadingItems.value = false;
+    if (gen === keywordGen) loadingItems.value = false;
   }
 }
 

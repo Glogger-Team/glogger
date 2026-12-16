@@ -1,5 +1,12 @@
 <template>
   <div>
+    <div
+      v-if="settingsError"
+      class="mb-3 text-[11px] text-amber-400"
+      role="alert"
+    >
+      {{ settingsError }}
+    </div>
     <div class="settings-section">
       <h3 class="panel-label">Game Data Directory</h3>
 
@@ -336,6 +343,7 @@
               v-model="renameName"
               placeholder="New character name"
               class="input flex-1 text-sm"
+              :disabled="renameBusy"
               @keydown.enter="doRename"
             />
             <input
@@ -343,6 +351,7 @@
               placeholder="New server"
               list="rename-server-suggestions"
               class="input flex-1 text-sm"
+              :disabled="renameBusy"
               @keydown.enter="doRename"
             />
             <datalist id="rename-server-suggestions">
@@ -387,7 +396,11 @@
 import { ref, computed, watch, onMounted } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  useSettingsStore,
+  type AppSettings,
+  type BackendSettings,
+} from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import type { UserCharacter } from "../../stores/startupStore";
@@ -395,6 +408,12 @@ import type { UserCharacter } from "../../stores/startupStore";
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
+// Separate error slots per saver family: a successful path save must not
+// erase a still-visible persist() error (and vice versa). One banner shows
+// the persist error first when both slots are populated.
+const persistError = ref("");
+const pathError = ref("");
+const settingsError = computed(() => persistError.value || pathError.value);
 const localGameDataPath = ref(settingsStore.settings.gameDataPath);
 const autoTailChat = ref(settingsStore.settings.autoTailChat);
 const autoTailPlayerLog = ref(settingsStore.settings.autoTailPlayerLog);
@@ -534,18 +553,38 @@ watch(
 );
 
 async function browseGameDataFolder() {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-  });
+  let selected: string | null;
+  try {
+    selected = await open({
+      directory: true,
+      multiple: false,
+    });
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't open the folder picker: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (selected) {
+    const previous = settingsStore.settings.gameDataPath;
     localGameDataPath.value = selected;
-    settingsStore.updateGameDataPath(selected);
+    await savePath(
+      () => settingsStore.updateGameDataPath(selected),
+      () => {
+        localGameDataPath.value = previous;
+      },
+    );
   }
 }
 
 function handleGameDataPathInput() {
-  settingsStore.updateGameDataPath(localGameDataPath.value);
+  const previous = settingsStore.settings.gameDataPath;
+  const next = localGameDataPath.value;
+  void savePath(
+    () => settingsStore.updateGameDataPath(next),
+    () => {
+      localGameDataPath.value = previous;
+    },
+  );
 }
 
 // Platform-aware default game data folder (Windows/macOS resolved in the
@@ -567,59 +606,162 @@ async function resolveDefaultPlayerLogPath(
 }
 
 async function autoDetectGamePath() {
-  const path = await resolveDefaultGamePath();
+  let path: string;
+  try {
+    path = await resolveDefaultGamePath();
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't auto-detect the game data folder: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (!path) {
     pathStatusError.value = true;
     pathStatus.value =
       "Couldn't auto-detect the game data folder on this operating system. Please set it manually with Browse.";
     return;
   }
+  const previous = settingsStore.settings.gameDataPath;
   localGameDataPath.value = path;
-  await settingsStore.updateGameDataPath(path);
+  if (
+    !(await savePath(
+      () => settingsStore.updateGameDataPath(path),
+      () => {
+        localGameDataPath.value = previous;
+      },
+    ))
+  ) {
+    return;
+  }
   pathStatusError.value = false;
   pathStatus.value = `Game data folder set to: ${path}`;
 }
 
 async function autoDetectPlayerLogPath() {
-  const path = await resolveDefaultPlayerLogPath(
-    settingsStore.settings.gameDataPath,
-  );
+  let path: string;
+  try {
+    path = await resolveDefaultPlayerLogPath(
+      settingsStore.settings.gameDataPath,
+    );
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't auto-detect Player.log: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (!path) {
     pathStatusError.value = true;
     pathStatus.value =
       "Couldn't auto-detect Player.log. Set the game data folder first, or pick the file manually.";
     return;
   }
-  await settingsStore.updateLogFilePath(path);
+  if (!(await savePath(() => settingsStore.updateLogFilePath(path)))) return;
   pathStatusError.value = false;
   pathStatus.value = `Player.log path set to: ${path}`;
 }
 
 // Restore both paths to the platform defaults reported by the backend.
 async function resetPaths() {
-  const gamePath = await resolveDefaultGamePath();
-  // Backend default: explicit on macOS, empty on Windows (derived from game
-  // data folder at read time), empty on unsupported OSes.
-  const logPath = await invoke<string>("get_default_player_log_path_command");
+  let gamePath: string;
+  let logPath: string;
+  try {
+    gamePath = await resolveDefaultGamePath();
+    // Backend default: explicit on macOS, empty on Windows (derived from game
+    // data folder at read time), empty on unsupported OSes.
+    logPath = await invoke<string>("get_default_player_log_path_command");
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't load the default paths: ${saveFailureMessage(e)}`;
+    return;
+  }
+  const previousGamePath = settingsStore.settings.gameDataPath;
   localGameDataPath.value = gamePath;
-  await settingsStore.updateGameDataPath(gamePath);
-  await settingsStore.updateLogFilePath(logPath);
+  if (
+    !(await savePath(
+      () => settingsStore.updateGameDataPath(gamePath),
+      () => {
+        localGameDataPath.value = previousGamePath;
+      },
+    ))
+  ) {
+    return;
+  }
+  if (!(await savePath(() => settingsStore.updateLogFilePath(logPath)))) return;
   pathStatusError.value = !gamePath;
   pathStatus.value = gamePath
     ? "Paths reset to the platform defaults."
     : "Paths reset, but this operating system has no known default — set them manually.";
 }
 
-function handleAutoDetectPathsToggle() {
-  settingsStore.updateSettings({
-    autoDetectPathsOnStartup: autoDetectPathsOnStartup.value,
+function saveFailureMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function surfaceSaveFailure(
+  e: unknown,
+  revert?: () => void,
+  target: "persist" | "path" = "persist",
+) {
+  const message = `Settings could not be saved: ${saveFailureMessage(e)}`;
+  if (target === "path") pathError.value = message;
+  else persistError.value = message;
+  revert?.(); // v-model locals stay flipped on failure — put them back.
+  console.error("settings save failed:", e);
+  return message;
+}
+
+/** Per-field sequence so a late failure/success cannot clobber a newer toggle. */
+const saveSequences = new Map<string, number>();
+
+/** Fire-and-forget settings save: revert the flipped local and show the error. */
+function persist(partial: Partial<AppSettings>, revert?: () => void) {
+  const key = Object.keys(partial)[0] ?? "default";
+  const seq = (saveSequences.get(key) ?? 0) + 1;
+  saveSequences.set(key, seq);
+  const current = () => saveSequences.get(key) === seq;
+  void settingsStore.updateSettings(partial, current).then((ok) => {
+    if (!current()) return;
+    if (ok) persistError.value = "";
+    else surfaceSaveFailure(new Error("settings save failed"), revert);
   });
 }
 
+/** Awaited settings save for path handlers, with the same failure contract. */
+let pathSeq = 0;
+
+async function savePath(
+  operation: () => Promise<void>,
+  revert?: () => void,
+): Promise<boolean> {
+  const seq = ++pathSeq;
+  const current = () => pathSeq === seq;
+  try {
+    await operation();
+    if (current()) pathError.value = "";
+    return true;
+  } catch (e) {
+    if (current()) prefsWarningForPaths(e, revert);
+    return false;
+  }
+}
+
+function prefsWarningForPaths(e: unknown, revert?: () => void) {
+  pathStatus.value = surfaceSaveFailure(e, revert, "path");
+  pathStatusError.value = true;
+}
+
+function handleAutoDetectPathsToggle() {
+  const previous = settingsStore.settings.autoDetectPathsOnStartup;
+  persist(
+    { autoDetectPathsOnStartup: autoDetectPathsOnStartup.value },
+    () => (autoDetectPathsOnStartup.value = previous),
+  );
+}
+
 function handleAutoIngestToggle() {
-  settingsStore.updateSettings({
-    autoIngestPlayerPrev: autoIngestPlayerPrev.value,
-  });
+  const previous = settingsStore.settings.autoIngestPlayerPrev;
+  persist(
+    { autoIngestPlayerPrev: autoIngestPlayerPrev.value },
+    () => (autoIngestPlayerPrev.value = previous),
+  );
 }
 
 /** Save all three archive limits together, clamped to the same minimums the
@@ -630,35 +772,62 @@ function handleArchiveLimitsChange() {
   archiveRetentionDays.value = atLeast(archiveRetentionDays.value, 1, 365);
   archiveMaxFiles.value = atLeast(archiveMaxFiles.value, 1, 200);
   archiveMaxMb.value = atLeast(archiveMaxMb.value, 1, 8192);
-  settingsStore.updateSettings({
-    playerLogArchiveRetentionDays: archiveRetentionDays.value,
-    playerLogArchiveMaxFiles: archiveMaxFiles.value,
-    playerLogArchiveMaxMb: archiveMaxMb.value,
-  });
+  const previous = {
+    days: settingsStore.settings.playerLogArchiveRetentionDays,
+    files: settingsStore.settings.playerLogArchiveMaxFiles,
+    mb: settingsStore.settings.playerLogArchiveMaxMb,
+  };
+  persist(
+    {
+      playerLogArchiveRetentionDays: archiveRetentionDays.value,
+      playerLogArchiveMaxFiles: archiveMaxFiles.value,
+      playerLogArchiveMaxMb: archiveMaxMb.value,
+    },
+    () => {
+      archiveRetentionDays.value = previous.days;
+      archiveMaxFiles.value = previous.files;
+      archiveMaxMb.value = previous.mb;
+    },
+  );
 }
 
 function handleAutoTailChatToggle() {
-  settingsStore.updateSettings({ autoTailChat: autoTailChat.value });
+  const previous = settingsStore.settings.autoTailChat;
+  persist(
+    { autoTailChat: autoTailChat.value },
+    () => (autoTailChat.value = previous),
+  );
 }
 
 function handleAutoTailPlayerLogToggle() {
-  settingsStore.updateSettings({ autoTailPlayerLog: autoTailPlayerLog.value });
+  const previous = settingsStore.settings.autoTailPlayerLog;
+  persist(
+    { autoTailPlayerLog: autoTailPlayerLog.value },
+    () => (autoTailPlayerLog.value = previous),
+  );
 }
 
 function handleExcludeMaxEnchantedToggle() {
-  settingsStore.updateSettings({
-    excludeMaxEnchantedRecipes: excludeMaxEnchanted.value,
-  });
+  const previous = settingsStore.settings.excludeMaxEnchantedRecipes;
+  persist(
+    { excludeMaxEnchantedRecipes: excludeMaxEnchanted.value },
+    () => (excludeMaxEnchanted.value = previous),
+  );
 }
 
 function handleTimestampModeChange(mode: "local" | "server" | "utc") {
+  const previous = settingsStore.settings.timestampDisplayMode;
   timestampMode.value = mode;
-  settingsStore.updateSettings({ timestampDisplayMode: mode });
+  persist(
+    { timestampDisplayMode: mode },
+    () => (timestampMode.value = previous),
+  );
 }
 
 function handleHourFormatChange(value: boolean) {
+  const previous = settingsStore.settings.use24HourTime;
   use24Hour.value = value;
-  settingsStore.updateSettings({ use24HourTime: value });
+  persist({ use24HourTime: value }, () => (use24Hour.value = previous));
 }
 
 function isActive(char: UserCharacter): boolean {
@@ -677,13 +846,15 @@ const isUnchangedRename = computed(() => {
   );
 });
 
-async function loadCharacters() {
+async function loadCharacters(): Promise<boolean> {
   loadingCharacters.value = true;
   try {
     characters.value = await invoke<UserCharacter[]>("get_user_characters");
     serverList.value = await invoke<string[]>("get_server_list");
+    return true;
   } catch (e) {
     console.error("Failed to load user characters:", e);
+    return false;
   } finally {
     loadingCharacters.value = false;
   }
@@ -720,53 +891,96 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
+  // An idle-alt rename does not change the active identity: only warn about
+  // a refused install when the renamed character was the active one.
+  const renamedWasActive =
+    settingsStore.settings.activeCharacterName === target.character_name &&
+    settingsStore.settings.activeServerName === target.server_name;
+  let committed = false;
   try {
-    await invoke("rename_character", {
+    // Install the backend's post-rename settings; the backend owns the active
+    // identity, so no local intent assignment or compensation is needed.
+    const backend = await invoke<BackendSettings>("rename_character", {
       characterName: target.character_name,
       serverName: target.server_name,
       newCharacterName: newName,
       newServerName: newServer,
     });
-    // Same cache invalidation as delete (rows moved identity, not gone):
-    // clear cross-character caches + bump generations so in-flight loads
-    // drop stale results. Active identity followed the rename backend-side.
-    // Session reload only when the renamed character is active — renaming
-    // an idle alt must not wipe the live session view.
-    const wasActive = isActive(target);
-    if (wasActive) {
-      settingsStore.settings.activeCharacterName = newName;
-      settingsStore.settings.activeServerName = newServer;
+    if (!settingsStore.installFromBackend(backend) && renamedWasActive) {
+      renameWarn.value =
+        "Renamed in the database, but a newer local settings snapshot kept a different active identity. Refresh to verify.";
     }
+    committed = true;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (message.includes("[settings-follow]")) {
+      // DB rename committed. Re-read the authoritative identity before any
+      // session work; never proceed on the pre-rename local identity.
+      committed = true;
+      try {
+        await settingsStore.reloadFromBackend();
+      } catch (reloadErr) {
+        console.error("backend settings reload failed:", reloadErr);
+      }
+      renameWarn.value = `Renamed in the database, but follow-up failed: ${message}`;
+    } else {
+      renameError.value = message;
+      renameBusy.value = false;
+      return;
+    }
+  }
+  if (!committed) {
+    renameBusy.value = false;
+    return;
+  }
+
+  try {
+    // Mirror the backend identity from the reload/return value, not intent.
+    const renamedIsActive =
+      settingsStore.settings.activeCharacterName === newName &&
+      settingsStore.settings.activeServerName === newServer;
+
+    // Rows moved identity, not gone: clear cross-character caches and bump
+    // generations so in-flight loads drop stale results. Reload the session
+    // only when the renamed character is active — an idle alt stays untouched.
     characterStore.allCharacterItems = [];
     characterStore.allCharacterItemsLoaded = false;
     characterStore.allCharacterItemsGeneration++;
     characterStore.allCharacterWorkOrders = [];
     characterStore.allCharacterWorkOrdersLoaded = false;
     characterStore.allCharacterWorkOrdersGeneration++;
-    if (wasActive) {
-      // The DB rename already committed — a refresh failure must not
-      // masquerade as a failed rename. loadAll reports false when it
-      // skipped or failed internally (it logs and swallows), so check
-      // the status and warn instead of showing stale state as fresh.
+    if (renamedIsActive) {
+      // loadAll reports false when it skipped or failed internally (it logs
+      // and swallows), so warn instead of showing stale state as fresh.
       try {
         gameStateStore.resetSessionSkills();
         gameStateStore.clearLiveInventory();
         const loaded = await gameStateStore.loadAll();
-        characterStore.initForActiveCharacter();
         if (!loaded) {
           throw new Error("game state reload did not complete");
         }
+        await characterStore.initForActiveCharacter();
+        await gameStateStore.reloadCombatAndDeathsForCharacter();
       } catch (refreshErr) {
         console.error("Rename committed but state refresh failed:", refreshErr);
-        renameWarn.value = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+        const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
+        renameWarn.value = [renameWarn.value, warning]
+          .filter(Boolean)
+          .join(" ");
       }
     }
     renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
     renameTarget.value = null;
-    await loadCharacters();
-  } catch (e) {
-    renameError.value = e instanceof Error ? e.message : String(e);
+    if (!(await loadCharacters())) {
+      renameWarn.value = [
+        renameWarn.value,
+        "Could not refresh the character list.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
   } finally {
+    // Keep the form disabled through the whole tail (session reload/list load).
     renameBusy.value = false;
   }
 }

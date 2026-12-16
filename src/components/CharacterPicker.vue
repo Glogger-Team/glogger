@@ -2,6 +2,7 @@
   <div class="relative" ref="containerRef">
     <button
       class="bg-transparent border-none text-text-muted text-xs cursor-pointer rounded transition-all hover:text-text-secondary text-left px-0 py-0"
+      :disabled="prefsBusy"
       @click="toggleDropdown"
       title="Switch character"
     >
@@ -15,6 +16,21 @@
         activeCharacter ?? "No Character"
       }}</span>
     </button>
+    <div
+      v-if="prefsWarning"
+      class="mt-1 text-[11px] text-amber-400 flex items-center gap-2"
+      role="status"
+    >
+      <span>{{ prefsWarning }}</span>
+      <button
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+        :disabled="prefsBusy"
+        @click="retryRefresh"
+      >
+        Retry refresh
+      </button>
+    </div>
 
     <!-- Dropdown -->
     <div
@@ -35,6 +51,7 @@
         >
           <button
             class="flex-1 text-left bg-transparent border-none cursor-pointer text-inherit text-sm px-3 py-2"
+            :disabled="prefsBusy"
             @click="switchTo(char)"
           >
             <span class="font-bold">{{ char.character_name }}</span>
@@ -43,6 +60,7 @@
           <button
             v-if="!isSelected(char)"
             class="opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 bg-transparent border-none cursor-pointer text-xs px-1 py-2 mr-2 transition-opacity"
+            :disabled="prefsBusy"
             title="Delete character"
             @click.stop="confirmDelete(char)"
           >
@@ -65,6 +83,7 @@
             v-model="newName"
             placeholder="Character name"
             class="input w-full text-sm"
+            :disabled="prefsBusy"
             @keydown.enter="addCharacter"
           />
           <div class="flex gap-2">
@@ -73,19 +92,21 @@
               placeholder="Server"
               list="server-suggestions"
               class="input flex-1 text-sm"
+              :disabled="prefsBusy"
             />
             <datalist id="server-suggestions">
               <option v-for="s in serverList" :key="s" :value="s" />
             </datalist>
             <button
               class="btn btn-primary text-xs px-2 py-1"
-              :disabled="!newName.trim() || !newServer.trim()"
+              :disabled="prefsBusy || !newName.trim() || !newServer.trim()"
               @click="addCharacter"
             >
               Add
             </button>
             <button
               class="btn btn-secondary text-xs px-2 py-1"
+              :disabled="prefsBusy"
               @click="showAdd = false"
             >
               Cancel
@@ -95,6 +116,7 @@
         <button
           v-else
           class="w-full text-left px-3 py-2 text-sm text-text-muted hover:bg-surface-elevated hover:text-text-primary transition-colors"
+          :disabled="prefsBusy"
           @click.stop="showAdd = true"
         >
           + Add Character
@@ -115,11 +137,16 @@
         All data for this character on this server will be permanently removed.
       </p>
       <div class="flex gap-2 justify-end">
-        <button class="btn btn-secondary text-xs" @click="deleteTarget = null">
+        <button
+          class="btn btn-secondary text-xs"
+          :disabled="prefsBusy"
+          @click="deleteTarget = null"
+        >
           Cancel
         </button>
         <button
           class="btn text-xs bg-red-600 hover:bg-red-500 text-white border-none"
+          :disabled="prefsBusy"
           @click="doDelete"
         >
           Delete
@@ -130,9 +157,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  type BackendSettings,
+} from "../stores/settingsStore";
 import { useGameStateStore } from "../stores/gameStateStore";
 import { useCharacterStore } from "../stores/characterStore";
 import type { UserCharacter } from "../stores/startupStore";
@@ -141,15 +171,22 @@ defineProps<{
   isActive: boolean;
 }>();
 
+// Backend marks a DB op that committed but whose settings follow-up failed.
+const isSettingsFollowFailure = (message: string): boolean =>
+  message.includes("[settings-follow]");
+
 const settingsStore = useSettingsStore();
 const gameStateStore = useGameStateStore();
 const characterStore = useCharacterStore();
 
 const open = ref(false);
+let dropdownOpenGeneration = 0;
 const showAdd = ref(false);
 const newName = ref("");
 const newServer = ref("");
 const deleteTarget = ref<UserCharacter | null>(null);
+const prefsWarning = ref("");
+const prefsBusy = ref(false);
 const characters = ref<UserCharacter[]>([]);
 const serverList = ref<string[]>([]);
 const containerRef = ref<HTMLElement | null>(null);
@@ -165,12 +202,107 @@ function isSelected(char: UserCharacter): boolean {
   );
 }
 
-async function loadCharacters() {
+// A login/header switch installs a new identity outside this picker; a stale
+// warning about the previous operation must not linger under the new name.
+watch([activeCharacter, activeServer], () => {
+  prefsWarning.value = "";
+  warningTarget = null;
+});
+
+/** Returns false on failure so post-commit callers can surface a warning. */
+async function loadCharacters(): Promise<boolean> {
   try {
     characters.value = await invoke<UserCharacter[]>("get_user_characters");
     serverList.value = await invoke<string[]>("get_server_list");
+    return true;
   } catch (e) {
     console.error("Failed to load characters:", e);
+    return false;
+  }
+}
+
+/** Re-seed the session under the current identity; throws on silent loadAll failure. */
+async function refreshActiveSession() {
+  // loadAll() returns false with no active identity — nothing to refresh.
+  if (
+    !settingsStore.settings.activeCharacterName ||
+    !settingsStore.settings.activeServerName
+  ) {
+    return;
+  }
+  const loaded = await gameStateStore.loadAll();
+  if (!loaded) throw new Error("game state reload did not complete");
+  await characterStore.initForActiveCharacter();
+  await gameStateStore.reloadCombatAndDeathsForCharacter();
+}
+
+type ExpectedIdentity = { character: string | null; server: string | null };
+let warningTarget: ExpectedIdentity | null = null;
+
+function identityMatches(target: ExpectedIdentity): boolean {
+  return (
+    settingsStore.settings.activeCharacterName === target.character &&
+    settingsStore.settings.activeServerName === target.server
+  );
+}
+
+/** A committed operation returned a snapshot older than the local revision:
+ *  verify the active identity instead of assuming the refused install landed. */
+async function handleRefusedInstall(target: ExpectedIdentity, label: string) {
+  try {
+    await settingsStore.reloadFromBackend();
+  } catch (e) {
+    console.error("backend settings reload failed:", e);
+    warningTarget = target;
+    prefsWarning.value = `${label} committed, but the settings re-read failed: ${e instanceof Error ? e.message : String(e)}. Re-run the operation to retry.`;
+    return;
+  }
+  if (identityMatches(target)) return;
+  warningTarget = target;
+  prefsWarning.value = `${label} committed in the database, but a newer local settings snapshot kept a different active identity. Re-run the operation to retry.`;
+}
+
+/** Re-read the backend identity and keep the warning until it really matches. */
+async function handleFollowFailure(
+  message: string,
+  target: ExpectedIdentity,
+  label: string,
+) {
+  try {
+    await settingsStore.reloadFromBackend();
+  } catch (e) {
+    console.error("backend settings reload failed:", e);
+  }
+  warningTarget = identityMatches(target) ? null : target;
+  prefsWarning.value = warningTarget
+    ? `${label} committed in the database, but settings identity still diverges: ${message} Refreshing cannot fix this — re-run the operation to retry.`
+    : `${label} committed in the database, but settings follow-up failed: ${message}`;
+}
+
+async function retryRefresh() {
+  if (prefsBusy.value) return;
+  prefsBusy.value = true;
+  try {
+    // Clear stale rows before the awaits: a failed reload must not leave them
+    // displayed, matching switch/add/delete.
+    gameStateStore.clearSessionForCharacter();
+    // Re-check the authoritative identity before clearing a divergence warning.
+    await settingsStore.reloadFromBackend();
+    if (!(await loadCharacters())) {
+      throw new Error("character list reload did not complete");
+    }
+    await refreshActiveSession();
+    if (!warningTarget || identityMatches(warningTarget)) {
+      warningTarget = null;
+      prefsWarning.value = "";
+    } else {
+      prefsWarning.value =
+        "Settings identity still diverges from the committed operation. Re-run the operation to retry (refreshing cannot converge it).";
+    }
+  } catch (e) {
+    prefsWarning.value = `Refresh failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    prefsBusy.value = false;
   }
 }
 
@@ -179,37 +311,74 @@ async function toggleDropdown() {
     open.value = false;
     return;
   }
+  if (prefsBusy.value) return;
   deleteTarget.value = null;
   showAdd.value = false;
-  await loadCharacters();
-  open.value = true;
+  const gen = ++dropdownOpenGeneration;
+  prefsBusy.value = true;
+  try {
+    // Keep a pending divergence warning: reopening the picker is the retry path.
+    if (!(await loadCharacters())) {
+      prefsWarning.value = "Could not refresh the character list.";
+    }
+    if (gen === dropdownOpenGeneration) open.value = true;
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 async function switchTo(char: UserCharacter) {
+  if (prefsBusy.value) return;
   if (isSelected(char)) {
     open.value = false;
+    // Re-clicking the selected character is the retry path for a failed
+    // refresh — closing alone left stale rows under the new identity.
+    if (prefsWarning.value) void retryRefresh();
     return;
   }
+  prefsBusy.value = true;
+  prefsWarning.value = "";
+  warningTarget = null;
+  let backendDone = false;
+  try {
+    // The backend owns the identity: install exactly what it committed, even
+    // if a third identity was installed mid-await.
+    const backend = await invoke<BackendSettings>("set_active_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
+    if (!settingsStore.installFromBackend(backend)) {
+      // handleRefusedInstall re-reads and checks BOTH name and server —
+      // a same-name/different-server switch must not be mistaken for a
+      // successful install.
+      await handleRefusedInstall(
+        { character: char.character_name, server: char.server_name },
+        "Switch",
+      );
+    }
+    backendDone = true;
 
-  await invoke("set_active_character", {
-    characterName: char.character_name,
-    serverName: char.server_name,
-  });
+    gameStateStore.clearSessionForCharacter();
+    await refreshActiveSession();
 
-  settingsStore.settings.activeCharacterName = char.character_name;
-  settingsStore.settings.activeServerName = char.server_name;
-
-  // Clear session-scoped state synchronously under the new identity so no
-  // stale rows from the previous character render while the reloads run.
-  // The async re-seed stays after the awaits below. Both live on the game
-  // state store, shared with the character-login listener.
-  gameStateStore.clearSessionForCharacter();
-
-  await gameStateStore.loadAll();
-  characterStore.initForActiveCharacter();
-  await gameStateStore.reloadCombatAndDeathsForCharacter();
-
-  open.value = false;
+    open.value = false;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (isSettingsFollowFailure(message)) {
+      // Never run the session reload under a stale identity.
+      await handleFollowFailure(
+        message,
+        { character: char.character_name, server: char.server_name },
+        "Switch",
+      );
+    } else {
+      prefsWarning.value = backendDone
+        ? `Switched in the database, but follow-up failed: ${message}`
+        : `Switch failed: ${message}`;
+    }
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 function confirmDelete(char: UserCharacter) {
@@ -218,78 +387,132 @@ function confirmDelete(char: UserCharacter) {
 }
 
 async function doDelete() {
-  if (!deleteTarget.value) return;
+  if (!deleteTarget.value || prefsBusy.value) return;
+  prefsBusy.value = true;
 
   const char = deleteTarget.value;
-  await invoke("delete_character", {
-    characterName: char.character_name,
-    serverName: char.server_name,
-  });
-  // Re-evaluate after the await: a login or switch may have installed a new
-  // identity while the delete was in flight — never clobber it.
-  const stillActive = isSelected(char);
-  // If we deleted the active character, clear settings
-  if (stillActive) {
-    settingsStore.settings.activeCharacterName = null;
-    settingsStore.settings.activeServerName = null;
-  }
+  // Derive from the pre-op identity; after installFromBackend it is already
+  // cleared, so a post-op check would always be false (dead branch).
+  const deletedWasActive = isSelected(char);
+  const previousIdentity = {
+    character: settingsStore.settings.activeCharacterName,
+    server: settingsStore.settings.activeServerName,
+  };
+  prefsWarning.value = "";
+  warningTarget = null;
+  let backendDone = false;
+  // One try/finally spans both phases: an early backend failure must not
+  // bypass the only finally that clears prefsBusy.
+  try {
+    const backend = await invoke<BackendSettings>("delete_character", {
+      characterName: char.character_name,
+      serverName: char.server_name,
+    });
+    if (!settingsStore.installFromBackend(backend) && deletedWasActive) {
+      // The deleted identity was active: a refused snapshot means the
+      // local active identity may still point at a deleted character.
+      prefsWarning.value =
+        "Delete committed, but a newer settings snapshot kept a different active identity. Refresh to verify.";
+    }
+    backendDone = true;
 
-  deleteTarget.value = null;
-  // Deleted character's rows are gone from both report tables — clear both
-  // cross-character caches so tooltips/search don't show a ghost. Bump
-  // generations so an in-flight load started before the delete drops its
-  // stale result instead of repopulating the ghost.
-  characterStore.allCharacterItems = [];
-  characterStore.allCharacterItemsLoaded = false;
-  characterStore.allCharacterItemsGeneration++;
-  characterStore.allCharacterWorkOrders = [];
-  characterStore.allCharacterWorkOrdersLoaded = false;
-  characterStore.allCharacterWorkOrdersGeneration++;
-  // The deleted character's session state is gone with its rows: when it was
-  // still active after the delete await, clear session/live/combat/deaths
-  // under the (now null) identity. The generation bump drops any in-flight
-  // loadDeaths for it. Uses the post-await snapshot (not a fresh check —
-  // settings are already nulled above, and not the pre-await state, so a
-  // login/switch that landed mid-delete keeps its fresh state).
-  if (stillActive) gameStateStore.clearSessionForCharacter();
-  // Reopen the picker
-  await loadCharacters();
-  open.value = true;
+    // The backend result is authoritative; no local intent assignment.
+    deleteTarget.value = null;
+    // Rows are gone from both report tables — clear cross-character caches so
+    // tooltips/search don't show a ghost, and bump generations so an in-flight
+    // load started before the delete drops its stale result.
+    characterStore.allCharacterItems = [];
+    characterStore.allCharacterItemsLoaded = false;
+    characterStore.allCharacterItemsGeneration++;
+    characterStore.allCharacterWorkOrders = [];
+    characterStore.allCharacterWorkOrdersLoaded = false;
+    characterStore.allCharacterWorkOrdersGeneration++;
+    // Clear before the throwing list reload: a failed reload must not leave the
+    // deleted character's session rendered under the cleared identity.
+    if (
+      !settingsStore.settings.activeCharacterName &&
+      !settingsStore.settings.activeServerName
+    ) {
+      gameStateStore.clearSessionForCharacter();
+      await refreshActiveSession();
+    }
+    if (!(await loadCharacters())) {
+      throw new Error("character list reload did not complete");
+    }
+    open.value = true;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (isSettingsFollowFailure(message)) {
+      // The delete already committed: clear the confirm popup and reload
+      // the list so neither strands state for a deleted character (a
+      // re-Delete would re-invoke on a nonexistent identity).
+      deleteTarget.value = null;
+      await loadCharacters();
+      await handleFollowFailure(
+        message,
+        deletedWasActive ? { character: null, server: null } : previousIdentity,
+        "Delete",
+      );
+    } else {
+      prefsWarning.value = backendDone
+        ? `Deleted in the database, but follow-up failed: ${message}`
+        : `Delete failed: ${message}`;
+    }
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 async function addCharacter() {
   const name = newName.value.trim();
   const server = newServer.value.trim();
-  if (!name || !server) return;
+  if (!name || !server || prefsBusy.value) return;
+  prefsBusy.value = true;
 
-  await invoke("save_user_character", {
-    characterName: name,
-    serverName: server,
-    source: "manual",
-  });
+  prefsWarning.value = "";
+  warningTarget = null;
+  let backendDone = false;
+  // One try/finally spans both phases so a first-phase failure cannot skip
+  // the busy-flag clear.
+  try {
+    await invoke("save_user_character", {
+      characterName: name,
+      serverName: server,
+      source: "manual",
+    });
+    backendDone = true; // the character row is already committed
+    const backend = await invoke<BackendSettings>("set_active_character", {
+      characterName: name,
+      serverName: server,
+    });
+    if (!settingsStore.installFromBackend(backend)) {
+      // Full-identity check lives in the helper (same name, other server
+      // is a different character).
+      await handleRefusedInstall({ character: name, server }, "Add");
+    }
 
-  newName.value = "";
-  newServer.value = "";
-  showAdd.value = false;
+    // The backend result is installed only when newer; if a third identity
+    // arrived mid-await, the store keeps that newer state — no local assignment.
+    newName.value = "";
+    newServer.value = "";
+    showAdd.value = false;
 
-  // Switch to the new character
-  await invoke("set_active_character", {
-    characterName: name,
-    serverName: server,
-  });
+    gameStateStore.clearSessionForCharacter();
+    await refreshActiveSession();
 
-  settingsStore.settings.activeCharacterName = name;
-  settingsStore.settings.activeServerName = server;
-
-  // Same split as switchTo: clear synchronously under the new identity, then
-  // re-seed after the awaits.
-  gameStateStore.clearSessionForCharacter();
-
-  await gameStateStore.loadAll();
-  characterStore.initForActiveCharacter();
-  await gameStateStore.reloadCombatAndDeathsForCharacter();
-
-  open.value = false;
+    open.value = false;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (isSettingsFollowFailure(message)) {
+      await handleFollowFailure(message, { character: name, server }, "Add");
+    } else {
+      prefsWarning.value = backendDone
+        ? `Added in the database, but follow-up failed: ${message}`
+        : `Add failed: ${message}`;
+    }
+  } finally {
+    prefsBusy.value = false;
+  }
 }
 
 // Close dropdown on outside click
@@ -308,6 +531,10 @@ function handleClickOutside(event: MouseEvent) {
   const inside =
     path.length > 0 ? path.includes(container) : container.contains(target);
   if (!inside) {
+    // Invalidate any pending dropdown open even while busy: the in-flight
+    // toggle must not resurrect the dropdown over this click.
+    dropdownOpenGeneration++;
+    if (prefsBusy.value) return;
     open.value = false;
     deleteTarget.value = null;
     showAdd.value = false;

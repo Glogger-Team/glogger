@@ -251,6 +251,10 @@
           </div>
         </div>
 
+        <div v-if="relatedError" class="text-accent-red text-xs" role="alert">
+          {{ relatedError }}
+        </div>
+
         <!-- Related Abilities -->
         <div v-if="relatedAbilities.length" class="flex flex-col gap-1.5">
           <div
@@ -417,6 +421,8 @@ const relatedAbilities = ref<AbilityInfo[]>([]);
 const relatedRecipes = ref<RecipeInfo[]>([]);
 const npcsTraining = ref<NpcInfo[]>([]);
 const workOrderQuests = ref<QuestInfo[]>([]);
+const relatedError = ref("");
+let relatedGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -478,17 +484,21 @@ async function selectSkill(skill: SkillInfo) {
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
+  const relatedGenForFetch = ++relatedGen;
+  relatedError.value = "";
+  iconLoading.value = false;
 
   // Load icon if present
   if (skill.icon_id) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(skill.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (relatedGenForFetch === relatedGen)
+        iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (relatedGenForFetch === relatedGen) iconLoading.value = false;
     }
   }
 
@@ -500,6 +510,7 @@ async function selectSkill(skill: SkillInfo) {
     store.getQuestsForSkill(skill.name),
   ])
     .then(([abilities, recipes, npcs, quests]) => {
+      if (relatedGenForFetch !== relatedGen) return;
       relatedAbilities.value = abilities.sort(
         (a, b) => (a.level || 0) - (b.level || 0),
       );
@@ -511,16 +522,24 @@ async function selectSkill(skill: SkillInfo) {
     })
     .catch((e) => {
       console.warn("Failed to load related data:", e);
+      if (relatedGenForFetch === relatedGen) {
+        relatedError.value = `Failed to load related data: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 }
 
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   relatedAbilities.value = [];
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
+  relatedError.value = "";
+  relatedGen++;
 }
 
 // Navigate to a specific skill when navTarget changes
@@ -530,8 +549,15 @@ watch(
     if (!target || target.type !== "skill") return;
     const name = String(target.id);
     if (selected.value?.name === name) return;
+    const selectedAtStart = selected.value?.name ?? null;
 
     const skill = await store.resolveSkill(name);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "skill" || String(current.id) !== name)
+      return;
+    if ((selected.value?.name ?? null) !== selectedAtStart) return;
     if (skill) {
       query.value = skill.name;
       selectSkill(skill);

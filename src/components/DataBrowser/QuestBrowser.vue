@@ -413,6 +413,9 @@
         </div>
 
         <!-- Sources -->
+        <div v-if="sourcesError" class="text-accent-red text-xs" role="alert">
+          {{ sourcesError }}
+        </div>
         <SourcesPanel :sources="sources" :loading="sourcesLoading" />
 
         <!-- Keywords (if any) -->
@@ -478,6 +481,8 @@ const allQuests = ref<QuestInfo[]>([]);
 const selected = ref<QuestInfo | null>(null);
 const sources = ref<EntitySources | null>(null);
 const sourcesLoading = ref(false);
+const sourcesError = ref("");
+let sourcesGen = 0;
 const loading = ref(false);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
@@ -651,23 +656,33 @@ function selectQuest(quest: QuestInfo) {
   });
 
   // Load sources (items that bestow this quest)
+  const gen = ++sourcesGen;
   sourcesLoading.value = true;
+  sourcesError.value = "";
   store
     .getQuestSources(quest.internal_name)
     .then((s) => {
-      sources.value = s;
+      if (gen === sourcesGen) sources.value = s;
     })
     .catch((e) => {
       console.warn("Sources fetch failed:", e);
+      if (gen === sourcesGen) {
+        sourcesError.value = `Failed to load sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      sourcesLoading.value = false;
+      if (gen === sourcesGen) sourcesLoading.value = false;
     });
 }
 
 function clearSelection() {
   selected.value = null;
   sources.value = null;
+  sourcesError.value = "";
+  sourcesLoading.value = false;
+  sourcesGen++;
 }
 
 function getDisplayName(quest: QuestInfo): string {
@@ -749,8 +764,15 @@ watch(
     if (!target || target.type !== "quest") return;
     const key = String(target.id);
     if (selected.value?.internal_name === key) return;
+    const selectedAtStart = selected.value?.internal_name ?? null;
 
     const quest = await store.resolveQuest(key);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "quest" || String(current.id) !== key)
+      return;
+    if ((selected.value?.internal_name ?? null) !== selectedAtStart) return;
     if (quest) {
       query.value = quest.raw?.Name || quest.internal_name;
       selectQuest(quest);

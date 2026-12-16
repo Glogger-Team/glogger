@@ -272,7 +272,11 @@
 
         <!-- Related Abilities -->
         <div
-          v-if="relatedAbilitiesLoading || relatedAbilities.length"
+          v-if="
+            relatedAbilitiesLoading ||
+            relatedAbilities.length ||
+            relatedAbilitiesError
+          "
           class="flex flex-col gap-1.5"
         >
           <div
@@ -288,6 +292,13 @@
             class="text-accent-gold text-xs animate-spin"
           >
             ⟳
+          </div>
+          <div
+            v-else-if="relatedAbilitiesError"
+            class="text-accent-red text-xs"
+            role="alert"
+          >
+            {{ relatedAbilitiesError }}
           </div>
           <div v-else class="flex flex-col gap-1">
             <div
@@ -354,6 +365,9 @@ const searching = ref(false);
 const skillFilter = ref("");
 const relatedAbilities = ref<AbilityTsysXref[]>([]);
 const relatedAbilitiesLoading = ref(false);
+const relatedAbilitiesError = ref("");
+let relatedAbilitiesGen = 0;
+let searchGen = 0;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -401,30 +415,47 @@ watch(
 );
 
 async function loadAll() {
+  // Capture WITHOUT bumping: loadAll must never invalidate a live
+  // search. The cache install is always safe; results install only
+  // under an empty query at resume (a loadAll landing after a search
+  // would otherwise bury the query's results under the full list).
+  const gen = searchGen;
   searching.value = true;
   try {
-    allEntries.value = await store.getAllTsys();
-    results.value = allEntries.value;
+    const all = await store.getAllTsys();
+    allEntries.value = all;
+    if (!query.value.trim()) results.value = all;
+  } catch (e) {
+    console.warn("Failed to load all treasure entries:", e);
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
 watch(query, (val) => {
   if (debounceTimer) clearTimeout(debounceTimer);
   if (!val.trim()) {
+    searchGen++;
+    searching.value = false;
     results.value = allEntries.value;
     return;
   }
+  // Invalidate any in-flight search now, not when the timer fires.
+  searchGen++;
   debounceTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 
 async function doSearch(q: string) {
+  const gen = ++searchGen;
   searching.value = true;
   try {
-    results.value = await store.searchTsys(q, 200);
+    const found = await store.searchTsys(q, 200);
+    if (gen === searchGen) results.value = found;
+  } catch (e) {
+    console.warn("Tsys search failed:", e);
+    if (gen === searchGen) results.value = [];
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
@@ -459,22 +490,32 @@ function selectEntry(entry: TsysBrowserEntry) {
     label: entry.internal_name || entry.key,
   });
 
+  const gen = ++relatedAbilitiesGen;
   relatedAbilitiesLoading.value = true;
+  relatedAbilitiesError.value = "";
   store
     .getAbilitiesForTsys(entry.key)
     .then((a) => {
-      relatedAbilities.value = a;
+      if (gen === relatedAbilitiesGen) relatedAbilities.value = a;
     })
     .catch((e) => {
       console.warn("Ability xref fetch failed:", e);
+      if (gen === relatedAbilitiesGen) {
+        relatedAbilitiesError.value = `Failed to load related abilities: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      relatedAbilitiesLoading.value = false;
+      if (gen === relatedAbilitiesGen) relatedAbilitiesLoading.value = false;
     });
 }
 
 function clearSelection() {
   selected.value = null;
   relatedAbilities.value = [];
+  relatedAbilitiesError.value = "";
+  relatedAbilitiesLoading.value = false;
+  relatedAbilitiesGen++;
 }
 </script>

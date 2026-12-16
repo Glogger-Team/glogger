@@ -126,40 +126,64 @@ pub fn filter_learnable_books(
         .collect()
 }
 
-/// Drop whole skills before lookup (mode-1 per-skill block-list). Both sides
-/// are expanded to every resolvable form (raw text, display name, internal
-/// name, numeric id), compared case-insensitively, so a block on any one form
-/// catches an input on any other — display ↔ internal ↔ numeric in both
-/// directions.
+/// All case-insensitive matches for a reference (exact resolve first, as
+/// the sole result). Block-list expansion unions every match's forms so a
+/// fold collision (one skill's internal name folding to another's display
+/// name) expands deterministically instead of depending on HashMap order.
+fn resolve_skills_case_insensitive<'a>(
+    data: &'a GameData,
+    reference: &str,
+) -> Vec<&'a crate::game_data::SkillInfo> {
+    if let Some(skill) = data.resolve_skill(reference) {
+        return vec![skill];
+    }
+    data.skills
+        .values()
+        .filter(|skill| {
+            skill.name.eq_ignore_ascii_case(reference)
+                || skill.internal_name.eq_ignore_ascii_case(reference)
+        })
+        .collect()
+}
+
+/// Drop whole skills before lookup (mode-1 per-skill block-list). Block
+/// entries expand (case-insensitively) to every resolvable skill; inputs
+/// that resolve match by skill id, so an exact entry blocks only its own
+/// skill — never a fold-colliding sibling that shares a string form.
+/// Unresolvable inputs fall back to lowercased string-form matching.
 pub fn apply_skill_block_list(
     skills: &[String],
     blocked_skills: &[String],
     data: &GameData,
 ) -> Vec<String> {
-    let blocked: HashSet<String> = blocked_skills.iter().map(|s| s.to_lowercase()).collect();
-    if blocked.is_empty() {
+    if blocked_skills.is_empty() {
         return skills.to_vec();
     }
-    // Expand the block set with every resolvable form; a block on any one
-    // form then catches an input on any other form.
-    let mut blocked = blocked;
+    // Resolved block targets by skill id (fold-union expansion), plus the
+    // lowercased string forms as a fallback for inputs that do not resolve.
+    // Matching is by id whenever both sides resolve: string-form matching
+    // alone would drop a fold-colliding sibling (one skill's internal name
+    // folding to another's display name) that an exact block never meant.
+    let mut blocked_ids: HashSet<u32> = HashSet::new();
+    let mut blocked_forms: HashSet<String> = HashSet::new();
     for entry in blocked_skills {
-        if let Some(skill) = data.resolve_skill(entry) {
-            blocked.insert(skill.name.to_lowercase());
-            blocked.insert(skill.internal_name.to_lowercase());
-            blocked.insert(skill.id.to_string());
+        blocked_forms.insert(entry.to_lowercase());
+        for skill in resolve_skills_case_insensitive(data, entry) {
+            blocked_ids.insert(skill.id);
+            blocked_forms.insert(skill.name.to_lowercase());
+            blocked_forms.insert(skill.internal_name.to_lowercase());
+            blocked_forms.insert(skill.id.to_string());
         }
     }
     skills
         .iter()
         .filter(|skill| {
-            let mut forms = vec![skill.to_lowercase()];
-            if let Some(resolved) = data.resolve_skill(skill) {
-                forms.push(resolved.name.to_lowercase());
-                forms.push(resolved.internal_name.to_lowercase());
-                forms.push(resolved.id.to_string());
+            let resolved = resolve_skills_case_insensitive(data, skill);
+            if !resolved.is_empty() {
+                !resolved.iter().any(|s| blocked_ids.contains(&s.id))
+            } else {
+                !blocked_forms.contains(&skill.to_lowercase())
             }
-            !forms.iter().any(|f| blocked.contains(f))
         })
         .cloned()
         .collect()
@@ -814,6 +838,125 @@ mod tests {
         }
         let kept = apply_skill_block_list(&inputs, &["Unarmed".to_string()], &data);
         assert_eq!(kept, inputs);
+    }
+
+    #[test]
+    fn block_list_expands_case_variant_entries() {
+        let data = stub_data();
+        // Lowercase display entry expands to the internal form even against
+        // an uppercase internal input that resolve_skill cannot resolve.
+        let kept = apply_skill_block_list(
+            &["SWORDINTERNAL".to_string()],
+            &["sword".to_string()],
+            &data,
+        );
+        assert!(
+            kept.is_empty(),
+            "case-variant block must drop cross-form input: {kept:?}"
+        );
+        // And the reverse direction.
+        let kept = apply_skill_block_list(
+            &["Sword".to_string()],
+            &["swordinternal".to_string()],
+            &data,
+        );
+        assert!(
+            kept.is_empty(),
+            "lowercase internal block must drop display input: {kept:?}"
+        );
+    }
+
+    #[test]
+    fn block_list_expands_all_case_fold_matches() {
+        use crate::game_data::SkillInfo;
+        let mut data = stub_data();
+        let fold_skill = |id: u32, name: &str, internal_name: &str| SkillInfo {
+            id,
+            name: name.to_string(),
+            internal_name: internal_name.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        };
+        // Fold collision: "beta" case-folds to Alpha's internal name and
+        // Beta's display name. Both skills' forms must expand.
+        data.skills.insert(21, fold_skill(21, "Alpha", "Beta"));
+        data.skills.insert(22, fold_skill(22, "Beta", "Gamma"));
+        data.skill_name_index.insert("Alpha".to_string(), 21);
+        data.skill_name_index.insert("Beta".to_string(), 22);
+        data.skill_internal_name_index
+            .insert("Beta".to_string(), 21);
+        data.skill_internal_name_index
+            .insert("Gamma".to_string(), 22);
+        // Helper-level pin: the fold lookup itself must return BOTH matches
+        // (a single-find implementation returns exactly one, by HashMap order).
+        let mut ids: Vec<u32> = resolve_skills_case_insensitive(&data, "beta")
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![21, 22], "fold lookup must return every match");
+        let kept = apply_skill_block_list(
+            &["Gamma".to_string(), "ALPHA".to_string()],
+            &["beta".to_string()],
+            &data,
+        );
+        assert!(
+            kept.is_empty(),
+            "fold-collision block must drop both skills' forms: {kept:?}"
+        );
+    }
+
+    #[test]
+    fn block_list_exact_entry_does_not_block_fold_sibling() {
+        use crate::game_data::SkillInfo;
+        let mut data = stub_data();
+        let fold_skill = |id: u32, name: &str, internal_name: &str| SkillInfo {
+            id,
+            name: name.to_string(),
+            internal_name: internal_name.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        };
+        data.skills.insert(21, fold_skill(21, "Alpha", "Beta"));
+        data.skills.insert(22, fold_skill(22, "Beta", "Gamma"));
+        data.skill_name_index.insert("Alpha".to_string(), 21);
+        data.skill_name_index.insert("Beta".to_string(), 22);
+        data.skill_internal_name_index
+            .insert("Beta".to_string(), 21);
+        data.skill_internal_name_index
+            .insert("Gamma".to_string(), 22);
+        // Exact entry "Beta" sole-resolves to skill 22; Alpha (21) shares the
+        // folded string "beta" via its internal name but must survive.
+        let kept = apply_skill_block_list(
+            &["Alpha".to_string(), "Beta".to_string(), "Gamma".to_string()],
+            &["Beta".to_string()],
+            &data,
+        );
+        assert_eq!(kept, vec!["Alpha".to_string()]);
     }
 
     #[test]

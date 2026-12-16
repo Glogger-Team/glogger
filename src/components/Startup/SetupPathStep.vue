@@ -12,18 +12,30 @@
     <div class="flex gap-2 mb-4">
       <input
         v-model="localPath"
+        :disabled="busy"
         @blur="onPathChange"
         @keyup.enter="onPathChange"
         placeholder="Path to Project Gorgon data folder..."
         class="input flex-1"
       />
-      <button @click="browse" class="btn btn-secondary whitespace-nowrap">
+      <button
+        @click="browse"
+        :disabled="busy"
+        class="btn btn-secondary whitespace-nowrap"
+      >
         Browse
       </button>
     </div>
 
+    <div v-if="error" class="mb-4 text-[11px] text-amber-400" role="alert">
+      {{ error }}
+    </div>
+
     <!-- Validation checkmarks -->
-    <div v-if="validation" class="space-y-2 mb-6">
+    <div
+      v-if="validation && startupStore.pathValidationFor === localPath"
+      class="space-y-2 mb-6"
+    >
       <ValidationRow :ok="validation.path_exists" label="Folder exists" />
       <ValidationRow
         :ok="validation.player_log_found"
@@ -40,8 +52,12 @@
     </div>
 
     <div class="flex justify-end">
-      <button @click="next" :disabled="!canProceed" class="btn btn-primary">
-        Next
+      <button
+        @click="next"
+        :disabled="!canProceed || busy"
+        class="btn btn-primary"
+      >
+        {{ busy ? "Saving…" : "Next" }}
       </button>
     </div>
   </div>
@@ -59,40 +75,95 @@ const settingsStore = useSettingsStore();
 
 const localPath = ref(settingsStore.settings.gameDataPath);
 const validation = computed(() => startupStore.pathValidation);
-const canProceed = computed(() => validation.value?.path_exists === true);
+const canProceed = computed(
+  () =>
+    validation.value?.path_exists === true &&
+    startupStore.pathValidationFor === localPath.value,
+);
+const error = ref("");
+const busy = ref(false);
 
-onMounted(async () => {
-  if (localPath.value) {
-    await startupStore.validatePath(localPath.value);
-  }
+onMounted(() => {
+  if (localPath.value) void validate();
 });
+
+async function validate() {
+  error.value = "";
+  const pathAtCall = localPath.value;
+  try {
+    await startupStore.validatePath(pathAtCall);
+  } catch (e) {
+    // Only the failure for the path still in the box may clear the stored
+    // validation or show the error — a slow failure for an older path must
+    // not null a newer path's fresh success.
+    if (localPath.value !== pathAtCall) return;
+    startupStore.pathValidation = null;
+    startupStore.pathValidationFor = "";
+    error.value = `Could not validate the folder: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
 
 async function onPathChange() {
   if (localPath.value) {
-    await startupStore.validatePath(localPath.value);
+    await validate();
+  } else {
+    // Clearing the box invalidates the stored validation immediately.
+    startupStore.pathValidation = null;
+    startupStore.pathValidationFor = "";
   }
 }
 
 async function browse() {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-    defaultPath: localPath.value || undefined,
-  });
-  if (selected) {
-    localPath.value = selected;
-    await startupStore.validatePath(selected);
+  try {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      defaultPath: localPath.value || undefined,
+    });
+    if (selected) {
+      localPath.value = selected;
+      await validate();
+    }
+  } catch (e) {
+    error.value = `Could not open the folder picker: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
 async function next() {
-  await settingsStore.updateGameDataPath(localPath.value);
-
-  // Scan for characters while we're at it
-  if (validation.value?.reports_found) {
-    await startupStore.scanForCharacters(localPath.value);
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  // Re-validate the path in the box right now: the stored result may belong
+  // to an earlier path, or a blur validation may still be in flight.
+  await validate();
+  if (error.value || !canProceed.value) {
+    busy.value = false;
+    return;
   }
-
-  startupStore.goToPhase("setup-watchers");
+  const reportsFound = validation.value?.reports_found === true;
+  try {
+    await settingsStore.updateGameDataPath(localPath.value);
+  } catch (e) {
+    // updateGameDataPath throws on failure (unlike updateSettings): surface
+    // it here and stay on this step instead of advancing unsaved.
+    error.value = `Could not save the game folder: ${e instanceof Error ? e.message : String(e)}`;
+    busy.value = false;
+    return;
+  }
+  try {
+    // Scan for characters while we're at it; a scan failure is surfaced on
+    // the character step via startupStore.discoveredCharactersError.
+    if (reportsFound) {
+      await startupStore.scanForCharacters(localPath.value);
+    } else {
+      // No scan for this path: drop any previous path's discovered list so
+      // the character step never shows another folder's results.
+      startupStore.discoveredCharacters = [];
+      startupStore.discoveredCharactersError = "";
+    }
+    startupStore.goToPhase("setup-watchers");
+  } finally {
+    busy.value = false;
+  }
 }
 </script>

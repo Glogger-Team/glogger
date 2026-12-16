@@ -42,6 +42,29 @@ export const useCharacterStore = defineStore("character", () => {
   const loading = ref(false);
   let reportWatchInterval: ReturnType<typeof setInterval> | null = null;
 
+  // Selection generations: every snapshot selection (UI click or init body)
+  // bumps its counter; detail/list installs check theirs after each await
+  // so a slower earlier selection can never overwrite a newer one's arrays
+  // (direct UI selectSnapshot calls bypass the init queue by design).
+  let snapshotSelectionGen = 0;
+  let inventorySelectionGen = 0;
+
+  // Single-flight queue for character init tails: distinct callers (picker
+  // switch, login handler, mount) must never interleave — a slower earlier
+  // init would install its captured identity's snapshots over a newer one.
+  // Bodies capture identity at RUN time, so the last queued init wins with
+  // the current identity. Bodies must call the *Body forms directly (the
+  // queued wrappers would self-deadlock).
+  let initChain: Promise<void> = Promise.resolve();
+  function enqueueInit(run: () => Promise<void>): Promise<void> {
+    const result = initChain.then(run, run);
+    initChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   // Inventory state
   const inventorySnapshots = ref<InventorySnapshotSummary[]>([]);
   const selectedInventorySnapshot = ref<InventorySnapshotSummary | null>(null);
@@ -116,6 +139,10 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function initForActiveCharacter() {
+    return enqueueInit(() => initForActiveCharacterBody());
+  }
+
+  async function initForActiveCharacterBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;
@@ -172,7 +199,9 @@ export const useCharacterStore = defineStore("character", () => {
     // Load inventory data and import reports for all other characters on
     // this server in parallel — both must complete before the app goes interactive
     // so the aggregate view and inventory views have data.
-    const parallelTasks: Promise<void>[] = [initInventoryForActiveCharacter()];
+    const parallelTasks: Promise<void>[] = [
+      initInventoryForActiveCharacterBody(),
+    ];
 
     if (serverName) {
       parallelTasks.push(
@@ -188,6 +217,9 @@ export const useCharacterStore = defineStore("character", () => {
           })
           .catch((e) => {
             console.warn("Server-wide report import:", e);
+            error.value = `Server-wide report import failed: ${
+              e instanceof Error ? e.message : String(e)
+            }`;
           }),
       );
     }
@@ -196,6 +228,12 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function selectCharacter(character: CharacterInfo) {
+    snapshotSelectionGen++;
+    inventorySelectionGen++;
+    // The bumped generations make any in-flight detail load's guarded
+    // finally skip its loading clear — reset here so the flag cannot
+    // orphan true (it gates the import buttons and empty states).
+    loading.value = false;
     selectedCharacter.value = character;
     selectedSnapshot.value = null;
     skills.value = [];
@@ -210,24 +248,27 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function loadSnapshots(characterName: string, serverName?: string) {
+    const gen = ++snapshotSelectionGen;
     try {
-      snapshots.value = await invoke<CharacterSnapshotSummary[]>(
+      const result = await invoke<CharacterSnapshotSummary[]>(
         "get_character_snapshots",
         { characterName, serverName },
       );
+      if (gen === snapshotSelectionGen) snapshots.value = result;
     } catch (e) {
-      error.value = String(e);
+      if (gen === snapshotSelectionGen) error.value = String(e);
     }
   }
 
   async function selectSnapshot(snapshot: CharacterSnapshotSummary) {
+    const gen = ++snapshotSelectionGen;
     selectedSnapshot.value = snapshot;
     skillDiffs.value = [];
     snapshotAbilities.value = [];
-    await loadSnapshotDetails(snapshot.id);
+    await loadSnapshotDetails(snapshot.id, gen);
   }
 
-  async function loadSnapshotDetails(snapshotId: number) {
+  async function loadSnapshotDetails(snapshotId: number, gen: number) {
     try {
       loading.value = true;
       const [
@@ -253,6 +294,7 @@ export const useCharacterStore = defineStore("character", () => {
           snapshotId,
         }),
       ]);
+      if (gen !== snapshotSelectionGen) return;
       skills.value = skillsResult;
       snapshotAbilities.value = abilitiesResult;
       npcFavor.value = favorResult;
@@ -261,9 +303,9 @@ export const useCharacterStore = defineStore("character", () => {
       currencies.value = currenciesResult;
       activeQuests.value = questsResult;
     } catch (e) {
-      error.value = String(e);
+      if (gen === snapshotSelectionGen) error.value = String(e);
     } finally {
-      loading.value = false;
+      if (gen === snapshotSelectionGen) loading.value = false;
     }
   }
 
@@ -279,6 +321,10 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function pollForNewReports() {
+    return enqueueInit(() => pollForNewReportsBody());
+  }
+
+  async function pollForNewReportsBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     if (!characterName) return;
@@ -399,6 +445,12 @@ export const useCharacterStore = defineStore("character", () => {
           selectedCharacter.value.character_name,
           selectedCharacter.value.server_name,
         );
+        // loadInventorySnapshots bumps the selection generation, which
+        // discards any in-flight detail load — auto-select the newest
+        // snapshot (mirroring poll/init) so details match the new list.
+        if (inventorySnapshots.value.length > 0) {
+          await selectInventorySnapshot(inventorySnapshots.value[0]);
+        }
       }
 
       // Refresh game state domains (inventory import seeds both game_state_storage and game_state_inventory)
@@ -427,17 +479,20 @@ export const useCharacterStore = defineStore("character", () => {
     characterName: string,
     serverName?: string,
   ) {
+    const gen = ++inventorySelectionGen;
     try {
-      inventorySnapshots.value = await invoke<InventorySnapshotSummary[]>(
+      const result = await invoke<InventorySnapshotSummary[]>(
         "get_inventory_snapshots",
         { characterName, serverName },
       );
+      if (gen === inventorySelectionGen) inventorySnapshots.value = result;
     } catch (e) {
-      error.value = String(e);
+      if (gen === inventorySelectionGen) error.value = String(e);
     }
   }
 
   async function selectInventorySnapshot(snapshot: InventorySnapshotSummary) {
+    const gen = ++inventorySelectionGen;
     selectedInventorySnapshot.value = snapshot;
     try {
       loading.value = true;
@@ -449,16 +504,21 @@ export const useCharacterStore = defineStore("character", () => {
           snapshotId: snapshot.id,
         }),
       ]);
+      if (gen !== inventorySelectionGen) return;
       inventoryItems.value = items;
       inventorySummary.value = summary;
     } catch (e) {
-      error.value = String(e);
+      if (gen === inventorySelectionGen) error.value = String(e);
     } finally {
-      loading.value = false;
+      if (gen === inventorySelectionGen) loading.value = false;
     }
   }
 
   async function initInventoryForActiveCharacter() {
+    return enqueueInit(() => initInventoryForActiveCharacterBody());
+  }
+
+  async function initInventoryForActiveCharacterBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;

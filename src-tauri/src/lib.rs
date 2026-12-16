@@ -638,11 +638,19 @@ pub fn run() {
                     if !game_path.is_empty()
                         && (game_path != s.game_data_path || log_path != s.log_file_path)
                     {
-                        let mut updated = s.clone();
-                        updated.game_data_path = game_path;
-                        updated.log_file_path = log_path;
-                        match settings_manager.update(updated) {
-                            Ok(()) => {
+                        let detected_game = game_path.clone();
+                        let detected_log = log_path.clone();
+                        match settings_manager.update_with(None, move |settings| {
+                            if settings.game_data_path == detected_game
+                                && settings.log_file_path == detected_log
+                            {
+                                return false;
+                            }
+                            settings.game_data_path = detected_game;
+                            settings.log_file_path = detected_log;
+                            true
+                        }) {
+                            Ok(_) => {
                                 startup_log!("Auto-detected paths on startup (enabled in settings)");
                             }
                             Err(e) => {
@@ -672,9 +680,16 @@ pub fn run() {
                         let _ = std::fs::remove_file(&indices_path);
                     }
                 }
-                let mut updated = settings_manager.get();
-                updated.last_app_version = current_version.clone();
-                settings_manager.update(updated).expect("Failed to save version to settings");
+                let version = current_version.clone();
+                settings_manager
+                    .update_with(None, move |settings| {
+                        if settings.last_app_version == version {
+                            return false;
+                        }
+                        settings.last_app_version = version;
+                        true
+                    })
+                    .expect("Failed to save version to settings");
             }
 
             // Step 4: Initialize database (migrations run automatically)
@@ -832,6 +847,9 @@ pub fn run() {
             db::arena_commands::get_blood_target_cmd,
             db::arena_commands::get_warden_alerts_cmd,
             db::arena_commands::backfill_arena_from_chat_logs,
+            // Recipe Items hidden ids (per-character SQLite)
+            db::recipe_items_commands::get_hidden_recipe_item_ids,
+            db::recipe_items_commands::set_hidden_recipe_item_ids,
             // CDN management
             get_cache_status,
             check_cdn_version,

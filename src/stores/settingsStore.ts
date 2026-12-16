@@ -2,8 +2,9 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { WatchRule } from "../types/database";
-
+import { baselineFor, deepCopy } from "../composables/viewPrefsBaseline";
 export interface AppSettings {
+  revision: number;
   logFilePath: string;
   gameDataPath: string;
   autoPurgeEnabled: boolean;
@@ -51,7 +52,8 @@ export interface AppSettings {
 }
 
 // Backend settings format (snake_case)
-interface BackendSettings {
+export interface BackendSettings {
+  revision: number;
   log_file_path: string;
   game_data_path: string;
   auto_purge_enabled: boolean;
@@ -101,6 +103,7 @@ interface BackendSettings {
 // Convert frontend format to backend format
 function toBackendSettings(settings: AppSettings): BackendSettings {
   return {
+    revision: settings.revision,
     log_file_path: settings.logFilePath,
     game_data_path: settings.gameDataPath,
     auto_purge_enabled: settings.autoPurgeEnabled,
@@ -247,6 +250,7 @@ export function applyUiScale(percent: number) {
 // Convert backend format to frontend format
 function fromBackendSettings(settings: BackendSettings): AppSettings {
   return {
+    revision: settings.revision ?? 0,
     logFilePath: settings.log_file_path,
     gameDataPath: settings.game_data_path,
     autoPurgeEnabled: settings.auto_purge_enabled,
@@ -301,6 +305,7 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
 // Default settings
 function getDefaultSettings(): AppSettings {
   return {
+    revision: 0,
     logFilePath: "",
     gameDataPath: "",
     autoPurgeEnabled: false,
@@ -359,12 +364,85 @@ async function loadSettings(): Promise<AppSettings | null> {
   }
 }
 
-async function saveSettings(settings: AppSettings): Promise<void> {
+/** Detached persisted baseline per viewPrefs key, captured at load/install.
+ *  Lives on globalThis so Vite HMR re-executing this module does not clear
+ *  the baselines and degrade later saves to the live-copy fallback. */
+const VIEW_PREF_BASELINES_KEY = Symbol.for("glogger.viewPref.baselines");
+const baselineScope = globalThis as unknown as Record<
+  symbol,
+  Map<string, unknown> | undefined
+>;
+const viewPrefBaselines: Map<string, unknown> =
+  baselineScope[VIEW_PREF_BASELINES_KEY] ?? new Map<string, unknown>();
+baselineScope[VIEW_PREF_BASELINES_KEY] = viewPrefBaselines;
+
+function seedViewPrefBaselines(settings: AppSettings) {
+  viewPrefBaselines.clear();
+  for (const [key, value] of Object.entries(settings.viewPreferences ?? {})) {
+    viewPrefBaselines.set(key, deepCopy(value));
+  }
+}
+
+/** Fields whose value changed from the snapshot — a per-key delta for CAS replay. */
+function deltaFrom<T>(
+  snapshot: T | undefined,
+  value: T,
+): Record<string, unknown> {
+  if (
+    typeof snapshot !== "object" ||
+    snapshot === null ||
+    typeof value !== "object" ||
+    value === null
+  ) {
+    return value as Record<string, unknown>;
+  }
+  const before = snapshot as Record<string, unknown>;
+  const after = value as Record<string, unknown>;
+  const delta: Record<string, unknown> = {};
+  // Union, not caller-only: a field removed from the value is an intentional
+  // deletion and must be replayed as undefined, not resurrected from baseline.
+  for (const field of new Set([
+    ...Object.keys(before),
+    ...Object.keys(after),
+  ])) {
+    const next = after[field];
+    if (JSON.stringify(before[field]) !== JSON.stringify(next)) {
+      delta[field] = next;
+    }
+  }
+  return delta;
+}
+
+type SaveResult =
+  | { ok: true; settings: AppSettings }
+  | { ok: false; stale: AppSettings | null; message: string };
+
+/** Sends the settings' own revision as the expected base; never writes stale. */
+async function saveSettings(settings: AppSettings): Promise<SaveResult> {
   try {
-    const backendSettings = toBackendSettings(settings);
-    await invoke("save_settings", { settings: backendSettings });
+    const saved = await invoke<BackendSettings>("save_settings", {
+      settings: toBackendSettings(settings),
+      expectedRevision: settings.revision,
+    });
+    return { ok: true, settings: fromBackendSettings(saved) };
   } catch (e) {
-    console.error("Failed to save settings:", e);
+    const message = e instanceof Error ? e.message : String(e);
+    try {
+      const rejection = JSON.parse(message) as {
+        kind?: string;
+        current?: BackendSettings;
+      };
+      if (rejection.kind === "stale_revision" && rejection.current) {
+        return {
+          ok: false,
+          stale: fromBackendSettings(rejection.current),
+          message,
+        };
+      }
+    } catch {
+      // A plain error string — not a structured stale rejection.
+    }
+    return { ok: false, stale: null, message };
   }
 }
 
@@ -372,6 +450,10 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
+  /** Last settings-save failure, surfaced in the app shell (not console-only). */
+  const saveError = ref("");
+  /** Monotonic stamp bumped on every saveError set; ownership checks compare stamps, not banner text. */
+  const saveErrorSeq = ref(0);
 
   // Initialize settings on store creation.
   //
@@ -381,21 +463,40 @@ export const useSettingsStore = defineStore("settings", () => {
   // the end of the catch-up poll), and startup then keys the character and
   // game-state loads on it — without the re-read the UI would stay on the
   // pre-catch-up selection.
-  async function initialize(force = false) {
-    if (isLoaded.value && !force) return;
+  function applyDerived(s: AppSettings) {
+    applyFontFamily(s.uiFontFamily);
+    applyFontSize(s.uiFontSize);
+    applyDashboardWidgetOpacity(s.dashboardWidgetOpacity);
+    applyUiScale(s.uiScale);
+  }
+
+  /** Install a strictly newer revision; `force` is for post-commit follow reloads. */
+  function installIfNewer(incoming: AppSettings, force = false): boolean {
+    if (
+      !force &&
+      (incoming.revision < settings.value.revision ||
+        (incoming.revision === settings.value.revision && isLoaded.value))
+    ) {
+      return false;
+    }
+    settings.value = incoming;
+    applyDerived(incoming);
+    isLoaded.value = true;
+    return true;
+  }
+
+  async function initialize(force = false): Promise<boolean> {
+    if (isLoaded.value && !force) return true;
 
     // A failed read is `null`: keep whatever is loaded — on the forced re-read
     // that is the splash-phase copy — instead of replacing it with defaults,
     // which a later full-object `save_settings` would then persist. `isLoaded`
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
-    if (!loaded) return;
-    settings.value = { ...getDefaultSettings(), ...loaded };
-    applyFontFamily(settings.value.uiFontFamily);
-    applyFontSize(settings.value.uiFontSize);
-    applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
-    applyUiScale(settings.value.uiScale);
-    isLoaded.value = true;
+    if (!loaded) return false;
+    if (installIfNewer({ ...getDefaultSettings(), ...loaded })) {
+      seedViewPrefBaselines(settings.value);
+    }
 
     // Get settings file path for user reference
     try {
@@ -403,40 +504,161 @@ export const useSettingsStore = defineStore("settings", () => {
     } catch (e) {
       console.error("Failed to get settings file path:", e);
     }
+    return true;
+  }
+
+  /** Install a newer backend snapshot; `force` for a committed op's follow reload. */
+  function installFromBackend(
+    backend: BackendSettings,
+    force = false,
+  ): boolean {
+    const installed = installIfNewer(fromBackendSettings(backend), force);
+    if (installed) seedViewPrefBaselines(settings.value);
+    if (!installed) {
+      console.warn("[settings] ignored an older backend settings snapshot");
+    }
+    return installed;
+  }
+
+  /** Re-read authoritative settings; force after a committed follow failure. */
+  async function reloadFromBackend(force = false): Promise<boolean> {
+    const backend = await invoke<BackendSettings>("load_settings");
+    return installFromBackend(backend, force);
+  }
+
+  /**
+   * Persist a change to ONE viewPreferences key. The mutator is re-executed on
+   * the fresh settings after a CAS rejection, so a losing writer's whole-map
+   * snapshot cannot overwrite a winner's different key (same-key value-form
+   * writes still settle by revision order).
+   */
+  async function updateViewPrefs<T extends Record<string, unknown>>(
+    key: string,
+    value: T | ((current: T | undefined) => T),
+    isCurrent: () => boolean = () => true,
+  ) {
+    // Use the persisted baseline captured at load/install, not a copy of the
+    // live store: sibling stores mutate aliased arrays in place right after
+    // load(), so a save-entry copy would already contain their change and the
+    // CAS rebase would see an empty delta and drop it.
+    const snapshot = viewPrefBaselines.has(key)
+      ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
+      : baselineFor<T>(settings.value.viewPreferences, key);
+    const bannerSeqAtStart = saveErrorSeq.value;
+    try {
+      await persistWithRebase((current) => {
+        const existing = current.viewPreferences[key] as T | undefined;
+        const next =
+          typeof value === "function"
+            ? (value as (c: T | undefined) => T)(existing)
+            : // Value form: replay only fields changed since our snapshot, so a
+              // concurrent writer's other fields of this same key survive.
+              {
+                ...(existing ?? {}),
+                ...deltaFrom(snapshot, value),
+              };
+        return {
+          ...current,
+          viewPreferences: { ...current.viewPreferences, [key]: next },
+        };
+      }, isCurrent);
+      // Clear only if nobody else replaced the banner while we saved: a
+      // concurrent writer's fresh failure must not be erased by our success.
+      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      // Mirror updateSettings: supersession means the backend accepted the
+      // write (a newer generation owns the save), so only a real failure
+      // deserves the visible banner. Direct callers previously logged to the
+      // console only, losing prefs silently on restart.
+      if (!message.includes("superseded")) {
+        saveError.value = `Preferences could not be saved: ${message}`;
+        saveErrorSeq.value++;
+        console.error("view prefs save failed:", e);
+      }
+      throw e;
+    }
+  }
+
+  /** Save a mutation, rebasing on fresh settings until writes quiesce (capped). */
+  async function persistWithRebase(
+    mutate: (current: AppSettings) => AppSettings,
+    isCurrent: () => boolean = () => true,
+  ): Promise<AppSettings> {
+    const maxAttempts = 5;
+    let base = settings.value;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      // A newer click invalidates this sequence: stop before issuing a write
+      // with older field values, and again before installing the response.
+      if (!isCurrent()) throw new Error("settings save superseded");
+      const result = await saveSettings(mutate(base));
+      if (result.ok) {
+        // The backend accepted this write: always adopt its revision and
+        // refresh the baseline BEFORE honouring local supersession, or the
+        // next generation would diff against a stale pre-write baseline.
+        if (installIfNewer(result.settings)) {
+          seedViewPrefBaselines(result.settings);
+        }
+        if (!isCurrent()) throw new Error("settings save superseded");
+        return result.settings;
+      }
+      if (!isCurrent()) throw new Error("settings save superseded");
+      if (result.stale && attempt < maxAttempts - 1) {
+        base = result.stale;
+        continue;
+      }
+      throw new Error(
+        result.stale
+          ? `settings still changing after ${maxAttempts - 1} rebases; retry the operation`
+          : result.message,
+      );
+    }
+    throw new Error("settings save failed after rebase");
   }
 
   async function updateLogFilePath(path: string) {
-    settings.value.logFilePath = path;
-    await saveSettings(settings.value);
+    await persistWithRebase((current) => ({ ...current, logFilePath: path }));
   }
 
   async function updateGameDataPath(path: string) {
-    const oldPath = settings.value.gameDataPath;
-    settings.value.gameDataPath = path;
-    // Update log path only if it was derived from the old game data path
-    // (Windows: same directory). On macOS the paths are independent.
-    if (oldPath && settings.value.logFilePath.startsWith(oldPath)) {
-      settings.value.logFilePath =
-        path + settings.value.logFilePath.slice(oldPath.length);
-    }
-    await saveSettings(settings.value);
+    await persistWithRebase((current) => {
+      const next = { ...current, gameDataPath: path };
+      // Update log path only if it was derived from the old game data path.
+      if (
+        current.gameDataPath &&
+        next.logFilePath.startsWith(current.gameDataPath)
+      ) {
+        next.logFilePath =
+          path + next.logFilePath.slice(current.gameDataPath.length);
+      }
+      return next;
+    });
   }
 
-  async function updateSettings(newSettings: Partial<AppSettings>) {
-    settings.value = { ...settings.value, ...newSettings };
-    if (newSettings.uiFontFamily !== undefined) {
-      applyFontFamily(settings.value.uiFontFamily);
+  /** Returns false on save failure instead of throwing (no bare-call rejections). */
+  async function updateSettings(
+    newSettings: Partial<AppSettings>,
+    isCurrent: () => boolean = () => true,
+  ): Promise<boolean> {
+    const bannerSeqAtStart = saveErrorSeq.value;
+    try {
+      await persistWithRebase(
+        (current) => ({ ...current, ...newSettings }),
+        isCurrent,
+      );
+      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      // Supersession means the backend accepted the write; only a real save
+      // failure deserves the visible error banner.
+      if (!message.includes("superseded")) {
+        saveError.value = `Settings could not be saved: ${message}`;
+        saveErrorSeq.value++;
+        console.error("settings save failed:", e);
+      }
+      return false;
     }
-    if (newSettings.uiFontSize !== undefined) {
-      applyFontSize(settings.value.uiFontSize);
-    }
-    if (newSettings.dashboardWidgetOpacity !== undefined) {
-      applyDashboardWidgetOpacity(settings.value.dashboardWidgetOpacity);
-    }
-    if (newSettings.uiScale !== undefined) {
-      applyUiScale(settings.value.uiScale);
-    }
-    await saveSettings(settings.value);
   }
 
   function getPlayerLogPath(): string {
@@ -447,7 +669,12 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
+    saveError,
+    saveErrorSeq,
     initialize,
+    installFromBackend,
+    reloadFromBackend,
+    updateViewPrefs,
     updateLogFilePath,
     updateGameDataPath,
     updateSettings,

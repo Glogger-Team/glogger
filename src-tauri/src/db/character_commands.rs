@@ -1346,7 +1346,8 @@ mod tests {
         let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
         let mut current = settings.get();
         current.game_data_path = dir.to_string_lossy().to_string();
-        settings.update(current).expect("settings update");
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
         app.manage(pool());
         app.manage(empty_game_data());
         app.manage(settings);
@@ -1455,7 +1456,8 @@ mod tests {
         let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
         let mut current = settings.get();
         current.game_data_path = dir.to_string_lossy().to_string();
-        settings.update(current).expect("settings update");
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
         app.manage(pool());
         app.manage(empty_game_data());
         app.manage(settings);
@@ -1511,7 +1513,8 @@ mod tests {
         let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
         let mut current = settings.get();
         current.game_data_path = dir.to_string_lossy().to_string();
-        settings.update(current).expect("settings update");
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
         app.manage(pool());
         app.manage(empty_game_data());
         app.manage(settings);
@@ -1559,8 +1562,9 @@ mod tests {
             Arc::new(SettingsManager::new(no_reports.join("settings")).expect("settings"));
         let mut current = no_reports_settings.get();
         current.game_data_path = no_reports.to_string_lossy().to_string();
+        let revision = current.revision;
         no_reports_settings
-            .update(current)
+            .update(current, revision)
             .expect("settings update");
         let count = crate::setup_commands::import_reports_for_server_with_app(
             &db,
@@ -1586,7 +1590,10 @@ mod tests {
             Arc::new(SettingsManager::new(broken.join("settings")).expect("settings"));
         let mut current = broken_settings.get();
         current.game_data_path = broken.to_string_lossy().to_string();
-        broken_settings.update(current).expect("settings update");
+        let revision = current.revision;
+        broken_settings
+            .update(current, revision)
+            .expect("settings update");
         let count = crate::setup_commands::import_reports_for_server_with_app(
             &db,
             &cdn,

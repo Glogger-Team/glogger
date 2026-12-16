@@ -412,11 +412,20 @@
           <!-- ─── LEFT COLUMN ─── -->
           <div class="flex flex-col gap-3 overflow-y-auto min-h-0">
             <!-- Sources -->
+            <div
+              v-if="sourcesFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ sourcesFetchError }}
+            </div>
             <SourcesPanel :sources="sources" :loading="sourcesLoading" />
 
             <!-- Seen Dropped From -->
             <div
-              v-if="dropSourcesLoading || dropSources.length > 0"
+              v-if="
+                dropSourcesLoading || dropSources.length > 0 || dropSourcesError
+              "
               class="flex flex-col gap-1.5"
             >
               <div
@@ -434,6 +443,13 @@
                 class="text-text-dim text-xs italic px-2"
               >
                 Loading...
+              </div>
+              <div
+                v-else-if="dropSourcesError"
+                class="text-accent-red text-xs px-2"
+                role="alert"
+              >
+                {{ dropSourcesError }}
               </div>
               <div v-else class="flex flex-col gap-1">
                 <div
@@ -514,6 +530,13 @@
             </div>
 
             <!-- Gardening Product Chain -->
+            <div
+              v-if="gardeningError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ gardeningError }}
+            </div>
             <div v-if="gardeningChain" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -584,6 +607,13 @@
           <!-- ─── MIDDLE COLUMN ─── -->
           <div class="flex flex-col gap-3 overflow-y-auto min-h-0">
             <!-- NPC Favor -->
+            <div
+              v-if="npcsFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ npcsFetchError }}
+            </div>
             <div v-if="npcsWantingItem.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -658,6 +688,13 @@
             </div>
 
             <!-- Keyword Recipe Uses -->
+            <div
+              v-if="keywordRecipesError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ keywordRecipesError }}
+            </div>
             <div v-if="keywordRecipes.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -790,6 +827,13 @@
             </div>
 
             <!-- Produced By -->
+            <div
+              v-if="recipesFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ recipesFetchError }}
+            </div>
             <div v-if="recipesProducing.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -816,6 +860,20 @@
             </div>
 
             <!-- You Own -->
+            <div
+              v-if="vaultZonesError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ vaultZonesError }}
+            </div>
+            <div
+              v-if="ownershipError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ ownershipError }}
+            </div>
             <div v-if="ownershipInfo" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -858,8 +916,17 @@
 
             <!-- Needed For Crafting Projects -->
             <div
+              v-if="projectsLoadError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ projectsLoadError }}
+            </div>
+            <div
               v-if="
                 projectNeedsLoading ||
+                projectNeedsError ||
+                projectsLoadError ||
                 (projectNeeds !== null && craftingStore.projects.length > 0)
               "
               class="flex flex-col gap-1.5"
@@ -879,6 +946,13 @@
                 class="text-text-dim text-xs italic px-2"
               >
                 Checking projects...
+              </div>
+              <div
+                v-else-if="projectNeedsError"
+                class="text-accent-red text-xs px-2"
+                role="alert"
+              >
+                {{ projectNeedsError }}
               </div>
               <div
                 v-else-if="!projectNeeds || projectNeeds.length === 0"
@@ -1044,6 +1118,13 @@ const recipesUsing = ref<RecipeInfo[]>([]);
 const npcsWantingItem = ref<NpcFavorEntry[]>([]);
 const keywordRecipes = ref<RecipeInfo[]>([]);
 const gardeningChain = ref<GardeningProductChain | null>(null);
+const gardeningError = ref("");
+const sourcesFetchError = ref("");
+const recipesFetchError = ref("");
+const npcsFetchError = ref("");
+const keywordRecipesError = ref("");
+let itemFetchGen = 0;
+let searchGen = 0;
 const listRef = ref<HTMLElement | null>(null);
 
 interface ItemDropSource {
@@ -1056,6 +1137,7 @@ interface ItemDropSource {
 }
 const dropSources = ref<ItemDropSource[]>([]);
 const dropSourcesLoading = ref(false);
+const dropSourcesError = ref("");
 
 // Market value
 const marketValue = ref<MarketValue | null>(null);
@@ -1071,11 +1153,16 @@ function startEditMarket() {
 
 async function saveMarketValue() {
   if (!editingMarket.value || !selected.value) return;
+  const item = selected.value;
   editingMarket.value = false;
   const val = parseInt(marketEditValue.value);
   if (isNaN(val) || val < 0) return;
-  await marketStore.setValue(selected.value.id, selected.value.name, val);
-  marketValue.value = marketStore.valuesByItemId[selected.value.id] ?? null;
+  await marketStore.setValue(item.id, item.name, val);
+  // The selection may have moved on while saving: only refresh the
+  // display when it still shows the item that was saved.
+  if (selected.value?.id === item.id) {
+    marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
+  }
 }
 
 function cancelEditMarket() {
@@ -1084,8 +1171,11 @@ function cancelEditMarket() {
 
 async function removeMarketValue() {
   if (!selected.value) return;
-  await marketStore.deleteValue(selected.value.id);
-  marketValue.value = null;
+  const itemId = selected.value.id;
+  await marketStore.deleteValue(itemId);
+  // Switching items during the delete must not erase the new item's
+  // displayed market value.
+  if (selected.value?.id === itemId) marketValue.value = null;
 }
 
 // Ownership
@@ -1098,11 +1188,16 @@ interface ItemOwnershipInfo {
   locations: ItemOwnershipLocation[];
 }
 const ownershipInfo = ref<ItemOwnershipInfo | null>(null);
+const ownershipError = ref("");
+let ownershipGen = 0;
 
 // Friendly vault names + zones for ownership locations
 const vaultZoneMap = ref(
   new Map<string, { label: string; area: string | null }>(),
 );
+const vaultZonesError = ref("");
+const projectsLoadError = ref("");
+let projectsMountGen = 0;
 
 function vaultLabel(location: string): string {
   if (location === "Inventory") return "Inventory";
@@ -1121,6 +1216,7 @@ function vaultArea(location: string): string | null {
 // Crafting projects that need the selected item
 const projectNeeds = ref<ProjectItemNeed[] | null>(null);
 const projectNeedsLoading = ref(false);
+const projectNeedsError = ref("");
 let projectNeedsGen = 0;
 
 const totalProjectNeed = computed(() =>
@@ -1204,11 +1300,23 @@ onMounted(async () => {
     })
     .catch((e) => {
       console.warn("Failed to load vault zones:", e);
+      vaultZonesError.value = `Failed to load vault zones: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
     });
 
   // Project list so the Needed For Projects panel knows whether any exist
+  const mountGen = projectsMountGen;
   craftingStore.loadProjects().catch((e) => {
     console.warn("Failed to load projects:", e);
+    // A selection made while this mount-time load was in flight supersedes
+    // it (its needs fetch rebuilds the same index and clears on success);
+    // a late rejection must not resurrect the banner over a good list.
+    if (mountGen === projectsMountGen) {
+      projectsLoadError.value = `Failed to load projects: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
   });
 
   try {
@@ -1270,9 +1378,14 @@ watch(
     selectedIndex.value = 0;
     const q = query.value.trim();
     if (!q && !hasActiveFilters.value) {
+      searchGen++;
+      searching.value = false;
       results.value = [];
       return;
     }
+    // Invalidate any in-flight search now, not when the timer fires:
+    // a late resolve inside the debounce window must not install.
+    searchGen++;
     debounceTimer = setTimeout(() => doSearch(), 250);
   },
 );
@@ -1305,6 +1418,7 @@ function applyNegatedKeywords(items: ItemInfo[]): ItemInfo[] {
 }
 
 async function doSearch() {
+  const gen = ++searchGen;
   searching.value = true;
   try {
     const q = textQuery.value;
@@ -1349,6 +1463,10 @@ async function doSearch() {
       });
     }
 
+    // A superseded (or cleared) search must not filter/install stale rows
+    // against the current query.
+    if (gen !== searchGen) return;
+
     // Apply exact phrase matching from parsed query
     if (parsedQuery.value.exactPhrases.length > 0) {
       items = items.filter((item) => {
@@ -1369,14 +1487,20 @@ async function doSearch() {
     }
 
     results.value = applyNegatedKeywords(filterUnobtainable(items));
+  } catch (e) {
+    console.warn("Item search failed:", e);
+    // A failed search must not keep showing the previous query's rows
+    // as this query's results.
+    if (gen === searchGen) results.value = [];
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
 async function selectItem(item: ItemInfo) {
   selected.value = item;
   iconSrc.value = null;
+  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "item",
     reference: item.name,
@@ -1392,7 +1516,12 @@ async function selectItem(item: ItemInfo) {
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
+  ownershipError.value = "";
+  ownershipGen++;
   projectNeeds.value = null;
+  projectNeedsError.value = "";
+  projectsLoadError.value = "";
+  projectsMountGen++;
 
   // Load market value
   marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
@@ -1403,10 +1532,20 @@ async function selectItem(item: ItemInfo) {
   craftingStore
     .getProjectNeedsForItem(item)
     .then((needs) => {
-      if (needsGen === projectNeedsGen) projectNeeds.value = needs;
+      if (needsGen === projectNeedsGen) {
+        projectNeeds.value = needs;
+        // A resolved needs list proves the projects index loaded — clear
+        // any earlier loadProjects failure so it cannot mask this panel.
+        projectsLoadError.value = "";
+      }
     })
     .catch((e) => {
       console.warn("Project needs fetch failed:", e);
+      if (needsGen === projectNeedsGen) {
+        projectNeedsError.value = `Failed to load project needs: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
       if (needsGen === projectNeedsGen) projectNeedsLoading.value = false;
@@ -1416,27 +1555,44 @@ async function selectItem(item: ItemInfo) {
   const charName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (charName && serverName) {
+    const ownershipGenForFetch = ++ownershipGen;
     invoke<ItemOwnershipInfo>("get_item_ownership", {
       characterName: charName,
       serverName: serverName,
       itemName: item.name,
     })
       .then((info) => {
-        ownershipInfo.value = info;
+        if (ownershipGenForFetch === ownershipGen) ownershipInfo.value = info;
       })
       .catch((e) => {
         console.warn("Ownership fetch failed:", e);
+        if (ownershipGenForFetch === ownershipGen) {
+          ownershipError.value = `Failed to load ownership info: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       });
   }
 
   // Load gardening product chain
+  const fetchGen = ++itemFetchGen;
+  gardeningError.value = "";
+  sourcesFetchError.value = "";
+  recipesFetchError.value = "";
+  npcsFetchError.value = "";
+  keywordRecipesError.value = "";
   store
     .getGardeningProductChain(item.id)
     .then((chain) => {
-      gardeningChain.value = chain;
+      if (fetchGen === itemFetchGen) gardeningChain.value = chain;
     })
     .catch((e) => {
       console.warn("Gardening chain fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        gardeningError.value = `Failed to load gardening chain: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load sources
@@ -1444,13 +1600,18 @@ async function selectItem(item: ItemInfo) {
   store
     .getItemSources(item.id)
     .then((s) => {
-      sources.value = s;
+      if (fetchGen === itemFetchGen) sources.value = s;
     })
     .catch((e) => {
       console.warn("Sources fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        sourcesFetchError.value = `Failed to load sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      sourcesLoading.value = false;
+      if (fetchGen === itemFetchGen) sourcesLoading.value = false;
     });
 
   // Load related recipes
@@ -1459,38 +1620,55 @@ async function selectItem(item: ItemInfo) {
     store.getRecipesUsingItem(item.id),
   ])
     .then(([producing, using]) => {
+      if (fetchGen !== itemFetchGen) return;
       recipesProducing.value = producing;
       recipesUsing.value = using;
     })
     .catch((e) => {
       console.warn("Recipe cross-ref fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        recipesFetchError.value = `Failed to load related recipes: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load NPCs wanting this item
   store
     .getNpcsWantingItem(item.id)
     .then((entries) => {
-      npcsWantingItem.value = entries;
+      if (fetchGen === itemFetchGen) npcsWantingItem.value = entries;
     })
     .catch((e) => {
       console.warn("NPC favor fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        npcsFetchError.value = `Failed to load NPC favor entries: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load kill-tracked drop sources
   dropSourcesLoading.value = true;
+  dropSourcesError.value = "";
   invoke<ItemDropSource[]>("get_item_drop_sources", {
     itemName: item.name,
     internalName: item.internal_name,
     scope: "combined",
   })
     .then((sources) => {
-      dropSources.value = sources;
+      if (fetchGen === itemFetchGen) dropSources.value = sources;
     })
     .catch((e) => {
       console.warn("Drop source fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        dropSourcesError.value = `Failed to load drop sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      dropSourcesLoading.value = false;
+      if (fetchGen === itemFetchGen) dropSourcesLoading.value = false;
     });
 
   // Load keyword-based recipe matches
@@ -1509,10 +1687,15 @@ async function selectItem(item: ItemInfo) {
             }
           }
         }
-        keywordRecipes.value = merged;
+        if (fetchGen === itemFetchGen) keywordRecipes.value = merged;
       })
       .catch((e) => {
         console.warn("Keyword recipe fetch failed:", e);
+        if (fetchGen === itemFetchGen) {
+          keywordRecipesError.value = `Failed to load keyword recipes: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       });
   }
 
@@ -1520,11 +1703,11 @@ async function selectItem(item: ItemInfo) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(item.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (fetchGen === itemFetchGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (fetchGen === itemFetchGen) iconLoading.value = false;
     }
   }
 }
@@ -1536,24 +1719,41 @@ function searchByKeyword(kw: string) {
   keywordQuery.value = kw;
   query.value = "";
   showFilters.value = true;
-  selected.value = null;
+  // Full deselect (generation bumps + loading resets), not a bare
+  // selected=null that leaves in-flight installs landing afterwards.
+  clearSelection();
 }
 
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   sources.value = null;
+  sourcesFetchError.value = "";
+  sourcesLoading.value = false;
   recipesProducing.value = [];
   recipesUsing.value = [];
+  recipesFetchError.value = "";
   npcsWantingItem.value = [];
+  npcsFetchError.value = "";
   keywordRecipes.value = [];
+  keywordRecipesError.value = "";
   gardeningChain.value = null;
+  gardeningError.value = "";
+  itemFetchGen++;
   dropSources.value = [];
+  dropSourcesError.value = "";
+  dropSourcesLoading.value = false;
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
+  ownershipError.value = "";
+  ownershipGen++;
   projectNeedsGen++;
   projectNeeds.value = null;
+  projectNeedsError.value = "";
+  projectsLoadError.value = "";
+  projectsMountGen++;
   projectNeedsLoading.value = false;
 }
 
@@ -1573,8 +1773,15 @@ watch(
 
     // If already selected, nothing to do
     if (selected.value?.name === name) return;
+    const selectedAtStart = selected.value?.name ?? null;
 
     const item = await store.resolveItem(name);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "item" || String(current.id) !== name)
+      return;
+    if ((selected.value?.name ?? null) !== selectedAtStart) return;
     if (item) {
       query.value = item.name;
       selectItem(item);

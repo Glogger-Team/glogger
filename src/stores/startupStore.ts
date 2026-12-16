@@ -2,7 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useSettingsStore } from "./settingsStore";
+import { useSettingsStore, type BackendSettings } from "./settingsStore";
 import { useGameDataStore } from "./gameDataStore";
 import { useGameStateStore, isReplayChatStatusEvent } from "./gameStateStore";
 import type {
@@ -64,11 +64,21 @@ export interface StartupTask {
 export const useStartupStore = defineStore("startup", () => {
   const phase = ref<StartupPhase>("splash");
   const pathValidation = ref<GameDataPathValidation | null>(null);
+  /** Path the stored validation belongs to; a result for any other path is stale. */
+  const pathValidationFor = ref("");
   const discoveredCharacters = ref<DiscoveredCharacter[]>([]);
   const userCharacters = ref<UserCharacter[]>([]);
   const serverList = ref<string[]>([]);
   const startupTasks = ref<StartupTask[]>([]);
   const error = ref<string | null>(null);
+  // Surfaced load failures: an empty list must stay distinguishable from a
+  // failed load (which previously rendered as "no characters found").
+  const userCharactersError = ref("");
+  const discoveredCharactersError = ref("");
+  // Wizard watchers-step choices, hoisted so Back/forward navigation in the
+  // wizard preserves them instead of remounting to hard-coded defaults.
+  const setupAutoTailPlayerLog = ref(true);
+  const setupAutoTailChat = ref(true);
   // Buffer for startup-detail events that arrive before tasks are created
   const lastDetailByTask: Record<number, string> = {};
 
@@ -83,6 +93,7 @@ export const useStartupStore = defineStore("startup", () => {
   function startBackfills() {
     invoke("run_startup_backfills").catch((e) => {
       console.warn("Startup backfills failed to start:", e);
+      log(`Startup backfills failed to start: ${e}`);
     });
   }
 
@@ -104,30 +115,45 @@ export const useStartupStore = defineStore("startup", () => {
 
     // Register startup detail listener early so we catch events from
     // the Rust CDN background task that starts during Tauri setup()
-    await listen<{ task: number; detail: string }>(
-      "startup-detail",
-      (event) => {
-        const { task, detail } = event.payload;
-        const t = startupTasks.value[task];
-        if (t) {
-          // Only update if the task is currently running
-          if (t.status === "running") {
-            updateTask(task, "running", detail);
+    try {
+      await listen<{ task: number; detail: string }>(
+        "startup-detail",
+        (event) => {
+          const { task, detail } = event.payload;
+          const t = startupTasks.value[task];
+          if (t) {
+            // Only update if the task is currently running
+            if (t.status === "running") {
+              updateTask(task, "running", detail);
+            }
+          } else {
+            // Task not created yet — buffer the detail so it shows when task starts
+            lastDetailByTask[task] = detail;
           }
-        } else {
-          // Task not created yet — buffer the detail so it shows when task starts
-          lastDetailByTask[task] = detail;
-        }
-      },
-    );
-    await listen<boolean>("startup-backfills-complete", (event) => {
-      log(
-        event.payload ? "Backfills complete" : "Backfills finished with errors",
+        },
       );
-    });
+      await listen<boolean>("startup-backfills-complete", (event) => {
+        log(
+          event.payload
+            ? "Backfills complete"
+            : "Backfills finished with errors",
+        );
+      });
+    } catch (e) {
+      // Listener registration is progress decoration; a failure here must not
+      // blank the splash screen before the settings gate even runs.
+      console.error("Failed to register startup listeners:", e);
+      log(`Startup listener registration failed: ${e}`);
+    }
 
-    // Load settings first
-    await settingsStore.initialize();
+    // Load settings first.
+    if (!(await settingsStore.initialize())) {
+      error.value =
+        "Could not load settings. Check the settings file and retry.";
+      phase.value = "loading"; // render the error view instead of a spinning splash
+      log("Could not load settings; startup halted");
+      return;
+    }
 
     // Load server list
     try {
@@ -155,12 +181,31 @@ export const useStartupStore = defineStore("startup", () => {
     }
   }
 
-  async function validatePath(path: string): Promise<GameDataPathValidation> {
-    const result = await invoke<GameDataPathValidation>(
-      "validate_game_data_path",
-      { path },
-    );
+  let validatePathSeq = 0;
+
+  async function validatePath(
+    path: string,
+  ): Promise<GameDataPathValidation | null> {
+    const seq = ++validatePathSeq;
+    let result: GameDataPathValidation;
+    try {
+      result = await invoke<GameDataPathValidation>("validate_game_data_path", {
+        path,
+      });
+    } catch (e) {
+      // Only the latest validation may fail loudly: a stale failure must
+      // not clear a newer path's fresh result or surface an error for a
+      // path that is no longer current.
+      if (seq !== validatePathSeq) {
+        console.warn("Stale path validation failed:", e);
+        return null;
+      }
+      throw e;
+    }
+    // A slow validation for an older path must not overwrite the newest one.
+    if (seq !== validatePathSeq) return null;
     pathValidation.value = result;
+    pathValidationFor.value = path;
     return result;
   }
 
@@ -170,20 +215,33 @@ export const useStartupStore = defineStore("startup", () => {
         "scan_reports_for_characters",
         { path },
       );
+      discoveredCharactersError.value = "";
     } catch (e) {
       console.error("Failed to scan for characters:", e);
       discoveredCharacters.value = [];
+      discoveredCharactersError.value = `Could not scan for characters: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
+  let loadUserCharactersSeq = 0;
+
   async function loadUserCharacters() {
+    const seq = ++loadUserCharactersSeq;
     try {
-      userCharacters.value = await invoke<UserCharacter[]>(
-        "get_user_characters",
-      );
+      const characters = await invoke<UserCharacter[]>("get_user_characters");
+      // A slower earlier load (e.g. double-clicked Retry) must not
+      // overwrite a newer load's result when it settles late.
+      if (seq !== loadUserCharactersSeq) return;
+      userCharacters.value = characters;
+      userCharactersError.value = "";
     } catch (e) {
+      if (seq !== loadUserCharactersSeq) {
+        console.warn("Stale character load failed:", e);
+        return;
+      }
       console.error("Failed to load user characters:", e);
       userCharacters.value = [];
+      userCharactersError.value = `Could not load your characters: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -201,29 +259,88 @@ export const useStartupStore = defineStore("startup", () => {
 
   /** Set active character in backend + settings without running startup tasks.
    *  Used by the setup wizard where completeSetup() triggers startup separately. */
-  async function setActiveCharacter(characterName: string, serverName: string) {
+  /** Returns true only when the frontend identity matches the committed one. */
+  async function setActiveCharacter(
+    characterName: string,
+    serverName: string,
+  ): Promise<boolean> {
     log(`Character selected: ${characterName} on ${serverName}`);
-    await invoke("set_active_character", { characterName, serverName });
-
     const settingsStore = useSettingsStore();
-    settingsStore.settings.activeCharacterName = characterName;
-    settingsStore.settings.activeServerName = serverName;
+    try {
+      // Install what the backend committed, not local intent at a stale revision.
+      const backend = await invoke<BackendSettings>("set_active_character", {
+        characterName,
+        serverName,
+      });
+      if (!settingsStore.installFromBackend(backend)) {
+        // A newer local snapshot won: the final convergence check below
+        // decides success; make the refusal visible in the startup log.
+        log(
+          "Backend settings snapshot was older than the local revision; identity convergence will be re-checked",
+        );
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (!message.includes("[settings-follow]")) throw e;
+      // DB activation committed but the settings write failed: re-reading
+      // cannot converge (same revision is rejected), so verify the identity
+      // instead of assuming success.
+      // Force-install the authoritative file snapshot: a settings-follow
+      // failure leaves it at the same revision, which a normal install skips.
+      const reloaded = await settingsStore
+        .reloadFromBackend(true)
+        .catch((reloadErr) => {
+          console.error("backend settings reload failed:", reloadErr);
+          return false;
+        });
+      if (!reloaded) {
+        log(
+          "Could not install the backend settings snapshot after follow failure",
+        );
+      }
+      // The forced reload installs the authoritative file snapshot regardless
+      // of revision; convergence still means the identity actually matches.
+      const converged =
+        settingsStore.settings.activeCharacterName === characterName &&
+        settingsStore.settings.activeServerName === serverName;
+      log(
+        converged
+          ? `Character selected in the database, but settings follow-up failed: ${message}`
+          : `Character selected in the database, but settings identity still diverges: ${message}`,
+      );
+      console.error("set_active_character settings follow-up failed:", e);
+      return converged;
+    }
+    return (
+      settingsStore.settings.activeCharacterName === characterName &&
+      settingsStore.settings.activeServerName === serverName
+    );
   }
 
   /** Set active character and immediately run the full startup sequence.
    *  Used by CharacterSelect (non-wizard flow). */
-  async function selectCharacter(characterName: string, serverName: string) {
-    await setActiveCharacter(characterName, serverName);
+  /** Returns false when the backend identity did not converge (no phase change). */
+  async function selectCharacter(
+    characterName: string,
+    serverName: string,
+  ): Promise<boolean> {
+    if (!(await setActiveCharacter(characterName, serverName))) return false;
     phase.value = "loading";
     await runStartupTasks();
+    return true;
   }
 
   async function completeSetup() {
     log("Setup wizard completed");
-    await invoke("complete_setup");
-
     const settingsStore = useSettingsStore();
-    settingsStore.settings.setupCompleted = true;
+    const backend = await invoke<BackendSettings>("complete_setup");
+    // Install the authoritative post-write settings (including revision)
+    // rather than mutating one local field.
+    if (!settingsStore.installFromBackend(backend)) {
+      log(
+        "Setup completed in the database, but the local settings snapshot is newer",
+      );
+    }
 
     phase.value = "loading";
     await runStartupTasks();
@@ -249,7 +366,28 @@ export const useStartupStore = defineStore("startup", () => {
 
   // ── Main startup sequence ─────────────────────────────────────────────
 
+  let runStartupTasksActive = false;
+
   async function runStartupTasks() {
+    // Re-entry must never register the live listeners twice.
+    if (runStartupTasksActive) return;
+    runStartupTasksActive = true;
+    try {
+      await runStartupTasksBody();
+    } catch (e) {
+      // No throw from the body (head constructions, unguarded tail sites)
+      // may strand the loading screen: surface it like a settings failure
+      // on every entry path (initialize / select / wizard finish).
+      log(`Startup tasks FAILED: ${e}`);
+      console.error("Startup tasks failed:", e);
+      error.value = `Startup failed: ${e instanceof Error ? e.message : String(e)}`;
+      startBackfills();
+    } finally {
+      runStartupTasksActive = false;
+    }
+  }
+
+  async function runStartupTasksBody() {
     const TASK_GAME_DATA = 0;
     const TASK_LOG_CATCHUP = 1;
     const TASK_CHARACTER = 2;
@@ -398,16 +536,31 @@ export const useStartupStore = defineStore("startup", () => {
       updateTask(TASK_LOG_CATCHUP, "done");
     } catch (e) {
       console.warn("Log watcher startup error:", e);
-      updateTask(TASK_LOG_CATCHUP, "done", "Some watchers failed to start");
-      // Start polling anyway so live tailing still works
-      await coordinator.startPolling();
+      updateTask(TASK_LOG_CATCHUP, "running", "Retrying live polling...");
+      try {
+        // Start polling anyway so live tailing still works. Guarded: a
+        // failed retry surfaces in the task detail/log below and startup
+        // continues — it must never propagate out of runStartupTasks and
+        // strand the loading screen with pending tasks and no banner.
+        await coordinator.startPolling();
+        updateTask(TASK_LOG_CATCHUP, "done", "Some watchers failed to start");
+      } catch (retryErr) {
+        log(`Live polling retry FAILED: ${retryErr}`);
+        updateTask(
+          TASK_LOG_CATCHUP,
+          "done",
+          `Live polling failed to start: ${retryErr}`,
+        );
+      }
     }
 
     // Refresh settings from backend — the catch-up may have updated
     // the active character/server in the backend settings. Forced: the splash
     // phase already loaded them, and the catch-up's per-session attribution
     // writes the log's newest identity at the end of the poll.
-    await settingsStore.initialize(true);
+    if (!(await settingsStore.initialize(true))) {
+      log("Could not refresh settings after catch-up; keeping the loaded copy");
+    }
 
     // ── Task 3: Load character data from reports ────────────────────────
     log("Loading character data from reports");
@@ -492,11 +645,16 @@ export const useStartupStore = defineStore("startup", () => {
   return {
     phase,
     pathValidation,
+    pathValidationFor,
     discoveredCharacters,
     userCharacters,
     serverList,
     startupTasks,
     error,
+    userCharactersError,
+    discoveredCharactersError,
+    setupAutoTailPlayerLog,
+    setupAutoTailChat,
     isSetupWizard,
     setupStepIndex,
     initialize,
