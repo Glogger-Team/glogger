@@ -987,7 +987,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           power,
           isAugment,
           tierId ?? power.tier_id ?? undefined,
-          maxModsPerSlot.value,
+          // Captured slot's cap, NOT maxModsPerSlot (the current selection's
+          // cap at run time): a slot switch during the queued wait must not
+          // drop this add or over-fill the target slot.
+          getMaxModsForSlot(slotId),
         ),
       presetId,
       generationAtStart,
