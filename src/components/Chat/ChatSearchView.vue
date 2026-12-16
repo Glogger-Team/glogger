@@ -234,7 +234,10 @@ async function loadResults(reset: boolean) {
           resultCount.value = n;
           hasMore.value = offset.value + messages.value.length < n;
         })
-        .catch((e) => console.error("Failed to count messages:", e));
+        .catch((e) => {
+          console.error("Failed to count messages:", e);
+          resultCount.value = null;
+        });
     }
   } catch (e) {
     console.error("Failed to search messages:", e);
