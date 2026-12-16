@@ -332,20 +332,37 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
             # Banner-inside methods surface failures themselves (central
             # saveError banner set before rethrow in updateViewPrefs;
             # updateSettings returns false and never rethrows, so it is
-            # moot there): exempt their receivers ONLY when no .then()
-            # work is chained after the exempted call — a trailing
-            # .then's failure is the catch's real subject.
+            # moot there): exempt their receivers ONLY when the exempted
+            # call is not enclosed by an earlier invoke() in the chain
+            # (that invoke's failure is then the catch's real subject)
+            # AND no .then() work is chained after the exempted call's
+            # closing paren. A .then( inside the call's own arguments
+            # (an updater callback) does not disqualify.
             banner_match = re.search(
                 r"(?:updateViewPrefs|updateSettings)\s*(?:<[\s\S]*?>)?\s*\(", receiver
             )
-            if banner_match and ".then(" not in receiver[banner_match.end() :]:
-                continue
+            if banner_match:
+                call_close = _matching_paren(receiver, banner_match.end() - 1)
+                if (
+                    call_close is not None
+                    and not re.search(
+                        r"\binvoke\s*(?:<[^;]*>)?\s*\(",
+                        receiver[: banner_match.start()],
+                    )
+                    and ".then(" not in receiver[call_close + 1 :]
+                ):
+                    continue
             # Best-effort display enrichment resolvers: the caller presets
             # the fallback value (raw reference) before invoking, so a
             # failed resolve degrades to the correct display by design.
             # Unlike banner methods, the enrichment .then() IS the
-            # intended work product itself, so no suffix disqualifier.
-            if re.search(r"\.resolveItem\s*\(", receiver):
+            # intended work product itself, so no suffix disqualifier —
+            # but an enclosing invoke() before the resolve still owns
+            # the catch's failure subject.
+            resolve_match = re.search(r"\.resolveItem\s*\(", receiver)
+            if resolve_match and not re.search(
+                r"\binvoke\s*(?:<[^;]*>)?\s*\(", receiver[: resolve_match.start()]
+            ):
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
             # log() helper itself never catches): exempt only when the
@@ -1383,6 +1400,30 @@ fn claim_receipt(
             "t.ts",
         )
         == [],
+    )
+    check(
+        "enclosing invoke disqualifies banner exemption",
+        console_only_invoke_catch_findings(
+            'invoke("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "banner updater containing then silent",
+        console_only_invoke_catch_findings(
+            'settingsStore.updateViewPrefs("k", (s) => { p.then(() => {}); return s; }).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "enclosing invoke disqualifies resolve exemption",
+        console_only_invoke_catch_findings(
+            'invoke("x").then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
     )
     check(
         "resolveItem enrichment chain silent",

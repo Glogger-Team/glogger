@@ -623,6 +623,8 @@ function levelRange(family: AbilityFamily): string {
 async function selectFamily(family: AbilityFamily) {
   const famGen = ++relatedTsysGen;
   relatedTsysError.value = "";
+  iconLoading.value = false;
+  relatedTsysLoading.value = false;
   selected.value = family;
   iconSrc.value = null;
   expandedTierId.value = null;
@@ -645,6 +647,8 @@ async function selectFamily(family: AbilityFamily) {
     if (famGen === relatedTsysGen) tiersLoading.value = false;
   }
 
+  if (famGen !== relatedTsysGen) return;
+
   // Load icon from base tier
   if (family.icon_id) {
     iconLoading.value = true;
@@ -657,6 +661,8 @@ async function selectFamily(family: AbilityFamily) {
       if (famGen === relatedTsysGen) iconLoading.value = false;
     }
   }
+
+  if (famGen !== relatedTsysGen) return;
 
   // Load related treasure mods (from base tier)
   if (family.tier_ids.length > 0) {
@@ -703,9 +709,11 @@ const abilityFlags = computed(() => {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   resolvedTiers.value = [];
   relatedTsys.value = [];
   relatedTsysError.value = "";
+  relatedTsysLoading.value = false;
   relatedTsysGen++;
 }
 

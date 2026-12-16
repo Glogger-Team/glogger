@@ -484,24 +484,25 @@ async function selectSkill(skill: SkillInfo) {
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
-  relatedGen++;
+  const relatedGenForFetch = ++relatedGen;
   relatedError.value = "";
+  iconLoading.value = false;
 
   // Load icon if present
   if (skill.icon_id) {
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(skill.icon_id);
-      iconSrc.value = convertFileSrc(path);
+      if (relatedGenForFetch === relatedGen)
+        iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn("Icon fetch failed:", e);
     } finally {
-      iconLoading.value = false;
+      if (relatedGenForFetch === relatedGen) iconLoading.value = false;
     }
   }
 
   // Load related abilities, recipes, NPCs, and quests in parallel
-  const relatedGenForFetch = relatedGen;
   Promise.all([
     store.getAbilitiesForSkill(skill.name),
     store.getRecipesForSkill(skill.name),
@@ -532,6 +533,7 @@ async function selectSkill(skill: SkillInfo) {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
+  iconLoading.value = false;
   relatedAbilities.value = [];
   relatedRecipes.value = [];
   npcsTraining.value = [];
