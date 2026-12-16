@@ -50,7 +50,15 @@
           </div>
 
           <div
-            v-if="!allEnemies.length && !loading"
+            v-if="enemiesError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ enemiesError }}
+          </div>
+
+          <div
+            v-else-if="!allEnemies.length && !loading"
             class="text-text-dim text-xs italic py-1"
           >
             No enemies loaded
@@ -233,6 +241,13 @@
             Loading kill data...
           </div>
           <div
+            v-else-if="killStatsError"
+            class="text-accent-red text-xs"
+            role="alert"
+          >
+            {{ killStatsError }}
+          </div>
+          <div
             v-else-if="!killStats || killStats.total_kills === 0"
             class="text-text-dim text-xs italic"
           >
@@ -293,6 +308,13 @@
           </div>
           <div v-if="harvestStatsLoading" class="text-text-dim text-xs italic">
             Loading harvest data...
+          </div>
+          <div
+            v-else-if="harvestStatsError"
+            class="text-accent-red text-xs"
+            role="alert"
+          >
+            {{ harvestStatsError }}
           </div>
           <div
             v-else-if="!harvestStats || harvestStats.harvests.length === 0"
@@ -367,6 +389,7 @@ import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import { useDataBrowserSearch } from "../../composables/useDataBrowserSearch";
 import { combineFields } from "../../utils/SearchParser";
 import type { EntityNavigationTarget } from "../../composables/useEntityNavigation";
@@ -385,7 +408,9 @@ const allEnemies = ref<MonsterEntry[]>([]);
 const selected = ref<MonsterEntry | null>(null);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
-const loading = ref(false);
+const enemiesRequest = useLatestRequest();
+const loading = enemiesRequest.loading;
+const enemiesError = enemiesRequest.error;
 
 interface EnemyLootDrop {
   item_name: string;
@@ -414,10 +439,14 @@ interface EnemyHarvestStats {
 }
 
 const killStats = ref<EnemyKillStats | null>(null);
-const killStatsLoading = ref(false);
+const killStatsRequest = useLatestRequest();
+const killStatsLoading = killStatsRequest.loading;
+const killStatsError = killStatsRequest.error;
 
 const harvestStats = ref<EnemyHarvestStats | null>(null);
-const harvestStatsLoading = ref(false);
+const harvestStatsRequest = useLatestRequest();
+const harvestStatsLoading = harvestStatsRequest.loading;
+const harvestStatsError = harvestStatsRequest.error;
 
 const isFav = computed(() =>
   selected.value
@@ -428,12 +457,16 @@ const isFav = computed(() =>
 // Load all monsters once
 async function loadEnemies() {
   if (allEnemies.value.length > 0) return;
-  loading.value = true;
-  try {
-    allEnemies.value = await invoke<MonsterEntry[]>("get_all_monsters");
-  } finally {
-    loading.value = false;
-  }
+  await enemiesRequest.run(
+    async (request) => {
+      const entries = await invoke<MonsterEntry[]>("get_all_monsters");
+      request.install(allEnemies, entries);
+    },
+    {
+      logLabel: "[enemy-browser] Failed to load enemies:",
+      errorPrefix: "Failed to load enemies",
+    },
+  );
 }
 
 // Load on mount when data is ready
@@ -490,41 +523,44 @@ function selectEnemy(enemy: MonsterEntry) {
 }
 
 async function loadKillStats(enemy: MonsterEntry) {
-  killStatsLoading.value = true;
   killStats.value = null;
-  try {
-    killStats.value = await invoke<EnemyKillStats>("get_enemy_kill_stats", {
-      enemyName: enemy.name,
-      scope: "combined",
-    });
-  } catch (e) {
-    console.error("[enemy-browser] Failed to load kill stats:", e);
-  } finally {
-    killStatsLoading.value = false;
-  }
+  await killStatsRequest.run(
+    async (request) => {
+      const stats = await invoke<EnemyKillStats>("get_enemy_kill_stats", {
+        enemyName: enemy.name,
+        scope: "combined",
+      });
+      request.install(killStats, stats);
+    },
+    {
+      logLabel: "[enemy-browser] Failed to load kill stats:",
+      errorPrefix: "Failed to load kill stats",
+    },
+  );
 }
 
 async function loadHarvestStats(enemy: MonsterEntry) {
-  harvestStatsLoading.value = true;
   harvestStats.value = null;
-  try {
-    harvestStats.value = await invoke<EnemyHarvestStats>(
-      "get_enemy_harvest_stats",
-      {
+  await harvestStatsRequest.run(
+    async (request) => {
+      const stats = await invoke<EnemyHarvestStats>("get_enemy_harvest_stats", {
         corpseName: enemy.name,
-      },
-    );
-  } catch (e) {
-    console.error("[enemy-browser] Failed to load harvest stats:", e);
-  } finally {
-    harvestStatsLoading.value = false;
-  }
+      });
+      request.install(harvestStats, stats);
+    },
+    {
+      logLabel: "[enemy-browser] Failed to load harvest stats:",
+      errorPrefix: "Failed to load harvest stats",
+    },
+  );
 }
 
 function clearSelection() {
   selected.value = null;
   killStats.value = null;
   harvestStats.value = null;
+  killStatsRequest.invalidate();
+  harvestStatsRequest.invalidate();
 }
 
 function dropRateColor(rate: number): string {

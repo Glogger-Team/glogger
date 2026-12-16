@@ -33,7 +33,11 @@
             <span class="animate-spin">&#x27F3;</span>
             Downloading &amp; comparing...
           </div>
-          <div v-else-if="summaryError" class="text-xs text-accent-red">
+          <div
+            v-else-if="summaryError"
+            class="text-xs text-accent-red"
+            role="alert"
+          >
             {{ summaryError }}
             <button
               class="btn btn-secondary text-xs mt-2 w-full"
@@ -197,7 +201,9 @@
         </template>
 
         <template v-else-if="fileError">
-          <div class="p-3 text-xs text-accent-red">{{ fileError }}</div>
+          <div class="p-3 text-xs text-accent-red" role="alert">
+            {{ fileError }}
+          </div>
         </template>
 
         <template v-else-if="fileDiff">
@@ -270,6 +276,7 @@ import PaneLayout from "../Shared/PaneLayout.vue";
 import EmptyState from "../Shared/EmptyState.vue";
 import JsonBlock from "./JsonBlock.vue";
 import SkeletonLoader from "../Shared/SkeletonLoader.vue";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -303,9 +310,10 @@ interface FileDiff {
 
 // ── Summary state ────────────────────────────────────────────────────────────
 
-const summaryLoading = ref(false);
+const summaryRequest = useLatestRequest();
+const summaryLoading = summaryRequest.loading;
+const summaryError = summaryRequest.error;
 const summaryLoaded = ref(false);
-const summaryError = ref<string | null>(null);
 const summary = ref<FileDiffSummary[]>([]);
 const currentVersion = ref(0);
 
@@ -354,28 +362,31 @@ function fileHasChanges(file: FileDiffSummary): boolean {
 }
 
 async function loadSummary() {
-  summaryLoading.value = true;
-  summaryError.value = null;
-  try {
-    const status = await invoke<{ cached_version: number | null }>(
-      "get_cache_status",
-    );
-    currentVersion.value = status.cached_version ?? 0;
+  await summaryRequest.run(
+    async (request) => {
+      const status = await invoke<{ cached_version: number | null }>(
+        "get_cache_status",
+      );
+      if (!request.isCurrent()) return;
+      request.install(currentVersion, status.cached_version ?? 0);
 
-    summary.value = await invoke<FileDiffSummary[]>("cdn_diff_summary");
-    summaryLoaded.value = true;
-  } catch (e: any) {
-    summaryError.value = e.toString();
-  } finally {
-    summaryLoading.value = false;
-  }
+      const files = await invoke<FileDiffSummary[]>("cdn_diff_summary");
+      if (!request.install(summary, files)) return;
+      summaryLoaded.value = true;
+    },
+    {
+      logLabel: "[cdn-diff] Failed to load summary:",
+      formatError: (e) => (e instanceof Error ? e.toString() : String(e)),
+    },
+  );
 }
 
 // ── File diff state ──────────────────────────────────────────────────────────
 
 const selectedFile = ref<string | null>(null);
-const fileLoading = ref(false);
-const fileError = ref<string | null>(null);
+const fileRequest = useLatestRequest();
+const fileLoading = fileRequest.loading;
+const fileError = fileRequest.error;
 const fileDiff = ref<FileDiff | null>(null);
 const activeSection = ref<"added" | "removed" | "changed">("changed");
 const selectedEntry = ref<EntryDiff | null>(null);
@@ -411,19 +422,19 @@ async function selectFile(fileName: string) {
   selectedFile.value = fileName;
   selectedEntry.value = null;
   fileDiff.value = null;
-  fileError.value = null;
-  fileLoading.value = true;
-
-  try {
-    fileDiff.value = await invoke<FileDiff>("cdn_diff_file", { fileName });
-    // Auto-select the first non-empty section
-    if (fileDiff.value.changed.length) activeSection.value = "changed";
-    else if (fileDiff.value.added.length) activeSection.value = "added";
-    else if (fileDiff.value.removed.length) activeSection.value = "removed";
-  } catch (e: any) {
-    fileError.value = e.toString();
-  } finally {
-    fileLoading.value = false;
-  }
+  await fileRequest.run(
+    async (request) => {
+      const diff = await invoke<FileDiff>("cdn_diff_file", { fileName });
+      if (!request.install(fileDiff, diff)) return;
+      // Auto-select the first non-empty section
+      if (diff.changed.length) activeSection.value = "changed";
+      else if (diff.added.length) activeSection.value = "added";
+      else if (diff.removed.length) activeSection.value = "removed";
+    },
+    {
+      logLabel: "[cdn-diff] Failed to load file diff:",
+      formatError: (e) => (e instanceof Error ? e.toString() : String(e)),
+    },
+  );
 }
 </script>

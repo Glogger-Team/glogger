@@ -56,7 +56,15 @@
           </div>
 
           <div
-            v-if="selectedSkillFilter === 'All' && !query"
+            v-if="searchError || listError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ searchError || listError }}
+          </div>
+
+          <div
+            v-else-if="selectedSkillFilter === 'All' && !query"
             class="text-text-dim text-xs italic py-1"
           >
             Select a skill or start typing to search recipes
@@ -568,6 +576,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import {
   useDataBrowserSearch,
   checkSkillFilter,
@@ -610,19 +619,28 @@ const selectedSkillFilter = ref<string>("All");
 const allRecipes = ref<RecipeInfo[]>([]);
 const selected = ref<RecipeInfo | null>(null);
 const sources = ref<EntitySources | null>(null);
-const sourcesLoading = ref(false);
-const sourcesError = ref("");
-let sourcesGen = 0;
+const {
+  loading: sourcesLoading,
+  error: sourcesError,
+  run: runSources,
+  invalidate: invalidateSources,
+} = useLatestRequest();
+const ingredientRequest = useLatestRequest();
+const resultRequest = useLatestRequest();
 const ingredientItems = ref<Record<string, ItemInfo>>({});
 const resultItems = ref<Record<string, ItemInfo>>({});
 const iconSrc = ref<string | null>(null);
-const iconLoading = ref(false);
+const iconRequest = useLatestRequest();
+const iconLoading = iconRequest.loading;
 // The All-mode search and the skill-list load share the template spinner;
 // own the flag per path so a stale finally cannot clear a newer one.
-const searchLoading = ref(false);
-const listLoading = ref(false);
+const searchRequest = useLatestRequest();
+const searchLoading = searchRequest.loading;
+const searchError = searchRequest.error;
+const listRequest = useLatestRequest();
+const listLoading = listRequest.loading;
+const listError = listRequest.error;
 const loading = computed(() => searchLoading.value || listLoading.value);
-let listGen = 0;
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 
@@ -642,40 +660,40 @@ watch(
 );
 
 async function loadSkillList() {
-  const gen = ++listGen;
-  listLoading.value = true;
-  try {
-    const skills = await store.getAllSkills();
-    if (gen !== listGen) return;
-    skills.sort((a, b) => a.name.localeCompare(b.name));
+  await listRequest.run(
+    async (request) => {
+      const skills = await store.getAllSkills();
+      if (!request.isCurrent()) return;
+      skills.sort((a, b) => a.name.localeCompare(b.name));
 
-    // Count recipes per skill to filter out empty skills.
-    const counts: Record<string, number> = {};
-    for (const skill of skills) {
-      const recipes = await store.getRecipesForSkill(skill.name);
-      if (gen !== listGen) return;
-      counts[skill.name] = recipes.length;
-    }
-    if (gen !== listGen) return;
-    allSkills.value = skills;
-    skillRecipeCounts.value = counts;
-  } finally {
-    if (gen === listGen) listLoading.value = false;
-  }
+      // Count recipes per skill to filter out empty skills.
+      const counts: Record<string, number> = {};
+      for (const skill of skills) {
+        const recipes = await store.getRecipesForSkill(skill.name);
+        if (!request.isCurrent()) return;
+        counts[skill.name] = recipes.length;
+      }
+      if (!request.isCurrent()) return;
+      request.install(allSkills, skills);
+      request.install(skillRecipeCounts, counts);
+    },
+    {
+      logLabel: "Failed to load recipe skill list:",
+      errorPrefix: "Failed to load recipe skill list",
+    },
+  );
 }
 
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
     // Invalidate any in-flight skill load; no All-branch install to guard.
-    listGen++;
-    listLoading.value = false;
+    listRequest.invalidate();
     allRecipes.value = [];
     // The query may have been edited during skill mode (the query
     // watcher early-returns there): re-run the All-mode search for the
     // CURRENT query instead of resurfacing stale results for an old one.
     if (searchTimer) clearTimeout(searchTimer);
-    searchGen++;
-    searchLoading.value = false;
+    searchRequest.invalidate();
     if (query.value.trim()) {
       void doSearch(query.value.trim());
     } else {
@@ -686,24 +704,26 @@ watch(selectedSkillFilter, async (skillName) => {
   // Entering skill mode supersedes any All-mode search (pending timer
   // or in flight): cancel both so their finally cannot clear this
   // load's spinner or install into the hidden results ref.
-  const gen = ++listGen;
   if (searchTimer) clearTimeout(searchTimer);
-  searchGen++;
-  searchLoading.value = false;
-  listLoading.value = true;
-  try {
-    const recipes = await store.getRecipesForSkill(skillName);
-    if (gen === listGen) {
-      allRecipes.value = recipes.sort(
-        (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
+  searchRequest.invalidate();
+  await listRequest.run(
+    async (request) => {
+      const recipes = await store.getRecipesForSkill(skillName);
+      request.install(
+        allRecipes,
+        recipes.sort(
+          (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
+        ),
       );
-    }
-  } catch (e) {
-    console.warn("Failed to load recipes:", e);
-    if (gen === listGen) allRecipes.value = [];
-  } finally {
-    if (gen === listGen) listLoading.value = false;
-  }
+    },
+    {
+      logLabel: "Failed to load recipes:",
+      errorPrefix: "Failed to load recipes",
+      onError: () => {
+        allRecipes.value = [];
+      },
+    },
+  );
 });
 
 const skillsWithRecipes = computed(() => {
@@ -724,37 +744,37 @@ const { query, filtered: skillFilteredRecipes } = useDataBrowserSearch(
 
 // For "All Skills" mode, do Tauri search on query change
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
-let searchGen = 0;
 const tauriSearchResults = ref<RecipeInfo[]>([]);
 
 watch(query, (val) => {
   if (selectedSkillFilter.value !== "All") return; // client-side handles it
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
-    searchGen++;
-    searchLoading.value = false;
+    searchRequest.invalidate();
     tauriSearchResults.value = [];
     return;
   }
   // Invalidate any in-flight search now, not when the timer fires.
-  searchGen++;
+  searchRequest.invalidate({ clearLoading: false });
   searchTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 
 async function doSearch(q: string) {
-  const gen = ++searchGen;
-  searchLoading.value = true;
-  try {
-    const found = await store.searchRecipes(q, 50);
-    if (gen === searchGen) tauriSearchResults.value = found;
-  } catch (e) {
-    console.warn("Recipe search failed:", e);
-    // A failed search must not keep showing the previous query's rows
-    // as this query's results.
-    if (gen === searchGen) tauriSearchResults.value = [];
-  } finally {
-    if (gen === searchGen) searchLoading.value = false;
-  }
+  await searchRequest.run(
+    async (request) => {
+      const found = await store.searchRecipes(q, 50);
+      request.install(tauriSearchResults, found);
+    },
+    {
+      logLabel: "Recipe search failed:",
+      errorPrefix: "Search failed",
+      // A failed search must not keep showing the previous query's rows
+      // as this query's results.
+      onError: () => {
+        tauriSearchResults.value = [];
+      },
+    },
+  );
 }
 
 const filteredRecipes = computed(() => {
@@ -783,7 +803,6 @@ useKeyboard({
 async function selectRecipe(recipe: RecipeInfo) {
   selected.value = recipe;
   iconSrc.value = null;
-  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "recipe",
     reference: recipe.name,
@@ -793,76 +812,72 @@ async function selectRecipe(recipe: RecipeInfo) {
   ingredientItems.value = {};
   resultItems.value = {};
 
+  // Invalidate any previous selection's in-flight detail loads.
+  invalidateSources();
+  iconRequest.invalidate();
+  ingredientRequest.invalidate();
+  resultRequest.invalidate();
+
   // Load cost breakdown
   recipeCost.calculate(recipe);
 
   // Load sources
-  const gen = ++sourcesGen;
-  sourcesLoading.value = true;
-  sourcesError.value = "";
-  store
-    .getRecipeSources(recipe.id)
-    .then((s) => {
-      if (gen === sourcesGen) sources.value = s;
-    })
-    .catch((e) => {
-      console.warn("Sources fetch failed:", e);
-      if (gen === sourcesGen) {
-        sourcesError.value = `Failed to load sources: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (gen === sourcesGen) sourcesLoading.value = false;
-    });
+  void runSources(
+    async (request) => {
+      const s = await store.getRecipeSources(recipe.id);
+      request.install(sources, s);
+    },
+    {
+      logLabel: "Sources fetch failed:",
+      errorPrefix: "Failed to load sources",
+    },
+  );
 
   // Load icon if present
-  if (recipe.icon_id) {
-    iconLoading.value = true;
-    try {
-      const path = await store.getIconPath(recipe.icon_id);
-      if (gen === sourcesGen) iconSrc.value = convertFileSrc(path);
-    } catch (e) {
-      console.warn("Icon fetch failed:", e);
-    } finally {
-      if (gen === sourcesGen) iconLoading.value = false;
-    }
+  const iconId = recipe.icon_id;
+  if (iconId) {
+    void iconRequest.run(
+      async (request) => {
+        const path = await store.getIconPath(iconId);
+        request.install(iconSrc, convertFileSrc(path));
+      },
+      { logLabel: "Icon fetch failed:" },
+    );
   }
 
   // Load ingredient items
   if (recipe.ingredient_item_ids.length > 0) {
-    try {
-      const resolved = await store.resolveItemsBatch(
-        recipe.ingredient_item_ids.map(String),
-      );
-      if (gen === sourcesGen) ingredientItems.value = resolved;
-    } catch (e) {
-      console.warn("Failed to load ingredient items:", e);
-    }
+    const ingredientIds = recipe.ingredient_item_ids.map(String);
+    void ingredientRequest.run(
+      async (request) => {
+        const resolved = await store.resolveItemsBatch(ingredientIds);
+        request.install(ingredientItems, resolved);
+      },
+      { logLabel: "Failed to load ingredient items:" },
+    );
   }
 
   // Load result items
   if (recipe.result_item_ids.length > 0) {
-    try {
-      const resolved = await store.resolveItemsBatch(
-        recipe.result_item_ids.map(String),
-      );
-      if (gen === sourcesGen) resultItems.value = resolved;
-    } catch (e) {
-      console.warn("Failed to load result items:", e);
-    }
+    const resultIds = recipe.result_item_ids.map(String);
+    void resultRequest.run(
+      async (request) => {
+        const resolved = await store.resolveItemsBatch(resultIds);
+        request.install(resultItems, resolved);
+      },
+      { logLabel: "Failed to load result items:" },
+    );
   }
 }
 
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
-  iconLoading.value = false;
+  invalidateSources();
+  iconRequest.invalidate();
+  ingredientRequest.invalidate();
+  resultRequest.invalidate();
   sources.value = null;
-  sourcesLoading.value = false;
-  sourcesError.value = "";
-  sourcesGen++;
   ingredientItems.value = {};
   resultItems.value = {};
 }

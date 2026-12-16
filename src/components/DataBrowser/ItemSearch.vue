@@ -145,7 +145,15 @@
           </div>
 
           <div
-            v-if="!query && !hasActiveFilters"
+            v-if="searchError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ searchError }}
+          </div>
+
+          <div
+            v-else-if="!query && !hasActiveFilters"
             class="text-text-dim text-xs italic py-1"
           >
             Start typing to search
@@ -1061,6 +1069,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useMarketStore, type MarketValue } from "../../stores/marketStore";
 import { useCraftingStore } from "../../stores/craftingStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 import { useEntityNavigation } from "../../composables/useEntityNavigation";
 import { useViewNavigation } from "../../composables/useViewNavigation";
@@ -1111,7 +1120,12 @@ const sources = ref<EntitySources | null>(null);
 const sourcesLoading = ref(false);
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
-const searching = ref(false);
+const {
+  loading: searching,
+  error: searchError,
+  run: runSearch,
+  invalidate: invalidateSearch,
+} = useLatestRequest();
 const selectedIndex = ref(0);
 const recipesProducing = ref<RecipeInfo[]>([]);
 const recipesUsing = ref<RecipeInfo[]>([]);
@@ -1124,7 +1138,6 @@ const recipesFetchError = ref("");
 const npcsFetchError = ref("");
 const keywordRecipesError = ref("");
 let itemFetchGen = 0;
-let searchGen = 0;
 const listRef = ref<HTMLElement | null>(null);
 
 interface ItemDropSource {
@@ -1378,14 +1391,13 @@ watch(
     selectedIndex.value = 0;
     const q = query.value.trim();
     if (!q && !hasActiveFilters.value) {
-      searchGen++;
-      searching.value = false;
+      invalidateSearch();
       results.value = [];
       return;
     }
     // Invalidate any in-flight search now, not when the timer fires:
     // a late resolve inside the debounce window must not install.
-    searchGen++;
+    invalidateSearch({ clearLoading: false });
     debounceTimer = setTimeout(() => doSearch(), 250);
   },
 );
@@ -1418,83 +1430,85 @@ function applyNegatedKeywords(items: ItemInfo[]): ItemInfo[] {
 }
 
 async function doSearch() {
-  const gen = ++searchGen;
-  searching.value = true;
-  try {
-    const q = textQuery.value;
-    const kw = effectiveKeyword.value;
-    const slot = effectiveSlot.value;
-    const levelMin = effectiveLevelMin.value;
-    const levelMax = effectiveLevelMax.value;
+  await runSearch(
+    async (request) => {
+      const q = textQuery.value;
+      const kw = effectiveKeyword.value;
+      const slot = effectiveSlot.value;
+      const levelMin = effectiveLevelMin.value;
+      const levelMax = effectiveLevelMax.value;
 
-    let items: ItemInfo[];
+      let items: ItemInfo[];
 
-    if (kw) {
-      // Keyword filter: fetch all items with this keyword, then apply text + other filters client-side
-      items = await store.getItemsByKeyword(kw);
-      if (q) {
-        const lower = q.toLowerCase();
-        items = items.filter((i) => i.name.toLowerCase().includes(lower));
+      if (kw) {
+        // Keyword filter: fetch all items with this keyword, then apply text + other filters client-side
+        items = await store.getItemsByKeyword(kw);
+        if (q) {
+          const lower = q.toLowerCase();
+          items = items.filter((i) => i.name.toLowerCase().includes(lower));
+        }
+        if (slot) {
+          items = items.filter((i) =>
+            i.equip_slot?.toLowerCase().includes(slot.toLowerCase()),
+          );
+        }
+        if (levelMin != null) {
+          items = items.filter(
+            (i) =>
+              i.crafting_target_level != null &&
+              i.crafting_target_level >= levelMin,
+          );
+        }
+        if (levelMax != null) {
+          items = items.filter(
+            (i) =>
+              i.crafting_target_level != null &&
+              i.crafting_target_level <= levelMax,
+          );
+        }
+      } else {
+        items = await store.searchItems(q, {
+          equipSlot: slot || undefined,
+          levelMin,
+          levelMax,
+        });
       }
-      if (slot) {
-        items = items.filter((i) =>
-          i.equip_slot?.toLowerCase().includes(slot.toLowerCase()),
-        );
-      }
-      if (levelMin != null) {
-        items = items.filter(
-          (i) =>
-            i.crafting_target_level != null &&
-            i.crafting_target_level >= levelMin,
-        );
-      }
-      if (levelMax != null) {
-        items = items.filter(
-          (i) =>
-            i.crafting_target_level != null &&
-            i.crafting_target_level <= levelMax,
-        );
-      }
-    } else {
-      items = await store.searchItems(q, {
-        equipSlot: slot || undefined,
-        levelMin,
-        levelMax,
-      });
-    }
 
-    // A superseded (or cleared) search must not filter/install stale rows
-    // against the current query.
-    if (gen !== searchGen) return;
+      // A superseded (or cleared) search must not filter/install stale rows
+      // against the current query.
+      if (!request.isCurrent()) return;
 
-    // Apply exact phrase matching from parsed query
-    if (parsedQuery.value.exactPhrases.length > 0) {
-      items = items.filter((item) => {
-        const searchable = [
-          item.name,
-          item.description,
-          item.food_desc,
-          ...item.keywords,
-          ...item.effect_descs,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return parsedQuery.value.exactPhrases.every((p) =>
-          searchable.includes(p),
-        );
-      });
-    }
+      // Apply exact phrase matching from parsed query
+      if (parsedQuery.value.exactPhrases.length > 0) {
+        items = items.filter((item) => {
+          const searchable = [
+            item.name,
+            item.description,
+            item.food_desc,
+            ...item.keywords,
+            ...item.effect_descs,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return parsedQuery.value.exactPhrases.every((p) =>
+            searchable.includes(p),
+          );
+        });
+      }
 
-    results.value = applyNegatedKeywords(filterUnobtainable(items));
-  } catch (e) {
-    console.warn("Item search failed:", e);
-    // A failed search must not keep showing the previous query's rows
-    // as this query's results.
-    if (gen === searchGen) results.value = [];
-  } finally {
-    if (gen === searchGen) searching.value = false;
-  }
+      request.install(results, applyNegatedKeywords(filterUnobtainable(items)));
+    },
+    {
+      logLabel: "Item search failed:",
+      errorPrefix: "Search failed",
+      // A failed search must not keep showing the previous query's rows
+      // as this query's results.
+      onError: () => {
+        results.value = [];
+      },
+    },
+  );
 }
 
 async function selectItem(item: ItemInfo) {
