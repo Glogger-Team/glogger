@@ -2342,7 +2342,7 @@ mod aggregate_save_tests {
     }
 
     #[test]
-    fn export_carries_every_child_row_from_one_snapshot() {
+    fn export_carries_every_child_row_after_aggregate_save() {
         let conn = setup();
         seed_preset(&conn, 1, "Alice@Dreva");
         save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();

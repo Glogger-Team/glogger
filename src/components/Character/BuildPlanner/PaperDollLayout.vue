@@ -413,22 +413,34 @@ async function handleRename(name: string) {
 }
 
 async function handleClone(name: string) {
-  if (!name || !store.activePreset) return;
+  const sourceId = store.activePreset?.id;
+  if (!name || sourceId === undefined) return;
   try {
     // Clone copies the committed DB; wait for queued edits first.
     await store.flushWrites();
-    await store.clonePreset(store.activePreset.id, name);
+    if (store.activePreset?.id !== sourceId) {
+      reportActionError("Clone", "build changed while saving");
+      return;
+    }
+    await store.clonePreset(sourceId, name);
   } catch (e) {
     reportActionError("Clone", e);
   }
 }
 
 async function handleExport() {
-  if (!store.activePreset) return;
+  const presetId = store.activePreset?.id;
+  if (presetId === undefined) return;
   try {
     // Export reads the committed DB; wait for queued edits first.
     await store.flushWrites();
-    const code = await store.exportPreset(store.activePreset.id);
+    // A switch during the flush must not export a different build under
+    // this click (the pre-await check is stale by now).
+    if (store.activePreset?.id !== presetId) {
+      setExportMessage("Build changed while saving — export again.", 5000);
+      return;
+    }
+    const code = await store.exportPreset(presetId);
     await navigator.clipboard.writeText(code);
     setExportMessage("Copied to clipboard!");
   } catch (e) {
