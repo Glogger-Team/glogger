@@ -107,7 +107,7 @@ Parses message text to detect `[Item: ItemName]` patterns and renders them as `I
 ### Query
 
 - `get_chat_messages(ChatFilter) → Vec<ChatMessage>` — filtered message query (day windows are ordinary `startTime`/`endTime` bounds on this query)
-- `get_chat_page(ChatFilter) → ChatPage` — one read snapshot of rows plus the matching total and `hasMore`; Search uses this instead of separate row and count calls
+- `get_chat_page(ChatFilter) → ChatPage` — one read snapshot of rows plus the matching total and `hasMore`; Search and the plain chat tabs use this instead of separate row and count calls
 - `get_chat_seek_window(ChatFilter, timestamp, targetId) → ChatSeekWindow` — one read snapshot of the centred day-log window (total, offset, rows, `hasMore`, `found`)
 - `get_chat_days(offsetSeconds?) → Vec<ChatDayRow>` — every day that has messages with its count, newest first, bucketed in the viewer's display timezone
 - `get_chat_channels() → Vec<String>` — list all channels
