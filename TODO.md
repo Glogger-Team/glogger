@@ -206,8 +206,9 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src-tauri/src/game_data/mod.rs` (`build_all_indices`).
 - [ ] `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`merge_books`, `suggest_inner`).
-- [ ] HMR duplicate listener: the scheduler's module state is not behind the globalThis install object (dev-only; production single-load unaffected).
-- [ ] Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides.
+- [x] FIXED in PR #509 (main `1aa84fac`, `main:TODO.md:258`) — HMR duplicate listener: scheduler state and rebuild/listener timers in `useAutoSkillbookWatch` now live in one `globalThis`-backed session object (`AUTO_WATCH_SESSION_KEY`), so HMR re-evaluation cannot reset them mid-session (dev-only; production single-load was unaffected). Closed by the 2026-12-15 backlog audit after the rebase — this entry was already stale.
+  - **Suspects:** `src/composables/useAutoSkillbookWatch.ts` (`AUTO_WATCH_SESSION_KEY`, `AutoWatchSessionState`).
+- [ ] Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides. **Related (distinct):** PR #509 fixed case-sensitive expansion of block-list entries in `apply_skill_block_list` (main `1aa84fac`, `main:TODO.md:254`) — that addressed lowercase display-name entries failing to expand to internal/numeric forms; the collision-breadth concern here is separate and remains open.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_skill_block_list`).
 
 ## Review backlog (A-D 2026-12-07)
