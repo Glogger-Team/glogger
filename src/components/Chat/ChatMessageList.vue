@@ -607,6 +607,8 @@ function tryConsumeHighlight(): boolean {
   ) {
     target.scrollIntoView({ block: "center" });
     consumedHighlightId = props.highlightId;
+    // Settle the cache on the row just centred, not a later scroll event.
+    captureVisibleAnchor();
     return true;
   }
   return false;
@@ -657,11 +659,16 @@ function restoreAnchor(
   topSnap = s.topSnap,
 ): void {
   el.scrollTop = restoreScrollTop(s, measureRows(el), topSnap);
+  // The watcher captured `lastVisibleAnchor` pre-render (the previous
+  // window); recapture now so the cache describes the settled window even
+  // if no scroll event follows the jump.
+  captureVisibleAnchor();
 }
 
 function applyDeferredAnchor(s: AnchorSnapshot, el: HTMLElement): void {
   if (!shouldReplayDeferred(s, isVisible(el))) return;
   el.scrollTop = deferredReplayScrollTop(s, measureRows(el));
+  captureVisibleAnchor();
 }
 
 /** Callers that clear rows before a day change must mark it pre-flush, or the
@@ -687,6 +694,7 @@ if (typeof ResizeObserver !== "undefined") {
       deferredDayReset = false;
       deferredAnchor = null;
       el.scrollTop = 0;
+      captureVisibleAnchor();
       return;
     }
     const snapshot = deferredAnchor;
@@ -768,7 +776,10 @@ watch(
     if (dayResetPending) {
       dayResetPending = false;
       if (hidden) deferredDayReset = true;
-      else el.scrollTop = 0;
+      else {
+        el.scrollTop = 0;
+        captureVisibleAnchor();
+      }
       return;
     }
     // A v-show-hidden tab has no layout: applying zeroed offsets now would
@@ -850,6 +861,7 @@ watch(
       } else {
         // Whole window changed: the inserted-height delta is the only anchor.
         el.scrollTop = scrollTopBefore + heightDelta;
+        captureVisibleAnchor();
       }
       return;
     }
@@ -876,11 +888,15 @@ watch(
     }
     if (props.autoScroll) {
       el.scrollTop = el.scrollHeight;
+      captureVisibleAnchor();
       return;
     }
     // Instant, not smooth: a smooth scroll fires intermediate scroll events
     // (scrollTop < 200 on the way up) that would trip the top edge auto-loader.
-    tryConsumeHighlight();
+    // A consumed highlight recaptures inside tryConsumeHighlight; an append
+    // or fresh fallthrough moves nothing, so settle the cache here instead
+    // of leaving it describing the previous window.
+    if (!tryConsumeHighlight()) captureVisibleAnchor();
   },
 );
 
@@ -902,6 +918,7 @@ watch(
     if (!messagesContainer.value) return;
     await nextTick();
     messagesContainer.value.scrollTop = 0;
+    captureVisibleAnchor();
   },
   { flush: "post" },
 );

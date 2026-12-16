@@ -108,14 +108,30 @@ describe("chatPager: exact anchor and predecessor fallback", () => {
 });
 
 describe("chatPager: change classification and height inputs", () => {
-  it("classifies a prepend by preserved tail and a replacement by changed head", () => {
+  it("classifies a prepend by preserved tail and a plain-tab replacement by changed head", () => {
     assert.equal(classifyChange(["b", "c"], ["a", "b", "c"], true), "prepend");
+    // Plain tabs pass no window start: a keep-rows page-0 refresh that
+    // changes the head is a replacement the caller must anchor-restore,
+    // even when its shape also looks like a prepend.
     assert.equal(
-      classifyChange(["a", "b", "c"], ["x", "y", "z"], true),
+      classifyChange(["a", "b", "c"], ["x", "y", "z"], false),
       "replace",
     );
+    assert.equal(classifyChange(["a"], ["x", "a"], false), "replace");
+    assert.equal(classifyChange(["a", "b"], ["a", "b", "c"], false), "append");
+  });
+
+  it("never classifies a prepend for a caller that cannot prepend", () => {
+    assert.equal(classifyChange(["b", "c"], ["a", "b", "c"], false), "replace");
+    // Windowed wholesale changes arrive clear-then-load, so a changed head
+    // without the prepend tail shape is the append fallthrough, not replace.
+    assert.equal(
+      classifyChange(["a", "b", "c"], ["x", "y", "z"], true),
+      "append",
+    );
     assert.equal(classifyChange(["a", "b"], ["a", "b", "c"], true), "append");
-    assert.equal(classifyChange(["a"], ["x", "a"], false), "fresh");
+    assert.equal(classifyChange([], ["a"], true), "fresh");
+    assert.equal(classifyChange(["a"], [], false), "fresh");
   });
 
   it("computes the inserted height delta for prepend correction", () => {
@@ -153,28 +169,61 @@ describe("chatPager: prepend shift and desc replacement", () => {
       ["c", 300],
       ["d", 400],
     ]);
-    // topSnap would snap this reader; a genuine replacement with scrollTop>200
-    // must shift by the 100px inserted above c, not by the dropped tail.
-    const shifted = restoreScrollTop(snap, after, false);
-    assert.equal(shifted, 350);
+    // A genuine replacement reader past the 200px snap threshold shifts by
+    // the 100px inserted above c, not by the dropped tail.
+    assert.equal(snap.topSnap, true);
+    assert.equal(restoreScrollTop(snap, after), 350);
   });
 
   it("is symmetric across sort orders — the policy never inspects sort", () => {
-    const before = rows([
-      ["newest", 0],
-      ["mid", 100],
-      ["oldest", 200],
-    ]);
-    const snap = capturePagerSnapshot(250, before, false);
-    const after = rows([
-      ["newer", 0],
-      ["newest", 100],
-      ["mid", 200],
-      ["oldest", 300],
-    ]);
-    const desc = restoreScrollTop(snap, [...after].reverse(), false);
-    const asc = restoreScrollTop(snap, after, false);
+    // Ascending layout: a,b,c top-to-bottom; inserting x above the window
+    // pushes every preserved row down 100px.
+    const ascSnap = capturePagerSnapshot(
+      150,
+      rows([
+        ["a", 0],
+        ["b", 100],
+        ["c", 200],
+      ]),
+      false,
+    );
+    assert.equal(ascSnap.anchorId, "c");
+    const asc = restoreScrollTop(
+      ascSnap,
+      rows([
+        ["x", 0],
+        ["a", 100],
+        ["b", 200],
+        ["c", 300],
+      ]),
+      false,
+    );
+    // Descending layout: the same ids in reverse DOM order, so the row at
+    // the viewport top is a different message; inserting x above the window
+    // (DOM beginning) still shifts the reader by exactly the inserted height.
+    const descSnap = capturePagerSnapshot(
+      150,
+      rows([
+        ["c", 0],
+        ["b", 100],
+        ["a", 200],
+      ]),
+      false,
+    );
+    assert.equal(descSnap.anchorId, "a");
+    const desc = restoreScrollTop(
+      descSnap,
+      rows([
+        ["x", 0],
+        ["c", 100],
+        ["b", 200],
+        ["a", 300],
+      ]),
+      false,
+    );
+    assert.equal(asc, 250);
     assert.equal(desc, asc);
+    // Classification is a shape test over ids only, in either sort order.
     assert.equal(classifyChange(["mid"], ["newer", "mid"], true), "prepend");
     assert.equal(classifyChange(["mid"], ["oldest", "mid"], true), "prepend");
   });

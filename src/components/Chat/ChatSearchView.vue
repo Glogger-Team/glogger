@@ -632,11 +632,15 @@ function loadNewer() {
 async function refresh(focusList = true, automatic = false): Promise<void> {
   // Retry a failed insert subscription rather than staying deaf for the session.
   if (!insertSubscribed) await subscribeToInserts();
-  if (dayLogMode.value)
-    await (jumpTarget
-      ? seekToTarget(jumpTarget, focusList, !automatic)
-      : loadDayLogStart());
-  else await reloadResults(automatic);
+  if (dayLogMode.value) {
+    if (jumpTarget) await seekToTarget(jumpTarget, focusList, !automatic);
+    else {
+      // Mirror reloadResults: a manual day-log refresh restarts at the top,
+      // while an automatic insert rebuild preserves the captured anchor.
+      if (!automatic) listRef.value?.markDayReset();
+      await loadDayLogStart();
+    }
+  } else await reloadResults(automatic);
 }
 
 function onSearchInput() {

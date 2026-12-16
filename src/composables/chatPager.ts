@@ -83,21 +83,26 @@ export function restoreScrollTop(
     : 0;
 }
 
-/** Prepend keeps the last row and grows the list; replacement changes its
- *  first row; append keeps the first row; anything else is a fresh window. */
+/** Prepend keeps the last row and grows the list; a plain-tab (non-windowed)
+ *  keep-rows replacement changes its first row; anything keeping its first
+ *  row is an append; anything else is a fresh window. Only a caller tracking
+ *  a window start (`canPrepend`) can prepend, and only a plain tab can land
+ *  on the replacement restore — a windowed caller's wholesale change arrives
+ *  clear-then-load, never as a mounted keep-rows replacement. */
 export function classifyChange(
   prevIds: string[],
   nextIds: string[],
-  windowed: boolean,
+  canPrepend: boolean,
 ): ChangeKind {
-  if (!windowed || prevIds.length === 0 || nextIds.length === 0) return "fresh";
+  if (prevIds.length === 0 || nextIds.length === 0) return "fresh";
   if (
+    canPrepend &&
     nextIds.length > prevIds.length &&
     nextIds[0] !== prevIds[0] &&
     nextIds[nextIds.length - 1] === prevIds[prevIds.length - 1]
   )
     return "prepend";
-  if (nextIds[0] !== prevIds[0]) return "replace";
+  if (!canPrepend && nextIds[0] !== prevIds[0]) return "replace";
   return "append";
 }
 
