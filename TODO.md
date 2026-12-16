@@ -165,6 +165,21 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Effort: Large (research) | Impact: Medium (performance/architecture)**
   - **Suspects:** `src/stores/craftingStore.ts`, `src/stores/gameStateStore.ts`, `src/stores/buildPlannerStore.ts`, `src/composables/useStorageConsolidation.ts`, `src-tauri/src/cdn_commands.rs` (`compute_ability_build_stats` pattern).
 
+## Product ideas (user requests, 2026-12-15)
+
+Pastes from user conversations, parsed into entries; quoted wording is the user's original ask.
+
+- [ ] Statehelm-focused turn-in planner: "wtf do i actually have that's worth turning into to people in statehelm and help me pick it up and get it to them" (user paste) — a different turn-in planner turn that answers what is turn-in-ready for Statehelm NPCs, where the items are, and how to route pickup → delivery.
+  - **Related:** the quest turn-in helper entry above (PR #497 open) and the Statehelm quests remainder under Quest tracking (`StatehelmView.vue` has no quest API yet).
+  - **Suspects:** `src/components/Character/StatehelmView.vue`, `src/composables/useTurnInBatch.ts`, `src-tauri/src/trip_router.rs`.
+
+- [ ] "I've been away" catch-up: "One feature I would love is a 'I've been away, wtf am I doing and what should I do?'" (user paste) — a summary after time away of what changed, what was in progress, and what to do next.
+
+- [ ] Current-events widget: "i want to add a widget that highlights current events, so maybe that'll help" (user paste) — a dashboard widget surfacing current events, intended as an input to the catch-up summary above. Event source still to be determined; recurrent event timers already exist in `src/components/Dashboard/widgets/RecurrentTimerWidget.vue`.
+  - **Suspects:** `src/components/Dashboard/dashboardWidgets.ts` (widget registry).
+
+- [ ] "Here's something you can do" randomizer: "A randomizer that says 'here's something you can do' (maybe picks a random combat skill)" (user paste) — a suggestion generator for when the player doesn't know what to do next.
+
 ## UI backlog
 
 - [x] FIXED #511 (4f968578) — Auto-watch skillbooks must not add rules for books the character cannot use yet (level gate, reported 2026-12-13): `SkillbookInfo` now carries `SkillbookRequirement` (`src-tauri/src/game_data/mod.rs:70`) from the item's `SkillReqs` value, and `suggest_inner` gates via `apply_level_gate` (`src-tauri/src/skillbook_watch.rs:218`, called at `:357` in the suggest path) against the character's current per-skill levels; explicit future picks still bypass the level comparison (documented choice, as this entry allowed). Closed by the 2026-12-15 backlog audit — #511's body left this entry parent-owned and it stayed open by oversight.
