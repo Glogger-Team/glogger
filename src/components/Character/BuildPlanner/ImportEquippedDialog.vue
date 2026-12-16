@@ -91,6 +91,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
+import { useClosingLatch } from "../../../composables/useClosingLatch";
 import {
   EQUIPMENT_SLOTS,
   getRarityTextColor,
@@ -121,18 +122,15 @@ const selection = ref<Record<string, number>>({});
 // duplicate), and a confirm after Cancel/switch-close would apply the
 // just-dismissed selections. Self-heals after 300ms (mirroring
 // ModalDialog) so a sync close→reopen that collapses the show watcher
-// cannot brick the dialog permanently.
-const submitted = ref(false);
-let submittedTimer: ReturnType<typeof setTimeout> | undefined;
-
-function latchSubmitted() {
-  submitted.value = true;
-  if (submittedTimer) clearTimeout(submittedTimer);
-  submittedTimer = setTimeout(() => {
-    submitted.value = false;
-    submittedTimer = undefined;
-  }, 300);
-}
+// cannot brick the dialog permanently; the heal also re-seeds the
+// selection the collapsed watcher never reset.
+const {
+  latched: submitted,
+  latch: latchSubmitted,
+  reset: resetSubmitted,
+} = useClosingLatch(300, () => {
+  if (props.show) seedSelection();
+});
 
 const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
   const map: Record<string, EquippedCandidate[]> = {};
@@ -143,37 +141,40 @@ const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
 let previouslyFocused: HTMLElement | null = null;
 const dialogRef = ref<HTMLElement | null>(null);
 
-// On open, prefer the last confirmed item per slot; fall back to the best
-// guess (index 0, ordered worn/attuned/level-first by the backend).
+// Prefer the last confirmed item per slot; fall back to the best guess
+// (index 0, ordered worn/attuned/level-first by the backend). Also re-run by
+// the latch heal so a collapsed open-watcher cannot leave stale indices.
+function seedSelection() {
+  const next: Record<string, number> = {};
+  for (const s of props.slots) {
+    const rememberedId = props.remembered?.[s.equip_slot];
+    const matches =
+      rememberedId === undefined
+        ? []
+        : s.candidates.filter((c) => c.item_id === rememberedId);
+    const index =
+      matches.length === 1
+        ? s.candidates.indexOf(matches[0])
+        : s.candidates.length > 0
+          ? 0
+          : -1;
+    next[s.equip_slot] =
+      index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
+  }
+  selection.value = next;
+}
+
 watch(
   () => props.show,
   (open) => {
     if (open) {
-      submitted.value = false;
-      if (submittedTimer) clearTimeout(submittedTimer);
-      submittedTimer = undefined;
+      resetSubmitted();
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
       nextTick(() => dialogRef.value?.focus());
-      const next: Record<string, number> = {};
-      for (const s of props.slots) {
-        const rememberedId = props.remembered?.[s.equip_slot];
-        const matches =
-          rememberedId === undefined
-            ? []
-            : s.candidates.filter((c) => c.item_id === rememberedId);
-        const index =
-          matches.length === 1
-            ? s.candidates.indexOf(matches[0])
-            : s.candidates.length > 0
-              ? 0
-              : -1;
-        next[s.equip_slot] =
-          index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
-      }
-      selection.value = next;
+      seedSelection();
     } else {
       // Latch on ANY close (incl. parent-initiated preset/character switches
       // via setPickerOpen): the leave transition keeps buttons clickable,

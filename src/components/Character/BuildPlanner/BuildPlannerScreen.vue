@@ -78,6 +78,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import EmptyState from "../../Shared/EmptyState.vue";
 import ModalDialog from "../../Shared/ModalDialog.vue";
@@ -107,20 +108,15 @@ function onSelectPreset(val: string) {
       .catch((e) => console.warn("[buildPlanner] Select preset failed:", e));
 }
 
-const createError = ref("");
-let createErrorSeq = 0;
+const { message: createError, setMessage: setCreateError } =
+  useTransientMessage(5000);
 
 async function handleCreate(name: string) {
   if (!name) return;
   try {
     await store.createPreset(name);
   } catch (e) {
-    createError.value = `Create failed: ${e}`;
-    // Only the newest error may be cleared by its timer.
-    const seq = ++createErrorSeq;
-    setTimeout(() => {
-      if (seq === createErrorSeq) createError.value = "";
-    }, 5000);
+    setCreateError(`Create failed: ${e}`);
   }
 }
 

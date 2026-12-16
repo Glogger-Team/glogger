@@ -65,6 +65,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
+import { useClosingLatch } from "../../composables/useClosingLatch";
 
 const props = withDefaults(
   defineProps<{
@@ -96,21 +97,17 @@ const emit = defineEmits<{
 const dialogRef = ref<HTMLElement>();
 const inputRef = ref<HTMLInputElement>();
 const inputValue = ref("");
-// Set on first confirm/cancel: the leave transition keeps buttons clickable
-// for ~150ms, so a double-click must not emit (or create) twice.
-let closing = false;
-let closingTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** Latch closed and schedule the self-heal; a stale timer must never clear
- * a later lifecycle's latch, so clear any pending timer first. */
-function latchClosing() {
-  closing = true;
-  if (closingTimer) clearTimeout(closingTimer);
-  closingTimer = setTimeout(() => {
-    closing = false;
-    closingTimer = undefined;
-  }, 300);
-}
+// Set on first confirm/cancel/any close: the leave transition keeps buttons
+// clickable for ~150ms, so a double-click must not emit (or create) twice.
+// Self-heals after 300ms; if the parent kept the dialog open, restore the
+// session state the collapsed open-watcher never reset.
+const {
+  latched: closing,
+  latch: latchClosing,
+  reset: resetClosing,
+} = useClosingLatch(300, () => {
+  if (props.show) inputValue.value = props.initialValue;
+});
 // Focus restore: dialogs steal focus on open; return it on close so
 // keyboard users don't lose their place.
 let previouslyFocused: HTMLElement | null = null;
@@ -125,9 +122,7 @@ watch(
   () => props.show,
   async (open) => {
     if (open) {
-      closing = false;
-      if (closingTimer) clearTimeout(closingTimer);
-      closingTimer = undefined;
+      resetClosing();
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -153,18 +148,15 @@ watch(
 );
 
 function handleConfirm() {
-  if (closing) return;
+  if (closing.value) return;
   if (props.type === "prompt" && !inputValue.value.trim()) return;
-  // Self-heal after the leave window: if a parent ignores update:show=false
-  // (keeps the dialog open, e.g. async validation), the latch must not
-  // brick the dialog permanently.
   latchClosing();
   emit("confirm", inputValue.value.trim());
   emit("update:show", false);
 }
 
 function handleCancel() {
-  if (closing) return;
+  if (closing.value) return;
   latchClosing();
   emit("cancel");
   emit("update:show", false);

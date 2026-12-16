@@ -299,6 +299,7 @@
 import { ref, computed, watch } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
 import { useGearImportFlow } from "../../../composables/useGearImportFlow";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
 import { EQUIPMENT_SLOTS, RARITY_DEFS } from "../../../types/buildPlanner";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -368,17 +369,19 @@ const showRename = ref(false);
 const showClone = ref(false);
 const showDelete = ref(false);
 const showImport = ref(false);
-const exportMessage = ref("");
-const importError = ref("");
-const actionError = ref("");
-let actionErrorSeq = 0;
+// Token-guarded transient messages: only the newest may be cleared by its
+// own timer (an older timer must not truncate a newer message).
+const { message: exportMessage, setMessage: setExportMessage } =
+  useTransientMessage(3000);
+const {
+  message: importError,
+  setMessage: setImportError,
+  clear: clearImportError,
+} = useTransientMessage(5000);
+const { message: actionError, setMessage: setActionError } =
+  useTransientMessage(5000);
 function reportActionError(action: string, e: unknown) {
-  actionError.value = `${action} failed: ${e}`;
-  // Only the newest error may be cleared by its timer.
-  const seq = ++actionErrorSeq;
-  setTimeout(() => {
-    if (seq === actionErrorSeq) actionError.value = "";
-  }, 5000);
+  setActionError(`${action} failed: ${e}`);
 }
 function onPresetChange(val: string) {
   // The active-preset watcher suppresses the notice on a switch away (it
@@ -423,28 +426,19 @@ async function handleExport() {
   try {
     const code = await store.exportPreset(store.activePreset.id);
     await navigator.clipboard.writeText(code);
-    exportMessage.value = "Copied to clipboard!";
-    setTimeout(() => {
-      exportMessage.value = "";
-    }, 3000);
+    setExportMessage("Copied to clipboard!");
   } catch (e) {
-    exportMessage.value = `Export failed: ${e}`;
-    setTimeout(() => {
-      exportMessage.value = "";
-    }, 5000);
+    setExportMessage(`Export failed: ${e}`, 5000);
   }
 }
 
 async function handleImport(code: string) {
   if (!code) return;
-  importError.value = "";
+  clearImportError();
   try {
     await store.importPreset(code);
   } catch (e) {
-    importError.value = `${e}`;
-    setTimeout(() => {
-      importError.value = "";
-    }, 5000);
+    setImportError(`${e}`);
   }
 }
 
