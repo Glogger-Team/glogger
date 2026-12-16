@@ -118,7 +118,7 @@ Frontend access via `get_tsys_ability_map` Tauri command (batch lookup, O(1) per
 
 ### Components and Composables
 
-Components live in `src/components/Character/BuildPlanner/`; the one composable is in `src/composables/`:
+Components live in `src/components/Character/BuildPlanner/`; the build-planner composables are in `src/composables/`:
 
 | Component / composable | Purpose |
 |-------------------------|---------|

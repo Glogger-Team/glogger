@@ -625,8 +625,8 @@ jobs:
           mise install
 
       - name: Install frontend dependencies
-        # Shared by the type-check/build and grids steps (both run on node);
-        # skipped only when neither scope needs it.
+        # Shared by the type-check/build, helper-test and grids steps (all run
+        # on node); skipped only when no scope needs it.
         if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.grids == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         run: npm ci
       - name: Frontend type-check and build
