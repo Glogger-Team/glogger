@@ -207,7 +207,7 @@ FINDING_TEST_PATH = (
 # surface centrally (updateViewPrefs/updateSettings banner inside those
 # methods) and handlers that assign visible error state are not this shape.
 FINDING_CONSOLE_ONLY_INVOKE_CATCH = (
-    "review-patterns: console-only catch on invoke() in {path}:{lineno}"
+    "review-patterns: console-only catch in {path}:{lineno}"
     " — surface the failure (banner/toast/error state) instead of logging only"
 )
 # Direct identity-field mutation outside settingsStore: identity changes
@@ -285,9 +285,14 @@ _INVOKE_ANCHOR_RE = re.compile(
 
 def _ts_statements(text: str) -> list[tuple[int, int]]:
     """(start, end) spans split at semicolons at paren depth 0 (string-aware),
-    so `.then((n) => { a; b; }).catch(...)` stays one statement."""
+    so `.then((n) => { a; b; }).catch(...)` stays one statement. Generic
+    type arguments (`updateViewPrefs<{a: string; b: number}>(…)`) also
+    shield their semicolons: a `<` directly abutting an identifier/`>`/`]`
+    opens angle depth (prettier never spaces before a generic `<`, and
+    spaced comparisons like `a < b` never enter), closed by matching `>`."""
     spans: list[tuple[int, int]] = []
     depth = 0
+    angle = 0
     quote: str | None = None
     escaped = False
     start = 0
@@ -305,7 +310,11 @@ def _ts_statements(text: str) -> list[tuple[int, int]]:
             depth += 1
         elif ch == ")":
             depth = max(0, depth - 1)
-        elif ch == ";" and depth == 0:
+        elif ch == "<" and i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_$>]"):
+            angle += 1
+        elif ch == ">" and angle > 0:
+            angle -= 1
+        elif ch == ";" and depth == 0 and angle == 0:
             spans.append((start, i))
             start = i + 1
     spans.append((start, len(text)))
@@ -318,16 +327,26 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
         seg = text[seg_start:seg_end]
         for m in re.finditer(r"\.catch\s*\(", seg):
             receiver = seg[: m.start()]
-            anchor = _INVOKE_ANCHOR_RE.match(receiver)
-            if not anchor:
+            # Banner-inside methods surface failures themselves (central
+            # saveError banner set before rethrow): exempt their receivers.
+            if re.search(
+                r"(?:updateViewPrefs|updateSettings)\s*(?:<[\s\S]*?>)?\s*\(", receiver
+            ):
+                continue
+            # Best-effort display enrichment resolvers: the caller presets
+            # the fallback value (raw reference) before invoking, so a
+            # failed resolve degrades to the correct display by design.
+            if re.search(r"\.resolveItem\s*\(", receiver):
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
             # log() helper itself never catches): exempt only when the
             # ANCHORED command itself is log_startup AND no .then() work
             # is chained after it (a trailing .then's failure is the
             # catch's real subject, not the log write's).
+            anchor = _INVOKE_ANCHOR_RE.match(receiver)
             if (
-                anchor.group(1) == "log_startup"
+                anchor
+                and anchor.group(1) == "log_startup"
                 and ".then(" not in receiver[anchor.end() :]
             ):
                 continue
@@ -1420,12 +1439,35 @@ fn claim_receipt(
         == [],
     )
     check(
-        "variable receiver catch silent (accepted blind spot)",
+        "generic-literal updateViewPrefs receiver silent",
+        console_only_invoke_catch_findings(
+            'settingsStore.updateViewPrefs<{ a: string; b: number }>("k", {}).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "store-method console-only catch fires",
+        console_only_invoke_catch_findings(
+            'store.getAbilitiesForSkill("x").catch((e) => console.warn(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "resolveItem enrichment catch silent",
+        console_only_invoke_catch_findings(
+            "gameData.resolveItem(ref).catch(() => {});", "t.ts"
+        )
+        == [],
+    )
+    check(
+        "variable receiver catch fires",
         console_only_invoke_catch_findings(
             'const p = invoke("x");\np.catch((e) => console.error(e));',
             "t.ts",
         )
-        == [],
+        != [],
     )
     check(
         "identity assignment fires",

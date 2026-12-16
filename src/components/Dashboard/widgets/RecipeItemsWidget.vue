@@ -430,6 +430,11 @@ function queueHiddenIdsUpdate(
       "[RecipeItemsWidget] hidden-id write failed unexpectedly:",
       e,
     );
+    if (writeSeq === hiddenWriteSeq) {
+      saveError.value = `Could not save hidden items: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
   });
   hiddenWriteChain = tail;
 }

@@ -251,6 +251,10 @@
           </div>
         </div>
 
+        <div v-if="relatedError" class="text-accent-red text-xs" role="alert">
+          {{ relatedError }}
+        </div>
+
         <!-- Related Abilities -->
         <div v-if="relatedAbilities.length" class="flex flex-col gap-1.5">
           <div
@@ -417,6 +421,8 @@ const relatedAbilities = ref<AbilityInfo[]>([]);
 const relatedRecipes = ref<RecipeInfo[]>([]);
 const npcsTraining = ref<NpcInfo[]>([]);
 const workOrderQuests = ref<QuestInfo[]>([]);
+const relatedError = ref("");
+let relatedGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -493,6 +499,8 @@ async function selectSkill(skill: SkillInfo) {
   }
 
   // Load related abilities, recipes, NPCs, and quests in parallel
+  const relatedGenForFetch = ++relatedGen;
+  relatedError.value = "";
   Promise.all([
     store.getAbilitiesForSkill(skill.name),
     store.getRecipesForSkill(skill.name),
@@ -500,6 +508,7 @@ async function selectSkill(skill: SkillInfo) {
     store.getQuestsForSkill(skill.name),
   ])
     .then(([abilities, recipes, npcs, quests]) => {
+      if (relatedGenForFetch !== relatedGen) return;
       relatedAbilities.value = abilities.sort(
         (a, b) => (a.level || 0) - (b.level || 0),
       );
@@ -511,6 +520,11 @@ async function selectSkill(skill: SkillInfo) {
     })
     .catch((e) => {
       console.warn("Failed to load related data:", e);
+      if (relatedGenForFetch === relatedGen) {
+        relatedError.value = `Failed to load related data: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 }
 
@@ -521,6 +535,8 @@ function clearSelection() {
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
+  relatedError.value = "";
+  relatedGen++;
 }
 
 // Navigate to a specific skill when navTarget changes

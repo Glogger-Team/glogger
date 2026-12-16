@@ -272,7 +272,11 @@
 
         <!-- Related Abilities -->
         <div
-          v-if="relatedAbilitiesLoading || relatedAbilities.length"
+          v-if="
+            relatedAbilitiesLoading ||
+            relatedAbilities.length ||
+            relatedAbilitiesError
+          "
           class="flex flex-col gap-1.5"
         >
           <div
@@ -288,6 +292,13 @@
             class="text-accent-gold text-xs animate-spin"
           >
             ⟳
+          </div>
+          <div
+            v-else-if="relatedAbilitiesError"
+            class="text-accent-red text-xs"
+            role="alert"
+          >
+            {{ relatedAbilitiesError }}
           </div>
           <div v-else class="flex flex-col gap-1">
             <div
@@ -354,6 +365,8 @@ const searching = ref(false);
 const skillFilter = ref("");
 const relatedAbilities = ref<AbilityTsysXref[]>([]);
 const relatedAbilitiesLoading = ref(false);
+const relatedAbilitiesError = ref("");
+let relatedAbilitiesGen = 0;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -459,22 +472,31 @@ function selectEntry(entry: TsysBrowserEntry) {
     label: entry.internal_name || entry.key,
   });
 
+  const gen = ++relatedAbilitiesGen;
   relatedAbilitiesLoading.value = true;
+  relatedAbilitiesError.value = "";
   store
     .getAbilitiesForTsys(entry.key)
     .then((a) => {
-      relatedAbilities.value = a;
+      if (gen === relatedAbilitiesGen) relatedAbilities.value = a;
     })
     .catch((e) => {
       console.warn("Ability xref fetch failed:", e);
+      if (gen === relatedAbilitiesGen) {
+        relatedAbilitiesError.value = `Failed to load related abilities: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      relatedAbilitiesLoading.value = false;
+      if (gen === relatedAbilitiesGen) relatedAbilitiesLoading.value = false;
     });
 }
 
 function clearSelection() {
   selected.value = null;
   relatedAbilities.value = [];
+  relatedAbilitiesError.value = "";
+  relatedAbilitiesGen++;
 }
 </script>

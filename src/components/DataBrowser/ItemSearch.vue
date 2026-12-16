@@ -412,6 +412,13 @@
           <!-- ─── LEFT COLUMN ─── -->
           <div class="flex flex-col gap-3 overflow-y-auto min-h-0">
             <!-- Sources -->
+            <div
+              v-if="sourcesFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ sourcesFetchError }}
+            </div>
             <SourcesPanel :sources="sources" :loading="sourcesLoading" />
 
             <!-- Seen Dropped From -->
@@ -523,6 +530,13 @@
             </div>
 
             <!-- Gardening Product Chain -->
+            <div
+              v-if="gardeningError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ gardeningError }}
+            </div>
             <div v-if="gardeningChain" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -593,6 +607,13 @@
           <!-- ─── MIDDLE COLUMN ─── -->
           <div class="flex flex-col gap-3 overflow-y-auto min-h-0">
             <!-- NPC Favor -->
+            <div
+              v-if="npcsFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ npcsFetchError }}
+            </div>
             <div v-if="npcsWantingItem.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -667,6 +688,13 @@
             </div>
 
             <!-- Keyword Recipe Uses -->
+            <div
+              v-if="keywordRecipesError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ keywordRecipesError }}
+            </div>
             <div v-if="keywordRecipes.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -799,6 +827,13 @@
             </div>
 
             <!-- Produced By -->
+            <div
+              v-if="recipesFetchError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ recipesFetchError }}
+            </div>
             <div v-if="recipesProducing.length" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -1083,6 +1118,12 @@ const recipesUsing = ref<RecipeInfo[]>([]);
 const npcsWantingItem = ref<NpcFavorEntry[]>([]);
 const keywordRecipes = ref<RecipeInfo[]>([]);
 const gardeningChain = ref<GardeningProductChain | null>(null);
+const gardeningError = ref("");
+const sourcesFetchError = ref("");
+const recipesFetchError = ref("");
+const npcsFetchError = ref("");
+const keywordRecipesError = ref("");
+let itemFetchGen = 0;
 const listRef = ref<HTMLElement | null>(null);
 
 interface ItemDropSource {
@@ -1509,13 +1550,24 @@ async function selectItem(item: ItemInfo) {
   }
 
   // Load gardening product chain
+  const fetchGen = ++itemFetchGen;
+  gardeningError.value = "";
+  sourcesFetchError.value = "";
+  recipesFetchError.value = "";
+  npcsFetchError.value = "";
+  keywordRecipesError.value = "";
   store
     .getGardeningProductChain(item.id)
     .then((chain) => {
-      gardeningChain.value = chain;
+      if (fetchGen === itemFetchGen) gardeningChain.value = chain;
     })
     .catch((e) => {
       console.warn("Gardening chain fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        gardeningError.value = `Failed to load gardening chain: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load sources
@@ -1523,13 +1575,18 @@ async function selectItem(item: ItemInfo) {
   store
     .getItemSources(item.id)
     .then((s) => {
-      sources.value = s;
+      if (fetchGen === itemFetchGen) sources.value = s;
     })
     .catch((e) => {
       console.warn("Sources fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        sourcesFetchError.value = `Failed to load sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      sourcesLoading.value = false;
+      if (fetchGen === itemFetchGen) sourcesLoading.value = false;
     });
 
   // Load related recipes
@@ -1538,21 +1595,32 @@ async function selectItem(item: ItemInfo) {
     store.getRecipesUsingItem(item.id),
   ])
     .then(([producing, using]) => {
+      if (fetchGen !== itemFetchGen) return;
       recipesProducing.value = producing;
       recipesUsing.value = using;
     })
     .catch((e) => {
       console.warn("Recipe cross-ref fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        recipesFetchError.value = `Failed to load related recipes: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load NPCs wanting this item
   store
     .getNpcsWantingItem(item.id)
     .then((entries) => {
-      npcsWantingItem.value = entries;
+      if (fetchGen === itemFetchGen) npcsWantingItem.value = entries;
     })
     .catch((e) => {
       console.warn("NPC favor fetch failed:", e);
+      if (fetchGen === itemFetchGen) {
+        npcsFetchError.value = `Failed to load NPC favor entries: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 
   // Load kill-tracked drop sources
@@ -1564,16 +1632,18 @@ async function selectItem(item: ItemInfo) {
     scope: "combined",
   })
     .then((sources) => {
-      dropSources.value = sources;
+      if (fetchGen === itemFetchGen) dropSources.value = sources;
     })
     .catch((e) => {
       console.warn("Drop source fetch failed:", e);
-      dropSourcesError.value = `Failed to load drop sources: ${
-        e instanceof Error ? e.message : String(e)
-      }`;
+      if (fetchGen === itemFetchGen) {
+        dropSourcesError.value = `Failed to load drop sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      dropSourcesLoading.value = false;
+      if (fetchGen === itemFetchGen) dropSourcesLoading.value = false;
     });
 
   // Load keyword-based recipe matches
@@ -1592,10 +1662,15 @@ async function selectItem(item: ItemInfo) {
             }
           }
         }
-        keywordRecipes.value = merged;
+        if (fetchGen === itemFetchGen) keywordRecipes.value = merged;
       })
       .catch((e) => {
         console.warn("Keyword recipe fetch failed:", e);
+        if (fetchGen === itemFetchGen) {
+          keywordRecipesError.value = `Failed to load keyword recipes: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       });
   }
 
@@ -1626,12 +1701,21 @@ function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
   sources.value = null;
+  sourcesFetchError.value = "";
+  sourcesLoading.value = false;
   recipesProducing.value = [];
   recipesUsing.value = [];
+  recipesFetchError.value = "";
   npcsWantingItem.value = [];
+  npcsFetchError.value = "";
   keywordRecipes.value = [];
+  keywordRecipesError.value = "";
   gardeningChain.value = null;
+  gardeningError.value = "";
+  itemFetchGen++;
   dropSources.value = [];
+  dropSourcesError.value = "";
+  dropSourcesLoading.value = false;
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;

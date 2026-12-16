@@ -516,6 +516,9 @@
         </div>
 
         <!-- Sources -->
+        <div v-if="sourcesError" class="text-accent-red text-xs" role="alert">
+          {{ sourcesError }}
+        </div>
         <SourcesPanel :sources="sources" :loading="sourcesLoading" />
 
         <!-- Keywords -->
@@ -608,6 +611,8 @@ const allRecipes = ref<RecipeInfo[]>([]);
 const selected = ref<RecipeInfo | null>(null);
 const sources = ref<EntitySources | null>(null);
 const sourcesLoading = ref(false);
+const sourcesError = ref("");
+let sourcesGen = 0;
 const ingredientItems = ref<Record<string, ItemInfo>>({});
 const resultItems = ref<Record<string, ItemInfo>>({});
 const iconSrc = ref<string | null>(null);
@@ -745,17 +750,24 @@ async function selectRecipe(recipe: RecipeInfo) {
   recipeCost.calculate(recipe);
 
   // Load sources
+  const gen = ++sourcesGen;
   sourcesLoading.value = true;
+  sourcesError.value = "";
   store
     .getRecipeSources(recipe.id)
     .then((s) => {
-      sources.value = s;
+      if (gen === sourcesGen) sources.value = s;
     })
     .catch((e) => {
       console.warn("Sources fetch failed:", e);
+      if (gen === sourcesGen) {
+        sourcesError.value = `Failed to load sources: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
-      sourcesLoading.value = false;
+      if (gen === sourcesGen) sourcesLoading.value = false;
     });
 
   // Load icon if present
@@ -798,6 +810,8 @@ function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
   sources.value = null;
+  sourcesError.value = "";
+  sourcesGen++;
   ingredientItems.value = {};
   resultItems.value = {};
 }

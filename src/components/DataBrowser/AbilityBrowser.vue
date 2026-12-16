@@ -284,7 +284,7 @@
 
           <!-- Related Treasure Mods (for the base ability) -->
           <div
-            v-if="relatedTsysLoading || relatedTsys.length"
+            v-if="relatedTsysLoading || relatedTsys.length || relatedTsysError"
             class="flex flex-col gap-1.5"
           >
             <div
@@ -300,6 +300,13 @@
               class="text-accent-gold text-xs animate-spin"
             >
               ⟳
+            </div>
+            <div
+              v-else-if="relatedTsysError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ relatedTsysError }}
             </div>
             <div v-else class="flex flex-col gap-1.5">
               <div
@@ -453,6 +460,8 @@ const resolvedTiers = ref<AbilityInfo[]>([]);
 const tiersLoading = ref(false);
 const relatedTsys = ref<TsysAbilityXref[]>([]);
 const relatedTsysLoading = ref(false);
+const relatedTsysError = ref("");
+let relatedTsysGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -648,17 +657,24 @@ async function selectFamily(family: AbilityFamily) {
 
   // Load related treasure mods (from base tier)
   if (family.tier_ids.length > 0) {
+    const gen = ++relatedTsysGen;
     relatedTsysLoading.value = true;
+    relatedTsysError.value = "";
     store
       .getTsysForAbility(family.tier_ids[0])
       .then((t) => {
-        relatedTsys.value = t;
+        if (gen === relatedTsysGen) relatedTsys.value = t;
       })
       .catch((e) => {
         console.warn("TSys xref fetch failed:", e);
+        if (gen === relatedTsysGen) {
+          relatedTsysError.value = `Failed to load treasure mods: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       })
       .finally(() => {
-        relatedTsysLoading.value = false;
+        if (gen === relatedTsysGen) relatedTsysLoading.value = false;
       });
   }
 }
@@ -687,6 +703,8 @@ function clearSelection() {
   iconSrc.value = null;
   resolvedTiers.value = [];
   relatedTsys.value = [];
+  relatedTsysError.value = "";
+  relatedTsysGen++;
 }
 
 useKeyboard({
