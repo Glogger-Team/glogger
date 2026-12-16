@@ -1245,7 +1245,7 @@ fn write_csv_export(path: &str, enemies: &[ExportedEnemy]) -> Result<(), String>
 /// starting clean keeps a prior export's tables from lingering.
 fn write_sqlite_export(path: &str, enemies: &[ExportedEnemy]) -> Result<(), String> {
     let _ = fs::remove_file(path);
-    let mut conn = rusqlite::Connection::open(path)
+    let conn = rusqlite::Connection::open(path)
         .map_err(|e| format!("Failed to create SQLite file: {e}"))?;
     conn.execute_batch(
         "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -1810,7 +1810,7 @@ pub fn import_kill_loot_database(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "imported".to_string());
 
-    let mut conn = db
+    let conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
 

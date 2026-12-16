@@ -389,6 +389,14 @@
                   {{ selectedRule ? selectedRule.name : "Select a Watch Rule" }}
                 </h2>
                 <button
+                  v-if="selectedRule && pendingCount > 0"
+                  @click="showNewest"
+                  class="px-3 h-9 bg-surface-elevated border border-accent-gold rounded text-accent-gold text-sm font-medium cursor-pointer transition-all flex items-center hover:bg-border-default"
+                  title="Show new messages"
+                >
+                  ↓ {{ pendingCount }} new
+                </button>
+                <button
                   v-if="selectedRule"
                   @click="refreshMessages"
                   :disabled="loading"
@@ -399,9 +407,12 @@
                 </button>
               </div>
               <ChatMessageList
+                ref="listRef"
                 :messages="messages"
                 :loading="loading"
-                :has-more="hasMore"
+                :has-more="hasMore && !!selectedRuleId"
+                :append-pending="insertPendingGate"
+                :load-failed="loadFailed"
                 show-channel
                 @load-more="loadMore"
               />
@@ -568,8 +579,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
   pendingWatchwordAlertId,
@@ -640,10 +652,33 @@ const knownChannels = [
 
 const selectedRuleId = ref<number | null>(null);
 const messages = ref<ChatMessage[]>([]);
+const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const loading = ref(false);
 const hasMore = ref(true);
+const loadFailed = ref(false);
 const offset = ref(0);
 const LIMIT = 100;
+
+// A live insert shifts rule-message offsets. Supersede in-flight loads and gate
+// appends until a post-insert flight commits, as the plain chat tabs do.
+const insertEpoch = ref(0);
+const insertPendingGate = ref(false);
+const pendingCount = ref(0);
+let insertUnlisten: UnlistenFn | null = null;
+let insertMounted = false;
+// Every load awaits subscribeToInserts(), so a transient registration failure
+// is retried on the next load instead of leaving this view deaf for the mount.
+
+/** Any deliberate fresh window retires the pending pill and the More gate. */
+function beginFreshWindow() {
+  pendingCount.value = 0;
+  loadFailed.value = false;
+  listRef.value?.markDayReset();
+  insertPendingGate.value = false;
+  messages.value = [];
+  offset.value = 0;
+  hasMore.value = true;
+}
 
 const rules = computed(() => settingsStore.settings.watchRules);
 const selectedRule = computed(
@@ -653,17 +688,21 @@ const selectedRule = computed(
 async function selectRule(rule: WatchRule) {
   if (editing.value) return;
   selectedRuleId.value = rule.id;
-  messages.value = [];
-  offset.value = 0;
-  hasMore.value = true;
+  beginFreshWindow();
   await loadMessages();
 }
 
 async function loadMessages() {
+  await subscribeToInserts();
+  // Check the selector AFTER the await, like the plain views: a rule deleted
+  // while waiting must not invoke with a stale/null id — deleteRule's bumped
+  // generation supersedes a load that had not started yet.
   if (!selectedRuleId.value) return;
 
   loading.value = true;
   const generation = reqGuard.begin();
+  loadFailed.value = false;
+  const epoch = insertEpoch.value;
   try {
     const newMessages = await invoke<ChatMessage[]>("get_watch_rule_messages", {
       ruleId: selectedRuleId.value,
@@ -672,6 +711,11 @@ async function loadMessages() {
     });
 
     if (!reqGuard.isCurrent(generation)) return;
+    // An insert shifted indices: never commit rows fetched at the old offset.
+    if (epoch !== insertEpoch.value) {
+      recoverAfterInsert();
+      return;
+    }
 
     if (offset.value === 0) {
       messages.value = newMessages;
@@ -681,23 +725,105 @@ async function loadMessages() {
 
     hasMore.value = newMessages.length === LIMIT;
     offset.value += newMessages.length;
+    insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load watch rule messages:", e);
+    if (!reqGuard.isCurrent(generation)) return;
+    if (epoch !== insertEpoch.value) {
+      recoverAfterInsert();
+      return;
+    }
+    // A failed load must restore the affordances: otherwise More and the end
+    // marker stay hidden behind append-pending until a manual reload succeeds.
+    if (messages.value.length === 0) loadFailed.value = true;
+    insertPendingGate.value = false;
+    pendingCount.value = 0;
   } finally {
-    if (reqGuard.isCurrent(generation)) loading.value = false;
+    if (reqGuard.isCurrent(generation) && epoch === insertEpoch.value)
+      loading.value = false;
   }
 }
 
+/** An insert superseded a flight: keep a loaded window and let the pending
+ *  pill carry the new rows; only a blank window needs a deliberate reload. */
+function recoverAfterInsert() {
+  if (messages.value.length === 0) {
+    // Keep the gate armed: the page-0 reload below is the post-insert flight.
+    pendingCount.value = 0;
+    offset.value = 0;
+    hasMore.value = true;
+    void loadMessages();
+    return;
+  }
+  loading.value = false;
+}
+
 function loadMore() {
-  if (loading.value) return;
+  if (loading.value || insertPendingGate.value) return;
   loadMessages();
 }
 
 function refreshMessages() {
-  offset.value = 0;
-  hasMore.value = true;
-  loadMessages();
+  beginFreshWindow();
+  void loadMessages();
 }
+
+function showNewest() {
+  refreshMessages();
+}
+
+let insertSubscribePromise: Promise<void> | null = null;
+let subscriptionFailed = false;
+async function subscribeToInserts(): Promise<void> {
+  if (insertUnlisten || !insertMounted) return;
+  if (insertSubscribePromise) return insertSubscribePromise;
+  insertSubscribePromise = (async () => {
+    try {
+      const stop = await listen<number>("chat-messages-inserted", (event) => {
+        if (!insertMounted) return;
+        insertEpoch.value += 1;
+        insertPendingGate.value = true;
+        pendingCount.value +=
+          typeof event.payload === "number" ? event.payload : 1;
+      });
+      if (insertMounted) {
+        insertUnlisten = stop;
+        // A load may have committed while the listener was down; an insert in
+        // that gap was missed, so invalidate the page and reload it.
+        if (subscriptionFailed) {
+          subscriptionFailed = false;
+          insertEpoch.value += 1;
+          insertPendingGate.value = false;
+          // Supersede the loader that ran while the listener was down, then
+          // open a fresh page-0 window; never resume from its advanced offset.
+          reqGuard.begin();
+          messages.value = [];
+          offset.value = 0;
+          hasMore.value = true;
+          void loadMessages();
+        }
+      } else stop();
+    } catch (e) {
+      console.error("Failed to subscribe to watch-rule inserts:", e);
+      subscriptionFailed = true;
+      // No listener installed: the next load retries. The load still runs so
+      // no view hangs on an empty, non-spinning list.
+    } finally {
+      insertSubscribePromise = null;
+    }
+  })();
+  return insertSubscribePromise;
+}
+
+onMounted(() => {
+  insertMounted = true;
+  void subscribeToInserts();
+});
+
+onUnmounted(() => {
+  insertMounted = false;
+  insertUnlisten?.();
+});
 
 // ── Rule CRUD state ─────────────────────────────────────────────
 
@@ -806,9 +932,8 @@ function saveRule() {
 
   // Select and load the saved rule
   selectedRuleId.value = rule.id;
-  offset.value = 0;
-  hasMore.value = true;
-  loadMessages();
+  beginFreshWindow();
+  void loadMessages();
 }
 
 function confirmDeleteRule(id: number) {
@@ -820,9 +945,22 @@ function deleteRule(id: number) {
   settingsStore.updateSettings({ watchRules: updated });
   deleteConfirmId.value = null;
 
+  // Drop an edit of the deleted rule regardless of which rule is selected:
+  // saving it would no-op, then select a dangling rule id. An edit of a
+  // different rule must survive deleting the selected one.
+  if (editingId.value === id) {
+    editing.value = false;
+    editingId.value = null;
+  }
+
   if (selectedRuleId.value === id) {
     selectedRuleId.value = null;
-    messages.value = [];
+    // Supersede any in-flight load so the deleted rule's rows cannot
+    // repopulate; its generation-gated finally will never run, so clear
+    // loading here instead of latching the spinner.
+    reqGuard.begin();
+    loading.value = false;
+    beginFreshWindow();
   }
 }
 
