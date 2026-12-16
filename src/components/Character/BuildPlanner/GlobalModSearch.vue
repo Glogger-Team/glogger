@@ -268,6 +268,8 @@ function reasonText(reason?: string): string {
       return "build changed while applying";
     case "load-failed":
       return "build still loading";
+    case "load-error":
+      return "load failed — try again";
     default:
       return reason ?? "unknown error";
   }

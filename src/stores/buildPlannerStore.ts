@@ -1038,7 +1038,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     internalName: string,
   ): Promise<{ ok: boolean; reason?: string }> {
     if (!activePreset.value) return { ok: false, reason: "no-preset" };
-    if (!writable()) return { ok: false, reason: "load-failed" };
+    if (!writable())
+      return {
+        ok: false,
+        reason: presetLoadError.value ? "load-error" : "load-failed",
+      };
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
@@ -1052,7 +1056,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         targetLevel: getSlotLevel(slotId),
       });
     } catch {
-      return { ok: false, reason: "load-failed" };
+      return { ok: false, reason: "load-error" };
     }
     // A switch mid-fetch must not commit this slot's mod to the new build (M3).
     if (

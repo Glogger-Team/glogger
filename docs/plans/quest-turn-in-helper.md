@@ -66,7 +66,7 @@ The route-step display, zone-key mapping and travel-config loader are extracted 
 
 - Backend tests assert externally visible outcomes for given quest data, stock and travel config: which quests are ready, which items are missing, which objectives are unverified, and which stops a planned route contains. The scripted NPC lookup is exercised directly because it is the public boundary of that resolver.
 - Backend tests cover all-objective coverage, canonical and case-insensitive matching, missing identifiers, non-Collect objectives, stock consumed once across keys and orders, duplicate-vault grouping, wildcard vaults, crossed-zone order ordering, turn-in NPC resolution from Scripted objectives, and the unresolvable-NPC error.
-- Frontend pure-logic tests cover the extracted zone mapping and the pure travel-config builder, including a recognised area, an unrecognised name and a moon-phase portal override. The `node --test` files are a manual seam, not a CI gate; the existing Statehelm pure planner-logic tests are the prior art.
+- Frontend pure-logic tests cover the extracted zone mapping and the pure travel-config builder, including a recognised area, an unrecognised name and a moon-phase portal override. The `node --test` files run as a CI gate since #512 (frontend job `Frontend helper tests` step, frontend/runall/push scope, plus `lint:full` locally); the existing Statehelm pure planner-logic tests are the prior art.
 - Typecheck plus a focused Quests screen smoke verify UI wiring. The trip solver's existing tests remain in place; no new UI snapshot tests are added for the shared step display.
 - Regression coverage for the shipped work-order slice is preserved when callers migrate off the removed command. Markdown lint is run by the integrating pass, not by individual slices.
 
@@ -91,5 +91,5 @@ The route-step display, zone-key mapping and travel-config loader are extracted 
 - The saved TP-machine setting is honoured by the shared travel-config loader; overriding it with the moon phase would discard a player's explicit choice.
 - Readiness evaluates while the Quests pane is hidden because the keep-alive shells stay mounted; the event-driven watch clears stale results when identity or keys change.
 - A brief cross-character stock mismatch during login is tolerated: there is no UI path that deliberately shows another character's readiness.
-- `node --test` helper pins run through `mise run test:frontend-helpers`; they are a local seam, not a CI gate, because the repo has no frontend test runner and CI stays on typecheck plus build.
+- `node --test` helper pins run through `mise run test:frontend-helpers`; since #512 they are a CI gate (frontend job, frontend/runall/push scope) and part of local `lint:full`, still with no runner dependency (Node strips types natively).
 - Tickets are local working notes in a gitignored scratch directory; the merge reference in TODO.md is the acceptance gate, not the ticket checkboxes.

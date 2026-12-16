@@ -75,7 +75,7 @@
               </button>
               <button
                 class="px-3 py-1.5 text-xs font-medium rounded cursor-pointer bg-accent-gold/20 border border-accent-gold/40 text-accent-gold hover:bg-accent-gold/30 disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="selectedCount === 0"
+                :disabled="selectedCount === 0 || submitted"
                 @click="confirm"
               >
                 Import {{ selectedCount || "" }}
@@ -115,6 +115,10 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
+// Latched on confirm until the next open: the 150ms leave transition keeps
+// the button clickable, and a second emit would repeat the apply+remember
+// (and lose the prompt-session identity binding on the duplicate).
+const submitted = ref(false);
 
 const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
   const map: Record<string, EquippedCandidate[]> = {};
@@ -131,6 +135,7 @@ watch(
   () => props.show,
   (open) => {
     if (open) {
+      submitted.value = false;
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -206,6 +211,8 @@ const selectedCount = computed(
 );
 
 function confirm() {
+  if (submitted.value) return;
+  submitted.value = true;
   const selections: EquippedSelection[] = [];
   for (const [slotId, idx] of Object.entries(selection.value)) {
     if (idx < 0) continue;
