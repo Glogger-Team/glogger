@@ -210,6 +210,9 @@ export const useCharacterStore = defineStore("character", () => {
           })
           .catch((e) => {
             console.warn("Server-wide report import:", e);
+            error.value = `Server-wide report import failed: ${
+              e instanceof Error ? e.message : String(e)
+            }`;
           }),
       );
     }

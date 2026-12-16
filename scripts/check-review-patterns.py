@@ -267,28 +267,64 @@ def _handler_is_console_only(handler: str) -> bool:
     return re.sub(r"[\s;{}]+", "", body) == ""
 
 
+_INVOKE_ANCHOR_RE = re.compile(
+    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|let\s+[\w$]+\s*=\s+)*"
+    r"invoke\s*(?:<[^;]*>)?\s*\("
+)
+
+
+def _ts_statements(text: str) -> list[tuple[int, int]]:
+    """(start, end) spans split at semicolons at paren depth 0 (string-aware),
+    so `.then((n) => { a; b; }).catch(...)` stays one statement."""
+    spans: list[tuple[int, int]] = []
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    start = 0
+    for i, ch in enumerate(text):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            spans.append((start, i))
+            start = i + 1
+    spans.append((start, len(text)))
+    return spans
+
+
 def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
     findings: list[str] = []
-    for m in re.finditer(r"\.catch\s*\(", text):
-        dot = m.start()
-        semi = text.rfind(";", 0, dot)
-        receiver = text[semi + 1 : dot]
-        if "invoke(" not in receiver:
-            continue
-        # Diagnostic logging invokes are fire-and-forget by design (the
-        # log() helper itself never catches): a failed log write has no
-        # user surface and must not mask the error being logged.
-        if "log_startup" in receiver:
-            continue
-        open_idx = text.index("(", m.start())
-        close_idx = _matching_paren(text, open_idx)
-        if close_idx is None:
-            continue
-        if _handler_is_console_only(text[open_idx + 1 : close_idx]):
-            lineno = text.count("\n", 0, dot) + 1
-            findings.append(
-                FINDING_CONSOLE_ONLY_INVOKE_CATCH.format(path=label, lineno=lineno)
-            )
+    for seg_start, seg_end in _ts_statements(text):
+        seg = text[seg_start:seg_end]
+        for m in re.finditer(r"\.catch\s*\(", seg):
+            receiver = seg[: m.start()]
+            if not _INVOKE_ANCHOR_RE.match(receiver):
+                continue
+            # Diagnostic logging invokes are fire-and-forget by design (the
+            # log() helper itself never catches): a failed log write has no
+            # user surface and must not mask the error being logged.
+            if "log_startup" in receiver:
+                continue
+            open_idx = seg.index("(", m.start())
+            close_idx = _matching_paren(seg, open_idx)
+            if close_idx is None:
+                continue
+            if _handler_is_console_only(seg[open_idx + 1 : close_idx]):
+                dot = seg_start + m.start()
+                lineno = text.count("\n", 0, dot) + 1
+                findings.append(
+                    FINDING_CONSOLE_ONLY_INVOKE_CATCH.format(path=label, lineno=lineno)
+                )
     return findings
 
 
@@ -762,7 +798,7 @@ def findings_for_tree(root: Path) -> list[str]:
     if fe_root.is_dir():
         for path in sorted([*fe_root.rglob("*.ts"), *fe_root.rglob("*.vue")]):
             text = path.read_text(encoding="utf-8")
-            rel = str(path.relative_to(root))
+            rel = path.relative_to(root).as_posix()
             findings += console_only_invoke_catch_findings(text, rel)
             if rel != "src/stores/settingsStore.ts":
                 findings += identity_assignment_findings(text, rel)
@@ -1269,6 +1305,30 @@ fn claim_receipt(
         "log_startup catch silent",
         console_only_invoke_catch_findings(
             'invoke("log_startup", { message }).catch(() => {});', "t.ts"
+        )
+        == [],
+    )
+    check(
+        "generic invoke then-chain catch fires",
+        console_only_invoke_catch_findings(
+            'invoke<number>("x").then((n) => { val = n; }).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "store-method receiver catch silent",
+        console_only_invoke_catch_findings(
+            "await settingsStore.reloadFromBackend().catch((e) => console.warn(e));",
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "variable receiver catch silent (accepted blind spot)",
+        console_only_invoke_catch_findings(
+            'const p = invoke("x");\np.catch((e) => console.error(e));',
+            "t.ts",
         )
         == [],
     )

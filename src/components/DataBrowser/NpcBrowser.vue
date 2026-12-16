@@ -142,6 +142,9 @@
         <!-- Data-browser extras -->
         <div class="flex flex-col gap-4 px-4 pb-4">
           <!-- Vendor Inventory (items they sell with prices) -->
+          <div v-if="vendorError" class="text-accent-red text-xs" role="alert">
+            {{ vendorError }}
+          </div>
           <div v-if="vendorItems.length" class="flex flex-col gap-1.5">
             <div
               class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -255,6 +258,7 @@ const selectedVendorStatus = computed(() => {
 const selectedArea = ref<string>("All Areas");
 const selected = ref<NpcInfo | null>(null);
 const vendorItems = ref<VendorItemSummary[]>([]);
+const vendorError = ref("");
 
 const vendorColumns: ColumnDef[] = [
   { key: "item_id", label: "Item" },
@@ -314,6 +318,7 @@ function selectNpc(npc: NpcInfo) {
     label: npc.name,
   });
   vendorItems.value = [];
+  vendorError.value = "";
 
   invoke<VendorItemSummary[]>("get_npc_vendor_items", { npcKey: npc.key })
     .then((items) => {
@@ -321,6 +326,9 @@ function selectNpc(npc: NpcInfo) {
     })
     .catch((e) => {
       console.warn("Vendor items fetch failed:", e);
+      vendorError.value = `Failed to load vendor items: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
     });
 }
 

@@ -38,8 +38,9 @@
           <div
             v-if="!allAreas.length && !loading"
             class="text-text-dim text-xs italic py-1"
+            :class="{ '!text-accent-red': loadError }"
           >
-            No areas loaded
+            {{ loadError || "No areas loaded" }}
           </div>
 
           <div
@@ -276,6 +277,7 @@ const areaVaults = ref<VaultSummary[]>([]);
 // Load all areas on mount
 const allAreas = ref<AreaSummary[]>([]);
 const loading = ref(true);
+const loadError = ref("");
 
 invoke<AreaSummary[]>("get_all_areas")
   .then((areas) => {
@@ -283,6 +285,9 @@ invoke<AreaSummary[]>("get_all_areas")
   })
   .catch((e) => {
     console.warn("Failed to load areas:", e);
+    loadError.value = `Failed to load areas: ${
+      e instanceof Error ? e.message : String(e)
+    }`;
   })
   .finally(() => {
     loading.value = false;

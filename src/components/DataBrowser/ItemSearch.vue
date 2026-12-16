@@ -416,7 +416,9 @@
 
             <!-- Seen Dropped From -->
             <div
-              v-if="dropSourcesLoading || dropSources.length > 0"
+              v-if="
+                dropSourcesLoading || dropSources.length > 0 || dropSourcesError
+              "
               class="flex flex-col gap-1.5"
             >
               <div
@@ -434,6 +436,13 @@
                 class="text-text-dim text-xs italic px-2"
               >
                 Loading...
+              </div>
+              <div
+                v-else-if="dropSourcesError"
+                class="text-accent-red text-xs px-2"
+                role="alert"
+              >
+                {{ dropSourcesError }}
               </div>
               <div v-else class="flex flex-col gap-1">
                 <div
@@ -1056,6 +1065,7 @@ interface ItemDropSource {
 }
 const dropSources = ref<ItemDropSource[]>([]);
 const dropSourcesLoading = ref(false);
+const dropSourcesError = ref("");
 
 // Market value
 const marketValue = ref<MarketValue | null>(null);
@@ -1478,6 +1488,7 @@ async function selectItem(item: ItemInfo) {
 
   // Load kill-tracked drop sources
   dropSourcesLoading.value = true;
+  dropSourcesError.value = "";
   invoke<ItemDropSource[]>("get_item_drop_sources", {
     itemName: item.name,
     internalName: item.internal_name,
@@ -1488,6 +1499,9 @@ async function selectItem(item: ItemInfo) {
     })
     .catch((e) => {
       console.warn("Drop source fetch failed:", e);
+      dropSourcesError.value = `Failed to load drop sources: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
     })
     .finally(() => {
       dropSourcesLoading.value = false;
