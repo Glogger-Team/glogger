@@ -26,8 +26,15 @@ import {
 import {
   createSchedulerState,
   REBUILD_DEBOUNCE_MS,
+  type SchedulerAction,
 } from "./autoSkillbookScheduler.ts";
 import type { WatchRule } from "../types/database";
+
+function scheduleDelay(action: SchedulerAction | undefined): number {
+  assert.equal(action?.type, "schedule");
+  if (action?.type !== "schedule") throw new Error("expected schedule action");
+  return action.delayMs;
+}
 
 function createInvoke(handler: (cmd: string, args?: unknown) => unknown) {
   const calls: Array<{ cmd: string; args?: unknown }> = [];
@@ -376,10 +383,18 @@ describe("auto-skillbook adapter mappings", () => {
       "Stew Book",
       "Bread Book",
     ]);
-    assert.deepEqual(calls.map((c) => c.cmd).sort(), [
-      "get_game_state_inventory",
-      "get_game_state_storage",
+    assert.deepEqual(calls, [
+      { cmd: "get_game_state_inventory", args: identity },
+      { cmd: "get_game_state_storage", args: identity },
     ]);
+    assert.deepEqual(calls[0].args, {
+      characterName: "Tester",
+      serverName: "Aldebaran",
+    });
+    assert.deepEqual(calls[1].args, {
+      characterName: "Tester",
+      serverName: "Aldebaran",
+    });
   });
 
   it("maps ability keys directly", () => {
@@ -427,6 +442,91 @@ describe("auto-skillbook adapter mappings", () => {
     assert.equal(isSkillsDomainUpdate(["skill"]), false);
     assert.equal(isSkillsDomainUpdate(["inventory"]), false);
     assert.equal(isSkillsDomainUpdate([]), false);
+  });
+});
+
+describe("auto-skillbook scheduler timer wiring", () => {
+  it("reschedules an armed rebuild timer by clearing the prior handle and returns actions", () => {
+    const timers = createTimerHarness();
+    const state: AutoWatchTimerState = {
+      scheduler: createSchedulerState(),
+      rebuildTimerFromBackoff: false,
+    };
+
+    const first = dispatchSchedulerInput(
+      state,
+      { type: "tick", now: 1000 },
+      timers.deps,
+    );
+    assert.equal(scheduleDelay(first[0]), REBUILD_DEBOUNCE_MS);
+    const firstHandle = state.rebuildTimer;
+    assert.notEqual(firstHandle, undefined);
+
+    const second = dispatchSchedulerInput(
+      state,
+      { type: "tick", now: 1100 },
+      timers.deps,
+    );
+    assert.equal(scheduleDelay(second[0]), REBUILD_DEBOUNCE_MS);
+    assert.equal(timers.scheduled.length, 2);
+    assert.equal(timers.cleared.includes(firstHandle as number), true);
+    assert.equal(state.rebuildTimer, timers.scheduled[1].id);
+  });
+
+  it("reschedules an armed listener retry timer by clearing the prior handle", () => {
+    const timers = createTimerHarness();
+    const state: AutoWatchTimerState = {
+      scheduler: createSchedulerState(),
+      rebuildTimerFromBackoff: false,
+    };
+
+    const first = dispatchSchedulerInput(
+      state,
+      { type: "listenerAttachResult", ok: false, lateAttach: false, now: 1000 },
+      timers.deps,
+    );
+    assert.equal(scheduleDelay(first[0]), 1000);
+    const firstHandle = state.listenerRetryTimer;
+    assert.notEqual(firstHandle, undefined);
+
+    const second = dispatchSchedulerInput(
+      state,
+      { type: "listenerAttachResult", ok: false, lateAttach: false, now: 2000 },
+      timers.deps,
+    );
+    assert.equal(scheduleDelay(second[0]), 2000);
+    assert.equal(timers.scheduled.length, 2);
+    assert.equal(timers.cleared.includes(firstHandle as number), true);
+    assert.equal(state.listenerRetryTimer, timers.scheduled[1].id);
+  });
+
+  it("carries failure backoff fromBackoff=true through the rebuild timer", () => {
+    const timers = createTimerHarness();
+    const state: AutoWatchTimerState = {
+      scheduler: createSchedulerState(),
+      rebuildTimerFromBackoff: false,
+    };
+
+    const started = dispatchSchedulerInput(
+      state,
+      { type: "rebuildStart", now: 1000 },
+      timers.deps,
+    );
+    assert.deepEqual(started, [{ type: "rebuild" }]);
+
+    const failed = dispatchSchedulerInput(
+      state,
+      { type: "rebuildFailure", now: 1100 },
+      timers.deps,
+    );
+    assert.equal(scheduleDelay(failed[0]), REBUILD_DEBOUNCE_MS);
+    assert.equal(state.rebuildTimerFromBackoff, true);
+    assert.notEqual(state.rebuildTimer, undefined);
+
+    assert.equal(timers.fireNext(), true);
+    assert.deepEqual(timers.rebuildFires, [true]);
+    assert.equal(state.rebuildTimerFromBackoff, false);
+    assert.equal(state.rebuildTimer, undefined);
   });
 });
 
