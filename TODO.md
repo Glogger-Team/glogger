@@ -165,6 +165,21 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Effort: Large (research) | Impact: Medium (performance/architecture)**
   - **Suspects:** `src/stores/craftingStore.ts`, `src/stores/gameStateStore.ts`, `src/stores/buildPlannerStore.ts`, `src/composables/useStorageConsolidation.ts`, `src-tauri/src/cdn_commands.rs` (`compute_ability_build_stats` pattern).
 
+## Product ideas (user requests, 2026-12-15)
+
+Pastes from user conversations, parsed into entries; quoted wording is the user's original ask.
+
+- [ ] Statehelm-focused turn-in planner: "wtf do i actually have that's worth turning into to people in statehelm and help me pick it up and get it to them" (user paste) — a different turn-in planner turn that answers what is turn-in-ready for Statehelm NPCs, where the items are, and how to route pickup → delivery.
+  - **Related:** the quest turn-in helper entry above (PR #497 open) and the Statehelm quests remainder under Quest tracking (`StatehelmView.vue` has no quest API yet).
+  - **Suspects:** `src/components/Character/StatehelmView.vue`, `src/composables/useTurnInBatch.ts`, `src-tauri/src/trip_router.rs`.
+
+- [ ] "I've been away" catch-up: "One feature I would love is a 'I've been away, wtf am I doing and what should I do?'" (user paste) — a summary after time away of what changed, what was in progress, and what to do next.
+
+- [ ] Current-events widget: "i want to add a widget that highlights current events, so maybe that'll help" (user paste) — a dashboard widget surfacing current events, intended as an input to the catch-up summary above. Event source still to be determined; recurrent event timers already exist in `src/components/Dashboard/widgets/RecurrentTimerWidget.vue`.
+  - **Suspects:** `src/components/Dashboard/dashboardWidgets.ts` (widget registry).
+
+- [ ] "Here's something you can do" randomizer: "A randomizer that says 'here's something you can do' (maybe picks a random combat skill)" (user paste) — a suggestion generator for when the player doesn't know what to do next.
+
 ## UI backlog
 
 - [x] FIXED #511 (4f968578) — Auto-watch skillbooks must not add rules for books the character cannot use yet (level gate, reported 2026-12-13): `SkillbookInfo` now carries `SkillbookRequirement` (`src-tauri/src/game_data/mod.rs:70`) from the item's `SkillReqs` value, and `suggest_inner` gates via `apply_level_gate` (`src-tauri/src/skillbook_watch.rs:218`, called at `:357` in the suggest path) against the character's current per-skill levels; explicit future picks still bypass the level comparison (documented choice, as this entry allowed). Closed by the 2026-12-15 backlog audit — #511's body left this entry parent-owned and it stayed open by oversight.
@@ -180,6 +195,21 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 - [x] FIXED #473 — gate self-tests deepened: `setup-hooks.py --self-test` wired into `lint:authoring`; `release_notes.py --self-test` now uses synthetic commit records instead of `v1.11.0..HEAD`; `check-review-patterns.py` and `check-doc-orphans.py` gained red/green synthetic-tree probes for their main finding paths. All four exit 0 locally.
 - [x] FIXED #473 — zizmor `artipacked` ignore moved from the line-anchored config entry to an inline `# zizmor: ignore[artipacked]` on `release.yml`'s checkout step; `zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/` is clean, and `--no-ignores` still reports the finding.
 - [x] FIXED #473 — `SECURITY.md:12` now links GitHub private vulnerability reporting; repo setting enabled and verified (`enabled:true`). Frozen review caught the dead-end contact and it was repaired before merge.
+
+## Skillbook auto-watch review lows (PR #511, 2026-12-15 — B-round leftovers, none fix-now)
+
+- [ ] `resolve_canonical` in `game_data/mod.rs` hand-mirrors `resolve_skill`'s precedence (drift risk); extract one shared resolver helper used by both.
+  - **Suspects:** `src-tauri/src/game_data/mod.rs` (`resolve_canonical`, `resolve_skill`).
+- [x] FIXED #511 (`94942db5`) — The command-arg source pin covered names/types/arity but not values or the command body (a positional swap among the `Vec<String>` args survived); the behavioral command test now drives distinct values for blocked/known/owned/dismissed/existing. Swaps among the by-name filters are unobservable by design (documented mutant analysis).
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_command_argument_names_are_pinned`, `suggest_command_wires_blocked_and_known_arguments`).
+- [ ] Dangling display-index fallthrough inside the skillbook index builder is unpinned (the runtime resolver has a test).
+  - **Suspects:** `src-tauri/src/game_data/mod.rs` (`build_all_indices`).
+- [ ] `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`merge_books`, `suggest_inner`).
+- [x] FIXED in PR #509 (main `1aa84fac`, `main:TODO.md:258`) — HMR duplicate listener: scheduler state and rebuild/listener timers in `useAutoSkillbookWatch` now live in one `globalThis`-backed session object (`AUTO_WATCH_SESSION_KEY`), so HMR re-evaluation cannot reset them mid-session (dev-only; production single-load was unaffected). Closed by the 2026-12-15 backlog audit after the rebase — this entry was already stale.
+  - **Suspects:** `src/composables/useAutoSkillbookWatch.ts` (`AUTO_WATCH_SESSION_KEY`, `AutoWatchSessionState`).
+- [ ] Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides. **Related (distinct):** PR #509 fixed case-sensitive expansion of block-list entries in `apply_skill_block_list` (main `1aa84fac`, `main:TODO.md:254`) — that addressed lowercase display-name entries failing to expand to internal/numeric forms; the collision-breadth concern here is separate and remains open.
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_skill_block_list`).
 
 ## Review backlog (A-D 2026-12-07)
 
