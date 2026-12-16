@@ -954,11 +954,11 @@ def self_test() -> int:
             (2, "    chrono::NaiveDateTime::parse_from_str(earlier, FMT),"),
             (3, "    let blocked: HashSet<String> = blocked.iter().collect();"),
         ],
-        [
-            "    let mut rez = Map::new();",
-            "    parse(earlier, FMT),",
-            "    let blocked = ids.collect();",
-        ],
+        lex_source(
+            "    let mut rez: HashMap<String, (String, String)> = HashMap::new();\n"
+            "    chrono::NaiveDateTime::parse_from_str(earlier, FMT),\n"
+            "    let blocked: HashSet<String> = blocked.iter().collect();\n"
+        ),
     )
     check("std HashMap silent", "HashMap" not in std_idents)
     check("std NaiveDateTime silent", "NaiveDateTime" not in std_idents)
