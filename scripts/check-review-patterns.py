@@ -268,9 +268,9 @@ def _handler_is_console_only(handler: str) -> bool:
 
 
 _INVOKE_ANCHOR_RE = re.compile(
-    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|let\s+[\w$]+\s*=\s+"
-    r"|if\s*\([^;]*\)\s*\{\s*|else\s*\{\s*|while\s*\([^;]*\)\s*\{\s*"
-    r"|for\s*\([^;]*\)\s*\{\s*)*"
+    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|[\w$]+\s*=\s+"
+    r"|if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|\}\s*else\s*\{\s*|else\s*\{\s*"
+    r"|while\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|for\s*\([\s\S]*?\)\s*\{\s*)*"
     r"invoke\s*(?:<[^;]*>)?\s*\(\s*[\"']([^\"']+)[\"']"
 )
 
@@ -315,9 +315,13 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
             # log() helper itself never catches): exempt only when the
-            # ANCHORED command itself is log_startup, not a chained later
-            # log call in the same statement.
-            if anchor.group(1) == "log_startup":
+            # ANCHORED command itself is log_startup AND no .then() work
+            # is chained after it (a trailing .then's failure is the
+            # catch's real subject, not the log write's).
+            if (
+                anchor.group(1) == "log_startup"
+                and ".then(" not in receiver[anchor.end() :]
+            ):
                 continue
             open_idx = seg.index("(", m.start())
             close_idx = _matching_paren(seg, open_idx)
@@ -1324,6 +1328,37 @@ fn claim_receipt(
         "chained log_startup does not exempt real invoke",
         console_only_invoke_catch_findings(
             'invoke("x").then(() => invoke("log_startup", {})).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "else-braced invoke catch fires",
+        console_only_invoke_catch_findings(
+            'if (a) { b(); } else { invoke("x").catch((e) => console.error(e)); }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "classic-for invoke catch fires",
+        console_only_invoke_catch_findings(
+            'for (let i = 0; i < 3; i++) { invoke("x").catch((e) => console.error(e)); }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "plain-assignment invoke catch fires",
+        console_only_invoke_catch_findings(
+            'p = invoke("x").catch((e) => console.error(e));', "t.ts"
+        )
+        != [],
+    )
+    check(
+        "log_startup with chained then fires",
+        console_only_invoke_catch_findings(
+            'invoke("log_startup", {}).then(() => realWork()).catch((e) => console.error(e));',
             "t.ts",
         )
         != [],

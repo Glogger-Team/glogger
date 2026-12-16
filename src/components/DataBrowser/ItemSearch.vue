@@ -1124,6 +1124,7 @@ interface ItemOwnershipInfo {
 }
 const ownershipInfo = ref<ItemOwnershipInfo | null>(null);
 const ownershipError = ref("");
+let ownershipGen = 0;
 
 // Friendly vault names + zones for ownership locations
 const vaultZoneMap = ref(
@@ -1420,6 +1421,7 @@ async function selectItem(item: ItemInfo) {
   editingMarket.value = false;
   ownershipInfo.value = null;
   ownershipError.value = "";
+  ownershipGen++;
   projectNeeds.value = null;
   projectNeedsError.value = "";
 
@@ -1450,19 +1452,22 @@ async function selectItem(item: ItemInfo) {
   const charName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (charName && serverName) {
+    const ownershipGenForFetch = ++ownershipGen;
     invoke<ItemOwnershipInfo>("get_item_ownership", {
       characterName: charName,
       serverName: serverName,
       itemName: item.name,
     })
       .then((info) => {
-        ownershipInfo.value = info;
+        if (ownershipGenForFetch === ownershipGen) ownershipInfo.value = info;
       })
       .catch((e) => {
         console.warn("Ownership fetch failed:", e);
-        ownershipError.value = `Failed to load ownership info: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
+        if (ownershipGenForFetch === ownershipGen) {
+          ownershipError.value = `Failed to load ownership info: ${
+            e instanceof Error ? e.message : String(e)
+          }`;
+        }
       });
   }
 
@@ -1594,6 +1599,7 @@ function clearSelection() {
   editingMarket.value = false;
   ownershipInfo.value = null;
   ownershipError.value = "";
+  ownershipGen++;
   projectNeedsGen++;
   projectNeeds.value = null;
   projectNeedsError.value = "";
