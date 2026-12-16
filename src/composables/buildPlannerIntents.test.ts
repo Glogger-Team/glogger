@@ -518,4 +518,59 @@ describe("remaining pure builder coverage", () => {
       null,
     );
   });
+
+  it("targets the exact row when natural-key siblings collide", () => {
+    const state = aggregate();
+    // Regular + augment rows with the same power (picker/import producers
+    // insert verbatim, no dedupe): the reference must win over key order,
+    // and the value key must include is_augment.
+    state.mods.push({
+      id: 11,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: "KeepMe",
+      tier: 2,
+      is_augment: true,
+      sort_order: 1,
+    });
+    const augment = state.mods[1];
+    const removedAug = removeModIntent(state, "Alice@Dreva", augment)!;
+    assert.equal(removedAug.mods.length, 1);
+    assert.equal(removedAug.mods[0].is_augment, false);
+    const removedAugClone = removeModIntent(state, "Alice@Dreva", {
+      ...augment,
+      id: 999,
+    })!;
+    assert.equal(removedAugClone.mods.length, 1);
+    assert.equal(removedAugClone.mods[0].is_augment, false);
+    const tiered = changeModTierIntent(state, "Alice@Dreva", augment, "id_7")!;
+    assert.equal(tiered.mods.find((m) => m.is_augment)?.tier, 7);
+    assert.equal(
+      tiered.mods.find((m) => !m.is_augment)?.tier,
+      3,
+      "regular row untouched",
+    );
+    // Ability collision: same bar+position, different ability — the
+    // reference (and the ability_id-bearing clone) must target its own row.
+    state.abilities.push({
+      id: 22,
+      preset_id: 1,
+      bar: "primary",
+      slot_position: 0,
+      ability_id: 9,
+      ability_name: "Twin",
+    });
+    const removedTwin = removeAbilityIntent(
+      state,
+      "Alice@Dreva",
+      state.abilities[1],
+    )!;
+    assert.equal(removedTwin.abilities.length, 1);
+    assert.equal(removedTwin.abilities[0].ability_name, "Old");
+    const removedTwinClone = removeAbilityIntent(state, "Alice@Dreva", {
+      ...state.abilities[1],
+      id: 999,
+    })!;
+    assert.equal(removedTwinClone.abilities[0].ability_name, "Old");
+  });
 });

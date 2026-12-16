@@ -192,6 +192,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }));
     slotCpRecipes.value = full.cp_recipes;
     presetLoadError.value = false;
+    projectionCleared = false;
     readSeq++;
     void resolveSlotItemData(selectSeq, readSeq);
   }
@@ -202,6 +203,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   let writeChain: Promise<unknown> = Promise.resolve();
   let pendingWrites = 0;
   let fullLoads = 0;
+  /** True while the projection holds cleared (not yet reloaded) children.
+   * Queued builders must never derive a replace-all save from that state.
+   * Cleared only by applyFull, which assigns a complete backend aggregate —
+   * so a predecessor write landing mid-reselect makes the projection valid
+   * again even while the reselect's own read is still in flight. */
+  let projectionCleared = true;
 
   function endFullLoad() {
     fullLoads--;
@@ -226,8 +233,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // an in-flight select of the same preset: building then would send
         // empty children as a replace-all wipe. Drop it (user re-clicks
         // after the load) — entry-time writable() already passed, so this
-        // run-time bail is the only guard on that path.
-        if (loadingFull.value || presetLoadError.value) {
+        // run-time bail is the only guard on that path. Keyed on the
+        // cleared projection itself, not loadingFull: a predecessor write
+        // that landed mid-reselect restored a valid projection, and a
+        // queued successor may build from it.
+        if (projectionCleared || presetLoadError.value) {
           console.warn(
             "[buildPlanner] Queued write dropped: build is (re)loading.",
           );
@@ -492,6 +502,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // resolveSlotItemData, loadAvailableCpRecipes, selectPreset).
     generation++;
     selectSeq++;
+    projectionCleared = true;
     activePreset.value = null;
     presetMods.value = [];
     slotItems.value = [];
@@ -757,6 +768,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes.value = [];
     loadingCpRecipes.value = false;
     // Never render the previous build's children under the new header (M4).
+    projectionCleared = true;
     presetMods.value = [];
     slotItems.value = [];
     resolvedSlotItems.value = {};
@@ -812,7 +824,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function updatePreset(updates: Partial<BuildPreset>) {
-    if (!activePreset.value || !writable()) return;
+    if (!activePreset.value) return;
+    // Entry-blocked (loading / failed read) throws like a save failure so
+    // callers don't proceed as if the change landed (e.g. clearing a bar
+    // after a skill change that was dropped at the gate).
+    if (!writable())
+      throw new Error(
+        presetLoadError.value
+          ? "Build failed to load — retry the load"
+          : "Build is still loading",
+      );
     const generationAtStart = generation;
     const presetId = activePreset.value.id;
     const committed = await commitFull(

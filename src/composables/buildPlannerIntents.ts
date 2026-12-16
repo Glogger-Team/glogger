@@ -231,19 +231,25 @@ export function catalogModIntent(
 }
 
 /**
- * Locate a mod by reference, falling back to its natural key (slot + power):
- * a queued write runs after a predecessor save replaced every child object
- * with fresh backend rows, so reference identity alone would drop it.
- * Natural keys are unique per slot (addModIntent rejects duplicates).
+ * Locate a mod by reference first, then by natural key (slot + power +
+ * augment flag): a queued write runs after a predecessor save replaced
+ * every child object with fresh backend rows, so reference identity alone
+ * would drop it. Two passes matter: picker/import producers can store a
+ * regular and an augment row with the same power in one slot, and the
+ * caller's exact row must win over an earlier key sibling.
  */
 function findMod(
   mods: BuildPresetMod[],
   mod: BuildPresetMod,
 ): BuildPresetMod | undefined {
-  return mods.find(
-    (m) =>
-      m === mod ||
-      (m.equip_slot === mod.equip_slot && m.power_name === mod.power_name),
+  return (
+    mods.find((m) => m === mod) ??
+    mods.find(
+      (m) =>
+        m.equip_slot === mod.equip_slot &&
+        m.power_name === mod.power_name &&
+        m.is_augment === mod.is_augment,
+    )
   );
 }
 
@@ -442,14 +448,17 @@ export function removeAbilityIntent(
   characterId: string,
   ability: BuildPresetAbility,
 ): SavePresetFullInput | null {
-  // Match by reference or natural key (bar + position, unique per bar): a
-  // queued write runs after a predecessor save replaced the row objects.
-  // An absent target must not commit an unchanged aggregate.
-  const target = state.abilities.find(
-    (a) =>
-      a === ability ||
-      (a.bar === ability.bar && a.slot_position === ability.slot_position),
-  );
+  // Match by reference first, then natural key (bar + position +
+  // ability id): a queued write runs after a predecessor save replaced
+  // the row objects. An absent target must not commit an unchanged aggregate.
+  const target =
+    state.abilities.find((a) => a === ability) ??
+    state.abilities.find(
+      (a) =>
+        a.bar === ability.bar &&
+        a.slot_position === ability.slot_position &&
+        a.ability_id === ability.ability_id,
+    );
   if (!target) return null;
   const abilities = state.abilities.filter((a) => a !== target);
   return fullIntent(state, characterId, {
@@ -500,13 +509,14 @@ export function removeCpRecipeIntent(
   // Match by reference or natural key (slot + recipe + sort order, which
   // survives the row-object replacement of a predecessor save). An absent
   // target must not commit an unchanged aggregate with an updated_at bump.
-  const target = state.cp_recipes.find(
-    (r) =>
-      r === recipe ||
-      (r.equip_slot === recipe.equip_slot &&
+  const target =
+    state.cp_recipes.find((r) => r === recipe) ??
+    state.cp_recipes.find(
+      (r) =>
+        r.equip_slot === recipe.equip_slot &&
         r.recipe_id === recipe.recipe_id &&
-        r.sort_order === recipe.sort_order),
-  );
+        r.sort_order === recipe.sort_order,
+    );
   if (!target) return null;
   const recipes = state.cp_recipes.filter((r) => r !== target);
   return fullIntent(state, characterId, {
