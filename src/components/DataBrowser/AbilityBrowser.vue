@@ -463,8 +463,12 @@ const relatedTsysLoading = ref(false);
 const relatedTsysError = ref("");
 let relatedTsysGen = 0;
 /** Guards the families list installs (skill loads + All-mode search)
- *  that share `allFamilies`/`tauriSearchResults` and the loading flag. */
+ *  that share `allFamilies`/`tauriSearchResults` and the loading flag.
+ *  The skill-counts list has its OWN generation: it must not be
+ *  invalidated by search keystrokes, or its install is lost forever
+ *  (nothing re-fires loadSkillList). */
 let listGen = 0;
+let skillListGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -511,19 +515,19 @@ watch(
 );
 
 async function loadSkillList() {
-  const gen = ++listGen;
+  const gen = ++skillListGen;
   loading.value = true;
   try {
     const counts = await store.getSkillsWithAbilityCounts(
       showMonsterAbilities.value,
     );
-    if (gen === listGen) {
+    if (gen === skillListGen) {
       skillsWithCounts.value = counts
         .filter(([, count]) => count > 0)
         .map(([name, count]) => ({ name, count }));
     }
   } finally {
-    if (gen === listGen) loading.value = false;
+    if (gen === skillListGen) loading.value = false;
   }
 }
 
