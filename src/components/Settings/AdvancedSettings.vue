@@ -275,8 +275,10 @@ async function pickChatLogForReplay() {
     });
     if (selected) {
       replayChatPath.value = selected;
+      replayError.value = null;
     }
   } catch (e) {
+    replayResultText.value = null;
     replayError.value = e instanceof Error ? e.message : String(e);
   }
 }

@@ -231,7 +231,7 @@ async function refreshActiveSession() {
   }
   const loaded = await gameStateStore.loadAll();
   if (!loaded) throw new Error("game state reload did not complete");
-  characterStore.initForActiveCharacter();
+  await characterStore.initForActiveCharacter();
   await gameStateStore.reloadCombatAndDeathsForCharacter();
 }
 

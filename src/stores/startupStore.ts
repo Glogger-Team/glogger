@@ -75,6 +75,10 @@ export const useStartupStore = defineStore("startup", () => {
   // failed load (which previously rendered as "no characters found").
   const userCharactersError = ref("");
   const discoveredCharactersError = ref("");
+  // Wizard watchers-step choices, hoisted so Back/forward navigation in the
+  // wizard preserves them instead of remounting to hard-coded defaults.
+  const setupAutoTailPlayerLog = ref(true);
+  const setupAutoTailChat = ref(true);
   // Buffer for startup-detail events that arrive before tasks are created
   const lastDetailByTask: Record<number, string> = {};
 
@@ -642,6 +646,8 @@ export const useStartupStore = defineStore("startup", () => {
     error,
     userCharactersError,
     discoveredCharactersError,
+    setupAutoTailPlayerLog,
+    setupAutoTailChat,
     isSetupWizard,
     setupStepIndex,
     initialize,

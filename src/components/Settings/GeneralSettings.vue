@@ -940,7 +940,7 @@ async function doRename() {
         if (!loaded) {
           throw new Error("game state reload did not complete");
         }
-        characterStore.initForActiveCharacter();
+        await characterStore.initForActiveCharacter();
         await gameStateStore.reloadCombatAndDeathsForCharacter();
       } catch (refreshErr) {
         console.error("Rename committed but state refresh failed:", refreshErr);

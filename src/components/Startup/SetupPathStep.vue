@@ -155,6 +155,11 @@ async function next() {
     // the character step via startupStore.discoveredCharactersError.
     if (reportsFound) {
       await startupStore.scanForCharacters(localPath.value);
+    } else {
+      // No scan for this path: drop any previous path's discovered list so
+      // the character step never shows another folder's results.
+      startupStore.discoveredCharacters = [];
+      startupStore.discoveredCharactersError = "";
     }
     startupStore.goToPhase("setup-watchers");
   } finally {

@@ -252,9 +252,9 @@ function formatTimestamp(ts: string): string {
   return formatDateTimeFull(ts);
 }
 
-onMounted(() => {
+onMounted(async () => {
   if (!store.selectedCharacter) {
-    store.initForActiveCharacter();
+    await store.initForActiveCharacter();
   }
 });
 </script>

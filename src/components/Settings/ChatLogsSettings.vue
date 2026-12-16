@@ -246,6 +246,7 @@ async function selectAndParseFile() {
       filters: [{ name: "Chat Log Files", extensions: ["log", "txt"] }],
     });
   } catch (e: any) {
+    parseResult.value = null;
     parseError.value = `Import failed: ${e}`;
     console.error("Failed to open chat log file:", e);
     return;
@@ -280,6 +281,7 @@ async function parseFolder() {
         : undefined,
     });
   } catch (e: any) {
+    parseResult.value = null;
     parseError.value = `Import failed: ${e}`;
     console.error("Failed to open chat log folder:", e);
     return;

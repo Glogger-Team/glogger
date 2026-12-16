@@ -10,7 +10,7 @@
       <label class="flex items-center gap-3 cursor-pointer text-text-primary">
         <input
           type="checkbox"
-          v-model="autoTailPlayerLog"
+          v-model="startupStore.setupAutoTailPlayerLog"
           :disabled="busy"
           class="size-5 cursor-pointer"
         />
@@ -25,7 +25,7 @@
       <label class="flex items-center gap-3 cursor-pointer text-text-primary">
         <input
           type="checkbox"
-          v-model="autoTailChat"
+          v-model="startupStore.setupAutoTailChat"
           :disabled="busy"
           class="size-5 cursor-pointer"
         />
@@ -61,8 +61,6 @@ import { useSettingsStore } from "../../stores/settingsStore";
 const startupStore = useStartupStore();
 const settingsStore = useSettingsStore();
 
-const autoTailPlayerLog = ref(true);
-const autoTailChat = ref(true);
 const error = ref("");
 const busy = ref(false);
 
@@ -76,8 +74,8 @@ async function next() {
   error.value = "";
   try {
     const saved = await settingsStore.updateSettings({
-      autoTailPlayerLog: autoTailPlayerLog.value,
-      autoTailChat: autoTailChat.value,
+      autoTailPlayerLog: startupStore.setupAutoTailPlayerLog,
+      autoTailChat: startupStore.setupAutoTailChat,
     });
     if (!saved) {
       // The saveError banner only renders in the ready phase; surface the

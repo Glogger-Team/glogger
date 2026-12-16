@@ -167,7 +167,7 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 - `"App is interactive"` logged to backend
 - Main UI renders (MenuBar, view panels, ToastContainer)
 - Game data, game state, and character data are all available
-- Log watchers are already running and fully caught up
+- Log watchers are already running (started during catch-up and kept flowing by the periodic poll)
 
 ### Character Identity During Startup
 
@@ -196,8 +196,8 @@ Function-level timings are opt-in. Set `GLOGGER_STARTUP_PROFILE=1` in the enviro
 |---------|----------|
 | Settings load fails | Startup halts before any task starts. StartupProgress renders with an empty task list and the error banner (no spinner-only dead end); restart after fixing the settings file. |
 | Game data load fails | Task 1 halts; deferred backfills still start. Error shown in StartupProgress with red X and message. |
-| Log watcher start fails | Task 2 completes with warning. App continues but no live data flows. |
-| Character report import fails | Task 3 completes with "Partial" note. App continues with empty character data. |
+| Log watcher start fails | Task 2 retries live polling; if the retry also fails it completes with a warning and the app continues (already-started watchers keep flowing via the periodic poll; no live polling only when the retry failed too). |
+| Character report import fails | Task 3 completes with a "Partial" note (the detail hardcodes "no reports found" for any init failure). App continues; character data stays empty only when no reports exist. |
 | Game state load fails | Task 4 is marked error in task state and logged, then startup continues to ready (the error is not held on the loading screen) — some features may show empty state. |
 
 ## Key Files

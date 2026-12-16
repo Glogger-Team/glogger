@@ -165,7 +165,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useCoordinatorStore } from "../stores/coordinatorStore";
 import { useDataBrowserStore } from "../stores/dataBrowserStore";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -261,6 +261,7 @@ const defaultSubTabs: Partial<Record<AppView, string>> = {
 };
 
 const coordinatorStore = useCoordinatorStore();
+const tailingBusy = ref(false);
 const dataBrowserStore = useDataBrowserStore();
 const isPlayerLogTailing = computed(() => coordinatorStore.isPlayerLogTailing);
 const isChatLogTailing = computed(() => coordinatorStore.isChatLogTailing);
@@ -269,18 +270,34 @@ const isChatLogTailing = computed(() => coordinatorStore.isChatLogTailing);
 // removed (10/21 client stopped loot/XP tracking). Combat view covers live kills/XP.
 
 async function togglePlayerLog() {
-  if (isPlayerLogTailing.value) {
-    await coordinatorStore.stopPlayerTailing();
-  } else {
-    await coordinatorStore.startPlayerTailing();
+  if (tailingBusy.value) return;
+  tailingBusy.value = true;
+  try {
+    if (isPlayerLogTailing.value) {
+      await coordinatorStore.stopPlayerTailing();
+    } else {
+      await coordinatorStore.startPlayerTailing();
+    }
+  } catch (e) {
+    toast.error(`Couldn't toggle Player.log tailing: ${e}`);
+  } finally {
+    tailingBusy.value = false;
   }
 }
 
 async function toggleChatLog() {
-  if (isChatLogTailing.value) {
-    await coordinatorStore.stopChatTailing();
-  } else {
-    await coordinatorStore.startChatTailing();
+  if (tailingBusy.value) return;
+  tailingBusy.value = true;
+  try {
+    if (isChatLogTailing.value) {
+      await coordinatorStore.stopChatTailing();
+    } else {
+      await coordinatorStore.startChatTailing();
+    }
+  } catch (e) {
+    toast.error(`Couldn't toggle Chat.log tailing: ${e}`);
+  } finally {
+    tailingBusy.value = false;
   }
 }
 
@@ -295,10 +312,29 @@ const allTailingTooltip = computed(() =>
 );
 
 async function toggleAllTailing() {
+  if (tailingBusy.value) return;
   if (isAllTailing.value) {
-    // All on → stop everything that's running.
-    if (isPlayerLogTailing.value) await coordinatorStore.stopPlayerTailing();
-    if (isChatLogTailing.value) await coordinatorStore.stopChatTailing();
+    // All on → stop everything that's running. Each stop is attempted even
+    // if the other fails, so one failure cannot strand a partial stop.
+    tailingBusy.value = true;
+    try {
+      if (isPlayerLogTailing.value) {
+        try {
+          await coordinatorStore.stopPlayerTailing();
+        } catch (e) {
+          toast.error(`Couldn't stop Player.log tailing: ${e}`);
+        }
+      }
+      if (isChatLogTailing.value) {
+        try {
+          await coordinatorStore.stopChatTailing();
+        } catch (e) {
+          toast.error(`Couldn't stop Chat.log tailing: ${e}`);
+        }
+      }
+    } finally {
+      tailingBusy.value = false;
+    }
     return;
   }
 
@@ -306,6 +342,7 @@ async function toggleAllTailing() {
   // the old manual workaround automatically: ensure background polling is live
   // and force an immediate catch-up read so on-disk content lands without an
   // app restart.
+  tailingBusy.value = true;
   try {
     if (!isPlayerLogTailing.value) await coordinatorStore.startPlayerTailing();
     if (!isChatLogTailing.value) await coordinatorStore.startChatTailing();
@@ -315,6 +352,8 @@ async function toggleAllTailing() {
   } catch (e) {
     toast.error(`Couldn't start live tailing: ${e}`);
     return;
+  } finally {
+    tailingBusy.value = false;
   }
 
   // The in-game half can't be automated — glogger only reads the log files and

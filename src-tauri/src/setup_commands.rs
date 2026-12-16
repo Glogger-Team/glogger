@@ -788,22 +788,31 @@ fn rename_character_on_write_conn(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
-    // Orphan guard for v109 hidden rows: unlike user_characters, the setter can
-    // never create these for an unknown identity, but a destination left behind
-    // by an older dev profile must not be merged into the renamed character.
-    // Check BEFORE the scoped-table UPDATE moves the source rows into place.
-    let retained_hidden: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM recipe_items_hidden
-             WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![new_character_name, new_server_name],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Query failed: {e}"))?;
-    if retained_hidden > 0 {
-        return Err(format!(
-            "cannot rename: recipe_items_hidden still holds rows under {new_character_name}@{new_server_name}"
-        ));
+    // Retained-rows guard: the pre-tx probe above only sees user_characters,
+    // but an adopted identity (game_state/snapshot rows without a
+    // user_characters row — the hidden-id setter legitimizes those) must
+    // also refuse: moving source rows onto it would merge two histories.
+    // Covers every table the UPDATE loops below move; this tx rolls back on
+    // any Err. Check BEFORE the loops move anything.
+    for table in GAME_STATE_TABLES
+        .iter()
+        .chain(SCOPED_TABLES.iter())
+        .chain(["character_snapshots", "character_item_snapshots"].iter())
+    {
+        let retained: i64 = conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM {table} WHERE character_name = ?1 AND server_name = ?2"
+                ),
+                rusqlite::params![new_character_name, new_server_name],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Query failed: {e}"))?;
+        if retained > 0 {
+            return Err(format!(
+                "cannot rename: {table} still holds rows under {new_character_name}@{new_server_name}"
+            ));
+        }
     }
 
     for table in GAME_STATE_TABLES {

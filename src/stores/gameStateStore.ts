@@ -1718,7 +1718,7 @@ export const useGameStateStore = defineStore("gameState", () => {
 
     // Reload character reports/snapshots for the newly active character
     const characterStore = useCharacterStore();
-    characterStore.initForActiveCharacter();
+    await characterStore.initForActiveCharacter();
 
     await reloadCombatAndDeathsForCharacter();
   });
