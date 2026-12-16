@@ -108,6 +108,7 @@ function latchClosing() {
   if (closingTimer) clearTimeout(closingTimer);
   closingTimer = setTimeout(() => {
     closing = false;
+    closingTimer = undefined;
   }, 300);
 }
 // Focus restore: dialogs steal focus on open; return it on close so
