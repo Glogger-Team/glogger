@@ -200,13 +200,15 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 - [ ] `resolve_canonical` in `game_data/mod.rs` hand-mirrors `resolve_skill`'s precedence (drift risk); extract one shared resolver helper used by both.
   - **Suspects:** `src-tauri/src/game_data/mod.rs` (`resolve_canonical`, `resolve_skill`).
-- [ ] The command-arg source pin covers names/types/arity but not values or the command body (a positional swap among the `Vec<String>` args survives); extend the behavioral command test with distinct values for owned/dismissed/existing.
+- [x] FIXED #511 (`94942db5`) — The command-arg source pin covered names/types/arity but not values or the command body (a positional swap among the `Vec<String>` args survived); the behavioral command test now drives distinct values for blocked/known/owned/dismissed/existing. Swaps among the by-name filters are unobservable by design (documented mutant analysis).
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_command_argument_names_are_pinned`, `suggest_command_wires_blocked_and_known_arguments`).
 - [ ] Dangling display-index fallthrough inside the skillbook index builder is unpinned (the runtime resolver has a test).
   - **Suspects:** `src-tauri/src/game_data/mod.rs` (`build_all_indices`).
 - [ ] `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`merge_books`, `suggest_inner`).
 - [ ] HMR duplicate listener: the scheduler's module state is not behind the globalThis install object (dev-only; production single-load unaffected).
+- [ ] Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides.
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_skill_block_list`).
 
 ## Review backlog (A-D 2026-12-07)
 
