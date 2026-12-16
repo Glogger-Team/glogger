@@ -457,14 +457,16 @@ function onDropToSlot(
   if (!power) return;
 
   const powerName = power.internal_name ?? power.key;
+  // Any kind counts: removing the augment before an add the intent layer would
+  // reject (same power as a regular mod) silently loses it.
   const alreadyAssigned = store.selectedSlotMods.some(
-    (m) => m.power_name === powerName && m.is_augment === isAugment,
+    (m) => m.power_name === powerName,
   );
   if (alreadyAssigned) return;
 
-  if (isAugment) {
-    if (currentAugment.value) store.removeMod(currentAugment.value);
-  } else {
+  // Augments need no entry-time remove: addModIntent replaces the existing
+  // slot augment in the same write.
+  if (!isAugment) {
     // Check skill count limits
     if (!canAddModWithSkill(power.skill)) return;
 

@@ -95,7 +95,7 @@ Three-panel PaneLayout with resizable/collapsible panes:
 | Backend | `src-tauri/src/cdn_commands.rs` | CDN queries: combat skills, TSys powers, power info, CP recipes for slot, item search with effect resolution, batch TSys↔ability lookup |
 | Backend | `src-tauri/src/game_data/mod.rs` | GameData struct with precomputed TSys↔Ability index, constraint solver data |
 | Backend | `src-tauri/src/db/migrations.rs` | v5: build tables, v6: slot items, v7: abilities, v8-v9: per-slot props, v21: CP recipes |
-| Store | `src/stores/buildPlannerStore.ts` | Pinia store: backend projection, CRUD orchestration, one `save_preset_full` call per user action |
+| Store | `src/stores/buildPlannerStore.ts` | Pinia store: backend projection, CRUD orchestration, aggregate writes through one serialized `save_preset_full` queue |
 | Composable | `src/composables/buildPlannerIntents.ts` | Pure intent builders: derive the complete desired preset state; no IPC or local mutation |
 | Types | `src/types/buildPlanner.ts` | Interfaces, constants, rarity configs (`RARITY_CONFIGS`), constraint solver (`computeSlotConstraints`), helper functions |
 | Composable | `src/composables/useBuildCrossRef.ts` | Mod↔ability cross-referencing via precomputed backend index (single batch call) |
@@ -174,9 +174,11 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
 ```
 
 Every edit builds a complete `SavePresetFullInput` from the current aggregate and
-calls `save_preset_full` once. The backend replaces all child tables and the
-base fields in one `BEGIN IMMEDIATE` transaction and returns the resulting
-aggregate; the store assigns children only from that response. `get_build_preset_full`
+calls `save_preset_full` (one write per edit; a composite gesture such as a
+skill change may issue more than one edit). The backend replaces all child
+tables and the base fields in one `BEGIN IMMEDIATE` transaction and returns
+the resulting aggregate; the store assigns children only from that response.
+`get_build_preset_full`
 is the read path, and `apply_remembered_gear` stays a specialised create-flow
 operation because it reports per-slot skips.
 

@@ -1523,7 +1523,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     availableCpRecipes,
     loadingCpRecipes,
     presetLoadError,
-    saving,
     sidebarSlotCount,
     pendingGearPrompt,
     // Computed
