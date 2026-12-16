@@ -1,4 +1,4 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -32,14 +32,30 @@ interface AutoWatchPrefs {
   [key: string]: unknown;
 }
 
-// Shared session state (module scope — every useAutoSkillbookWatch()
-// instance mirrors the same set; see the note at first use below).
-const ephemeralRules = ref<WatchRule[]>([]);
-const rebuilding = ref(false);
-let scheduler = createSchedulerState();
-let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
-let rebuildTimerFromBackoff = false;
-let listenerRetryTimer: ReturnType<typeof setTimeout> | undefined = undefined;
+// Shared session state (every useAutoSkillbookWatch() instance mirrors the
+// same set). Held on globalThis so Vite HMR re-executing this module cannot
+// reset the scheduler/timers mid-session — the install flags below use the
+// same pattern for listeners/watchers.
+const AUTO_WATCH_SESSION_KEY = Symbol.for("glogger.autoWatch.session");
+interface AutoWatchSessionState {
+  ephemeralRules: Ref<WatchRule[]>;
+  rebuilding: Ref<boolean>;
+  scheduler: ReturnType<typeof createSchedulerState>;
+  rebuildTimer?: ReturnType<typeof setTimeout>;
+  rebuildTimerFromBackoff: boolean;
+  listenerRetryTimer?: ReturnType<typeof setTimeout>;
+}
+const sessionScope = globalThis as unknown as Record<
+  symbol,
+  AutoWatchSessionState | undefined
+>;
+const session: AutoWatchSessionState = sessionScope[AUTO_WATCH_SESSION_KEY] ?? {
+  ephemeralRules: ref<WatchRule[]>([]),
+  rebuilding: ref(false),
+  scheduler: createSchedulerState(),
+  rebuildTimerFromBackoff: false,
+};
+sessionScope[AUTO_WATCH_SESSION_KEY] = session;
 
 // Installation flags live on globalThis so an HMR re-evaluation cannot
 // register a second listener or controls watcher for the same page.
@@ -203,7 +219,7 @@ export function useAutoSkillbookWatch() {
 
   async function refreshEphemeral(): Promise<void> {
     try {
-      ephemeralRules.value = await invoke<WatchRule[]>(
+      session.ephemeralRules.value = await invoke<WatchRule[]>(
         "get_ephemeral_auto_rules",
       );
     } catch (e) {
@@ -213,28 +229,30 @@ export function useAutoSkillbookWatch() {
 
   async function setSessionRules(rules: WatchRule[]): Promise<void> {
     await invoke("set_ephemeral_auto_rules", { rules });
-    ephemeralRules.value = [...rules];
+    session.ephemeralRules.value = [...rules];
   }
 
   /** Feed one input to the pure scheduler and execute its timer actions. */
   function dispatch(input: AutoSkillbookSchedulerInput): SchedulerAction[] {
-    const result = reduceScheduler(scheduler, input);
-    scheduler = result.state;
+    const result = reduceScheduler(session.scheduler, input);
+    session.scheduler = result.state;
     for (const action of result.actions) {
       if (action.type !== "schedule") continue;
       if (action.channel === "listener") {
-        if (listenerRetryTimer !== undefined) clearTimeout(listenerRetryTimer);
-        listenerRetryTimer = setTimeout(() => {
-          listenerRetryTimer = undefined;
+        if (session.listenerRetryTimer !== undefined)
+          clearTimeout(session.listenerRetryTimer);
+        session.listenerRetryTimer = setTimeout(() => {
+          session.listenerRetryTimer = undefined;
           void ensureSkillsListener();
         }, action.delayMs);
       } else {
-        if (rebuildTimer !== undefined) clearTimeout(rebuildTimer);
-        rebuildTimerFromBackoff = action.fromBackoff ?? false;
-        rebuildTimer = setTimeout(() => {
-          const fromBackoff = rebuildTimerFromBackoff;
-          rebuildTimer = undefined;
-          rebuildTimerFromBackoff = false;
+        if (session.rebuildTimer !== undefined)
+          clearTimeout(session.rebuildTimer);
+        session.rebuildTimerFromBackoff = action.fromBackoff ?? false;
+        session.rebuildTimer = setTimeout(() => {
+          const fromBackoff = session.rebuildTimerFromBackoff;
+          session.rebuildTimer = undefined;
+          session.rebuildTimerFromBackoff = false;
           void rebuildAutoWatch(fromBackoff);
         }, action.delayMs);
       }
@@ -249,11 +267,11 @@ export function useAutoSkillbookWatch() {
       fromBackoff,
     });
     if (!proceed.some((action) => action.type === "rebuild")) return;
-    if (rebuildTimer !== undefined) {
-      clearTimeout(rebuildTimer);
-      rebuildTimer = undefined;
+    if (session.rebuildTimer !== undefined) {
+      clearTimeout(session.rebuildTimer);
+      session.rebuildTimer = undefined;
     }
-    rebuilding.value = true;
+    session.rebuilding.value = true;
     let failed = false;
     try {
       const s = settingsStore.settings;
@@ -275,7 +293,7 @@ export function useAutoSkillbookWatch() {
       console.error("[auto-watch] Rebuild failed:", e);
       dispatch({ type: "rebuildFailure", now: Date.now() });
     } finally {
-      rebuilding.value = false;
+      session.rebuilding.value = false;
       if (!failed) {
         const actions = dispatch({ type: "rebuildSuccess", now: Date.now() });
         if (actions.some((action) => action.type === "rebuild")) {
@@ -312,9 +330,9 @@ export function useAutoSkillbookWatch() {
     try {
       await attachSkillsListener();
       install.listenerInstalled = true;
-      if (listenerRetryTimer !== undefined) {
-        clearTimeout(listenerRetryTimer);
-        listenerRetryTimer = undefined;
+      if (session.listenerRetryTimer !== undefined) {
+        clearTimeout(session.listenerRetryTimer);
+        session.listenerRetryTimer = undefined;
       }
       dispatch({
         type: "listenerAttachResult",
@@ -345,9 +363,9 @@ export function useAutoSkillbookWatch() {
       // It can restore a listener whose bounded retries were exhausted, and
       // ensureSkillsListener schedules a catch-up rebuild on late success.
       if (!install.listenerInstalled) {
-        if (listenerRetryTimer !== undefined) {
-          clearTimeout(listenerRetryTimer);
-          listenerRetryTimer = undefined;
+        if (session.listenerRetryTimer !== undefined) {
+          clearTimeout(session.listenerRetryTimer);
+          session.listenerRetryTimer = undefined;
         }
         // Give an exhausted listener a fresh bounded retry episode.
         dispatch({ type: "listenerRetryReset", now: Date.now() });
@@ -440,8 +458,8 @@ export function useAutoSkillbookWatch() {
     loadAllSkillNames,
     suggestFor,
     setFutureSkills,
-    ephemeralRules,
-    rebuilding,
+    ephemeralRules: session.ephemeralRules,
+    rebuilding: session.rebuilding,
     refreshEphemeral,
     rebuildAutoWatch,
     initAutoWatch,

@@ -525,7 +525,10 @@ impl SettingsManager {
             return Err(stale_revision_error(&current));
         }
         let mut next = settings;
-        next.revision = current.revision.saturating_add(1);
+        next.revision = current
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| "Settings revision overflow; cannot save".to_string())?;
         // Write the file first. A failed write must not leave memory claiming a
         // state the backend never persisted.
         let contents = serde_json::to_string_pretty(&next)
@@ -562,7 +565,10 @@ impl SettingsManager {
             return Ok(original);
         }
         // Derive from the original snapshot, not a closure-mutated value.
-        settings.revision = original.revision.saturating_add(1);
+        settings.revision = original
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| "Settings revision overflow; cannot save".to_string())?;
         let contents = serde_json::to_string_pretty(&settings)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
         self.write_settings_atomic(&contents)?;
