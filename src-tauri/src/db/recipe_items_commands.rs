@@ -65,6 +65,34 @@ fn set_hidden_in_conn(
     if item_ids.iter().any(|id| *id < 0) {
         return Err("hidden item ids must be non-negative".to_string());
     }
+    // Positive ids must exist in the CDN catalog; check before any delete so a
+    // bad id leaves the previous hidden set untouched.
+    let mut missing: Vec<i64> = Vec::new();
+    {
+        let mut exists_stmt = tx
+            .prepare("SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)")
+            .map_err(|e| format!("Failed to prepare item lookup: {e}"))?;
+        for item_id in item_ids.iter().copied().filter(|id| *id > 0) {
+            if missing.contains(&item_id) {
+                continue;
+            }
+            let known: bool = exists_stmt
+                .query_row(rusqlite::params![item_id], |row| row.get(0))
+                .map_err(|e| format!("Failed to look up item {item_id}: {e}"))?;
+            if !known {
+                missing.push(item_id);
+            }
+        }
+    }
+    if !missing.is_empty() {
+        missing.sort_unstable();
+        let listed = missing
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!("Unknown recipe item ids: {listed}"));
+    }
     tx.execute(
         "DELETE FROM recipe_items_hidden WHERE character_name = ?1 AND server_name = ?2",
         rusqlite::params![character_name, server_name],
@@ -117,6 +145,13 @@ mod tests {
     fn setup() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::migrations::run_migrations(&conn, None).unwrap();
+        for id in [1, 2, 3] {
+            conn.execute(
+                "INSERT INTO items (id, name, raw_json) VALUES (?1, ?2, '{}')",
+                rusqlite::params![id, format!("Item {id}")],
+            )
+            .unwrap();
+        }
         for (character, server) in [
             ("Alice", "Server"),
             ("Bob", "Server"),
@@ -179,7 +214,33 @@ mod tests {
     #[test]
     fn negative_item_ids_are_rejected() {
         let mut conn = setup();
-        assert!(set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, -1]).is_err());
+        let err = set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, -1]).unwrap_err();
+        assert!(err.contains("non-negative"));
+    }
+
+    #[test]
+    fn unknown_positive_item_id_is_rejected() {
+        let mut conn = setup();
+        let err = set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, 999, 500]).unwrap_err();
+        assert!(err.contains("500"));
+        assert!(err.contains("999"));
+        assert!(
+            get_hidden_in_conn(&conn, "Alice", "Server")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn unknown_positive_id_leaves_previous_rows_untouched() {
+        let mut conn = setup();
+        set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, 2]).unwrap();
+        let err = set_hidden_in_conn(&mut conn, "Alice", "Server", &[3, 999]).unwrap_err();
+        assert!(err.contains("999"));
+        assert_eq!(
+            get_hidden_in_conn(&conn, "Alice", "Server").unwrap(),
+            [1, 2]
+        );
     }
 
     #[test]
@@ -200,6 +261,16 @@ mod tests {
         .unwrap();
         assert!(set_hidden_in_conn(&mut conn, "Adopted", "Server", &[1]).is_ok());
         assert_eq!(get_hidden_in_conn(&conn, "Adopted", "Server").unwrap(), [1]);
+    }
+
+    #[test]
+    fn valid_item_ids_are_accepted() {
+        let mut conn = setup();
+        assert!(set_hidden_in_conn(&mut conn, "Alice", "Server", &[1, 2, 3]).is_ok());
+        assert_eq!(
+            get_hidden_in_conn(&conn, "Alice", "Server").unwrap(),
+            [1, 2, 3]
+        );
     }
 
     #[test]
