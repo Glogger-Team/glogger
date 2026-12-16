@@ -177,7 +177,7 @@ export function addModIntent(
       (isGeneric && !constraints.canAddGeneric) ||
       (!isGeneric &&
         (skillCounts.has(power.skill!)
-          ? !constraints.canAddSkillMod
+          ? !constraints.growableSkills.has(power.skill!)
           : !constraints.canAddNewSkill))
     )
       return null;
@@ -241,7 +241,7 @@ export function catalogModIntent(
     (isGeneric && !constraints.canAddGeneric) ||
     (!isGeneric &&
       (skillCounts.has(power.skill!)
-        ? !constraints.canAddSkillMod
+        ? !constraints.growableSkills.has(power.skill!)
         : !constraints.canAddNewSkill))
   )
     return { reason: "no-room" };

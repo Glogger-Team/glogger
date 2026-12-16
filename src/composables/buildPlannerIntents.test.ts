@@ -222,6 +222,87 @@ describe("mod intents", () => {
     ]);
   });
 
+  it("caps the added power's own skill, not any-skill growability", () => {
+    const char = "Alice@Dreva";
+    // Legendary (5 slots): 3 Fire (at the per-skill cap) + 1 Ice. Ice can
+    // still grow, so the aggregate canAddSkillMod is true — but a fourth
+    // Fire mod has no valid config and must be refused by both builders.
+    const state = aggregate();
+    state.mods = [
+      ...[1, 2, 3].map((n) => ({
+        id: 10 + n,
+        preset_id: 1,
+        equip_slot: "Chest",
+        power_name: `Fire${n}`,
+        tier: 3,
+        is_augment: false,
+        sort_order: n - 1,
+      })),
+      {
+        id: 14,
+        preset_id: 1,
+        equip_slot: "Chest",
+        power_name: "Ice1",
+        tier: 3,
+        is_augment: false,
+        sort_order: 3,
+      },
+    ];
+    const powers = [
+      ...[1, 2, 3].map(
+        (n) =>
+          ({ internal_name: `Fire${n}`, key: `f${n}`, skill: "Fire" }) as never,
+      ),
+      { internal_name: "Fire4", key: "f4", skill: "Fire" } as never,
+      { internal_name: "Ice1", key: "i1", skill: "Ice" } as never,
+      { internal_name: "Ice2", key: "i2", skill: "Ice" } as never,
+    ];
+    assert.equal(
+      addModIntent(
+        state,
+        char,
+        "Chest",
+        powers[3],
+        false,
+        undefined,
+        5,
+        "Legendary",
+        powers,
+      ),
+      null,
+    );
+    assert.deepEqual(
+      catalogModIntent(state, char, "Chest", powers[3], powers, "Legendary", 5),
+      { reason: "no-room" },
+    );
+    // The growable skill itself still adds fine through both builders.
+    assert.ok(
+      addModIntent(
+        state,
+        char,
+        "Chest",
+        powers[5],
+        false,
+        undefined,
+        5,
+        "Legendary",
+        powers,
+      ),
+    );
+    assert.ok(
+      "input" in
+        catalogModIntent(
+          state,
+          char,
+          "Chest",
+          powers[5],
+          powers,
+          "Legendary",
+          5,
+        ),
+    );
+  });
+
   it("removes only the targeted mod and changes a tier in place", () => {
     const state = aggregate();
     assert.equal(

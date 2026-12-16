@@ -244,7 +244,7 @@ function addMod(power: SlotTsysPower, tierId?: string) {
   if (isGeneric) {
     if (!constraints.canAddGeneric) return;
   } else if (skillCounts.has(power.skill!)) {
-    if (!constraints.canAddSkillMod) return;
+    if (!constraints.growableSkills.has(power.skill!)) return;
   } else {
     if (!constraints.canAddNewSkill) return;
   }
