@@ -871,7 +871,11 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    void settingsStore
+    // Returned so callers can await the backend-accepted install before
+    // re-reading settings (installs land only on backend accept now). The
+    // catch keeps the promise non-rejecting: failure banners centrally and
+    // the re-read then correctly shows the unchanged set.
+    return settingsStore
       .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
         const dynamicItems = { ...(stored ?? {}) };
         const current = new Set(dynamicItems[keyword] ?? []);
@@ -897,7 +901,9 @@ export const useCraftingStore = defineStore("crafting", () => {
     disabled: boolean,
   ) {
     const settingsStore = useSettingsStore();
-    void settingsStore
+    // Returned for the same await-before-re-read contract as
+    // setDynamicItemDisabled above.
+    return settingsStore
       .updateViewPrefs<Record<string, number[]>>("dynamicItems", (stored) => {
         const dynamicItems = { ...(stored ?? {}) };
         if (disabled) {

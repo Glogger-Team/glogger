@@ -192,17 +192,23 @@ function getItemCount(keyword: string): number {
   return itemCountCache.value.get(keyword) ?? 0;
 }
 
-function toggleItem(itemId: number) {
+async function toggleItem(itemId: number) {
   if (!selectedKeyword.value) return;
   const enabled = isEnabled(itemId);
-  craftingStore.setDynamicItemDisabled(selectedKeyword.value, itemId, enabled);
-  // Update local cache
+  // Await the write before refreshing the cache: updateViewPrefs installs
+  // only after the backend accepts, so an immediate re-read would show the
+  // pre-toggle set (and a failed write correctly leaves it unchanged).
+  await craftingStore.setDynamicItemDisabled(
+    selectedKeyword.value,
+    itemId,
+    enabled,
+  );
   refreshDisabledCache(selectedKeyword.value);
 }
 
-function enableAll() {
+async function enableAll() {
   if (!selectedKeyword.value) return;
-  craftingStore.setAllDynamicItems(
+  await craftingStore.setAllDynamicItems(
     selectedKeyword.value,
     currentItems.value.map((i) => i.id),
     false,
@@ -210,9 +216,9 @@ function enableAll() {
   refreshDisabledCache(selectedKeyword.value);
 }
 
-function disableAll() {
+async function disableAll() {
   if (!selectedKeyword.value) return;
-  craftingStore.setAllDynamicItems(
+  await craftingStore.setAllDynamicItems(
     selectedKeyword.value,
     currentItems.value.map((i) => i.id),
     true,

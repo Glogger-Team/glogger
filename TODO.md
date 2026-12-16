@@ -141,7 +141,7 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
 
 ## UI backlog
 
-- [x] FIXED #511 (4f968578) — Auto-watch skillbooks must not add rules for books the character cannot use yet (level gate, reported 2026-12-13): `SkillbookInfo` now carries `SkillbookRequirement` (`src-tauri/src/game_data/mod.rs:70`) from the item's `SkillReqs` value, and `suggest_inner` gates via `apply_level_gate` (`src-tauri/src/skillbook_watch.rs:214`, called at `:353` in the suggest path) against the character's current per-skill levels; explicit future picks still bypass the level comparison (documented choice, as this entry allowed). Closed by the 2026-12-15 backlog audit — #511's body left this entry parent-owned and it stayed open by oversight.
+- [x] FIXED #511 (4f968578) — Auto-watch skillbooks must not add rules for books the character cannot use yet (level gate, reported 2026-12-13): `SkillbookInfo` now carries `SkillbookRequirement` (`src-tauri/src/game_data/mod.rs:70`) from the item's `SkillReqs` value, and `suggest_inner` gates via `apply_level_gate` (`src-tauri/src/skillbook_watch.rs:218`, called at `:357` in the suggest path) against the character's current per-skill levels; explicit future picks still bypass the level comparison (documented choice, as this entry allowed). Closed by the 2026-12-15 backlog audit — #511's body left this entry parent-owned and it stayed open by oversight.
   - **Effort: Small | Impact: Medium (stops unusable-book alert noise)**
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_level_gate`, `suggest_inner`), `src-tauri/src/game_data/mod.rs` (`SkillbookRequirement`, `SkillbookInfo` index), `src/composables/useAutoSkillbookWatch.ts` (passes current levels).
 
