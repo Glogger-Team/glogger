@@ -115,11 +115,24 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
-// Latched on confirm OR cancel until the next open: the 150ms leave
-// transition keeps buttons clickable — a second confirm emit would repeat
-// the apply+remember (losing prompt-session identity on the duplicate),
-// and a confirm after Cancel would apply the just-cancelled selections.
+// Latched on confirm, cancel, or any close until the next open: the 150ms
+// leave transition keeps buttons clickable — a second confirm emit would
+// repeat the apply+remember (losing prompt-session identity on the
+// duplicate), and a confirm after Cancel/switch-close would apply the
+// just-dismissed selections. Self-heals after 300ms (mirroring
+// ModalDialog) so a sync close→reopen that collapses the show watcher
+// cannot brick the dialog permanently.
 const submitted = ref(false);
+let submittedTimer: ReturnType<typeof setTimeout> | undefined;
+
+function latchSubmitted() {
+  submitted.value = true;
+  if (submittedTimer) clearTimeout(submittedTimer);
+  submittedTimer = setTimeout(() => {
+    submitted.value = false;
+    submittedTimer = undefined;
+  }, 300);
+}
 
 const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
   const map: Record<string, EquippedCandidate[]> = {};
@@ -137,6 +150,8 @@ watch(
   (open) => {
     if (open) {
       submitted.value = false;
+      if (submittedTimer) clearTimeout(submittedTimer);
+      submittedTimer = undefined;
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -164,7 +179,7 @@ watch(
       // via setPickerOpen): the leave transition keeps buttons clickable,
       // and a confirm landing there would apply to the newly active
       // preset/character with no session identity bound.
-      submitted.value = true;
+      latchSubmitted();
       previouslyFocused?.focus();
       previouslyFocused = null;
     }
@@ -218,7 +233,7 @@ const selectedCount = computed(
 
 function confirm() {
   if (submitted.value) return;
-  submitted.value = true;
+  latchSubmitted();
   const selections: EquippedSelection[] = [];
   for (const [slotId, idx] of Object.entries(selection.value)) {
     if (idx < 0) continue;
@@ -233,7 +248,7 @@ function cancel() {
   // Same latch as confirm: a click on Import during the leave transition
   // after Cancel must not apply the just-cancelled selections.
   if (submitted.value) return;
-  submitted.value = true;
+  latchSubmitted();
   emit("update:show", false);
 }
 
