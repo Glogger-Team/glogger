@@ -1696,16 +1696,25 @@ export const useGameStateStore = defineStore("gameState", () => {
     },
   );
 
-  listen<string>("server-detected", (event) => {
-    settingsStore.settings.activeServerName = event.payload;
+  listen<string>("server-detected", async () => {
+    // Backend writes settings BEFORE emitting: install its snapshot rather
+    // than mutating fields (local mutation races revision-monotonic
+    // installs from picker/wizard switches).
+    await settingsStore
+      .reloadFromBackend(true)
+      .catch((e) => console.warn("Server-detected settings reload failed:", e));
   });
 
-  listen<string>("character-login", async (event) => {
-    // During startup catch-up, the startup sequence handles character
-    // loading explicitly after the catch-up poll completes.  We still
-    // update the reactive setting so the UI reflects the latest name,
-    // but skip the heavy reload work until the app is fully ready.
-    settingsStore.settings.activeCharacterName = event.payload;
+  listen<string>("character-login", async () => {
+    // Backend writes settings BEFORE emitting (mirrors server-detected):
+    // install its snapshot so the identity carries the new revision —
+    // mutating the field locally races revision-monotonic installs from
+    // picker/wizard switches. During startup catch-up the startup
+    // sequence still handles loading explicitly after the poll; the
+    // install keeps the UI identity current either way.
+    await settingsStore
+      .reloadFromBackend(true)
+      .catch((e) => console.warn("Character-login settings reload failed:", e));
 
     if (!startupComplete.value) return;
 

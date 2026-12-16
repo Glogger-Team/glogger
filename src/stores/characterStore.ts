@@ -42,6 +42,22 @@ export const useCharacterStore = defineStore("character", () => {
   const loading = ref(false);
   let reportWatchInterval: ReturnType<typeof setInterval> | null = null;
 
+  // Single-flight queue for character init tails: distinct callers (picker
+  // switch, login handler, mount) must never interleave — a slower earlier
+  // init would install its captured identity's snapshots over a newer one.
+  // Bodies capture identity at RUN time, so the last queued init wins with
+  // the current identity. Bodies must call the *Body forms directly (the
+  // queued wrappers would self-deadlock).
+  let initChain: Promise<void> = Promise.resolve();
+  function enqueueInit(run: () => Promise<void>): Promise<void> {
+    const result = initChain.then(run, run);
+    initChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   // Inventory state
   const inventorySnapshots = ref<InventorySnapshotSummary[]>([]);
   const selectedInventorySnapshot = ref<InventorySnapshotSummary | null>(null);
@@ -116,6 +132,10 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function initForActiveCharacter() {
+    return enqueueInit(() => initForActiveCharacterBody());
+  }
+
+  async function initForActiveCharacterBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;
@@ -172,7 +192,9 @@ export const useCharacterStore = defineStore("character", () => {
     // Load inventory data and import reports for all other characters on
     // this server in parallel — both must complete before the app goes interactive
     // so the aggregate view and inventory views have data.
-    const parallelTasks: Promise<void>[] = [initInventoryForActiveCharacter()];
+    const parallelTasks: Promise<void>[] = [
+      initInventoryForActiveCharacterBody(),
+    ];
 
     if (serverName) {
       parallelTasks.push(
@@ -459,6 +481,10 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function initInventoryForActiveCharacter() {
+    return enqueueInit(() => initInventoryForActiveCharacterBody());
+  }
+
+  async function initInventoryForActiveCharacterBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     const serverName = settingsStore.settings.activeServerName;

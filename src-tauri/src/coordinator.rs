@@ -1766,11 +1766,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     timestamp,
                     ..
                 } => {
-                    // Chat log also detects character login — update active character
-                    // and emit so player_watcher can stay in sync
-                    self.app_handle
-                        .emit("character-login", &character_name)
-                        .ok();
+                    // Chat log also detects character login — update active
+                    // character first, emit last (mirrors the server arm:
+                    // the frontend installs the backend snapshot on reload,
+                    // so the write must land before the signal).
 
                     // Prefer the server from the login line itself: the chat
                     // marker declares it, and ambient active_server may still
@@ -1817,6 +1816,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
+                    self.app_handle
+                        .emit("character-login", &character_name)
+                        .ok();
                 }
                 LogEvent::CharacterLogout { character_name, .. } => {
                     // A logout ends the session: trailing `None`-tagged lines

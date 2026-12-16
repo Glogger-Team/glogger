@@ -156,30 +156,34 @@ pub fn apply_skill_block_list(
     blocked_skills: &[String],
     data: &GameData,
 ) -> Vec<String> {
-    let blocked: HashSet<String> = blocked_skills.iter().map(|s| s.to_lowercase()).collect();
-    if blocked.is_empty() {
+    if blocked_skills.is_empty() {
         return skills.to_vec();
     }
-    // Expand the block set with every resolvable form; a block on any one
-    // form then catches an input on any other form.
-    let mut blocked = blocked;
+    // Resolved block targets by skill id (fold-union expansion), plus the
+    // lowercased string forms as a fallback for inputs that do not resolve.
+    // Matching is by id whenever both sides resolve: string-form matching
+    // alone would drop a fold-colliding sibling (one skill's internal name
+    // folding to another's display name) that an exact block never meant.
+    let mut blocked_ids: HashSet<u32> = HashSet::new();
+    let mut blocked_forms: HashSet<String> = HashSet::new();
     for entry in blocked_skills {
+        blocked_forms.insert(entry.to_lowercase());
         for skill in resolve_skills_case_insensitive(data, entry) {
-            blocked.insert(skill.name.to_lowercase());
-            blocked.insert(skill.internal_name.to_lowercase());
-            blocked.insert(skill.id.to_string());
+            blocked_ids.insert(skill.id);
+            blocked_forms.insert(skill.name.to_lowercase());
+            blocked_forms.insert(skill.internal_name.to_lowercase());
+            blocked_forms.insert(skill.id.to_string());
         }
     }
     skills
         .iter()
         .filter(|skill| {
-            let mut forms = vec![skill.to_lowercase()];
-            for resolved in resolve_skills_case_insensitive(data, skill) {
-                forms.push(resolved.name.to_lowercase());
-                forms.push(resolved.internal_name.to_lowercase());
-                forms.push(resolved.id.to_string());
+            let resolved = resolve_skills_case_insensitive(data, skill);
+            if !resolved.is_empty() {
+                !resolved.iter().any(|s| blocked_ids.contains(&s.id))
+            } else {
+                !blocked_forms.contains(&skill.to_lowercase())
             }
-            !forms.iter().any(|f| blocked.contains(f))
         })
         .cloned()
         .collect()
@@ -912,6 +916,47 @@ mod tests {
             kept.is_empty(),
             "fold-collision block must drop both skills' forms: {kept:?}"
         );
+    }
+
+    #[test]
+    fn block_list_exact_entry_does_not_block_fold_sibling() {
+        use crate::game_data::SkillInfo;
+        let mut data = stub_data();
+        let fold_skill = |id: u32, name: &str, internal_name: &str| SkillInfo {
+            id,
+            name: name.to_string(),
+            internal_name: internal_name.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        };
+        data.skills.insert(21, fold_skill(21, "Alpha", "Beta"));
+        data.skills.insert(22, fold_skill(22, "Beta", "Gamma"));
+        data.skill_name_index.insert("Alpha".to_string(), 21);
+        data.skill_name_index.insert("Beta".to_string(), 22);
+        data.skill_internal_name_index
+            .insert("Beta".to_string(), 21);
+        data.skill_internal_name_index
+            .insert("Gamma".to_string(), 22);
+        // Exact entry "Beta" sole-resolves to skill 22; Alpha (21) shares the
+        // folded string "beta" via its internal name but must survive.
+        let kept = apply_skill_block_list(
+            &["Alpha".to_string(), "Beta".to_string(), "Gamma".to_string()],
+            &["Beta".to_string()],
+            &data,
+        );
+        assert_eq!(kept, vec!["Alpha".to_string()]);
     }
 
     #[test]
