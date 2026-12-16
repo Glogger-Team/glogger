@@ -673,6 +673,27 @@ jobs:
             echo "format scope: skipped (no src or manifest paths changed)"
           fi
 
+      - name: Frontend helper tests
+        # Pure node --test helper pins (`test:frontend-helpers`); also in
+        # manual `lint:full`. No runner dependency (Node strips types).
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run test:frontend-helpers
+
+      - name: Frontend helper tests scope note
+        # Always-run note: skipped = exit 0 with note, never a job-level
+        # `if:` (keeps the check visible, not missing).
+        if: always()
+        env:
+          FRONTEND_SCOPE: ${{ needs.changes.outputs.frontend }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$FRONTEND_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
+            echo "frontend helper tests scope: ran"
+          else
+            echo "frontend helper tests scope: skipped (no src or manifest paths changed)"
+          fi
+
       - name: Grid standards
         # Same `mise run lint:grids` slice (`lint:fast` commit set, also in
         # push `lint`).

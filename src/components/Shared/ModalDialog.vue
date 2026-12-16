@@ -96,6 +96,9 @@ const emit = defineEmits<{
 const dialogRef = ref<HTMLElement>();
 const inputRef = ref<HTMLInputElement>();
 const inputValue = ref("");
+// Set on first confirm/cancel: the leave transition keeps buttons clickable
+// for ~150ms, so a double-click must not emit (or create) twice.
+let closing = false;
 // Focus restore: dialogs steal focus on open; return it on close so
 // keyboard users don't lose their place.
 let previouslyFocused: HTMLElement | null = null;
@@ -110,6 +113,7 @@ watch(
   () => props.show,
   async (open) => {
     if (open) {
+      closing = false;
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -130,12 +134,16 @@ watch(
 );
 
 function handleConfirm() {
+  if (closing) return;
   if (props.type === "prompt" && !inputValue.value.trim()) return;
+  closing = true;
   emit("confirm", inputValue.value.trim());
   emit("update:show", false);
 }
 
 function handleCancel() {
+  if (closing) return;
+  closing = true;
   emit("cancel");
   emit("update:show", false);
 }

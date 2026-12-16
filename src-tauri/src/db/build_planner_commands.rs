@@ -1750,7 +1750,22 @@ mod remembered_gear_tests {
                 .item_id,
             41344
         );
-        assert!(rows.iter().all(|r| !r.fingerprint.is_empty()));
+        // Fingerprints are exact golden values, not merely non-empty: the
+        // stored encoding is the contract the apply path matches against.
+        assert_eq!(
+            rows.iter()
+                .find(|r| r.equip_slot == "Head")
+                .unwrap()
+                .fingerprint,
+            gear_fingerprint(&candidate(99999))
+        );
+        assert_eq!(
+            rows.iter()
+                .find(|r| r.equip_slot == "Chest")
+                .unwrap()
+                .fingerprint,
+            "41344|Item 41344|Epic|"
+        );
     }
 
     #[test]

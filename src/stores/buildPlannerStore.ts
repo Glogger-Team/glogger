@@ -183,6 +183,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Assign a backend aggregate in one shot; no local optimistic writes. */
   function applyFull(full: BuildPresetFull) {
     activePreset.value = full.preset;
+    // Keep the selector row in sync (a placeholder row from a failed list
+    // refresh would otherwise keep its synthetic label until the next
+    // loadPresets). Position is preserved; loadPresets re-sorts wholesale.
+    const listIdx = presets.value.findIndex((p) => p.id === full.preset.id);
+    if (listIdx >= 0) presets.value[listIdx] = full.preset;
     presetMods.value = full.mods;
     slotItems.value = full.slot_items;
     resolvedSlotItems.value = {};
@@ -1260,18 +1265,23 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return { reason: null, slots, remembered };
   }
 
-  /** Persist the user's confirmed slot→item choices for this character. */
+  /**
+   * Persist the user's confirmed slot→item choices for `characterId`
+   * (captured at apply time, so a character switch during the picker write
+   * cannot silently drop the remembering — the backend validates that the
+   * character exists). Not gated on writable()/presetLoadError: this write
+   * is independent of the preset aggregate.
+   */
   async function rememberEquippedGear(
     selections: EquippedSelection[],
+    characterId: string,
   ): Promise<void> {
-    // Not gated on writable(): this write is independent of the preset
-    // aggregate, and a queued aggregate save must not silently drop it.
-    if (selections.length === 0 || presetLoadError.value) return;
+    if (selections.length === 0) return;
     const remember: RememberedGearInput[] = selections.map(
       ({ equip_slot, item }) => ({ equip_slot, item }),
     );
     await invoke("remember_build_gear", {
-      characterId: getCharacterId(),
+      characterId,
       selections: remember,
     });
   }
@@ -1309,15 +1319,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
     if (!applied) return 0;
     // Remembering is best-effort: the aggregate itself was already written.
-    if (
-      generation === generationAtStart &&
-      getCharacterId() === characterAtStart
-    ) {
-      try {
-        await rememberEquippedGear(selections);
-      } catch (e) {
-        console.warn("[buildPlanner] Could not save gear choices:", e);
-      }
+    // Bound to the captured character, not the current one: a switch during
+    // the write must not silently un-remember a confirmed pick.
+    try {
+      await rememberEquippedGear(selections, characterAtStart);
+    } catch (e) {
+      console.warn("[buildPlanner] Could not save gear choices:", e);
     }
     return selections.length;
   }

@@ -572,5 +572,49 @@ describe("remaining pure builder coverage", () => {
       id: 999,
     })!;
     assert.equal(removedTwinClone.abilities[0].ability_name, "Old");
+    // CP-recipe collision: two rows sharing slot+recipe+sort_order (only
+    // reachable via a crafted import). The reference must target its own
+    // row; a value clone falls back to the first key match.
+    state.cp_recipes = [
+      {
+        id: 31,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 77,
+        recipe_name: "Dup",
+        cp_cost: 1,
+        effect_type: "first",
+        effect_key: "a",
+        sort_order: 0,
+      },
+      {
+        id: 32,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 77,
+        recipe_name: "Dup",
+        cp_cost: 2,
+        effect_type: "second",
+        effect_key: "b",
+        sort_order: 0,
+      },
+    ];
+    const removedSecond = removeCpRecipeIntent(
+      state,
+      "Alice@Dreva",
+      state.cp_recipes[1],
+    )!;
+    assert.equal(removedSecond.cp_recipes.length, 1);
+    assert.equal(removedSecond.cp_recipes[0].effect_type, "first");
+    const removedClone = removeCpRecipeIntent(state, "Alice@Dreva", {
+      ...state.cp_recipes[1],
+      id: 999,
+    })!;
+    assert.equal(removedClone.cp_recipes.length, 1);
+    assert.equal(
+      removedClone.cp_recipes[0].effect_type,
+      "second",
+      "value clone takes the first natural-key match",
+    );
   });
 });

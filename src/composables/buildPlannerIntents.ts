@@ -492,7 +492,9 @@ export function addCpRecipeIntent(
       cp_cost: recipe.cp_cost,
       effect_type: recipe.effect_type,
       effect_key: recipe.effect_key,
-      // max+1, not slot count: a removed recipe must not reuse its sort order.
+      // max+1 over the slot's current recipes (not slot count). Note a queued
+      // remove-max-then-add reuses the removed order — natural-key matching
+      // includes sort_order, so exact-duplicate recipes would collide there.
       sort_order: Math.max(0, ...slotRecipes.map((r) => r.sort_order)) + 1,
     },
   ];
