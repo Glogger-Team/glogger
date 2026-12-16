@@ -415,12 +415,18 @@ watch(
 );
 
 async function loadAll() {
+  const gen = ++searchGen;
   searching.value = true;
   try {
-    allEntries.value = await store.getAllTsys();
-    results.value = allEntries.value;
+    const all = await store.getAllTsys();
+    // The cache install is always safe; the results install must not
+    // land under an active query (a stale loadAll resolving after a
+    // search would bury the query's results under the full list),
+    // while an empty query at resume always shows the full list.
+    allEntries.value = all;
+    if (gen === searchGen || !query.value.trim()) results.value = all;
   } finally {
-    searching.value = false;
+    if (gen === searchGen) searching.value = false;
   }
 }
 
@@ -432,6 +438,8 @@ watch(query, (val) => {
     results.value = allEntries.value;
     return;
   }
+  // Invalidate any in-flight search now, not when the timer fires.
+  searchGen++;
   debounceTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 

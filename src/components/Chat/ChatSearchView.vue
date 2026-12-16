@@ -296,6 +296,8 @@ function backToResults() {
 async function onMessageClick(msg: ChatMessage) {
   if (!dayLogMode.value) preJumpDay = dateNav.activeDay.value;
   const day = dateNav.dayOf(msg.timestamp);
+  // A search error belongs to results mode; do not carry it into the day log.
+  searchError.value = "";
   dayLogMode.value = true;
   jumpTarget = msg;
   jumpTargetId.value = msg.id;

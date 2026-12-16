@@ -232,7 +232,7 @@ export const useCharacterStore = defineStore("character", () => {
     inventorySelectionGen++;
     // The bumped generations make any in-flight detail load's guarded
     // finally skip its loading clear — reset here so the flag cannot
-    // orphan true and disable the snapshot selects.
+    // orphan true (it gates the import buttons and empty states).
     loading.value = false;
     selectedCharacter.value = character;
     selectedSnapshot.value = null;

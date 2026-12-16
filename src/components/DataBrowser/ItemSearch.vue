@@ -1375,6 +1375,9 @@ watch(
       results.value = [];
       return;
     }
+    // Invalidate any in-flight search now, not when the timer fires:
+    // a late resolve inside the debounce window must not install.
+    searchGen++;
     debounceTimer = setTimeout(() => doSearch(), 250);
   },
 );

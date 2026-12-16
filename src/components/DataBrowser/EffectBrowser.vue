@@ -318,6 +318,8 @@ watch(query, (val) => {
     results.value = [];
     return;
   }
+  // Invalidate any in-flight search now, not when the timer fires.
+  searchGen++;
   debounceTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 
