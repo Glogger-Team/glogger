@@ -141,6 +141,11 @@ watch(
         dialogRef.value?.focus();
       }
     } else {
+      // Latch on ANY close (incl. parent-initiated): buttons stay clickable
+      // through the leave transition, and a confirm landing there would
+      // emit for a dialog the parent already dismissed. The self-heal
+      // timer still re-arms a dialog a parent chose to keep open.
+      latchClosing();
       previouslyFocused?.focus();
       previouslyFocused = null;
     }

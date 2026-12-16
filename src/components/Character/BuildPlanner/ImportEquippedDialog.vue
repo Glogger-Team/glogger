@@ -160,6 +160,11 @@ watch(
       }
       selection.value = next;
     } else {
+      // Latch on ANY close (incl. parent-initiated preset/character switches
+      // via setPickerOpen): the leave transition keeps buttons clickable,
+      // and a confirm landing there would apply to the newly active
+      // preset/character with no session identity bound.
+      submitted.value = true;
       previouslyFocused?.focus();
       previouslyFocused = null;
     }
