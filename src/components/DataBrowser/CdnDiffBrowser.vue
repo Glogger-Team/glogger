@@ -20,7 +20,7 @@
         <!-- Load button / status -->
         <div class="p-3 border-b border-border-default">
           <button
-            v-if="!summaryLoaded && !summaryLoading"
+            v-if="!summaryLoaded && !summaryLoading && !summaryError"
             class="btn btn-primary w-full text-xs"
             @click="loadSummary"
           >

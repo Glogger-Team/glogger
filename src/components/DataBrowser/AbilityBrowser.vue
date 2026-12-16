@@ -68,6 +68,14 @@
           </label>
 
           <div
+            v-if="skillListError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ skillListError }}
+          </div>
+
+          <div
             v-if="listError"
             class="text-accent-red text-xs py-1"
             role="alert"
@@ -479,6 +487,7 @@ let relatedTsysGen = 0;
 const familyRequest = useLatestRequest();
 const skillListRequest = useLatestRequest();
 const listError = familyRequest.error;
+const skillListError = skillListRequest.error;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = computed(

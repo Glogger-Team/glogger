@@ -56,6 +56,14 @@
           </div>
 
           <div
+            v-if="skillListError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ skillListError }}
+          </div>
+
+          <div
             v-if="searchError || listError"
             class="text-accent-red text-xs py-1"
             role="alert"
@@ -632,15 +640,20 @@ const resultItems = ref<Record<string, ItemInfo>>({});
 const iconSrc = ref<string | null>(null);
 const iconRequest = useLatestRequest();
 const iconLoading = iconRequest.loading;
-// The All-mode search and the skill-list load share the template spinner;
-// own the flag per path so a stale finally cannot clear a newer one.
+// All-mode search, per-skill recipes, and the skill list share the template
+// spinner; own each flag so a stale finally cannot clear a newer one.
 const searchRequest = useLatestRequest();
 const searchLoading = searchRequest.loading;
 const searchError = searchRequest.error;
 const listRequest = useLatestRequest();
 const listLoading = listRequest.loading;
 const listError = listRequest.error;
-const loading = computed(() => searchLoading.value || listLoading.value);
+const skillListRequest = useLatestRequest();
+const skillListLoading = skillListRequest.loading;
+const skillListError = skillListRequest.error;
+const loading = computed(
+  () => searchLoading.value || listLoading.value || skillListLoading.value,
+);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 
@@ -660,7 +673,7 @@ watch(
 );
 
 async function loadSkillList() {
-  await listRequest.run(
+  await skillListRequest.run(
     async (request) => {
       const skills = await store.getAllSkills();
       if (!request.isCurrent()) return;
