@@ -201,6 +201,104 @@ FINDING_TEST_PATH = (
     "review-patterns: machine-local absolute path {literal} ({path}:{lineno})"
     " — use a test_data fixture or a synthetic TestUser path"
 )
+# Frontend silence shapes (TS/Vue): an invoke() promise whose terminal
+# .catch only logs (or does nothing) — the failure never reaches the user.
+# Repeatedly found by review rounds (PR #509 B9/F3 class). Receivers that
+# surface centrally (updateViewPrefs/updateSettings banner inside those
+# methods) and handlers that assign visible error state are not this shape.
+FINDING_CONSOLE_ONLY_INVOKE_CATCH = (
+    "review-patterns: console-only catch on invoke() in {path}:{lineno}"
+    " — surface the failure (banner/toast/error state) instead of logging only"
+)
+# Direct identity-field mutation outside settingsStore: identity changes
+# must arrive via install* of a backend snapshot so revision monotonicity
+# can order them (PR #509 adversarial F2). Comparisons (==/===/=>) excluded.
+FINDING_IDENTITY_ASSIGNMENT = (
+    "review-patterns: direct identity assignment in {path}:{lineno}"
+    " — install backend snapshots via settingsStore.install* instead of"
+    " mutating activeCharacterName/activeServerName"
+)
+IDENTITY_ASSIGN_RE = re.compile(r"\.(activeCharacterName|activeServerName)\s*=(?![=>])")
+_CONSOLE_CALL_RE = re.compile(r"\bconsole\.\w+\s*\(")
+
+
+def _matching_paren(text: str, open_idx: int) -> int | None:
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    i = open_idx
+    while i < len(text):
+        ch = text[i]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def _handler_is_console_only(handler: str) -> bool:
+    arrow = handler.find("=>")
+    if arrow == -1:
+        return False
+    body = handler[arrow + 2 :].strip()
+    if body.startswith("{") and body.endswith("}"):
+        body = body[1:-1].strip()
+    while True:
+        m = _CONSOLE_CALL_RE.search(body)
+        if not m:
+            break
+        open_idx = body.index("(", m.start())
+        end = _matching_paren(body, open_idx)
+        if end is None:
+            return False
+        body = body[: m.start()] + " " + body[end + 1 :]
+    return re.sub(r"[\s;{}]+", "", body) == ""
+
+
+def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
+    findings: list[str] = []
+    for m in re.finditer(r"\.catch\s*\(", text):
+        dot = m.start()
+        semi = text.rfind(";", 0, dot)
+        receiver = text[semi + 1 : dot]
+        if "invoke(" not in receiver:
+            continue
+        # Diagnostic logging invokes are fire-and-forget by design (the
+        # log() helper itself never catches): a failed log write has no
+        # user surface and must not mask the error being logged.
+        if "log_startup" in receiver:
+            continue
+        open_idx = text.index("(", m.start())
+        close_idx = _matching_paren(text, open_idx)
+        if close_idx is None:
+            continue
+        if _handler_is_console_only(text[open_idx + 1 : close_idx]):
+            lineno = text.count("\n", 0, dot) + 1
+            findings.append(
+                FINDING_CONSOLE_ONLY_INVOKE_CATCH.format(path=label, lineno=lineno)
+            )
+    return findings
+
+
+def identity_assignment_findings(text: str, label: str) -> list[str]:
+    return [
+        FINDING_IDENTITY_ASSIGNMENT.format(
+            path=label, lineno=text.count("\n", 0, m.start()) + 1
+        )
+        for m in IDENTITY_ASSIGN_RE.finditer(text)
+    ]
 
 
 def test_path_decoded(literal: str) -> str:
@@ -657,6 +755,17 @@ def findings_for_tree(root: Path) -> list[str]:
                             lineno=lineno,
                         )
                     )
+    # Frontend silence shapes (TS/Vue): console-only invoke catches fire
+    # everywhere; direct identity assignment is banned outside the store
+    # that owns installs.
+    fe_root = root / "src"
+    if fe_root.is_dir():
+        for path in sorted([*fe_root.rglob("*.ts"), *fe_root.rglob("*.vue")]):
+            text = path.read_text(encoding="utf-8")
+            rel = str(path.relative_to(root))
+            findings += console_only_invoke_catch_findings(text, rel)
+            if rel != "src/stores/settingsStore.ts":
+                findings += identity_assignment_findings(text, rel)
     return findings
 
 
@@ -1127,6 +1236,88 @@ fn claim_receipt(
         len(red_hits) == 1 and "migrations.rs:1" in red_hits[0],
     )
     check("tree probe silent on clean sibling", clean_hits == [])
+    # Frontend silence shapes: pure-function probes + tree probe.
+    check(
+        "console-only invoke catch fires",
+        console_only_invoke_catch_findings(
+            'await invoke("x").catch((e) => console.error("x", e));', "t.ts"
+        )
+        != [],
+    )
+    check(
+        "bannered invoke catch silent",
+        console_only_invoke_catch_findings(
+            'await invoke("x").catch((e) => { saveError.value = String(e); });',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "updateViewPrefs receiver catch silent",
+        console_only_invoke_catch_findings(
+            "settingsStore.updateViewPrefs(k, v).catch((e) => console.error(e));",
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "empty invoke catch fires",
+        console_only_invoke_catch_findings('void invoke("x").catch(() => {});', "t.ts")
+        != [],
+    )
+    check(
+        "log_startup catch silent",
+        console_only_invoke_catch_findings(
+            'invoke("log_startup", { message }).catch(() => {});', "t.ts"
+        )
+        == [],
+    )
+    check(
+        "identity assignment fires",
+        identity_assignment_findings("s.settings.activeCharacterName = n;", "t.ts")
+        != [],
+    )
+    check(
+        "identity comparison silent",
+        identity_assignment_findings(
+            "if (s.settings.activeCharacterName === n) {}", "t.ts"
+        )
+        == [],
+    )
+    check(
+        "identity arrow param silent",
+        identity_assignment_findings(
+            "const f = (activeCharacterName) => activeCharacterName;", "t.ts"
+        )
+        == [],
+    )
+    with (
+        tempfile.TemporaryDirectory() as red_dir,
+        tempfile.TemporaryDirectory() as clean_dir,
+    ):
+        for root, body in (
+            (
+                Path(red_dir),
+                (
+                    "settingsStore.settings.activeCharacterName = name;\n"
+                    'await invoke("x").catch((e) => console.error(e));\n'
+                ),
+            ),
+            (
+                Path(clean_dir),
+                'await invoke("x").catch((e) => { saveError.value = String(e); });\n',
+            ),
+        ):
+            fe_source = root / "src" / "stores"
+            fe_source.mkdir(parents=True)
+            (fe_source / "gameStateStore.ts").write_text(body, encoding="utf-8")
+        fe_red_hits = findings_for_tree(Path(red_dir))
+        fe_clean_hits = findings_for_tree(Path(clean_dir))
+    check(
+        "tree probe fires on identity assignment + console-only invoke catch",
+        len(fe_red_hits) == 2,
+    )
+    check("tree probe silent on bannered catch sibling", fe_clean_hits == [])
     return 1 if failures else 0
 
 

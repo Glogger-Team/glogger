@@ -301,6 +301,10 @@ export const useCharacterStore = defineStore("character", () => {
   }
 
   async function pollForNewReports() {
+    return enqueueInit(() => pollForNewReportsBody());
+  }
+
+  async function pollForNewReportsBody() {
     const settingsStore = useSettingsStore();
     const characterName = settingsStore.settings.activeCharacterName;
     if (!characterName) return;

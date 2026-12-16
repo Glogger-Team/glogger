@@ -93,6 +93,7 @@ export const useStartupStore = defineStore("startup", () => {
   function startBackfills() {
     invoke("run_startup_backfills").catch((e) => {
       console.warn("Startup backfills failed to start:", e);
+      log(`Startup backfills failed to start: ${e}`);
     });
   }
 

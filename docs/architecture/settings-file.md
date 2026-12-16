@@ -29,70 +29,24 @@ The exact path is displayed at the bottom of the Settings page in the app.
 
 ## Fields (selected)
 
-**Source:** [`src-tauri/src/settings.rs`](../../src-tauri/src/settings.rs) — `AppSettings` struct. Selected fields below; the full list and defaults are the struct and its `Default` impl in `settings.rs`.
+**Source:** [`src-tauri/src/settings.rs`](../../src-tauri/src/settings.rs) — `AppSettings` struct.
 
-### Core Paths
+This section intentionally does not re-list every field: the struct and its
+`Default` impl / `default_*` fns in `settings.rs` are canonical, mirrored by
+the `AppSettings`/`BackendSettings` interfaces in `settingsStore.ts` and the
+generated bindings in `src/types/settings.specta.ts`. (A previous full table
+here drifted repeatedly — wrong defaults, missing fields — and was removed
+in favor of this pointer.) Fields load-bearing for behavior described
+elsewhere in this doc:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `revision` | number | `0` | Monotonic CAS base revision, bumped on every successful write and persisted with the file |
-| `log_file_path` | string | `""` | Path to the Player.log file (legacy, may deprecate) |
 | `game_data_path` | string | auto-detected | Root Project Gorgon data folder |
 | `db_path` | string or null | `null` | Custom database path (`null` = default in app data dir) |
-
-### Startup & Auto-behavior
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `auto_watch_on_startup` | boolean | `false` | Auto-start watching Player.log on launch (legacy) |
-| `auto_tail_chat` | boolean | `false` | Auto-start chat log tailing on startup |
-| `auto_tail_player_log` | boolean | `false` | Auto-start Player.log tailing on startup |
-| `auto_load_last_character` | boolean | `true` | Restore last active character on startup |
-| `auto_watch_reports` | boolean | `true` | Auto-watch Reports folder for new character exports |
-| `auto_skillbook_sound_enabled` | boolean | `false` | Play a sound when auto-generated skillbook watch rules fire |
-| `report_watch_interval_seconds` | number | `10` | How often to check the Reports folder (seconds) |
-| `auto_check_game_data` | boolean | `true` | Auto-check for new CDN game data versions |
-| `auto_update_game_data` | boolean | `true` | Auto-update CDN data when new version found |
-| `setup_completed` | boolean | `false` | Whether first-time setup has been completed |
-| `last_app_version` | string or null | `null` | Last app version run (detects prototype upgrades for stale data cleanup) |
-
-### Active Session
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
 | `active_character_name` | string or null | `null` | Currently active character (auto-detected from logs) |
 | `active_server_name` | string or null | `null` | Currently active server (auto-detected from chat login) |
-| `timezone_offset_seconds` | number or null | `null` | Auto-detected timezone offset from UTC in seconds (from chat login line) |
-| `manual_timezone_override` | number or null | `null` | Manual timezone override; takes precedence over auto-detected when set |
-
-### Chat & Notifications
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `excluded_chat_channels` | string[] | `["Error", "Emotes", ...]` | Chat channels excluded from DB persistence (does NOT affect parsing — see [live-event-streams.md](live-event-streams.md)) |
-| `watch_rules` | WatchRule[] | `[]` | Chat watch rules for notifications (see [chat-parser.md](../features/chat-parser.md)) |
-
-### Data Management
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `auto_purge_enabled` | boolean | `false` | Enable automatic purging of old player data on startup |
-| `auto_purge_days` | number | `90` | Delete player data older than this many days |
-
-### Feature Settings
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `timestamp_display_mode` | string | `"local"` | How to display timestamps: `"local"` (browser timezone), `"server"` (game server timezone), `"utc"` |
-| `exclude_max_enchanted_recipes` | boolean | `true` | Exclude "Max-Enchanted" recipes from automated recipe selection |
-| `market_price_mode` | string | `"universal"` | `"universal"` (one price per item) or `"per_server"` (price per item per server) |
-| `item_valuation_mode` | string | `"highest_market_vendor"` | How to value items for wealth calculations. Options: `"highest_market_vendor"`, `"highest_market_buy_used"`, `"vendor_only"`, `"buy_used_only"`, `"market_only"` |
-| `dev_mode_enabled` | boolean | `false` | Enable dev mode (reveals beta features/tools) |
-
-### UI State
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
+| `report_watch_interval_seconds` | number | `10` | How often to check the Reports folder (seconds) |
 | `view_preferences` | JSON or null | `null` | Opaque per-screen UI preferences (frontend-managed, persisted as JSON) |
 
 The file uses **snake_case** field names. The Vue frontend uses **camelCase** equivalents (see [Rust/Vue Communication](#rustvue-communication) below).

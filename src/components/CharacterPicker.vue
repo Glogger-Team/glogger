@@ -180,6 +180,7 @@ const gameStateStore = useGameStateStore();
 const characterStore = useCharacterStore();
 
 const open = ref(false);
+let dropdownOpenGeneration = 0;
 const showAdd = ref(false);
 const newName = ref("");
 const newServer = ref("");
@@ -297,13 +298,14 @@ async function toggleDropdown() {
   if (prefsBusy.value) return;
   deleteTarget.value = null;
   showAdd.value = false;
+  const gen = ++dropdownOpenGeneration;
   prefsBusy.value = true;
   try {
     // Keep a pending divergence warning: reopening the picker is the retry path.
     if (!(await loadCharacters())) {
       prefsWarning.value = "Could not refresh the character list.";
     }
-    open.value = true;
+    if (gen === dropdownOpenGeneration) open.value = true;
   } finally {
     prefsBusy.value = false;
   }
@@ -482,7 +484,6 @@ async function addCharacter() {
 
 // Close dropdown on outside click
 function handleClickOutside(event: MouseEvent) {
-  if (prefsBusy.value) return;
   const container = containerRef.value;
   if (!container) return;
   const target = event.target as Node | null;
@@ -497,6 +498,10 @@ function handleClickOutside(event: MouseEvent) {
   const inside =
     path.length > 0 ? path.includes(container) : container.contains(target);
   if (!inside) {
+    // Invalidate any pending dropdown open even while busy: the in-flight
+    // toggle must not resurrect the dropdown over this click.
+    dropdownOpenGeneration++;
+    if (prefsBusy.value) return;
     open.value = false;
     deleteTarget.value = null;
     showAdd.value = false;
