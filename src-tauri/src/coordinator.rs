@@ -34,6 +34,33 @@ macro_rules! startup_log {
     };
 }
 
+/// Domain batch emitted after a fresh Character report import. The duplicate
+/// flag is passed in so both the payload and the suppression are executable
+/// in tests; duplicates never emit.
+pub(crate) fn emit_character_report_domains_if_fresh<R: Runtime>(
+    app: &AppHandle<R>,
+    was_duplicate: bool,
+) where
+    AppHandle<R>: Emitter<R>,
+{
+    if was_duplicate {
+        return;
+    }
+    app.emit(
+        "game-state-updated",
+        vec![
+            "skills",
+            "recipes",
+            "favor",
+            "vendor",
+            "currencies",
+            "storage",
+            "currency_estimate",
+        ],
+    )
+    .ok();
+}
+
 /// Status of the coordinator. Watcher activity is tracked separately via the
 /// watcher `Option` fields; there is no cross-operation lock (see the
 /// pool-is-the-lock invariant in `db/mod.rs`).
@@ -1853,23 +1880,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     file_path,
                     &self.game_data,
                 ) {
-                    Ok(r) if !r.was_duplicate => {
-                        self.app_handle
-                            .emit(
-                                "game-state-updated",
-                                vec![
-                                    "skills",
-                                    "recipes",
-                                    "favor",
-                                    "vendor",
-                                    "currencies",
-                                    "storage",
-                                    "currency_estimate",
-                                ],
-                            )
-                            .ok();
+                    Ok(r) => {
+                        emit_character_report_domains_if_fresh(&self.app_handle, r.was_duplicate);
                     }
-                    Ok(_) => {}
                     Err(e) => eprintln!(
                         "[coordinator] ReportSaved auto-import failed for {file_path}: {e}"
                     ),
@@ -3758,6 +3771,7 @@ mod retryable_switch_tests {
     use crate::db::migrations::run_migrations;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+    use tauri::Listener;
 
     static SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -3862,6 +3876,66 @@ mod retryable_switch_tests {
             .expect("coordinator")
     }
 
+    /// End-to-end through the production `import_report_saved` entry point:
+    /// the real `was_duplicate` flag decides whether the skills batch is
+    /// emitted. A sentinel proves the duplicate arm emitted nothing.
+    #[test]
+    fn import_report_saved_emits_only_for_fresh_reports() {
+        let dir = tmpdir("report-saved");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        let events_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            events_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        handle.listen("dedupe-sentinel", move |event| {
+            tx.send((
+                "dedupe-sentinel".to_string(),
+                vec![event.payload().to_string()],
+            ))
+            .ok();
+        });
+        let coord = coordinator(pool(), &dir, &app);
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/Character_TestPlayer_Dreva.json"
+            ),
+            &report,
+        )
+        .expect("fixture copy");
+        let path = report.to_str().expect("utf8 path");
+        coord.import_report_saved(path);
+        let (name, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh import emits");
+        assert_eq!(name, "game-state-updated");
+        assert_eq!(
+            domains,
+            vec![
+                "skills",
+                "recipes",
+                "favor",
+                "vendor",
+                "currencies",
+                "storage",
+                "currency_estimate"
+            ]
+        );
+        coord.import_report_saved(path);
+        handle.emit("dedupe-sentinel", "marker").expect("sentinel");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
+    }
+
     fn attach_chat(coord: &mut TestCoordinator, path: PathBuf) {
         let mut watcher = ChatLogWatcher::new(path);
         watcher.start().expect("watcher start");
@@ -3874,6 +3948,41 @@ mod retryable_switch_tests {
             .as_ref()
             .expect("chat watcher")
             .get_position()
+    }
+
+    #[test]
+    fn failed_import_report_saved_does_not_emit() {
+        let dir = tmpdir("report-saved-error");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        let domain_tx = tx.clone();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            domain_tx
+                .send(("game-state-updated".to_string(), payload))
+                .ok();
+        });
+        let sentinel_tx = tx.clone();
+        handle.listen("dedupe-sentinel", move |event| {
+            sentinel_tx
+                .send((
+                    "dedupe-sentinel".to_string(),
+                    vec![event.payload().to_string()],
+                ))
+                .ok();
+        });
+        let coord = coordinator(pool(), &dir, &app);
+        // Real Reports/<Character_*>.json path that passes report_kind_for_path
+        // but fails in import_character_report_internal (file does not exist).
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir.join("Reports").join("Character_Missing_Dreva.json");
+        coord.import_report_saved(report.to_str().expect("utf8 path"));
+        handle.emit("dedupe-sentinel", "marker").expect("sentinel");
+        let (name, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert_eq!(name, "dedupe-sentinel", "failed import must not emit");
     }
 
     /// A raw-batch insert failure replays the unconsumed tail on the next

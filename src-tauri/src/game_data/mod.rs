@@ -50,10 +50,30 @@ pub struct SkillbookInfo {
     pub item_id: u32,
     /// Display name (appears in chat links as `[Item: <name>]`).
     pub name: String,
-    /// Skill internal name (e.g. `Unarmed`, `BattleChemistry`).
+    /// Skill key for the level gate: the `SkillReqs` key (or the bestowed
+    /// ability's skill / `Unknown`) resolved through the skill indexes when
+    /// possible; an unresolvable key keeps its raw text. The gate matches this
+    /// key against the player's current level.
     pub skill: String,
     /// Bestowed ability internal name (item `BestowAbility` field).
     pub ability: String,
+    /// Parsed requirement from the item's `SkillReqs`. `None` means no
+    /// requirement, `Level(n)` gates on `n <= current level`, and
+    /// `Unsatisfiable` is dropped in every mode (including future picks).
+    pub requirement: SkillbookRequirement,
+}
+
+/// The single `SkillReqs` entry parsed into an explicit shape. A multi-key or
+/// empty object, a non-object value, or a non-integer/out-of-range level has
+/// no honest skill-level pair, so it is `Unsatisfiable` and fails closed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+pub enum SkillbookRequirement {
+    /// No `SkillReqs` at all: no requirement, book always kept.
+    None,
+    /// Single integer `SkillReqs` value: minimum skill level.
+    Level(i32),
+    /// Ambiguous or unusable requirement: dropped in every mode.
+    Unsatisfiable,
 }
 
 // ── Re-exports so cdn_commands.rs doesn't need updating ──────────────────────
@@ -1277,23 +1297,88 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some((internal, skill))
         })
         .collect();
+    // Canonicalize SkillReqs keys through the very indexes `resolve_skill`
+    // uses, in the same order: numeric id -> display name -> internal name.
+    // This is a close mirror of that resolver, not a separate key map; numeric
+    // parsing also resolves leading-zero references ("011" -> id 11) the same
+    // way. A missing display-index target falls through to the internal index,
+    // matching the runtime's behavior.
+    let resolve_canonical = |reference: &str| -> Option<String> {
+        if let Ok(id) = reference.parse::<u32>()
+            && let Some(skill) = skills.get(&id)
+        {
+            return Some(skill.internal_name.clone());
+        }
+        if let Some(&id) = skill_name_index.get(reference)
+            && let Some(skill) = skills.get(&id)
+        {
+            return Some(skill.internal_name.clone());
+        }
+        let id = skill_internal_name_index.get(reference)?;
+        skills.get(id).map(|skill| skill.internal_name.clone())
+    };
+
     let mut skillbooks_by_skill: HashMap<String, Vec<SkillbookInfo>> = HashMap::new();
     for (item_id, item) in items {
         let ability = match item.bestow_ability.as_deref() {
             Some(a) => a,
             None => continue,
         };
-        let skill = item
-            .skill_reqs
-            .as_ref()
-            .and_then(|reqs| reqs.as_object())
-            .and_then(|obj| obj.keys().next().cloned())
-            .or_else(|| {
-                ability_skill_by_internal
-                    .get(ability)
-                    .map(|s| (*s).to_string())
-            })
-            .unwrap_or_else(|| "Unknown".to_string());
+        // Keep the `SkillReqs` key (canonicalized below) and its single value:
+        // the key selects which current skill level to compare, the value is
+        // the book's minimum level. A multi-key object has no honest single
+        // pairing (strictest value + arbitrary key under-gates the other
+        // skill), and a present but unparseable value is not "no requirement":
+        // both are reported and marked UNSATISFIABLE so the gate fails closed.
+        // Only an absent `SkillReqs` maps to `None`; an empty object is
+        // present-but-unusable and maps to `Unsatisfiable` below.
+        let fallback_skill = || {
+            ability_skill_by_internal
+                .get(ability)
+                .map(|s| (*s).to_string())
+                .unwrap_or_else(|| "Unknown".to_string())
+        };
+        let (raw_skill, requirement) = match item.skill_reqs.as_ref() {
+            Some(serde_json::Value::Object(reqs)) if !reqs.is_empty() => {
+                let values: Vec<Option<i32>> = reqs
+                    .values()
+                    .map(|v| v.as_u64().and_then(|n| i32::try_from(n).ok()))
+                    .collect();
+                if reqs.len() > 1 {
+                    eprintln!(
+                        "[skillbook-index] item {item_id} has {} SkillReqs pairs; refusing to pair one level with one key",
+                        reqs.len()
+                    );
+                }
+                if values.iter().any(Option::is_none) {
+                    eprintln!(
+                        "[skillbook-index] item {item_id} has a non-integer or out-of-range SkillReqs value; requirement is unsatisfiable"
+                    );
+                }
+                let usable = reqs.len() == 1 && values.iter().all(Option::is_some);
+                let requirement = if usable {
+                    SkillbookRequirement::Level(values[0].expect("checked above"))
+                } else {
+                    SkillbookRequirement::Unsatisfiable
+                };
+                let key = reqs.keys().next().expect("non-empty SkillReqs");
+                (key.clone(), requirement)
+            }
+            Some(serde_json::Value::Object(_)) => {
+                eprintln!(
+                    "[skillbook-index] item {item_id} has an empty SkillReqs object; requirement is unsatisfiable"
+                );
+                (fallback_skill(), SkillbookRequirement::Unsatisfiable)
+            }
+            Some(_) => {
+                eprintln!(
+                    "[skillbook-index] item {item_id} has a non-object SkillReqs value; requirement is unsatisfiable"
+                );
+                (fallback_skill(), SkillbookRequirement::Unsatisfiable)
+            }
+            None => (fallback_skill(), SkillbookRequirement::None),
+        };
+        let skill = resolve_canonical(&raw_skill).unwrap_or(raw_skill);
         skillbooks_by_skill
             .entry(skill.clone())
             .or_default()
@@ -1302,6 +1387,7 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
                 name: item.name.clone(),
                 skill,
                 ability: ability.to_string(),
+                requirement,
             });
     }
     for books in skillbooks_by_skill.values_mut() {
@@ -2026,6 +2112,9 @@ mod tests {
         assert_eq!(unarmed.len(), 1);
         assert_eq!(unarmed[0].item_id, 1);
         assert_eq!(unarmed[0].ability, "Headbutt2");
+        // `SkillReqs: {"Unarmed": 15}` value survives the index build.
+        assert_eq!(unarmed[0].requirement, SkillbookRequirement::Level(15));
+        assert_eq!(unarmed[0].skill, "Unarmed");
         let unknown = indices
             .skillbooks_by_skill
             .get("Unknown")
@@ -2034,5 +2123,363 @@ mod tests {
         assert_eq!(unknown.len(), 2);
         assert_eq!(unknown[0].item_id, 2);
         assert_eq!(unknown[1].item_id, 3);
+        // No `SkillReqs` on either fallback book → no level requirement.
+        assert_eq!(unknown[0].requirement, SkillbookRequirement::None);
+        assert_eq!(unknown[1].requirement, SkillbookRequirement::None);
+    }
+
+    fn skillbook_item(id: u32, skill_reqs: Option<serde_json::Value>) -> items::ItemInfo {
+        items::ItemInfo {
+            id,
+            name: format!("Book {id}"),
+            description: None,
+            icon_id: None,
+            value: None,
+            max_stack_size: None,
+            keywords: Vec::new(),
+            effect_descs: Vec::new(),
+            internal_name: None,
+            food_desc: None,
+            equip_slot: None,
+            num_uses: None,
+            skill_reqs,
+            behaviors: None,
+            bestow_recipes: None,
+            bestow_ability: Some(format!("Ability{id}")),
+            bestow_quest: None,
+            bestow_title: None,
+            craft_points: None,
+            crafting_target_level: None,
+            tsys_profile: None,
+            raw_json: serde_json::Value::Null,
+        }
+    }
+
+    fn test_skill(id: u32, name: &str, internal_name: &str) -> SkillInfo {
+        SkillInfo {
+            id,
+            name: name.to_string(),
+            internal_name: internal_name.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        }
+    }
+
+    fn indices_for(
+        items: &HashMap<u32, items::ItemInfo>,
+        skills: &HashMap<u32, SkillInfo>,
+    ) -> GameDataIndices {
+        let abilities: HashMap<u32, abilities::AbilityInfo> = HashMap::new();
+        build_all_indices(&GameDataSources {
+            items,
+            skills,
+            abilities: &abilities,
+            recipes: &HashMap::new(),
+            npcs: &HashMap::new(),
+            quests: &HashMap::new(),
+            sources: &sources::SourcesData::empty(),
+            areas: &HashMap::new(),
+            tsys: &tsys::TsysData::empty(),
+        })
+    }
+
+    /// Run the real CDN fixture through `build_all_indices` and check the
+    /// gate invariant on the *indexed* books: stored key equals bucket, key is
+    /// a live internal name, and required level matches the fixture. Every
+    /// fixture key is already canonical, so the raw-vs-canonical mutation is
+    /// killed by the synthetic display/numeric-key test instead.
+    #[test]
+    fn real_cdn_skillbook_keys_are_single_and_canonical() {
+        let items = items::parse(include_str!("../../../docs/CDN-full-examples/items.json"))
+            .expect("items fixture");
+        let skills = skills::parse(include_str!("../../../docs/CDN-full-examples/skills.json"))
+            .expect("skills fixture");
+        let abilities = abilities::parse(include_str!(
+            "../../../docs/CDN-full-examples/abilities.json"
+        ))
+        .expect("abilities fixture");
+        let raw_books: Vec<_> = items
+            .values()
+            .filter(|i| i.bestow_ability.is_some() && i.skill_reqs.is_some())
+            .collect();
+        assert!(!raw_books.is_empty(), "fixture must contain skillbooks");
+        for item in &raw_books {
+            let reqs = item
+                .skill_reqs
+                .as_ref()
+                .and_then(|r| r.as_object())
+                .expect("SkillReqs object");
+            assert_eq!(
+                reqs.len(),
+                1,
+                "item {} must have exactly one SkillReqs key",
+                item.id
+            );
+            let key = reqs.keys().next().expect("non-empty");
+            assert!(
+                skills.values().any(|s| s.internal_name == *key),
+                "item {} SkillReqs key {key} is not a skill internal name",
+                item.id
+            );
+            let value = reqs.values().next().expect("single pair");
+            assert!(
+                value.as_u64().and_then(|n| i32::try_from(n).ok()).is_some(),
+                "item {} SkillReqs value {value:?} is not a usable integer level",
+                item.id
+            );
+        }
+
+        let indices = build_all_indices(&GameDataSources {
+            items: &items,
+            skills: &skills,
+            abilities: &abilities,
+            recipes: &HashMap::new(),
+            npcs: &HashMap::new(),
+            quests: &HashMap::new(),
+            sources: &sources::SourcesData::empty(),
+            areas: &HashMap::new(),
+            tsys: &tsys::TsysData::empty(),
+        });
+        let mut indexed = 0usize;
+        let mut with_requirement = 0usize;
+        for (bucket, books) in &indices.skillbooks_by_skill {
+            for book in books {
+                assert_eq!(
+                    &book.skill, bucket,
+                    "item {} stored key must equal its index bucket",
+                    book.item_id
+                );
+                let raw = items.get(&book.item_id).expect("indexed item exists");
+                if let Some(reqs) = raw.skill_reqs.as_ref().and_then(|r| r.as_object()) {
+                    assert!(
+                        skills.values().any(|s| s.internal_name == book.skill),
+                        "item {} indexed key {} is not a live skill internal name",
+                        book.item_id,
+                        book.skill
+                    );
+                    let expected = reqs
+                        .values()
+                        .next()
+                        .and_then(|v| v.as_u64())
+                        .and_then(|n| i32::try_from(n).ok())
+                        .expect("integer level");
+                    assert_eq!(
+                        book.requirement,
+                        SkillbookRequirement::Level(expected),
+                        "item {} required level must match the fixture",
+                        book.item_id
+                    );
+                    with_requirement += 1;
+                } else {
+                    // Fallback books (no SkillReqs, e.g. FoxInABox) have no
+                    // requirement and land under the ability skill / Unknown.
+                    assert_eq!(
+                        book.requirement,
+                        SkillbookRequirement::None,
+                        "item {}",
+                        book.item_id
+                    );
+                }
+                indexed += 1;
+            }
+        }
+        let bestow_count = items
+            .values()
+            .filter(|i| i.bestow_ability.is_some())
+            .count();
+        assert_eq!(
+            indexed, bestow_count,
+            "every fixture bestow item indexed once"
+        );
+        assert_eq!(
+            with_requirement,
+            raw_books.len(),
+            "every SkillReqs book carries the checked requirement"
+        );
+    }
+
+    #[test]
+    fn skillbook_index_canonicalizes_display_and_numeric_keys() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"Sword Arts": 20})))),
+            (2, skillbook_item(2, Some(json!({"11": 10})))),
+            (3, skillbook_item(3, Some(json!({"NoSuchSkill": 5})))),
+            (4, skillbook_item(4, Some(json!({"011": 12})))),
+        ]
+        .into();
+        let skills: HashMap<u32, SkillInfo> =
+            [(11, test_skill(11, "Sword Arts", "SwordInternal"))].into();
+        let indices = indices_for(&items, &skills);
+        let canonical = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(canonical.len(), 3, "display and numeric keys converge");
+        assert!(
+            canonical.iter().all(|b| b.skill == "SwordInternal"),
+            "stored skill must equal the canonical bucket, not the raw key"
+        );
+        assert_eq!(canonical[0].requirement, SkillbookRequirement::Level(20));
+        assert_eq!(canonical[1].requirement, SkillbookRequirement::Level(10));
+        assert_eq!(
+            canonical[2].requirement,
+            SkillbookRequirement::Level(12),
+            "011 resolves as id 11"
+        );
+        // Unresolvable keys keep the raw key; the gate drops such books when
+        // they claim a requirement and no current level can be matched.
+        assert!(indices.skillbooks_by_skill.contains_key("NoSuchSkill"));
+    }
+
+    #[test]
+    fn fallback_skill_is_canonicalized_through_indexes() {
+        let mut item = skillbook_item(1, None);
+        item.bestow_ability = Some("UseFallback".to_string());
+        let items: HashMap<u32, items::ItemInfo> = [(1, item)].into();
+        let mut fallback_ability = ability(2, "Fallback skill", false);
+        fallback_ability.internal_name = Some("UseFallback".to_string());
+        fallback_ability.skill = Some("Fallback Skill".to_string());
+        let abilities: HashMap<u32, abilities::AbilityInfo> = [(2, fallback_ability)].into();
+        let skills: HashMap<u32, SkillInfo> = [(
+            11,
+            test_skill(11, "Fallback Skill", "FallbackSkillInternal"),
+        )]
+        .into();
+        let indices = build_all_indices(&GameDataSources {
+            items: &items,
+            skills: &skills,
+            abilities: &abilities,
+            recipes: &HashMap::new(),
+            npcs: &HashMap::new(),
+            quests: &HashMap::new(),
+            sources: &sources::SourcesData::empty(),
+            areas: &HashMap::new(),
+            tsys: &tsys::TsysData::empty(),
+        });
+        let books = indices
+            .skillbooks_by_skill
+            .get("FallbackSkillInternal")
+            .expect("ability-skill fallback was canonicalized");
+        assert_eq!(books[0].item_id, 1);
+        assert_eq!(books[0].requirement, SkillbookRequirement::None);
+        assert!(!indices.skillbooks_by_skill.contains_key("Fallback Skill"));
+    }
+
+    /// Runtime resolver falls through to the internal index when a display
+    /// name maps to a missing skill id; the index-build canonicalizer mirrors
+    /// this exact behavior.
+    #[test]
+    fn resolve_skill_falls_through_dangling_display_index() {
+        let mut data = GameData::empty();
+        data.skills
+            .insert(11, test_skill(11, "RealName", "RealInternal"));
+        data.skill_name_index.insert("Dangling".to_string(), 99);
+        data.skill_internal_name_index
+            .insert("Dangling".to_string(), 11);
+        let resolved = data.resolve_skill("Dangling").expect("internal fallback");
+        assert_eq!(resolved.internal_name, "RealInternal");
+    }
+
+    #[test]
+    fn skillbook_canonical_key_precedence_is_order_independent() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"Sword": 7})))),
+            (2, skillbook_item(2, Some(json!({"13": 9})))),
+        ]
+        .into();
+        let skills: HashMap<u32, SkillInfo> = [
+            (11, test_skill(11, "Sword", "SwordInternal")),
+            (12, test_skill(12, "Other", "Sword")),
+            (13, test_skill(13, "RealSkill", "RealInternal")),
+            (14, test_skill(14, "13", "NumericName")),
+        ]
+        .into();
+        let indices = indices_for(&items, &skills);
+        // "Sword" is skill 11's display name and skill 12's internal name;
+        // display wins. "13" is skill 13's id and skill 14's display name;
+        // numeric wins. Neither result depends on HashMap visit order.
+        let sword = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(sword.len(), 1);
+        assert_eq!(sword[0].requirement, SkillbookRequirement::Level(7));
+        let numeric = indices
+            .skillbooks_by_skill
+            .get("RealInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(numeric.len(), 1);
+        assert_eq!(numeric[0].requirement, SkillbookRequirement::Level(9));
+        assert!(!indices.skillbooks_by_skill.contains_key("NumericName"));
+        assert!(!indices.skillbooks_by_skill.contains_key("Sword"));
+    }
+
+    #[test]
+    fn skillbook_requirement_handles_odd_shapes_explicitly() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"SwordInternal": "20"})))),
+            (2, skillbook_item(2, Some(json!({"SwordInternal": 12.5})))),
+            (3, skillbook_item(3, Some(json!({"SwordInternal": true})))),
+            (
+                4,
+                skillbook_item(4, Some(json!({"SwordInternal": 4294967296u64}))),
+            ),
+            (
+                5,
+                skillbook_item(5, Some(json!({"SwordInternal": 10, "Unarmed": 30}))),
+            ),
+            (6, skillbook_item(6, Some(json!("15")))),
+            (7, skillbook_item(7, Some(json!({})))),
+            (8, skillbook_item(8, Some(json!({"SwordInternal": -5})))),
+            (9, skillbook_item(9, Some(json!({"SwordInternal": null})))),
+            (10, skillbook_item(10, Some(json!({"SwordInternal": 15.0})))),
+        ]
+        .into();
+        let indices = indices_for(&items, &HashMap::new());
+        let books = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        let requirements: Vec<SkillbookRequirement> =
+            books.iter().map(|b| b.requirement.clone()).collect();
+        // String / float (including integral 15.0) / bool / negative / null /
+        // out-of-i32-range and multi-key objects are all unsatisfiable (fail
+        // closed); no honest single pairing exists.
+        assert_eq!(requirements, vec![SkillbookRequirement::Unsatisfiable; 8]);
+        let fallback = indices
+            .skillbooks_by_skill
+            .get("Unknown")
+            .cloned()
+            .unwrap_or_default();
+        let fallback_reqs: Vec<SkillbookRequirement> =
+            fallback.iter().map(|b| b.requirement.clone()).collect();
+        // A non-object or empty SkillReqs is unsatisfiable; only an absent
+        // SkillReqs maps to None.
+        assert_eq!(
+            fallback_reqs,
+            vec![
+                SkillbookRequirement::Unsatisfiable,
+                SkillbookRequirement::Unsatisfiable
+            ]
+        );
     }
 }

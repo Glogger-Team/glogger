@@ -13,13 +13,14 @@
 /// evaluates both slices per message (see `DispatchCtx::auto_watch_rules`).
 /// The `source: Some("auto_skillbook")` marker (PR #152) is kept so session
 /// rows stay distinguishable from manual rules in transit and in the UI.
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 
 use tauri::State;
 
 use crate::cdn_commands::GameDataState;
-use crate::game_data::{GameData, SkillbookInfo};
+use crate::game_data::{GameData, SkillbookInfo, SkillbookRequirement};
 use crate::settings::{ConditionMatch, WatchCondition, WatchNotifyConfig, WatchRule};
 
 /// In-memory session set of auto-generated skillbook rules. Managed Tauri
@@ -49,6 +50,23 @@ pub fn get_ephemeral_auto_rules(state: State<'_, AutoWatchState>) -> Vec<WatchRu
 
 /// `WatchRule.source` marker for auto-generated skillbook rules.
 pub const AUTO_SKILLBOOK_SOURCE: &str = "auto_skillbook";
+
+/// One skill feeding generation, with the level needed to gate its books.
+///
+/// Mode (1) inputs are the player's live trained skills (`level` set,
+/// `explicit_future: false`) — a book whose `Level(n)` requirement exceeds that
+/// level is skipped. Mode (2) inputs are the user's explicit future-skill
+/// picks (`explicit_future: true`); their books bypass the level gate by
+/// design ("watch this even though I can't use it yet").
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct SkillWatchInput {
+    /// Display name, internal name, or numeric id (resolved by `books_for_skill`).
+    pub skill: String,
+    /// Current effective level. Only used for non-future inputs.
+    pub level: i32,
+    /// True for an explicit future-skill pick (bypasses the level gate).
+    pub explicit_future: bool,
+}
 
 /// Look up all skillbook items for one skill, resolving display names,
 /// internal names, and numeric IDs exactly like `get_skillbooks_for_skill`.
@@ -108,9 +126,11 @@ pub fn filter_learnable_books(
         .collect()
 }
 
-/// Drop whole skills before lookup (mode-1 per-skill block-list). Matches the
-/// raw input and the resolved internal name, both case-insensitively, so a
-/// blocked display name also catches its internal form and vice versa.
+/// Drop whole skills before lookup (mode-1 per-skill block-list). Both sides
+/// are expanded to every resolvable form (raw text, display name, internal
+/// name, numeric id), compared case-insensitively, so a block on any one form
+/// catches an input on any other — display ↔ internal ↔ numeric in both
+/// directions.
 pub fn apply_skill_block_list(
     skills: &[String],
     blocked_skills: &[String],
@@ -120,15 +140,26 @@ pub fn apply_skill_block_list(
     if blocked.is_empty() {
         return skills.to_vec();
     }
+    // Expand the block set with every resolvable form; a block on any one
+    // form then catches an input on any other form.
+    let mut blocked = blocked;
+    for entry in blocked_skills {
+        if let Some(skill) = data.resolve_skill(entry) {
+            blocked.insert(skill.name.to_lowercase());
+            blocked.insert(skill.internal_name.to_lowercase());
+            blocked.insert(skill.id.to_string());
+        }
+    }
     skills
         .iter()
         .filter(|skill| {
-            let raw_hit = blocked.contains(&skill.to_lowercase());
-            let resolved_hit = data
-                .resolve_skill(skill)
-                .map(|s| blocked.contains(&s.internal_name.to_lowercase()))
-                .unwrap_or(false);
-            !raw_hit && !resolved_hit
+            let mut forms = vec![skill.to_lowercase()];
+            if let Some(resolved) = data.resolve_skill(skill) {
+                forms.push(resolved.name.to_lowercase());
+                forms.push(resolved.internal_name.to_lowercase());
+                forms.push(resolved.id.to_string());
+            }
+            !forms.iter().any(|f| blocked.contains(f))
         })
         .cloned()
         .collect()
@@ -147,6 +178,51 @@ pub fn apply_dismissals(
     books
         .into_iter()
         .filter(|book| !dismissed.contains(&book.name.to_lowercase()))
+        .collect()
+}
+
+/// Drop books the character cannot use yet from their typed
+/// [`SkillbookRequirement`]. `None` is always kept, `Unsatisfiable` is dropped
+/// in every mode (including future picks), and `Level(n)` is compared with
+/// the current level for the book's skill key. An explicit future pick
+/// bypasses only that level comparison.
+///
+/// A `Level(n)` book with no matching level entry is also dropped and logged
+/// defensively; through `suggest_inner` that is unreachable by construction
+/// (books come from an index bucket keyed by their canonical `skill`, and
+/// levels are keyed by the same resolve-or-raw fallback).
+pub fn apply_level_gate(
+    books: Vec<SkillbookInfo>,
+    levels: &HashMap<String, i32>,
+    future_keys: &HashSet<String>,
+) -> Vec<SkillbookInfo> {
+    books
+        .into_iter()
+        .filter(|book| match &book.requirement {
+            SkillbookRequirement::Unsatisfiable => {
+                eprintln!(
+                    "[auto-skillbook] book '{}' has an unusable SkillReqs requirement; skipping",
+                    book.name
+                );
+                false
+            }
+            SkillbookRequirement::None => true,
+            SkillbookRequirement::Level(required) => {
+                if future_keys.contains(&book.skill) {
+                    return true;
+                }
+                match levels.get(&book.skill) {
+                    Some(&level) => *required <= level,
+                    None => {
+                        eprintln!(
+                            "[auto-skillbook] no current level for skill key '{}' (book '{}' requires {}); skipping",
+                            book.skill, book.name, required
+                        );
+                        false
+                    }
+                }
+            }
+        })
         .collect()
 }
 
@@ -184,8 +260,11 @@ pub fn build_auto_skillbook_rules(
 }
 
 /// Suggest auto-watch rules for `skills`: block-list, CDN lookup per skill,
-/// cross-skill dedupe, known/owned/dismissed filtering, then one rule per
-/// remaining book.
+/// cross-skill dedupe, level gate, known/owned/dismissed filtering, then one
+/// rule per remaining book.
+///
+/// Each mode-(1) input carries its current level; books whose `Level(n)` requirement
+/// is higher are dropped. Mode-(2) explicit future picks bypass that gate.
 ///
 /// `existing_names` should be the condition values of the caller's persisted
 /// (manual) rules so the same book never double-fires; `sound_enabled` sets
@@ -194,7 +273,7 @@ pub fn build_auto_skillbook_rules(
 /// generation determinism is pinnable without IPC or a DB.
 #[allow(clippy::too_many_arguments)]
 pub fn suggest_inner(
-    skills: &[String],
+    skills: &[SkillWatchInput],
     blocked_skills: &[String],
     known_abilities: &[String],
     owned_names: &[String],
@@ -210,9 +289,49 @@ pub fn suggest_inner(
     if !enabled {
         return Vec::new();
     }
-    let skills = apply_skill_block_list(skills, blocked_skills, data);
-    let lists: Vec<Vec<SkillbookInfo>> = skills.iter().map(|s| books_for_skill(data, s)).collect();
-    let learnable = filter_learnable_books(merge_books(lists), known_abilities, owned_names);
+    let skill_names: Vec<String> = skills.iter().map(|s| s.skill.clone()).collect();
+    let allowed = apply_skill_block_list(&skill_names, blocked_skills, data);
+    let allowed: HashSet<&str> = allowed.iter().map(String::as_str).collect();
+    let mut allowed = allowed;
+    // The control is labelled "Block trained skills": an explicit future pick
+    // is a deliberate user choice and must survive the block list.
+    for input in skills.iter().filter(|s| s.explicit_future) {
+        allowed.insert(input.skill.as_str());
+    }
+
+    // Current levels keyed by resolved internal skill name (the same key the
+    // skillbook index uses for `SkillbookInfo.skill`). Future picks are kept
+    // separately so their books skip the gate below.
+    let mut levels: HashMap<String, i32> = HashMap::new();
+    let mut future_keys: HashSet<String> = HashSet::new();
+    for input in skills.iter().filter(|s| allowed.contains(s.skill.as_str())) {
+        let key = data
+            .resolve_skill(&input.skill)
+            .map(|s| s.internal_name.clone())
+            .unwrap_or_else(|| input.skill.clone());
+        if input.explicit_future {
+            future_keys.insert(key);
+        } else {
+            // Duplicate inputs for one skill (display + internal + id forms)
+            // must not make the result depend on arrival order: the highest
+            // current level is the one that decides learnability.
+            // Clamp negative/corrupt levels to zero so a bad value cannot
+            // suppress a `Level(0)` book; `None` books are kept regardless.
+            let level = input.level.max(0);
+            levels
+                .entry(key)
+                .and_modify(|current| *current = (*current).max(level))
+                .or_insert(level);
+        }
+    }
+
+    let lists: Vec<Vec<SkillbookInfo>> = skill_names
+        .iter()
+        .filter(|s| allowed.contains(s.as_str()))
+        .map(|s| books_for_skill(data, s))
+        .collect();
+    let books = apply_level_gate(merge_books(lists), &levels, &future_keys);
+    let learnable = filter_learnable_books(books, known_abilities, owned_names);
     let learnable = apply_dismissals(learnable, dismissed_names);
     build_auto_skillbook_rules(&learnable, existing_names, sound_enabled, next_id)
 }
@@ -248,7 +367,7 @@ pub fn manual_covers_book(manual_rules: &[WatchRule], book: &str) -> bool {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn suggest_auto_skillbook_rules(
-    skills: Vec<String>,
+    skills: Vec<SkillWatchInput>,
     blocked_skills: Vec<String>,
     known_abilities: Vec<String>,
     owned_names: Vec<String>,
@@ -274,6 +393,114 @@ pub async fn suggest_auto_skillbook_rules(
     ))
 }
 
+// Specta pin for the command's argument shape. Regenerate with
+// `OVERWRITE_BINDINGS=1 cargo test skillbook_watch_specta`.
+#[cfg(test)]
+pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
+    let types = specta::Types::default().register::<SkillWatchInput>();
+    Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
+}
+
+#[cfg(test)]
+mod specta_bindings_tests {
+    use super::export_bindings;
+
+    /// Freshness pin: the checked-in `src/types/skillbookWatch.specta.ts`
+    /// must equal what `export_bindings` derives from `SkillWatchInput`.
+    /// Specta pins the element shape, not command argument names. This source
+    /// pin closes that gap for every argument: a Rust rename or a TS payload
+    /// key rename would otherwise pass specta freshness and vue-tsc but break
+    /// at runtime.
+    #[test]
+    fn suggest_command_argument_names_are_pinned() {
+        const CFG_TEST: &str = concat!("#[cfg(", "test)]");
+        let src = include_str!("skillbook_watch.rs");
+        let parts: Vec<&str> = src.split(CFG_TEST).collect();
+        assert_eq!(
+            parts.len(),
+            4,
+            "cfg(test) markers must exist exactly thrice"
+        );
+        let production = parts[0];
+        let signature = production
+            .split("pub async fn suggest_auto_skillbook_rules(")
+            .nth(1)
+            .expect("suggest command signature")
+            .split('{')
+            .next()
+            .expect("signature end");
+        let rust_params = [
+            ("skills", "Vec<SkillWatchInput>"),
+            ("blocked_skills", "Vec<String>"),
+            ("known_abilities", "Vec<String>"),
+            ("owned_names", "Vec<String>"),
+            ("dismissed_names", "Vec<String>"),
+            ("existing_names", "Vec<String>"),
+            ("sound_enabled", "bool"),
+            ("enabled", "bool"),
+            ("next_id", "u64"),
+            ("state", "State<'_, GameDataState>"),
+        ];
+        let expected: Vec<String> = rust_params
+            .iter()
+            .map(|(name, ty)| format!("{name}: {ty},"))
+            .collect();
+        let actual: Vec<String> = signature
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.contains(':') && line.ends_with(','))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(actual, expected, "command parameter set/arity changed");
+        let ts = include_str!("../../src/composables/useAutoSkillbookWatch.ts");
+        let payload = ts
+            .split("\"suggest_auto_skillbook_rules\", {")
+            .nth(1)
+            .expect("suggest invoke payload")
+            .split("});")
+            .next()
+            .expect("payload end");
+        let expected_payload = [
+            "skills,",
+            "blockedSkills: s.autoSkillbookBlockedSkills,",
+            "knownAbilities,",
+            "ownedNames,",
+            "dismissedNames: s.autoSkillbookDismissals,",
+            "existingNames,",
+            "soundEnabled: s.autoSkillbookSoundEnabled ?? false,",
+            "enabled: s.autoSkillbookWatchEnabled,",
+            "nextId: Date.now(),",
+        ];
+        let actual_payload: Vec<&str> = payload
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            actual_payload, expected_payload,
+            "invoke payload keys or values changed"
+        );
+    }
+
+    #[test]
+    fn test_skillbook_watch_specta_bindings_are_fresh() {
+        let fresh = export_bindings().expect("specta export failed");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../src/types/skillbookWatch.specta.ts"
+        );
+        if std::env::var("OVERWRITE_BINDINGS").is_ok() {
+            std::fs::write(path, &fresh).expect("bindings write failed");
+            return;
+        }
+        let checked_in = std::fs::read_to_string(path).expect("checked-in specta bindings missing");
+        assert_eq!(
+            checked_in, fresh,
+            "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,18 +512,21 @@ mod tests {
                 name: "Unarmed Basics".to_string(),
                 skill: "Unarmed".to_string(),
                 ability: "ability_300".to_string(),
+                requirement: SkillbookRequirement::None,
             },
             SkillbookInfo {
                 item_id: 1,
                 name: "Sword Basics".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_100".to_string(),
+                requirement: SkillbookRequirement::None,
             },
             SkillbookInfo {
                 item_id: 2,
                 name: "Sword Advanced".to_string(),
                 skill: "Sword".to_string(),
                 ability: "ability_200".to_string(),
+                requirement: SkillbookRequirement::None,
             },
         ]
     }
@@ -336,6 +566,7 @@ mod tests {
                 name: "Sword Basics".to_string(),
                 skill: "SwordInternal".to_string(),
                 ability: "ability_100".to_string(),
+                requirement: SkillbookRequirement::None,
             }],
         );
         data
@@ -362,6 +593,7 @@ mod tests {
             name: "Shared Primer".to_string(),
             skill: "Unknown".to_string(),
             ability: "ability_700".to_string(),
+            requirement: SkillbookRequirement::None,
         };
         let merged = merge_books(vec![fixture_books(), vec![shared.clone(), shared]]);
         let ids: Vec<u32> = merged.iter().map(|b| b.item_id).collect();
@@ -462,7 +694,7 @@ mod tests {
 
     #[derive(Default)]
     struct SuggestArgs {
-        skills: Vec<String>,
+        skills: Vec<SkillWatchInput>,
         blocked: Vec<String>,
         known: Vec<String>,
         owned: Vec<String>,
@@ -473,13 +705,45 @@ mod tests {
         next_id: u64,
     }
 
+    fn trained(skill: &str, level: i32) -> SkillWatchInput {
+        SkillWatchInput {
+            skill: skill.to_string(),
+            level,
+            explicit_future: false,
+        }
+    }
+
+    fn future(skill: &str) -> SkillWatchInput {
+        SkillWatchInput {
+            skill: skill.to_string(),
+            level: 0,
+            explicit_future: true,
+        }
+    }
+
     fn suggest_args() -> SuggestArgs {
         SuggestArgs {
-            skills: vec!["Sword".to_string()],
+            skills: vec![trained("Sword", 0)],
             enabled: true,
             next_id: 7,
             ..Default::default()
         }
+    }
+
+    /// Same CDN-shaped stub as `stub_data`, with an explicit typed requirement.
+    fn stub_data_with_requirement(requirement: SkillbookRequirement) -> GameData {
+        let mut data = stub_data();
+        data.skillbooks_by_skill.insert(
+            "SwordInternal".to_string(),
+            vec![SkillbookInfo {
+                item_id: 1,
+                name: "Sword Basics".to_string(),
+                skill: "SwordInternal".to_string(),
+                ability: "ability_100".to_string(),
+                requirement,
+            }],
+        );
+        data
     }
 
     fn suggest_with(data: &GameData, args: &SuggestArgs) -> Vec<WatchRule> {
@@ -536,11 +800,250 @@ mod tests {
     }
 
     #[test]
+    fn block_list_is_symmetric_across_display_internal_and_numeric_forms() {
+        let data = stub_data();
+        let inputs = vec![
+            "Sword".to_string(),
+            "SwordInternal".to_string(),
+            "11".to_string(),
+        ];
+        // A block on any one form drops every form of the same skill.
+        for blocked in ["sword", "SWORDINTERNAL", "11"] {
+            let kept = apply_skill_block_list(&inputs, &[blocked.to_string()], &data);
+            assert!(kept.is_empty(), "block {blocked} must drop all forms");
+        }
+        let kept = apply_skill_block_list(&inputs, &["Unarmed".to_string()], &data);
+        assert_eq!(kept, inputs);
+    }
+
+    #[test]
     fn dismissals_drop_books_case_insensitively() {
         let data = stub_data();
         let mut args = suggest_args();
         args.dismissed = vec!["SWORD BASICS".to_string()];
         assert!(suggest_with(&data, &args).is_empty());
+    }
+
+    // ── Level gate regressions (auto-watch false positives) ──────────────
+    // CDN-shaped stub: "Sword Basics" requires Sword level 15. The book is
+    // unowned and its ability is unknown, so the level gate is the only thing
+    // that can keep it out of the suggestion set.
+
+    #[test]
+    fn above_level_book_is_not_suggested() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
+        let mut args = suggest_args();
+        args.skills = vec![trained("Sword", 14)];
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "Sword 14 cannot use a level-15 book"
+        );
+    }
+
+    #[test]
+    fn at_and_under_level_books_are_suggested() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
+        let mut args = suggest_args();
+        // Exactly at the requirement.
+        args.skills = vec![trained("Sword", 15)];
+        let at = suggest_with(&data, &args);
+        assert_eq!(at.len(), 1);
+        assert_eq!(at[0].name, "Skillbook: Sword Basics");
+        // Well above the requirement.
+        args.skills = vec![trained("Sword", 25)];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn explicit_future_pick_bypasses_level_gate() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
+        let mut args = suggest_args();
+        // Mode (2): user explicitly asked to watch this skill, even though
+        // the character is far below the book's required level.
+        args.skills = vec![future("Sword")];
+        let rules = suggest_with(&data, &args);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].name, "Skillbook: Sword Basics");
+        // Display-name and internal-name picks behave identically.
+        args.skills = vec![future("SwordInternal")];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn future_pick_wins_when_skill_is_also_trained_below_level() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
+        let mut args = suggest_args();
+        // Same skill arrives from both modes; the explicit pick must win
+        // regardless of the (sorted/insertion) order of the two inputs.
+        for skills in [
+            vec![trained("Sword", 3), future("Sword")],
+            vec![future("Sword"), trained("Sword", 3)],
+        ] {
+            args.skills = skills;
+            assert_eq!(suggest_with(&data, &args).len(), 1);
+        }
+    }
+
+    /// Behavioral check of the command body: blocked_skills and
+    /// known_abilities are both Vec<String> and cannot be told apart by the
+    /// declaration/arity pin, so drive the real command with distinct values.
+    #[test]
+    fn suggest_command_wires_blocked_and_known_arguments() {
+        use tauri::Manager;
+        let app = tauri::test::mock_app();
+        let state: GameDataState = std::sync::Arc::new(tokio::sync::RwLock::new(stub_data()));
+        app.manage(state);
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        #[derive(Default)]
+        struct Args {
+            blocked: Vec<String>,
+            known: Vec<String>,
+            owned: Vec<String>,
+            dismissed: Vec<String>,
+            existing: Vec<String>,
+        }
+        let call = |args: Args| {
+            rt.block_on(suggest_auto_skillbook_rules(
+                vec![trained("Sword", 0)],
+                args.blocked,
+                args.known,
+                args.owned,
+                args.dismissed,
+                args.existing,
+                false,
+                true,
+                7,
+                app.state::<GameDataState>(),
+            ))
+            .expect("suggest command")
+        };
+        // Five same-typed Vec<String> arguments: only distinct per-argument
+        // values with individual assertions can kill a positional swap in the
+        // command body.
+        assert!(
+            call(Args {
+                blocked: vec!["Sword".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "blocked_skills must reach the block list"
+        );
+        assert!(
+            call(Args {
+                known: vec!["ability_100".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "known_abilities must reach the known-ability filter"
+        );
+        assert!(
+            call(Args {
+                owned: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "owned_names must reach the owned-book filter"
+        );
+        assert!(
+            call(Args {
+                dismissed: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "dismissed_names must reach the dismissal filter"
+        );
+        assert!(
+            call(Args {
+                existing: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "existing_names must suppress the already-watched book"
+        );
+        assert_eq!(call(Args::default()).len(), 1, "control case must suggest");
+    }
+
+    #[test]
+    fn unusable_requirement_fails_closed_in_every_mode() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Unsatisfiable);
+        let mut args = suggest_args();
+        // Trained mode: no honest single skill-level pair exists, so the
+        // book is dropped end-to-end (not just by the defensive key branch).
+        args.skills = vec![trained("Sword", 100)];
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "unusable SkillReqs must never fire in trained mode"
+        );
+        // Future picks bypass the level comparison only; an unusable
+        // requirement has no honest pair to bypass, so it stays dropped.
+        args.skills = vec![future("Sword")];
+        assert!(
+            suggest_with(&data, &args).is_empty(),
+            "unusable SkillReqs must never fire in future-pick mode"
+        );
+    }
+
+    #[test]
+    fn negative_trained_level_does_not_suppress_level_zero_book() {
+        // Level(0) actually reads the clamped current level (0 <= clamped level),
+        // so removing the clamp makes this book disappear.
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(0));
+        let mut args = suggest_args();
+        args.skills = vec![trained("Sword", -5)];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn block_list_does_not_eat_explicit_future_picks() {
+        let data = stub_data();
+        let mut args = suggest_args();
+        args.blocked = vec!["Sword".to_string()];
+        // Trained input is blocked, but the user's explicit future pick
+        // survives (the control only claims to block trained skills).
+        args.skills = vec![trained("Sword", 55), future("Sword")];
+        assert_eq!(suggest_with(&data, &args).len(), 1);
+    }
+
+    #[test]
+    fn unresolvable_skill_key_fails_closed_when_a_level_is_required() {
+        let drifted = vec![
+            SkillbookInfo {
+                item_id: 1,
+                name: "Needs level".to_string(),
+                skill: "DriftedKey".to_string(),
+                ability: "ability_1".to_string(),
+                requirement: SkillbookRequirement::Level(15),
+            },
+            SkillbookInfo {
+                item_id: 2,
+                name: "No requirement".to_string(),
+                skill: "DriftedKey".to_string(),
+                ability: "ability_2".to_string(),
+                requirement: SkillbookRequirement::None,
+            },
+        ];
+        let levels = HashMap::from([("SwordInternal".to_string(), 50)]);
+        let kept = apply_level_gate(drifted.clone(), &levels, &HashSet::new());
+        let names: Vec<&str> = kept.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, vec!["No requirement"]);
+        // An explicit future pick still bypasses, even for a drifted key.
+        let future_keys = HashSet::from(["DriftedKey".to_string()]);
+        let kept = apply_level_gate(drifted, &levels, &future_keys);
+        assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn duplicate_trained_inputs_are_order_independent() {
+        let data = stub_data_with_requirement(SkillbookRequirement::Level(15));
+        let mut args = suggest_args();
+        // Display + internal forms of one skill: max level wins either way.
+        for skills in [
+            vec![trained("Sword", 3), trained("SwordInternal", 15)],
+            vec![trained("SwordInternal", 15), trained("Sword", 3)],
+        ] {
+            args.skills = skills;
+            assert_eq!(suggest_with(&data, &args).len(), 1);
+        }
     }
 
     #[test]

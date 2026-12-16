@@ -1,5 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { useViewPrefs } from "./useViewPrefs";
@@ -14,6 +15,17 @@ import type {
   GameStateStorageItem,
 } from "../types/gameState";
 import type { SkillInfo } from "../types/gameData";
+// Specta-generated from `SkillWatchInput` in skillbook_watch.rs (freshness
+// pinned by `test_skillbook_watch_specta_bindings_are_fresh`).
+import type { SkillWatchInput } from "../types/skillbookWatch.specta";
+// All retry/debounce/episode decisions live in the pure scheduler; this file
+// only owns Vue state, timers, listeners and Tauri calls.
+import {
+  createSchedulerState,
+  reduceScheduler,
+  type AutoSkillbookSchedulerInput,
+  type SchedulerAction,
+} from "./autoSkillbookScheduler";
 
 interface AutoWatchPrefs {
   futureSkills: string[];
@@ -24,9 +36,33 @@ interface AutoWatchPrefs {
 // instance mirrors the same set; see the note at first use below).
 const ephemeralRules = ref<WatchRule[]>([]);
 const rebuilding = ref(false);
+let scheduler = createSchedulerState();
 let rebuildTimer: ReturnType<typeof setTimeout> | undefined = undefined;
-let watchersInstalled = false;
-let needsRebuild = false;
+let rebuildTimerFromBackoff = false;
+let listenerRetryTimer: ReturnType<typeof setTimeout> | undefined = undefined;
+
+// Installation flags live on globalThis so an HMR re-evaluation cannot
+// register a second listener or controls watcher for the same page.
+const AUTO_WATCH_INSTALL_KEY = Symbol.for("glogger.autoWatch.install");
+interface AutoWatchInstallState {
+  listenersInstalling: boolean;
+  listenerInstalled: boolean;
+  controlsWatchInstalled: boolean;
+  watchersInstalled: boolean;
+  listenerAttaching: boolean;
+}
+const installScope = globalThis as unknown as Record<
+  symbol,
+  AutoWatchInstallState | undefined
+>;
+const install: AutoWatchInstallState = installScope[AUTO_WATCH_INSTALL_KEY] ?? {
+  listenersInstalling: false,
+  listenerInstalled: false,
+  controlsWatchInstalled: false,
+  watchersInstalled: false,
+  listenerAttaching: false,
+};
+installScope[AUTO_WATCH_INSTALL_KEY] = install;
 
 /**
  * Auto-watch skillbooks (TODO #17) — composition over the landed pieces.
@@ -37,9 +73,10 @@ let needsRebuild = false;
  * (2) "future skill" mode: the player-selected skill list (persisted in
  * viewPreferences) is watched even when the level is too low to use the book.
  *
- * "Learnable" filtering (known abilities + owned books) runs in the backend
- * `suggest_auto_skillbook_rules` command; this composable only gathers its
- * inputs from the already-scoped commands.
+ * "Learnable" filtering (known abilities + owned books) and the skill-level
+ * gate (mode 1 only) run in the backend `suggest_auto_skillbook_rules`
+ * command; this composable only gathers its inputs from the already-scoped
+ * commands, including each trained skill's current level.
  */
 export function useAutoSkillbookWatch() {
   const settingsStore = useSettingsStore();
@@ -63,15 +100,23 @@ export function useAutoSkillbookWatch() {
     return { characterName: character, serverName: server };
   }
 
-  /** Mode (1) input: live trained-skill names for the active character+server. */
-  async function loadTrainedSkills(): Promise<string[]> {
+  /**
+   * Mode (1) input: live trained-skill names *with their current levels* for
+   * the active character+server. The backend uses the level to drop books the
+   * character cannot use yet.
+   */
+  async function loadTrainedSkills(): Promise<SkillWatchInput[]> {
     const identity = requireIdentity();
     if (!identity) return [];
     const skills = await invoke<GameStateSkill[]>(
       "get_game_state_skills",
       identity,
     );
-    return skills.map((s) => s.skill_name);
+    return skills.map((s) => ({
+      skill: s.skill_name,
+      level: s.level,
+      explicit_future: false,
+    }));
   }
 
   /** Known ability keys from the latest character report snapshot. Empty when no report exists. */
@@ -123,7 +168,7 @@ export function useAutoSkillbookWatch() {
    * then delegates mapping + filtering + rule-building to the backend.
    * Throws when no character+server is active. Nothing is persisted.
    */
-  async function suggestFor(skills: string[]): Promise<WatchRule[]> {
+  async function suggestFor(skills: SkillWatchInput[]): Promise<WatchRule[]> {
     if (!requireIdentity()) {
       throw new Error("Select a character and server first.");
     }
@@ -171,15 +216,45 @@ export function useAutoSkillbookWatch() {
     ephemeralRules.value = [...rules];
   }
 
-  async function rebuildAutoWatch(): Promise<void> {
-    if (rebuilding.value) {
-      // A control/identity edit landed mid-rebuild: re-run once after this
-      // pass so the edit is never silently dropped (a dropped toggle-OFF
-      // would leave the matcher active while the UI says off).
-      needsRebuild = true;
-      return;
+  /** Feed one input to the pure scheduler and execute its timer actions. */
+  function dispatch(input: AutoSkillbookSchedulerInput): SchedulerAction[] {
+    const result = reduceScheduler(scheduler, input);
+    scheduler = result.state;
+    for (const action of result.actions) {
+      if (action.type !== "schedule") continue;
+      if (action.channel === "listener") {
+        if (listenerRetryTimer !== undefined) clearTimeout(listenerRetryTimer);
+        listenerRetryTimer = setTimeout(() => {
+          listenerRetryTimer = undefined;
+          void ensureSkillsListener();
+        }, action.delayMs);
+      } else {
+        if (rebuildTimer !== undefined) clearTimeout(rebuildTimer);
+        rebuildTimerFromBackoff = action.fromBackoff ?? false;
+        rebuildTimer = setTimeout(() => {
+          const fromBackoff = rebuildTimerFromBackoff;
+          rebuildTimer = undefined;
+          rebuildTimerFromBackoff = false;
+          void rebuildAutoWatch(fromBackoff);
+        }, action.delayMs);
+      }
+    }
+    return result.actions;
+  }
+
+  async function rebuildAutoWatch(fromBackoff = false): Promise<void> {
+    const proceed = dispatch({
+      type: "rebuildStart",
+      now: Date.now(),
+      fromBackoff,
+    });
+    if (!proceed.some((action) => action.type === "rebuild")) return;
+    if (rebuildTimer !== undefined) {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = undefined;
     }
     rebuilding.value = true;
+    let failed = false;
     try {
       const s = settingsStore.settings;
       if (!s.autoSkillbookWatchEnabled || !requireIdentity()) {
@@ -188,48 +263,123 @@ export function useAutoSkillbookWatch() {
         return;
       }
       const trained = await loadTrainedSkills();
-      const selected: string[] = [...prefs.value.futureSkills];
+      // Explicit future picks carry their own bypass flag; the backend gate is
+      // order-independent (a future-key set), so input order is not load-bearing.
+      const selected: SkillWatchInput[] = prefs.value.futureSkills.map(
+        (skill) => ({ skill, level: 0, explicit_future: true }),
+      );
       const rules = await suggestFor([...trained, ...selected]);
       await setSessionRules(rules);
     } catch (e) {
+      failed = true;
       console.error("[auto-watch] Rebuild failed:", e);
+      dispatch({ type: "rebuildFailure", now: Date.now() });
     } finally {
       rebuilding.value = false;
-      if (needsRebuild) {
-        needsRebuild = false;
-        await rebuildAutoWatch();
+      if (!failed) {
+        const actions = dispatch({ type: "rebuildSuccess", now: Date.now() });
+        if (actions.some((action) => action.type === "rebuild")) {
+          void rebuildAutoWatch();
+        }
       }
     }
   }
 
-  function scheduleRebuild(): void {
-    clearTimeout(rebuildTimer);
-    rebuildTimer = setTimeout(() => {
-      void rebuildAutoWatch();
-    }, 750);
+  /** Trigger a rebuild; only controls may start a genuinely new episode. */
+  function scheduleRebuild(newEpisode = false): void {
+    dispatch(
+      newEpisode
+        ? { type: "controlChange", now: Date.now() }
+        : { type: "tick", now: Date.now() },
+    );
   }
 
-  /** Install once (called from startup after game state is ready): initial
-   * rebuild plus watchers for character/server, toggle, block-list,
-   * dismissals, future-skill picks, and manual-rule edits (dedupe). */
-  function initAutoWatch(): void {
-    if (watchersInstalled) return;
-    watchersInstalled = true;
-    void rebuildAutoWatch();
-    watch(
-      () => [
-        settingsStore.settings.activeCharacterName,
-        settingsStore.settings.activeServerName,
-        settingsStore.settings.autoSkillbookWatchEnabled,
-        settingsStore.settings.autoSkillbookSoundEnabled,
-        settingsStore.settings.autoSkillbookBlockedSkills,
-        settingsStore.settings.autoSkillbookDismissals,
-        settingsStore.settings.watchRules,
-        prefs.value.futureSkills,
-      ],
-      () => scheduleRebuild(),
-      { deep: true },
-    );
+  /** Single listener attempt. The unlisten handle is deliberately discarded
+   * for the app session; the install flags above prevent HMR duplicates. */
+  async function attachSkillsListener(): Promise<void> {
+    await listen<string[]>("game-state-updated", (event) => {
+      if (event.payload.includes("skills")) scheduleRebuild();
+    });
+  }
+
+  /** Register the skills-domain listener with bounded background retries.
+   * Never throws: a failed listener degrades to controls-only auto-watch
+   * while later attempts restore the live-domain trigger. */
+  async function ensureSkillsListener(): Promise<void> {
+    if (install.listenerInstalled || install.listenerAttaching) return;
+    const lateAttach = install.watchersInstalled;
+    install.listenerAttaching = true;
+    try {
+      await attachSkillsListener();
+      install.listenerInstalled = true;
+      if (listenerRetryTimer !== undefined) {
+        clearTimeout(listenerRetryTimer);
+        listenerRetryTimer = undefined;
+      }
+      dispatch({
+        type: "listenerAttachResult",
+        ok: true,
+        lateAttach,
+        now: Date.now(),
+      });
+    } catch (e) {
+      console.error("[auto-watch] Failed to register skills listener:", e);
+      dispatch({
+        type: "listenerAttachResult",
+        ok: false,
+        lateAttach,
+        now: Date.now(),
+      });
+    } finally {
+      install.listenerAttaching = false;
+    }
+  }
+
+  /** Install once (called from startup after game state is ready): attempt
+   * the live skills listener, then install the controls watcher and the
+   * initial rebuild regardless of that attempt's outcome. */
+  async function initAutoWatch(): Promise<void> {
+    if (install.listenersInstalling) return;
+    if (install.watchersInstalled) {
+      // Production calls init once; this path is for HMR / manual re-init.
+      // It can restore a listener whose bounded retries were exhausted, and
+      // ensureSkillsListener schedules a catch-up rebuild on late success.
+      if (!install.listenerInstalled) {
+        if (listenerRetryTimer !== undefined) {
+          clearTimeout(listenerRetryTimer);
+          listenerRetryTimer = undefined;
+        }
+        // Give an exhausted listener a fresh bounded retry episode.
+        dispatch({ type: "listenerRetryReset", now: Date.now() });
+        void ensureSkillsListener();
+      }
+      return;
+    }
+    install.listenersInstalling = true;
+    try {
+      await ensureSkillsListener();
+      if (!install.controlsWatchInstalled) {
+        watch(
+          () => [
+            settingsStore.settings.activeCharacterName,
+            settingsStore.settings.activeServerName,
+            settingsStore.settings.autoSkillbookWatchEnabled,
+            settingsStore.settings.autoSkillbookSoundEnabled,
+            settingsStore.settings.autoSkillbookBlockedSkills,
+            settingsStore.settings.autoSkillbookDismissals,
+            settingsStore.settings.watchRules,
+            prefs.value.futureSkills,
+          ],
+          () => scheduleRebuild(true),
+          { deep: true },
+        );
+        install.controlsWatchInstalled = true;
+      }
+      install.watchersInstalled = true;
+      await rebuildAutoWatch();
+    } finally {
+      install.listenersInstalling = false;
+    }
   }
 
   // ── Persisted controls (the only persisted pieces besides manual rules)

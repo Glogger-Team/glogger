@@ -632,11 +632,35 @@ export type SkillbookInfo = {
 	item_id: number,
 	/**  Display name (appears in chat links as `[Item: <name>]`). */
 	name: string,
-	/**  Skill internal name (e.g. `Unarmed`, `BattleChemistry`). */
+	/**
+	 *  Skill key for the level gate: the `SkillReqs` key (or the bestowed
+	 *  ability's skill / `Unknown`) resolved through the skill indexes when
+	 *  possible; an unresolvable key keeps its raw text. The gate matches this
+	 *  key against the player's current level.
+	 */
 	skill: string,
 	/**  Bestowed ability internal name (item `BestowAbility` field). */
 	ability: string,
+	/**
+	 *  Parsed requirement from the item's `SkillReqs`. `None` means no
+	 *  requirement, `Level(n)` gates on `n <= current level`, and
+	 *  `Unsatisfiable` is dropped in every mode (including future picks).
+	 */
+	requirement: SkillbookRequirement,
 };
+
+/**
+ *  The single `SkillReqs` entry parsed into an explicit shape. A multi-key or
+ *  empty object, a non-object value, or a non-integer/out-of-range level has
+ *  no honest skill-level pair, so it is `Unsatisfiable` and fails closed.
+ */
+export type SkillbookRequirement = 
+/**  No `SkillReqs` at all: no requirement, book always kept. */
+"None" | 
+/**  Single integer `SkillReqs` value: minimum skill level. */
+{ Level: number } | 
+/**  Ambiguous or unusable requirement: dropped in every mode. */
+"Unsatisfiable";
 
 /**  A single TSys power eligible for a specific equipment slot, with resolved effect text. */
 export type SlotTsysPower = {
