@@ -218,13 +218,22 @@ export const useStartupStore = defineStore("startup", () => {
     }
   }
 
+  let loadUserCharactersSeq = 0;
+
   async function loadUserCharacters() {
+    const seq = ++loadUserCharactersSeq;
     try {
-      userCharacters.value = await invoke<UserCharacter[]>(
-        "get_user_characters",
-      );
+      const characters = await invoke<UserCharacter[]>("get_user_characters");
+      // A slower earlier load (e.g. double-clicked Retry) must not
+      // overwrite a newer load's result when it settles late.
+      if (seq !== loadUserCharactersSeq) return;
+      userCharacters.value = characters;
       userCharactersError.value = "";
     } catch (e) {
+      if (seq !== loadUserCharactersSeq) {
+        console.warn("Stale character load failed:", e);
+        return;
+      }
       console.error("Failed to load user characters:", e);
       userCharacters.value = [];
       userCharactersError.value = `Could not load your characters: ${e instanceof Error ? e.message : String(e)}`;

@@ -110,7 +110,7 @@ The `SettingsManager` struct owns the settings lifecycle:
 
 - **`SettingsManager::new(app_data_dir)`** - Loads `settings.json` from disk on startup, or creates defaults if the file doesn't exist. The `AppSettings` struct is held in an `Arc<RwLock<>>` for thread-safe access.
 - **`SettingsManager::get()`** - Returns a clone of the current in-memory settings.
-- **`SettingsManager::update(settings)`** - Writes new settings to both memory and disk atomically.
+- **`SettingsManager::update(settings, expected_revision)`** - Revision-CAS write: rejects with a structured `stale_revision` payload (carrying the current settings) when `expected_revision` doesn't match, writing nothing. On match it bumps the revision, writes `settings.json` first (a failed write publishes nothing), then swaps memory, and returns the committed `AppSettings`.
 - **`SettingsManager::get_db_path()`** - Returns the custom `db_path` if set, otherwise `{app_data_dir}/glogger.db`.
 - **`SettingsManager::get_player_log_path()`** - Derives `Player.log` path from `game_data_path`.
 - **`SettingsManager::get_chat_logs_dir()`** - Derives `ChatLogs/` directory from `game_data_path`.
@@ -120,7 +120,7 @@ Three Tauri commands are exposed to the frontend:
 | Tauri Command | Rust Function | Purpose |
 |---------------|---------------|---------|
 | `load_settings` | `load_settings()` | Returns the current `AppSettings` to the frontend |
-| `save_settings` | `save_settings(settings)` | Accepts an `AppSettings` object, updates memory + writes to disk |
+| `save_settings` | `save_settings(settings, expected_revision)` | CAS-writes an `AppSettings` object; returns the committed settings or a `stale_revision` rejection carrying the current settings |
 | `get_settings_file_path` | `get_settings_file_path()` | Returns the absolute path to `settings.json` for display |
 
 ### Vue Side (`src/stores/settingsStore.ts`)
@@ -128,8 +128,8 @@ Three Tauri commands are exposed to the frontend:
 The Pinia `settingsStore` mirrors the Rust settings as reactive state:
 
 - **`initialize()`** - Called once on app startup. Invokes `load_settings` to hydrate the store, and `get_settings_file_path` to display the file location.
-- **Individual updaters** (`updateLogFilePath`, `updateGameDataPath`, etc.) - Each updates the local reactive state and immediately calls `save_settings` to persist via Rust.
-- **`updateSettings(partial)`** - Merges a partial settings object and saves.
+- **Individual updaters** (`updateLogFilePath`, `updateGameDataPath`, etc.) - Each persists via `persistWithRebase` (revision-CAS with per-key rebase on stale rejection) and installs only the backend-accepted snapshot; local state is never written ahead of the backend.
+- **`updateSettings(partial)`** - Merges a partial settings object onto the freshest settings and CAS-saves with rebase; returns `false` (and sets the visible `saveError` banner) on failure instead of throwing.
 
 ### Case Conversion
 

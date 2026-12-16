@@ -258,7 +258,7 @@ async function handleFollowFailure(
   }
   warningTarget = identityMatches(target) ? null : target;
   prefsWarning.value = warningTarget
-    ? `${label} committed in the database, but settings identity still diverges: ${message}`
+    ? `${label} committed in the database, but settings identity still diverges: ${message} Refreshing cannot fix this — re-run the operation to retry.`
     : `${label} committed in the database, but settings follow-up failed: ${message}`;
 }
 
@@ -280,7 +280,7 @@ async function retryRefresh() {
       prefsWarning.value = "";
     } else {
       prefsWarning.value =
-        "Settings identity still diverges from the committed operation.";
+        "Settings identity still diverges from the committed operation. Re-run the operation to retry (refreshing cannot converge it).";
     }
   } catch (e) {
     prefsWarning.value = `Refresh failed: ${e instanceof Error ? e.message : String(e)}`;
