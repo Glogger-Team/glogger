@@ -73,7 +73,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         if (retries < maxRetries) {
           if (retryTimer) clearTimeout(retryTimer);
           const next = retries + 1;
-          retryTimer = setTimeout(() => saveNow(gen, next), 500 * next);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            saveNow(gen, next);
+          }, 500 * next);
         } else {
           settingsStore.saveError = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${e instanceof Error ? e.message : String(e)}`;
           settingsStore.saveErrorSeq += 1;
