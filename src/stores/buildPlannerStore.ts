@@ -222,6 +222,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           activePreset.value?.id !== presetId
         )
           return false;
+        // A queued write must never derive from the projection cleared by
+        // an in-flight select of the same preset: building then would send
+        // empty children as a replace-all wipe. Drop it (user re-clicks
+        // after the load) — entry-time writable() already passed, so this
+        // run-time bail is the only guard on that path.
+        if (loadingFull.value || presetLoadError.value) {
+          console.warn(
+            "[buildPlanner] Queued write dropped: build is (re)loading.",
+          );
+          return false;
+        }
         const input = build();
         if (!input) return false;
         const full = await invoke<BuildPresetFull>("save_preset_full", {
@@ -541,7 +552,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     id: number,
     partial: Partial<BuildPreset>,
   ): BuildPreset {
-    return {
+    const preset: BuildPreset = {
       id,
       character_id: getCharacterId(),
       name: "",
@@ -554,6 +565,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       updated_at: "",
       ...partial,
     };
+    // List it too: selected-only would vanish from the selector on switch
+    // until the next successful list refresh. The backend row replaces
+    // this entry wholesale on the next loadPresets.
+    if (!presets.value.some((p) => p.id === id))
+      presets.value = [preset, ...presets.value];
+    return preset;
   }
 
   async function createPreset(
@@ -599,6 +616,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // transaction; the frontend only consumes its report (CHANGE 2). A rejected
     // invoke is still surfaced as a report instead of an uncaught rejection.
     let gear: RememberedGearApplyResult;
+    // Hold the load gate while the backend apply writes directly (it
+    // bypasses the store queue): a replace-all edit landing after it would
+    // rewrite children from the pre-apply projection and wipe the
+    // auto-filled gear with no skip report. Only needed while the new
+    // build is the active one.
+    const holdLoadGate = activePreset.value?.id === id;
+    if (holdLoadGate) {
+      fullLoads++;
+      loadingFull.value = true;
+    }
     try {
       gear = await invoke<RememberedGearApplyResult>("apply_remembered_gear", {
         presetId: id,
@@ -607,6 +634,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     } catch (e) {
       console.warn("[buildPlanner] Remembered gear apply failed:", e);
       gear = { applied: 0, skipped: [{ slot: "", reason: "apply-failed" }] };
+    } finally {
+      if (holdLoadGate) endFullLoad();
     }
     // The backend wrote gear into the created preset; refresh the displayed
     // aggregate so the newly created build is not shown empty (H1). A manual
@@ -812,6 +841,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       generationAtStart,
     );
     if (committed) await loadPresets();
+    else if (isCurrent(generationAtStart, presetId)) {
+      // Still on this build: the save failed (commitFull logged it), and
+      // callers surface errors by catching — resolve-void would silently
+      // revert their control with no reason shown. A switch discard is
+      // not an error.
+      throw new Error("Failed to save build changes");
+    }
   }
 
   async function deletePreset(id: number) {
@@ -1013,8 +1049,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       rarity,
       maxMods,
     );
-    if ("reason" in preview) return { ok: false, reason: preview.reason };
+    // With a write queued ahead, the preview reflects the pre-write
+    // projection (e.g. "full" before a queued remove frees the slot): defer
+    // the verdict to the run-time re-derivation instead of rejecting here.
+    if ("reason" in preview && pendingWrites === 0)
+      return { ok: false, reason: preview.reason };
     // Re-derive at execution time so a queued earlier write cannot be clobbered.
+    let deferredReason: string | undefined;
     const committed = await commitFull(
       () => {
         const fresh = catalogModIntent(
@@ -1026,14 +1067,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           getSlotRarity(slotId),
           getMaxModsForSlot(slotId),
         );
-        return "reason" in fresh ? null : fresh.input;
+        if ("reason" in fresh) {
+          deferredReason = fresh.reason;
+          return null;
+        }
+        return fresh.input;
       },
       presetId,
       generationAtStart,
     );
     if (committed) return { ok: true };
-    // Still current ⇒ the save itself failed (or the re-derived intent no
-    // longer fits); switched away ⇒ preset-changed.
+    if (deferredReason) return { ok: false, reason: deferredReason };
+    // Still current ⇒ the save itself failed; switched away ⇒ preset-changed.
     return {
       ok: false,
       reason:

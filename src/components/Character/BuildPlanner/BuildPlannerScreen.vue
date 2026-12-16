@@ -108,6 +108,7 @@ function onSelectPreset(val: string) {
 }
 
 const createError = ref("");
+let createErrorSeq = 0;
 
 async function handleCreate(name: string) {
   if (!name) return;
@@ -115,8 +116,10 @@ async function handleCreate(name: string) {
     await store.createPreset(name);
   } catch (e) {
     createError.value = `Create failed: ${e}`;
+    // Only the newest error may be cleared by its timer.
+    const seq = ++createErrorSeq;
     setTimeout(() => {
-      createError.value = "";
+      if (seq === createErrorSeq) createError.value = "";
     }, 5000);
   }
 }

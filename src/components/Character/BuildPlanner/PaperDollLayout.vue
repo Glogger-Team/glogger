@@ -371,10 +371,13 @@ const showImport = ref(false);
 const exportMessage = ref("");
 const importError = ref("");
 const actionError = ref("");
+let actionErrorSeq = 0;
 function reportActionError(action: string, e: unknown) {
   actionError.value = `${action} failed: ${e}`;
+  // Only the newest error may be cleared by its timer.
+  const seq = ++actionErrorSeq;
   setTimeout(() => {
-    actionError.value = "";
+    if (seq === actionErrorSeq) actionError.value = "";
   }, 5000);
 }
 function onPresetChange(val: string) {

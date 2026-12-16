@@ -439,15 +439,31 @@ describe("remaining pure builder coverage", () => {
     assert.equal(intent.skill_primary, "Fire");
   });
 
-  it("refuses a stale mod reference instead of committing an unchanged aggregate", () => {
+  it("changes a mod tier by value when the projection row was replaced", () => {
     const state = aggregate();
+    // A queued tier change runs after a predecessor write replaced every
+    // child object; the natural key (slot + power) must still match.
+    const changed = changeModTierIntent(
+      state,
+      "Alice@Dreva",
+      { ...state.mods[0] },
+      "id_5",
+    );
+    assert.ok(changed);
+    assert.equal(changed!.mods[0].tier, 5);
+    // A target that no longer exists must not commit an unchanged aggregate.
     assert.equal(
-      changeModTierIntent(state, "Alice@Dreva", { ...state.mods[0] }, "id_5"),
+      changeModTierIntent(
+        state,
+        "Alice@Dreva",
+        { ...state.mods[0], power_name: "Gone" },
+        "id_5",
+      ),
       null,
     );
   });
 
-  it("refuses stale references in the three remove builders too", () => {
+  it("removes by value after replacement, and refuses absent targets", () => {
     const state = aggregate();
     state.cp_recipes = [
       {
@@ -462,18 +478,43 @@ describe("remaining pure builder coverage", () => {
         sort_order: 0,
       },
     ];
-    // Cloned (value-equal, reference-stale) objects must not commit an
-    // unchanged aggregate with an updated_at bump.
+    // Value-equal clones (the object identity a queued write sees after a
+    // predecessor applyFull) must still remove their rows.
     assert.equal(
-      removeModIntent(state, "Alice@Dreva", { ...state.mods[0] }),
+      removeModIntent(state, "Alice@Dreva", { ...state.mods[0] })!.mods.length,
+      0,
+    );
+    assert.equal(
+      removeAbilityIntent(state, "Alice@Dreva", { ...state.abilities[0] })!
+        .abilities.length,
+      0,
+    );
+    assert.equal(
+      removeCpRecipeIntent(state, "Alice@Dreva", { ...state.cp_recipes[0] })!
+        .cp_recipes.length,
+      0,
+    );
+    // Absent natural keys refuse instead of committing an unchanged
+    // aggregate with an updated_at bump.
+    assert.equal(
+      removeModIntent(state, "Alice@Dreva", {
+        ...state.mods[0],
+        power_name: "Gone",
+      }),
       null,
     );
     assert.equal(
-      removeAbilityIntent(state, "Alice@Dreva", { ...state.abilities[0] }),
+      removeAbilityIntent(state, "Alice@Dreva", {
+        ...state.abilities[0],
+        slot_position: 9,
+      }),
       null,
     );
     assert.equal(
-      removeCpRecipeIntent(state, "Alice@Dreva", { ...state.cp_recipes[0] }),
+      removeCpRecipeIntent(state, "Alice@Dreva", {
+        ...state.cp_recipes[0],
+        recipe_id: 999,
+      }),
       null,
     );
   });

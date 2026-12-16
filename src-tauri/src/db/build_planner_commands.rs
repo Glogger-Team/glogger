@@ -644,30 +644,8 @@ pub fn delete_build_preset(db: State<'_, DbPool>, preset_id: i64) -> Result<(), 
     Ok(())
 }
 
-#[tauri::command]
-pub fn get_build_preset_mods(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-) -> Result<Vec<BuildPresetMod>, String> {
-    let conn = db
-        .get()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    mods_from_conn(&conn, preset_id)
-}
-
-// ── Slot item commands ─────────────────────────────────────────────────────
-
-/// Get all slot items for a build preset.
-#[tauri::command]
-pub fn get_build_preset_slot_items(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-) -> Result<Vec<BuildPresetSlotItem>, String> {
-    let conn = db
-        .get()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    slot_items_from_conn(&conn, preset_id)
-}
+// Per-part reads go through get_build_preset_full; the former per-part GET
+// commands had no consumer after that refactor and were removed.
 
 // ── Import equipped gear ────────────────────────────────────────────────────
 
@@ -1034,32 +1012,8 @@ pub fn get_equipped_gear_candidates(
     equipped_candidates_from_conn(&conn, &character_name, server_name.as_deref())
 }
 
-// ── Ability bar commands ───────────────────────────────────────────────────
-
-/// Get all abilities for a build preset across all bars.
-#[tauri::command]
-pub fn get_build_preset_abilities(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-) -> Result<Vec<BuildPresetAbility>, String> {
-    let conn = db
-        .get()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    abilities_from_conn(&conn, preset_id)
-}
-
-// ── CP Recipe Commands ─────────────────────────────────────────────────────
-
-#[tauri::command]
-pub fn get_build_preset_cp_recipes(
-    db: State<'_, DbPool>,
-    preset_id: i64,
-) -> Result<Vec<BuildPresetCpRecipe>, String> {
-    let conn = db
-        .get()
-        .map_err(|e| format!("Database connection error: {e}"))?;
-    cp_recipes_from_conn(&conn, preset_id)
-}
+// ── Ability bar / CP recipe persistence ────────────────────────────────────
+// (Reads via get_build_preset_full; writes via save_preset_full.)
 
 /// Clone a build preset and all its associated data (mods, slot items, abilities, CP recipes).
 #[tauri::command]

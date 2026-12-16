@@ -261,9 +261,11 @@ export function useGearImportFlow() {
       // The build changed during the fetch: close any stale picker but keep
       // the prompt armed for when the user returns to its build (M1).
       if (opened) showPicker.value = false;
-      identity = null;
-      handledKey = "";
-      phase.value = "done";
+      if (identity === session) {
+        identity = null;
+        handledKey = "";
+        phase.value = "done";
+      }
       return;
     }
     if (
@@ -276,8 +278,12 @@ export function useGearImportFlow() {
       // confirm cannot act on an identity that was already consumed (LOW).
       if (opened) showPicker.value = false;
       consume();
-      clearNotice();
-      phase.value = "done";
+      // Only clear the notice/session this invocation installed; a newer
+      // session installed during the await owns the shared slots now.
+      if (identity === session) {
+        clearNotice();
+        phase.value = "done";
+      }
       return;
     }
     if (!opened) {
@@ -322,7 +328,7 @@ export function useGearImportFlow() {
         // A stale discard or a blocked write is not a successful import.
         error.value = true;
         message.value =
-          "Nothing imported — the build may have changed, is still loading, or a save is in progress.";
+          "Nothing imported — the build may have changed or is still loading.";
       } else {
         message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
         // Only clear the notice this confirm started with, for the build it

@@ -230,14 +230,32 @@ export function catalogModIntent(
   };
 }
 
+/**
+ * Locate a mod by reference, falling back to its natural key (slot + power):
+ * a queued write runs after a predecessor save replaced every child object
+ * with fresh backend rows, so reference identity alone would drop it.
+ * Natural keys are unique per slot (addModIntent rejects duplicates).
+ */
+function findMod(
+  mods: BuildPresetMod[],
+  mod: BuildPresetMod,
+): BuildPresetMod | undefined {
+  return mods.find(
+    (m) =>
+      m === mod ||
+      (m.equip_slot === mod.equip_slot && m.power_name === mod.power_name),
+  );
+}
+
 export function removeModIntent(
   state: PresetAggregate,
   characterId: string,
   mod: BuildPresetMod,
 ): SavePresetFullInput | null {
-  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
-  if (!state.mods.some((m) => m === mod)) return null;
-  const mods = state.mods.filter((m) => m !== mod);
+  // An absent target must not commit an unchanged aggregate with an updated_at bump.
+  const target = findMod(state.mods, mod);
+  if (!target) return null;
+  const mods = state.mods.filter((m) => m !== target);
   return fullIntent(state, characterId, { mods: mods.map(modInput) });
 }
 
@@ -247,10 +265,11 @@ export function changeModTierIntent(
   mod: BuildPresetMod,
   tierId: string,
 ): SavePresetFullInput | null {
-  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
-  if (!state.mods.some((m) => m === mod)) return null;
+  // An absent target must not commit an unchanged aggregate with an updated_at bump.
+  const target = findMod(state.mods, mod);
+  if (!target) return null;
   const tier = parseInt(tierId.replace("id_", ""), 10);
-  const mods = state.mods.map((m) => (m === mod ? { ...m, tier } : m));
+  const mods = state.mods.map((m) => (m === target ? { ...m, tier } : m));
   return fullIntent(state, characterId, { mods: mods.map(modInput) });
 }
 
@@ -423,9 +442,16 @@ export function removeAbilityIntent(
   characterId: string,
   ability: BuildPresetAbility,
 ): SavePresetFullInput | null {
-  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
-  if (!state.abilities.some((a) => a === ability)) return null;
-  const abilities = state.abilities.filter((a) => a !== ability);
+  // Match by reference or natural key (bar + position, unique per bar): a
+  // queued write runs after a predecessor save replaced the row objects.
+  // An absent target must not commit an unchanged aggregate.
+  const target = state.abilities.find(
+    (a) =>
+      a === ability ||
+      (a.bar === ability.bar && a.slot_position === ability.slot_position),
+  );
+  if (!target) return null;
+  const abilities = state.abilities.filter((a) => a !== target);
   return fullIntent(state, characterId, {
     abilities: abilities.map(abilityInput),
   });
@@ -471,9 +497,18 @@ export function removeCpRecipeIntent(
   characterId: string,
   recipe: BuildPresetCpRecipe,
 ): SavePresetFullInput | null {
-  // A stale UI ref must not commit an unchanged aggregate with an updated_at bump.
-  if (!state.cp_recipes.some((r) => r === recipe)) return null;
-  const recipes = state.cp_recipes.filter((r) => r !== recipe);
+  // Match by reference or natural key (slot + recipe + sort order, which
+  // survives the row-object replacement of a predecessor save). An absent
+  // target must not commit an unchanged aggregate with an updated_at bump.
+  const target = state.cp_recipes.find(
+    (r) =>
+      r === recipe ||
+      (r.equip_slot === recipe.equip_slot &&
+        r.recipe_id === recipe.recipe_id &&
+        r.sort_order === recipe.sort_order),
+  );
+  if (!target) return null;
+  const recipes = state.cp_recipes.filter((r) => r !== target);
   return fullIntent(state, characterId, {
     cp_recipes: recipes.map(cpRecipeInput),
   });

@@ -174,10 +174,8 @@ use db::brewing_commands::{
 };
 use db::build_planner_commands::{
     apply_remembered_gear, clone_build_preset, create_build_preset, delete_build_preset,
-    export_build_preset, get_build_preset_abilities, get_build_preset_cp_recipes,
-    get_build_preset_full, get_build_preset_mods, get_build_preset_slot_items, get_build_presets,
-    get_equipped_gear_candidates, get_remembered_build_gear, import_build_preset,
-    remember_build_gear, save_preset_full,
+    export_build_preset, get_build_preset_full, get_build_presets, get_equipped_gear_candidates,
+    get_remembered_build_gear, import_build_preset, remember_build_gear, save_preset_full,
 };
 use db::character_commands::{
     compare_snapshots, get_character_snapshots, get_characters, get_snapshot_active_quests,
@@ -1130,11 +1128,7 @@ pub fn run() {
             get_build_preset_full,
             save_preset_full,
             delete_build_preset,
-            get_build_preset_mods,
-            get_build_preset_slot_items,
             get_equipped_gear_candidates,
-            get_build_preset_abilities,
-            get_build_preset_cp_recipes,
             export_build_preset,
             import_build_preset,
             get_remembered_build_gear,
