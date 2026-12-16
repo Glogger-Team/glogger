@@ -415,6 +415,8 @@ async function handleRename(name: string) {
 async function handleClone(name: string) {
   if (!name || !store.activePreset) return;
   try {
+    // Clone copies the committed DB; wait for queued edits first.
+    await store.flushWrites();
     await store.clonePreset(store.activePreset.id, name);
   } catch (e) {
     reportActionError("Clone", e);
@@ -424,6 +426,8 @@ async function handleClone(name: string) {
 async function handleExport() {
   if (!store.activePreset) return;
   try {
+    // Export reads the committed DB; wait for queued edits first.
+    await store.flushWrites();
     const code = await store.exportPreset(store.activePreset.id);
     await navigator.clipboard.writeText(code);
     setExportMessage("Copied to clipboard!");

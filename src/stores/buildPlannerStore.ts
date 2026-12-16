@@ -828,6 +828,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (activePreset.value) void selectPreset(activePreset.value);
   }
 
+  /** Resolve once every queued aggregate write has settled (ok or failed).
+   * Commands that read the committed DB (export/clone) await this so they
+   * never report pre-queue state as final. */
+  function flushWrites(): Promise<void> {
+    return writeChain.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
   async function updatePreset(updates: Partial<BuildPreset>) {
     if (!activePreset.value) return;
     // Entry-blocked (loading / failed read) throws like a save failure so
@@ -1539,6 +1549,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     importPreset,
     selectPreset,
     retryPresetLoad,
+    flushWrites,
     updatePreset,
     deletePreset,
     selectSlot,

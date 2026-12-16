@@ -1165,7 +1165,20 @@ pub fn export_build_preset(db: State<'_, DbPool>, preset_id: i64) -> Result<Stri
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    // One read snapshot for header + all children: a save committing between
+    // the five reads would otherwise export a mixed revision.
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to begin read snapshot: {e}"))?;
+    export_build_preset_in_conn(&*tx, preset_id)
+}
 
+/// Core of the export, kept connection-generic so a test can pin that the
+/// exported code carries every child row the aggregate write stored.
+fn export_build_preset_in_conn<C: DbRead + ?Sized>(
+    conn: &C,
+    preset_id: i64,
+) -> Result<String, String> {
     let (name, skill_primary, skill_secondary, target_level, target_rarity, notes) = conn
         .query_row(
             "SELECT name, skill_primary, skill_secondary, target_level, target_rarity, notes
@@ -2326,6 +2339,24 @@ mod aggregate_save_tests {
             )
             .unwrap();
         assert_eq!(chest, 0);
+    }
+
+    #[test]
+    fn export_carries_every_child_row_from_one_snapshot() {
+        let conn = setup();
+        seed_preset(&conn, 1, "Alice@Dreva");
+        save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();
+
+        let code = export_build_preset_in_conn(&conn, 1).unwrap();
+        let json = BASE64.decode(code.as_bytes()).unwrap();
+        let exported: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(exported["name"], "Saved");
+        assert_eq!(exported["target_level"], 95);
+        assert_eq!(exported["mods"].as_array().unwrap().len(), 1);
+        assert_eq!(exported["mods"][0]["power_name"], "Blaze");
+        assert_eq!(exported["slot_items"][0]["item_id"], 42);
+        assert_eq!(exported["abilities"][0]["ability_name"], "Fireball");
+        assert_eq!(exported["cp_recipes"][0]["recipe_id"], 3);
     }
 
     #[test]
