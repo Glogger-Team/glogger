@@ -323,6 +323,13 @@ def _ts_statements(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+# Any earlier promise enclosure owns a console-only catch's failure: a
+# direct invoke (or a store-method .then chain) before the exempted call is
+# the real subject. The .then in the exempted call's own updater ARGUMENT is
+# after the match and therefore never inspected.
+_ENCLOSING_FAILURE_RE = re.compile(r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(|\.then\s*\(")
+
+
 def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
     findings: list[str] = []
     for seg_start, seg_end in _ts_statements(text):
@@ -345,9 +352,8 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
                 call_close = _matching_paren(receiver, banner_match.end() - 1)
                 if (
                     call_close is not None
-                    and not re.search(
-                        r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(",
-                        receiver[: banner_match.start()],
+                    and not _ENCLOSING_FAILURE_RE.search(
+                        receiver[: banner_match.start()]
                     )
                     and ".then(" not in receiver[call_close + 1 :]
                 ):
@@ -360,8 +366,8 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
             # but an enclosing invoke() before the resolve still owns
             # the catch's failure subject.
             resolve_match = re.search(r"\.resolveItem\s*\(", receiver)
-            if resolve_match and not re.search(
-                r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(", receiver[: resolve_match.start()]
+            if resolve_match and not _ENCLOSING_FAILURE_RE.search(
+                receiver[: resolve_match.start()]
             ):
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
@@ -1405,6 +1411,22 @@ fn claim_receipt(
         "enclosing invoke disqualifies banner exemption",
         console_only_invoke_catch_findings(
             'invoke("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "enclosing store-method then disqualifies banner exemption",
+        console_only_invoke_catch_findings(
+            'store.load().then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "enclosing store-method then disqualifies resolve exemption",
+        console_only_invoke_catch_findings(
+            "store.load().then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));",
             "t.ts",
         )
         != [],

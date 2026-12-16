@@ -249,9 +249,14 @@ function identityMatches(target: ExpectedIdentity): boolean {
 /** A committed operation returned a snapshot older than the local revision:
  *  verify the active identity instead of assuming the refused install landed. */
 async function handleRefusedInstall(target: ExpectedIdentity, label: string) {
-  await settingsStore
-    .reloadFromBackend()
-    .catch((e) => console.error("backend settings reload failed:", e));
+  try {
+    await settingsStore.reloadFromBackend();
+  } catch (e) {
+    console.error("backend settings reload failed:", e);
+    warningTarget = target;
+    prefsWarning.value = `${label} committed, but the settings re-read failed: ${e instanceof Error ? e.message : String(e)}. Re-run the operation to retry.`;
+    return;
+  }
   if (identityMatches(target)) return;
   warningTarget = target;
   prefsWarning.value = `${label} committed in the database, but a newer local settings snapshot kept a different active identity. Re-run the operation to retry.`;
