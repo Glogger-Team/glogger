@@ -415,16 +415,16 @@ watch(
 );
 
 async function loadAll() {
-  const gen = ++searchGen;
+  // Capture WITHOUT bumping: loadAll must never invalidate a live
+  // search. The cache install is always safe; results install only
+  // under an empty query at resume (a loadAll landing after a search
+  // would otherwise bury the query's results under the full list).
+  const gen = searchGen;
   searching.value = true;
   try {
     const all = await store.getAllTsys();
-    // The cache install is always safe; the results install must not
-    // land under an active query (a stale loadAll resolving after a
-    // search would bury the query's results under the full list),
-    // while an empty query at resume always shows the full list.
     allEntries.value = all;
-    if (gen === searchGen || !query.value.trim()) results.value = all;
+    if (!query.value.trim()) results.value = all;
   } finally {
     if (gen === searchGen) searching.value = false;
   }
