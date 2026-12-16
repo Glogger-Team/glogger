@@ -441,6 +441,12 @@ export const useCharacterStore = defineStore("character", () => {
           selectedCharacter.value.character_name,
           selectedCharacter.value.server_name,
         );
+        // loadInventorySnapshots bumps the selection generation, which
+        // discards any in-flight detail load — auto-select the newest
+        // snapshot (mirroring poll/init) so details match the new list.
+        if (inventorySnapshots.value.length > 0) {
+          await selectInventorySnapshot(inventorySnapshots.value[0]);
+        }
       }
 
       // Refresh game state domains (inventory import seeds both game_state_storage and game_state_inventory)

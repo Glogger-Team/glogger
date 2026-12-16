@@ -881,6 +881,13 @@
 
             <!-- Needed For Crafting Projects -->
             <div
+              v-if="projectsLoadError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ projectsLoadError }}
+            </div>
+            <div
               v-if="
                 projectNeedsLoading ||
                 projectNeedsError ||
@@ -911,13 +918,6 @@
                 role="alert"
               >
                 {{ projectNeedsError }}
-              </div>
-              <div
-                v-else-if="projectsLoadError"
-                class="text-accent-red text-xs px-2"
-                role="alert"
-              >
-                {{ projectsLoadError }}
               </div>
               <div
                 v-else-if="!projectNeeds || projectNeeds.length === 0"
@@ -1447,6 +1447,7 @@ async function selectItem(item: ItemInfo) {
   ownershipGen++;
   projectNeeds.value = null;
   projectNeedsError.value = "";
+  projectsLoadError.value = "";
 
   // Load market value
   marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
@@ -1457,7 +1458,12 @@ async function selectItem(item: ItemInfo) {
   craftingStore
     .getProjectNeedsForItem(item)
     .then((needs) => {
-      if (needsGen === projectNeedsGen) projectNeeds.value = needs;
+      if (needsGen === projectNeedsGen) {
+        projectNeeds.value = needs;
+        // A resolved needs list proves the projects index loaded — clear
+        // any earlier loadProjects failure so it cannot mask this panel.
+        projectsLoadError.value = "";
+      }
     })
     .catch((e) => {
       console.warn("Project needs fetch failed:", e);
@@ -1626,6 +1632,7 @@ function clearSelection() {
   projectNeedsGen++;
   projectNeeds.value = null;
   projectNeedsError.value = "";
+  projectsLoadError.value = "";
   projectNeedsLoading.value = false;
 }
 
