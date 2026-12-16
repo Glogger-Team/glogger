@@ -894,14 +894,22 @@ mod tests {
         let state: GameDataState = std::sync::Arc::new(tokio::sync::RwLock::new(stub_data()));
         app.manage(state);
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-        let call = |blocked: Vec<String>, known: Vec<String>| {
+        #[derive(Default)]
+        struct Args {
+            blocked: Vec<String>,
+            known: Vec<String>,
+            owned: Vec<String>,
+            dismissed: Vec<String>,
+            existing: Vec<String>,
+        }
+        let call = |args: Args| {
             rt.block_on(suggest_auto_skillbook_rules(
                 vec![trained("Sword", 0)],
-                blocked,
-                known,
-                vec![],
-                vec![],
-                vec![],
+                args.blocked,
+                args.known,
+                args.owned,
+                args.dismissed,
+                args.existing,
                 false,
                 true,
                 7,
@@ -909,15 +917,50 @@ mod tests {
             ))
             .expect("suggest command")
         };
+        // Five same-typed Vec<String> arguments: only distinct per-argument
+        // values with individual assertions can kill a positional swap in the
+        // command body.
         assert!(
-            call(vec!["Sword".to_string()], vec![]).is_empty(),
+            call(Args {
+                blocked: vec!["Sword".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
             "blocked_skills must reach the block list"
         );
         assert!(
-            call(vec![], vec!["ability_100".to_string()]).is_empty(),
+            call(Args {
+                known: vec!["ability_100".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
             "known_abilities must reach the known-ability filter"
         );
-        assert_eq!(call(vec![], vec![]).len(), 1, "control case must suggest");
+        assert!(
+            call(Args {
+                owned: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "owned_names must reach the owned-book filter"
+        );
+        assert!(
+            call(Args {
+                dismissed: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "dismissed_names must reach the dismissal filter"
+        );
+        assert!(
+            call(Args {
+                existing: vec!["Sword Basics".to_string()],
+                ..Default::default()
+            })
+            .is_empty(),
+            "existing_names must suppress the already-watched book"
+        );
+        assert_eq!(call(Args::default()).len(), 1, "control case must suggest");
     }
 
     #[test]
