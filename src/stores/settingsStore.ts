@@ -443,6 +443,8 @@ export const useSettingsStore = defineStore("settings", () => {
   const isLoaded = ref(false);
   /** Last settings-save failure, surfaced in the app shell (not console-only). */
   const saveError = ref("");
+  /** Monotonic stamp bumped on every saveError set; ownership checks compare stamps, not banner text. */
+  const saveErrorSeq = ref(0);
 
   // Initialize settings on store creation.
   //
@@ -533,7 +535,7 @@ export const useSettingsStore = defineStore("settings", () => {
     const snapshot = viewPrefBaselines.has(key)
       ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
       : baselineFor<T>(settings.value.viewPreferences, key);
-    const bannerAtStart = saveError.value;
+    const bannerSeqAtStart = saveErrorSeq.value;
     try {
       await persistWithRebase((current) => {
         const existing = current.viewPreferences[key] as T | undefined;
@@ -553,7 +555,7 @@ export const useSettingsStore = defineStore("settings", () => {
       }, isCurrent);
       // Clear only if nobody else replaced the banner while we saved: a
       // concurrent writer's fresh failure must not be erased by our success.
-      if (saveError.value === bannerAtStart) saveError.value = "";
+      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       // Mirror updateSettings: supersession means the backend accepted the
@@ -562,6 +564,7 @@ export const useSettingsStore = defineStore("settings", () => {
       // console only, losing prefs silently on restart.
       if (!message.includes("superseded")) {
         saveError.value = `Preferences could not be saved: ${message}`;
+        saveErrorSeq.value++;
         console.error("view prefs save failed:", e);
       }
       throw e;
@@ -628,13 +631,13 @@ export const useSettingsStore = defineStore("settings", () => {
     newSettings: Partial<AppSettings>,
     isCurrent: () => boolean = () => true,
   ): Promise<boolean> {
-    const bannerAtStart = saveError.value;
+    const bannerSeqAtStart = saveErrorSeq.value;
     try {
       await persistWithRebase(
         (current) => ({ ...current, ...newSettings }),
         isCurrent,
       );
-      if (saveError.value === bannerAtStart) saveError.value = "";
+      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -642,6 +645,7 @@ export const useSettingsStore = defineStore("settings", () => {
       // failure deserves the visible error banner.
       if (!message.includes("superseded")) {
         saveError.value = `Settings could not be saved: ${message}`;
+        saveErrorSeq.value++;
         console.error("settings save failed:", e);
       }
       return false;
@@ -657,6 +661,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settingsFilePath,
     isLoaded,
     saveError,
+    saveErrorSeq,
     initialize,
     installFromBackend,
     reloadFromBackend,

@@ -26,6 +26,7 @@
     >
       <span>{{ loadError }}</span>
       <button
+        ref="loadRetryButton"
         type="button"
         class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
         @click="load(true)"
@@ -305,6 +306,14 @@ const notYetLearnable = computed(() =>
 const restoreButton = ref<HTMLButtonElement | null>(null);
 const headingButton = ref<HTMLButtonElement | null>(null);
 const retryButton = ref<HTMLButtonElement | null>(null);
+const loadRetryButton = ref<HTMLButtonElement | null>(null);
+
+// A load failure lands focus on its Retry control (same outside-widget
+// guard as the save-settle focus path).
+watch(loadError, (err) => {
+  if (!err) return;
+  void nextTick(() => focusControl(loadRetryButton.value));
+});
 const widgetRoot = ref<HTMLDivElement | null>(null);
 
 /** Don't steal focus from a control outside this widget when settling a write. */

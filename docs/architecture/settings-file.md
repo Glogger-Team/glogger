@@ -17,10 +17,10 @@ The settings file is created automatically at:
 **Windows:**
 
 ```text
-%APPDATA%\com.glogger.dev\settings.json
+%APPDATA%\glogger.Dev\settings.json
 ```
 
-Typical full path: `C:\Users\YourName\AppData\Roaming\com.glogger.dev\settings.json`
+Typical full path: `C:\Users\YourName\AppData\Roaming\glogger.Dev\settings.json`
 
 The exact path is displayed at the bottom of the Settings page in the app.
 
@@ -222,16 +222,16 @@ When transferring to another machine, update `game_data_path` to match the new m
 
 ### Settings Reset on Startup
 
-- File may be deleted by antivirus
-- File may have JSON syntax errors (Rust will fail to parse and fall back to defaults)
-- File permissions may prevent reading
+- File may be deleted by antivirus — a missing file is recreated with defaults on next start
+- File may have JSON syntax errors or be unreadable — startup fails with the read/parse error and the app does not start (there is no fallback to defaults); delete the file to reset, then restart
+- File permissions may prevent reading (same startup failure)
 
 ### Can't Find Settings File
 
 - Open the app, go to Settings — the full path is displayed at the bottom
-- Or open Windows Run (Win+R) and type: `%APPDATA%\com.glogger.dev`
+- Or open Windows Run (Win+R) and type: `%APPDATA%\glogger.Dev`
 
 ### Invalid JSON Errors
 
 - Validate at [JSONLint](https://jsonlint.com/)
-- Or delete the file entirely to reset to defaults (the app will recreate it)
+- Or delete the file entirely and restart the app to reset to defaults (recreated on next start)

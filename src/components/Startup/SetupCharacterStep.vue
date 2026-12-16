@@ -22,6 +22,7 @@
         <button
           v-for="char in startupStore.discoveredCharacters"
           :key="`${char.character_name}-${char.server_name}`"
+          :disabled="busy"
           @click="selectDiscovered(char)"
           class="w-full text-left px-4 py-3 rounded border transition-colors"
           :class="
@@ -53,11 +54,17 @@
       <div class="flex gap-2">
         <input
           v-model="manualName"
+          :disabled="busy"
           placeholder="Character name"
           class="input flex-1"
           @input="clearSelection"
         />
-        <select v-model="manualServer" class="input" @change="clearSelection">
+        <select
+          v-model="manualServer"
+          class="input"
+          :disabled="busy"
+          @change="clearSelection"
+        >
           <option value="" disabled>Server</option>
           <option v-for="s in startupStore.serverList" :key="s" :value="s">
             {{ s }}
@@ -72,6 +79,7 @@
         <input
           type="checkbox"
           v-model="autoLoadLast"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -84,7 +92,9 @@
     </div>
 
     <div class="flex justify-between">
-      <button @click="back" class="btn btn-secondary">Back</button>
+      <button @click="back" :disabled="busy" class="btn btn-secondary">
+        Back
+      </button>
       <button
         @click="finish"
         :disabled="!hasSelection || busy"

@@ -265,15 +265,19 @@ const replayError = ref<string | null>(null);
 let unlistenProgress: UnlistenFn | null = null;
 
 async function pickChatLogForReplay() {
-  const selected = await open({
-    multiple: false,
-    defaultPath: settingsStore.settings.gameDataPath
-      ? settingsStore.settings.gameDataPath + "/ChatLogs"
-      : undefined,
-    filters: [{ name: "Log Files", extensions: ["log", "txt"] }],
-  });
-  if (selected) {
-    replayChatPath.value = selected;
+  try {
+    const selected = await open({
+      multiple: false,
+      defaultPath: settingsStore.settings.gameDataPath
+        ? settingsStore.settings.gameDataPath + "/ChatLogs"
+        : undefined,
+      filters: [{ name: "Log Files", extensions: ["log", "txt"] }],
+    });
+    if (selected) {
+      replayChatPath.value = selected;
+    }
+  } catch (e) {
+    replayError.value = e instanceof Error ? e.message : String(e);
   }
 }
 

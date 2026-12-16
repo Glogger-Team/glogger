@@ -126,6 +126,23 @@ pub fn filter_learnable_books(
         .collect()
 }
 
+/// `resolve_skill` with a case-insensitive fallback over the skill indexes:
+/// exact lookup first, then a scan comparing display/internal names
+/// case-insensitively. Used to expand block-list entries typed in any case
+/// without changing `resolve_skill` semantics for its other callers.
+fn resolve_skill_case_insensitive<'a>(
+    data: &'a GameData,
+    reference: &str,
+) -> Option<&'a crate::game_data::SkillInfo> {
+    if let Some(skill) = data.resolve_skill(reference) {
+        return Some(skill);
+    }
+    data.skills.values().find(|skill| {
+        skill.name.eq_ignore_ascii_case(reference)
+            || skill.internal_name.eq_ignore_ascii_case(reference)
+    })
+}
+
 /// Drop whole skills before lookup (mode-1 per-skill block-list). Both sides
 /// are expanded to every resolvable form (raw text, display name, internal
 /// name, numeric id), compared case-insensitively, so a block on any one form
@@ -144,7 +161,7 @@ pub fn apply_skill_block_list(
     // form then catches an input on any other form.
     let mut blocked = blocked;
     for entry in blocked_skills {
-        if let Some(skill) = data.resolve_skill(entry) {
+        if let Some(skill) = resolve_skill_case_insensitive(data, entry) {
             blocked.insert(skill.name.to_lowercase());
             blocked.insert(skill.internal_name.to_lowercase());
             blocked.insert(skill.id.to_string());
@@ -154,7 +171,7 @@ pub fn apply_skill_block_list(
         .iter()
         .filter(|skill| {
             let mut forms = vec![skill.to_lowercase()];
-            if let Some(resolved) = data.resolve_skill(skill) {
+            if let Some(resolved) = resolve_skill_case_insensitive(data, skill) {
                 forms.push(resolved.name.to_lowercase());
                 forms.push(resolved.internal_name.to_lowercase());
                 forms.push(resolved.id.to_string());
@@ -814,6 +831,32 @@ mod tests {
         }
         let kept = apply_skill_block_list(&inputs, &["Unarmed".to_string()], &data);
         assert_eq!(kept, inputs);
+    }
+
+    #[test]
+    fn block_list_expands_case_variant_entries() {
+        let data = stub_data();
+        // Lowercase display entry expands to the internal form even against
+        // an uppercase internal input that resolve_skill cannot resolve.
+        let kept = apply_skill_block_list(
+            &["SWORDINTERNAL".to_string()],
+            &["sword".to_string()],
+            &data,
+        );
+        assert!(
+            kept.is_empty(),
+            "case-variant block must drop cross-form input: {kept:?}"
+        );
+        // And the reverse direction.
+        let kept = apply_skill_block_list(
+            &["Sword".to_string()],
+            &["swordinternal".to_string()],
+            &data,
+        );
+        assert!(
+            kept.is_empty(),
+            "lowercase internal block must drop display input: {kept:?}"
+        );
     }
 
     #[test]

@@ -56,7 +56,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // both timers and its own sequence, so counters cannot burn across updates.
   function saveNow(gen: number, retries: number) {
     if (gen !== generation) return;
-    const bannerAtStart = settingsStore.saveError;
+    const bannerSeqAtStart = settingsStore.saveErrorSeq;
     void settingsStore
       .updateViewPrefs(screenKey, { ...prefs.value }, () => gen === generation)
       .then(() => {
@@ -64,7 +64,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         settledGeneration = gen;
         // A later successful save resolves the previously surfaced failure,
         // unless another writer replaced the banner while this save ran.
-        if (settingsStore.saveError === bannerAtStart) {
+        if (settingsStore.saveErrorSeq === bannerSeqAtStart) {
           settingsStore.saveError = "";
         }
       })
@@ -76,6 +76,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
           retryTimer = setTimeout(() => saveNow(gen, next), 500 * next);
         } else {
           settingsStore.saveError = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${e instanceof Error ? e.message : String(e)}`;
+          settingsStore.saveErrorSeq += 1;
           console.error(
             `Could not save ${screenKey} preferences after ${maxRetries} retries:`,
             e,
@@ -93,6 +94,22 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     // Debounced save to avoid write storms. Only this key's value is carried;
     // on a CAS retry it is rebased onto the fresh map for that one key.
     debounceTimer = setTimeout(() => saveNow(gen, 0), 500);
+  }
+
+  // Flush a pending debounce when the page is hidden/going away so the
+  // last change is not lost inside the 500ms window. Best-effort:
+  // pagehide does not fire on every abrupt termination.
+  if (typeof document !== "undefined" && typeof window !== "undefined") {
+    const flushOnHide = () => {
+      if (!debounceTimer) return;
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+      saveNow(generation, 0);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushOnHide();
+    });
+    window.addEventListener("pagehide", flushOnHide);
   }
 
   _sharedRefs.set(screenKey, { prefs, update });

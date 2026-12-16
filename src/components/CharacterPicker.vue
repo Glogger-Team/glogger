@@ -294,13 +294,19 @@ async function toggleDropdown() {
     open.value = false;
     return;
   }
+  if (prefsBusy.value) return;
   deleteTarget.value = null;
   showAdd.value = false;
-  // Keep a pending divergence warning: reopening the picker is the retry path.
-  if (!(await loadCharacters())) {
-    prefsWarning.value = "Could not refresh the character list.";
+  prefsBusy.value = true;
+  try {
+    // Keep a pending divergence warning: reopening the picker is the retry path.
+    if (!(await loadCharacters())) {
+      prefsWarning.value = "Could not refresh the character list.";
+    }
+    open.value = true;
+  } finally {
+    prefsBusy.value = false;
   }
-  open.value = true;
 }
 
 async function switchTo(char: UserCharacter) {
@@ -406,6 +412,11 @@ async function doDelete() {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (isSettingsFollowFailure(message)) {
+      // The delete already committed: clear the confirm popup and reload
+      // the list so neither strands state for a deleted character (a
+      // re-Delete would re-invoke on a nonexistent identity).
+      deleteTarget.value = null;
+      await loadCharacters();
       await handleFollowFailure(
         message,
         deletedWasActive ? { character: null, server: null } : previousIdentity,

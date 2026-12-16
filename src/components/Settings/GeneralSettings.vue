@@ -548,10 +548,17 @@ watch(
 );
 
 async function browseGameDataFolder() {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-  });
+  let selected: string | null;
+  try {
+    selected = await open({
+      directory: true,
+      multiple: false,
+    });
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't open the folder picker: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (selected) {
     const previous = settingsStore.settings.gameDataPath;
     localGameDataPath.value = selected;
@@ -594,7 +601,14 @@ async function resolveDefaultPlayerLogPath(
 }
 
 async function autoDetectGamePath() {
-  const path = await resolveDefaultGamePath();
+  let path: string;
+  try {
+    path = await resolveDefaultGamePath();
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't auto-detect the game data folder: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (!path) {
     pathStatusError.value = true;
     pathStatus.value =
@@ -618,9 +632,16 @@ async function autoDetectGamePath() {
 }
 
 async function autoDetectPlayerLogPath() {
-  const path = await resolveDefaultPlayerLogPath(
-    settingsStore.settings.gameDataPath,
-  );
+  let path: string;
+  try {
+    path = await resolveDefaultPlayerLogPath(
+      settingsStore.settings.gameDataPath,
+    );
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't auto-detect Player.log: ${saveFailureMessage(e)}`;
+    return;
+  }
   if (!path) {
     pathStatusError.value = true;
     pathStatus.value =
@@ -634,10 +655,18 @@ async function autoDetectPlayerLogPath() {
 
 // Restore both paths to the platform defaults reported by the backend.
 async function resetPaths() {
-  const gamePath = await resolveDefaultGamePath();
-  // Backend default: explicit on macOS, empty on Windows (derived from game
-  // data folder at read time), empty on unsupported OSes.
-  const logPath = await invoke<string>("get_default_player_log_path_command");
+  let gamePath: string;
+  let logPath: string;
+  try {
+    gamePath = await resolveDefaultGamePath();
+    // Backend default: explicit on macOS, empty on Windows (derived from game
+    // data folder at read time), empty on unsupported OSes.
+    logPath = await invoke<string>("get_default_player_log_path_command");
+  } catch (e) {
+    pathStatusError.value = true;
+    pathStatus.value = `Couldn't load the default paths: ${saveFailureMessage(e)}`;
+    return;
+  }
   const previousGamePath = settingsStore.settings.gameDataPath;
   localGameDataPath.value = gamePath;
   if (

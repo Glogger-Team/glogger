@@ -491,6 +491,23 @@ impl SettingsManager {
         self.settings.read().unwrap().clone()
     }
 
+    /// Write settings contents atomically: temp file in the same directory,
+    /// then rename over the target (rename replaces on Windows). A failed
+    /// temp write or rename leaves the previous file intact; callers publish
+    /// memory only after this succeeds.
+    fn write_settings_atomic(&self, contents: &str) -> Result<(), String> {
+        let tmp_path = self.settings_path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, contents)
+            .map_err(|e| format!("Failed to write settings file: {e}"))?;
+        if let Err(e) = std::fs::rename(&tmp_path, &self.settings_path) {
+            // Best-effort cleanup in an already-failing path.
+            let _ = std::fs::remove_file(&tmp_path);
+            Err(format!("Failed to write settings file: {e}"))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Update settings and save to disk. `expected_revision`, when supplied,
     /// must match the current revision or the write is rejected with the
     /// current settings so the caller can rebase — no disk/memory write occurs.
@@ -513,8 +530,7 @@ impl SettingsManager {
         // state the backend never persisted.
         let contents = serde_json::to_string_pretty(&next)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-        std::fs::write(&self.settings_path, contents)
-            .map_err(|e| format!("Failed to write settings file: {e}"))?;
+        self.write_settings_atomic(&contents)?;
         *self.settings.write().unwrap() = next.clone();
         Ok(next)
     }
@@ -549,8 +565,7 @@ impl SettingsManager {
         settings.revision = original.revision.saturating_add(1);
         let contents = serde_json::to_string_pretty(&settings)
             .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-        std::fs::write(&self.settings_path, contents)
-            .map_err(|e| format!("Failed to write settings file: {e}"))?;
+        self.write_settings_atomic(&contents)?;
         *self.settings.write().unwrap() = settings.clone();
         Ok(settings)
     }

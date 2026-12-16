@@ -11,6 +11,7 @@
         <input
           type="checkbox"
           v-model="autoTailPlayerLog"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -25,6 +26,7 @@
         <input
           type="checkbox"
           v-model="autoTailChat"
+          :disabled="busy"
           class="size-5 cursor-pointer"
         />
         <div>
@@ -41,7 +43,9 @@
     </div>
 
     <div class="flex justify-between">
-      <button @click="back" class="btn btn-secondary">Back</button>
+      <button @click="back" :disabled="busy" class="btn btn-secondary">
+        Back
+      </button>
       <button @click="next" :disabled="busy" class="btn btn-primary">
         {{ busy ? "Saving…" : "Next" }}
       </button>

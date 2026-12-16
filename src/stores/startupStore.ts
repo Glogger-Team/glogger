@@ -363,6 +363,14 @@ export const useStartupStore = defineStore("startup", () => {
     runStartupTasksActive = true;
     try {
       await runStartupTasksBody();
+    } catch (e) {
+      // No throw from the body (head constructions, unguarded tail sites)
+      // may strand the loading screen: surface it like a settings failure
+      // on every entry path (initialize / select / wizard finish).
+      log(`Startup tasks FAILED: ${e}`);
+      console.error("Startup tasks failed:", e);
+      error.value = `Startup failed: ${e instanceof Error ? e.message : String(e)}`;
+      startBackfills();
     } finally {
       runStartupTasksActive = false;
     }
