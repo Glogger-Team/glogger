@@ -478,18 +478,23 @@ async function load(showLoading = true) {
     return;
   }
 
+  let identityChanged = false;
   if (
     loadedIdentity.value &&
     identityKey(loadedIdentity.value) !==
       identityKey({ character: characterName, server: serverName })
   ) {
     clearHiddenState();
+    identityChanged = true;
   }
   const seq = ++loadSeq;
   const writeSeqAtLoad = hiddenWriteSeq;
   const commitSeqAtLoad = hiddenCommitSeq;
 
-  if (showLoading) {
+  // An identity switch must never show the previous character's rows or
+  // briefly fall through to the empty state: clearHiddenState() cleared the
+  // rows, so force the skeleton even for a debounced (showLoading=false) load.
+  if (showLoading || identityChanged) {
     loading.value = true;
     // Clear a prior failure so an identical-message failure re-fires the
     // loadError watch (focus) instead of a no-op same-string assignment.
@@ -560,7 +565,9 @@ watch(storageFingerprint, scheduleReload);
 
 // A character/server switch is synchronous; the inventory fingerprint reload is
 // debounced. Drop the previous character's rows and invalidate any in-flight
-// response immediately so no stale row can be displayed or clicked meanwhile.
+// response immediately, then start the new identity's load right away so the
+// widget renders its skeleton instead of flashing the empty state while the
+// debounce (or the new session's inventory reload) is pending.
 watch(
   [
     () => settings.settings.activeCharacterName,
@@ -568,7 +575,8 @@ watch(
   ],
   () => {
     clearHiddenState();
-    scheduleReload();
+    clearTimeout(reloadTimer);
+    void load(true);
   },
 );
 
