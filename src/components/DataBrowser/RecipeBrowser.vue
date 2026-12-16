@@ -656,8 +656,24 @@ async function loadSkillList() {
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
     allRecipes.value = [];
+    // The query may have been edited during skill mode (the query
+    // watcher early-returns there): re-run the All-mode search for the
+    // CURRENT query instead of resurfacing stale results for an old one.
+    if (searchTimer) clearTimeout(searchTimer);
+    searchGen++;
+    if (query.value.trim()) {
+      void doSearch(query.value.trim());
+    } else {
+      tauriSearchResults.value = [];
+      loading.value = false;
+    }
     return;
   }
+  // Entering skill mode supersedes any All-mode search (pending timer
+  // or in flight): cancel both so their finally cannot clear this
+  // load's spinner or install into the hidden results ref.
+  if (searchTimer) clearTimeout(searchTimer);
+  searchGen++;
   loading.value = true;
   try {
     const recipes = await store.getRecipesForSkill(skillName);
@@ -713,6 +729,11 @@ async function doSearch(q: string) {
   try {
     const found = await store.searchRecipes(q, 50);
     if (gen === searchGen) tauriSearchResults.value = found;
+  } catch (e) {
+    console.warn("Recipe search failed:", e);
+    // A failed search must not keep showing the previous query's rows
+    // as this query's results.
+    if (gen === searchGen) tauriSearchResults.value = [];
   } finally {
     if (gen === searchGen) loading.value = false;
   }
@@ -835,8 +856,15 @@ watch(
     if (!target || target.type !== "recipe") return;
     const name = String(target.id);
     if (selected.value?.name === name) return;
+    const selectedAtStart = selected.value?.name ?? null;
 
     const recipe = await store.resolveRecipe(name);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "recipe" || String(current.id) !== name)
+      return;
+    if ((selected.value?.name ?? null) !== selectedAtStart) return;
     if (recipe) {
       query.value = recipe.name;
       selectRecipe(recipe);

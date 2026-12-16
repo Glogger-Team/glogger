@@ -51,6 +51,7 @@ export function useRecipeCost() {
     null,
   ) as Ref<RecipeCostBreakdown | null>;
   const loading = ref(false);
+  let calculateGen = 0;
 
   function getMarketPrice(itemId: number): number | null {
     const market = marketStore.valuesByItemId[itemId];
@@ -262,14 +263,20 @@ export function useRecipeCost() {
   }
 
   async function calculate(recipe: RecipeInfo) {
+    // Supersede any in-flight calculation: clear the previous recipe's
+    // breakdown up front (the template renders breakdown before the
+    // loading branch) and guard install/finally on the generation.
+    const gen = ++calculateGen;
+    breakdown.value = null;
     loading.value = true;
     try {
-      breakdown.value = await computeBreakdown(recipe);
+      const result = await computeBreakdown(recipe);
+      if (gen === calculateGen) breakdown.value = result;
     } catch (e) {
       console.error("[useRecipeCost] Failed to compute cost:", e);
-      breakdown.value = null;
+      if (gen === calculateGen) breakdown.value = null;
     } finally {
-      loading.value = false;
+      if (gen === calculateGen) loading.value = false;
     }
   }
 

@@ -22,13 +22,20 @@ export function useGameIcon() {
     const gen = ++loadGen;
     loadedIconId = iconId;
 
+    // Never render the previous id's icon under the new one: the
+    // template prefers iconSrc over the loading branch.
+    iconSrc.value = null;
     iconLoading.value = true;
     try {
       const path = await store.getIconPath(iconId);
       if (gen === loadGen) iconSrc.value = convertFileSrc(path);
     } catch (e) {
       console.warn(`Icon load failed for id ${iconId}:`, e);
-      if (gen === loadGen) iconSrc.value = null;
+      if (gen === loadGen) {
+        iconSrc.value = null;
+        // Allow a later same-id call to retry instead of early-returning.
+        loadedIconId = null;
+      }
     } finally {
       if (gen === loadGen) iconLoading.value = false;
     }

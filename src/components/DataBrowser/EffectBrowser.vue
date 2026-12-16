@@ -329,6 +329,9 @@ async function doSearch(q: string) {
   try {
     const found = await store.searchEffects(q, 50);
     if (gen === searchGen) results.value = found;
+  } catch (e) {
+    console.warn("Effect search failed:", e);
+    if (gen === searchGen) results.value = [];
   } finally {
     if (gen === searchGen) searching.value = false;
   }

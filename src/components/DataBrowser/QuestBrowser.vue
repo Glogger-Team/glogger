@@ -681,6 +681,7 @@ function clearSelection() {
   selected.value = null;
   sources.value = null;
   sourcesError.value = "";
+  sourcesLoading.value = false;
   sourcesGen++;
 }
 
@@ -763,8 +764,15 @@ watch(
     if (!target || target.type !== "quest") return;
     const key = String(target.id);
     if (selected.value?.internal_name === key) return;
+    const selectedAtStart = selected.value?.internal_name ?? null;
 
     const quest = await store.resolveQuest(key);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "quest" || String(current.id) !== key)
+      return;
+    if ((selected.value?.internal_name ?? null) !== selectedAtStart) return;
     if (quest) {
       query.value = quest.raw?.Name || quest.internal_name;
       selectQuest(quest);

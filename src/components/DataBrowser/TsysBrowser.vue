@@ -425,6 +425,8 @@ async function loadAll() {
     const all = await store.getAllTsys();
     allEntries.value = all;
     if (!query.value.trim()) results.value = all;
+  } catch (e) {
+    console.warn("Failed to load all treasure entries:", e);
   } finally {
     if (gen === searchGen) searching.value = false;
   }
@@ -449,6 +451,9 @@ async function doSearch(q: string) {
   try {
     const found = await store.searchTsys(q, 200);
     if (gen === searchGen) results.value = found;
+  } catch (e) {
+    console.warn("Tsys search failed:", e);
+    if (gen === searchGen) results.value = [];
   } finally {
     if (gen === searchGen) searching.value = false;
   }
@@ -510,6 +515,7 @@ function clearSelection() {
   selected.value = null;
   relatedAbilities.value = [];
   relatedAbilitiesError.value = "";
+  relatedAbilitiesLoading.value = false;
   relatedAbilitiesGen++;
 }
 </script>

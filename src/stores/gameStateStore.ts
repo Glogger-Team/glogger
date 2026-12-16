@@ -1466,10 +1466,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     }
 
     // Last-emit-wins: a slow invoke must not overwrite a newer refresh. Each
-    // arm fetches into a local, then assigns only if still the newest.
+    // arm fetches into a local, then assigns only if still the newest AND
+    // the identity is unchanged — a character switch does not bump
+    // domainSeq, so seq alone would let the previous character's rows
+    // land over the new character's loadAll (mirrors loadAll's guard).
     const seq = (domainSeq.get(domain) ?? 0) + 1;
     domainSeq.set(domain, seq);
-    const fresh = () => domainSeq.get(domain) === seq;
+    const fresh = () =>
+      domainSeq.get(domain) === seq &&
+      getCharacterName() === characterName &&
+      getServerName() === serverName;
 
     try {
       switch (domain) {

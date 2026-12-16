@@ -549,8 +549,15 @@ watch(
     if (!target || target.type !== "skill") return;
     const name = String(target.id);
     if (selected.value?.name === name) return;
+    const selectedAtStart = selected.value?.name ?? null;
 
     const skill = await store.resolveSkill(name);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "skill" || String(current.id) !== name)
+      return;
+    if ((selected.value?.name ?? null) !== selectedAtStart) return;
     if (skill) {
       query.value = skill.name;
       selectSkill(skill);

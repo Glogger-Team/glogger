@@ -292,7 +292,10 @@ watch(
     const gen = ++sourcesGen;
     sources.value = null;
     sourcesError.value = "";
-    if (!quest) return;
+    if (!quest) {
+      sourcesLoading.value = false;
+      return;
+    }
 
     sourcesLoading.value = true;
     gameData

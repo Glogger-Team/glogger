@@ -259,6 +259,7 @@ const selectedArea = ref<string>("All Areas");
 const selected = ref<NpcInfo | null>(null);
 const vendorItems = ref<VendorItemSummary[]>([]);
 const vendorError = ref("");
+let vendorGen = 0;
 
 const vendorColumns: ColumnDef[] = [
   { key: "item_id", label: "Item" },
@@ -319,22 +320,27 @@ function selectNpc(npc: NpcInfo) {
   });
   vendorItems.value = [];
   vendorError.value = "";
+  const gen = ++vendorGen;
 
   invoke<VendorItemSummary[]>("get_npc_vendor_items", { npcKey: npc.key })
     .then((items) => {
-      vendorItems.value = items;
+      if (gen === vendorGen) vendorItems.value = items;
     })
     .catch((e) => {
       console.warn("Vendor items fetch failed:", e);
-      vendorError.value = `Failed to load vendor items: ${
-        e instanceof Error ? e.message : String(e)
-      }`;
+      if (gen === vendorGen) {
+        vendorError.value = `Failed to load vendor items: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     });
 }
 
 function clearSelection() {
   selected.value = null;
   vendorItems.value = [];
+  vendorError.value = "";
+  vendorGen++;
 }
 
 useKeyboard({

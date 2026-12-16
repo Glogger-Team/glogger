@@ -1153,11 +1153,16 @@ function startEditMarket() {
 
 async function saveMarketValue() {
   if (!editingMarket.value || !selected.value) return;
+  const item = selected.value;
   editingMarket.value = false;
   const val = parseInt(marketEditValue.value);
   if (isNaN(val) || val < 0) return;
-  await marketStore.setValue(selected.value.id, selected.value.name, val);
-  marketValue.value = marketStore.valuesByItemId[selected.value.id] ?? null;
+  await marketStore.setValue(item.id, item.name, val);
+  // The selection may have moved on while saving: only refresh the
+  // display when it still shows the item that was saved.
+  if (selected.value?.id === item.id) {
+    marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
+  }
 }
 
 function cancelEditMarket() {
@@ -1166,8 +1171,11 @@ function cancelEditMarket() {
 
 async function removeMarketValue() {
   if (!selected.value) return;
-  await marketStore.deleteValue(selected.value.id);
-  marketValue.value = null;
+  const itemId = selected.value.id;
+  await marketStore.deleteValue(itemId);
+  // Switching items during the delete must not erase the new item's
+  // displayed market value.
+  if (selected.value?.id === itemId) marketValue.value = null;
 }
 
 // Ownership
@@ -1479,6 +1487,11 @@ async function doSearch() {
     }
 
     results.value = applyNegatedKeywords(filterUnobtainable(items));
+  } catch (e) {
+    console.warn("Item search failed:", e);
+    // A failed search must not keep showing the previous query's rows
+    // as this query's results.
+    if (gen === searchGen) results.value = [];
   } finally {
     if (gen === searchGen) searching.value = false;
   }
@@ -1706,7 +1719,9 @@ function searchByKeyword(kw: string) {
   keywordQuery.value = kw;
   query.value = "";
   showFilters.value = true;
-  selected.value = null;
+  // Full deselect (generation bumps + loading resets), not a bare
+  // selected=null that leaves in-flight installs landing afterwards.
+  clearSelection();
 }
 
 function clearSelection() {
@@ -1758,8 +1773,15 @@ watch(
 
     // If already selected, nothing to do
     if (selected.value?.name === name) return;
+    const selectedAtStart = selected.value?.name ?? null;
 
     const item = await store.resolveItem(name);
+    // A newer navigation (or a manual selection) superseded this one
+    // while resolving: installing now would overwrite the newer intent.
+    const current = props.navTarget;
+    if (!current || current.type !== "item" || String(current.id) !== name)
+      return;
+    if ((selected.value?.name ?? null) !== selectedAtStart) return;
     if (item) {
       query.value = item.name;
       selectItem(item);

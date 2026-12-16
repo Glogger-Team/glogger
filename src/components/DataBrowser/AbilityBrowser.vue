@@ -462,6 +462,9 @@ const relatedTsys = ref<TsysAbilityXref[]>([]);
 const relatedTsysLoading = ref(false);
 const relatedTsysError = ref("");
 let relatedTsysGen = 0;
+/** Guards the families list installs (skill loads + All-mode search)
+ *  that share `allFamilies`/`tauriSearchResults` and the loading flag. */
+let listGen = 0;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
 const loading = ref(false);
@@ -508,44 +511,57 @@ watch(
 );
 
 async function loadSkillList() {
+  const gen = ++listGen;
   loading.value = true;
   try {
     const counts = await store.getSkillsWithAbilityCounts(
       showMonsterAbilities.value,
     );
-    skillsWithCounts.value = counts
-      .filter(([, count]) => count > 0)
-      .map(([name, count]) => ({ name, count }));
+    if (gen === listGen) {
+      skillsWithCounts.value = counts
+        .filter(([, count]) => count > 0)
+        .map(([name, count]) => ({ name, count }));
+    }
   } finally {
-    loading.value = false;
+    if (gen === listGen) loading.value = false;
   }
 }
 
 async function loadFamiliesForSkill(skillName: string) {
+  const gen = ++listGen;
   loading.value = true;
   try {
-    allFamilies.value = await store.getAbilityFamiliesForSkill(
+    const families = await store.getAbilityFamiliesForSkill(
       skillName,
       showMonsterAbilities.value,
     );
+    if (gen === listGen) allFamilies.value = families;
   } catch (e) {
     console.warn("Failed to load ability families:", e);
-    allFamilies.value = [];
+    if (gen === listGen) allFamilies.value = [];
   } finally {
-    loading.value = false;
+    if (gen === listGen) loading.value = false;
   }
 }
 
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
     allFamilies.value = [];
+    // Supersede any in-flight skill load before switching modes.
+    listGen++;
+    if (searchTimer) clearTimeout(searchTimer);
     // If there's a query active, trigger Tauri search
     if (query.value.trim()) {
       searchFamilies(query.value.trim());
+    } else {
+      tauriSearchResults.value = [];
+      loading.value = false;
     }
     return;
   }
-  // Load all families for this skill (client-side composable handles filtering)
+  // Load all families for this skill (client-side composable handles filtering).
+  // Cancel any pending All-mode debounce so it cannot supersede this load.
+  if (searchTimer) clearTimeout(searchTimer);
   loadFamiliesForSkill(skillName);
 });
 
@@ -559,6 +575,7 @@ watch(showMonsterAbilities, async () => {
   } else if (query.value.trim()) {
     searchFamilies(query.value.trim());
   } else {
+    listGen++;
     allFamilies.value = [];
   }
 });
@@ -581,27 +598,36 @@ watch(query, (val) => {
   if (selectedSkillFilter.value !== "All") return; // client-side handles it
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
+    listGen++;
+    loading.value = false;
     tauriSearchResults.value = [];
     return;
   }
+  // Invalidate any in-flight search now, not when the timer fires.
+  listGen++;
   searchTimer = setTimeout(() => searchFamilies(val.trim()), 250);
 });
 
 async function searchFamilies(q: string) {
+  const gen = ++listGen;
   loading.value = true;
   try {
     const skill =
       selectedSkillFilter.value !== "All"
         ? selectedSkillFilter.value
         : undefined;
-    tauriSearchResults.value = await store.searchAbilityFamilies(
+    const found = await store.searchAbilityFamilies(
       q,
       skill,
       50,
       showMonsterAbilities.value,
     );
+    if (gen === listGen) tauriSearchResults.value = found;
+  } catch (e) {
+    console.warn("Ability family search failed:", e);
+    if (gen === listGen) tauriSearchResults.value = [];
   } finally {
-    loading.value = false;
+    if (gen === listGen) loading.value = false;
   }
 }
 
