@@ -54,6 +54,7 @@
       :loading="loading"
       :has-more="hasMore"
       :append-pending="insertPendingGate"
+      :load-failed="loadFailed"
       :show-channel="true"
       :sort-order="sortOrder"
       :date-nav="dateNav"
@@ -79,6 +80,7 @@ const messages = ref<ChatMessage[]>([]);
 const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const loading = ref(false);
 const hasMore = ref(true);
+const loadFailed = ref(false);
 const offset = ref(0);
 const hasOlderPages = ref(false);
 const searchText = ref("");
@@ -101,6 +103,7 @@ async function loadMessages() {
   await subscribe();
   loading.value = true;
   const generation = reqGuard.begin();
+  loadFailed.value = false;
   const wasAppend = offset.value > 0;
   const epoch = insertEpoch.value;
   try {
@@ -153,6 +156,7 @@ async function loadMessages() {
     }
     // Keep mounted rows: clearing a keep-rows window on failure leaves a false
     // "No messages found". Re-arm More so the page can be retried in-list.
+    if (messages.value.length === 0) loadFailed.value = true;
     hasMore.value = true;
     insertPendingGate.value = false;
   } finally {

@@ -412,6 +412,7 @@
                 :loading="loading"
                 :has-more="hasMore"
                 :append-pending="insertPendingGate"
+                :load-failed="loadFailed"
                 show-channel
                 @load-more="loadMore"
               />
@@ -654,6 +655,7 @@ const messages = ref<ChatMessage[]>([]);
 const listRef = ref<InstanceType<typeof ChatMessageList>>();
 const loading = ref(false);
 const hasMore = ref(true);
+const loadFailed = ref(false);
 const offset = ref(0);
 const LIMIT = 100;
 
@@ -698,6 +700,7 @@ async function loadMessages() {
 
   loading.value = true;
   const generation = reqGuard.begin();
+  loadFailed.value = false;
   const epoch = insertEpoch.value;
   try {
     const newMessages = await invoke<ChatMessage[]>("get_watch_rule_messages", {
@@ -731,6 +734,7 @@ async function loadMessages() {
     }
     // A failed load must restore the affordances: otherwise More and the end
     // marker stay hidden behind append-pending until a manual reload succeeds.
+    if (messages.value.length === 0) loadFailed.value = true;
     insertPendingGate.value = false;
     pendingCount.value = 0;
   } finally {

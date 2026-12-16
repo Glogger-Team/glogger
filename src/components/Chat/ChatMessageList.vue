@@ -85,12 +85,20 @@
       v-else-if="!loading && messages.length === 0"
       class="flex flex-col items-center justify-center flex-1 text-text-muted"
     >
-      <p class="my-1">No messages found</p>
-      <p class="text-sm text-text-dim">
-        Try importing chat logs from the Management tab
-      </p>
+      <template v-if="loadFailed">
+        <p class="my-1">Couldn't load messages</p>
+        <p class="text-sm text-text-dim">
+          Something went wrong while loading. Try again.
+        </p>
+      </template>
+      <template v-else>
+        <p class="my-1">No messages found</p>
+        <p class="text-sm text-text-dim">
+          Try importing chat logs from the Management tab
+        </p>
+      </template>
       <button
-        v-if="hasMore && !appendPending"
+        v-if="(hasMore || loadFailed) && !appendPending"
         @click="requestLoadMore"
         class="mt-3 px-3 py-1.5 rounded-full border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover"
       >
@@ -322,6 +330,9 @@ const props = defineProps<{
   hasMore?: boolean;
   /** An insert is pending and appends are gated: hide the inert More button */
   appendPending?: boolean;
+  /** The current load failed: the empty branch shows an error state instead
+   *  of "No messages found", and its Retry is offered regardless of hasMore. */
+  loadFailed?: boolean;
   /** Rows newer than the loaded window exist (set when a day jump lands mid-day) */
   hasNewer?: boolean;
   autoScroll?: boolean;
@@ -458,7 +469,13 @@ const endLabel = "End of the loaded window";
 const bottomProgress = computed(() => progress.value);
 
 function requestLoadMore() {
-  if (props.loading || !props.hasMore || props.appendPending) return;
+  // A failed load retries even when the failed page left hasMore false.
+  if (
+    props.loading ||
+    (!props.hasMore && !props.loadFailed) ||
+    props.appendPending
+  )
+    return;
   loadMoreEmitted = true;
   lastRequest.value = "more";
   emit("load-more");

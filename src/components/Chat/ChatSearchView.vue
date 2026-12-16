@@ -112,6 +112,7 @@
       :messages="messages"
       :loading="loading || insertPending"
       :has-more="hasMore && !insertPending"
+      :load-failed="loadFailed"
       :has-newer="hasNewer && !insertPending"
       :show-channel="true"
       :sort-order="sortOrder"
@@ -148,6 +149,7 @@ const rawQuery = ref("");
 const messages = ref<ChatMessage[]>([]);
 const loading = ref(false);
 const hasMore = ref(true);
+const loadFailed = ref(false);
 const hasNewer = ref(false);
 /** Index (within the current window's query) of the FIRST loaded row */
 const offset = ref(0);
@@ -241,6 +243,7 @@ function scheduleRebuild(): void {
 function releasePendingOnFailure(generation: number, epoch: number): void {
   if (generation === searchGeneration && epoch === insertEpoch) {
     insertPending.value = false;
+    if (messages.value.length === 0) loadFailed.value = true;
   }
 }
 /** While an insert is pending the page no longer describes the window, so its
@@ -288,6 +291,7 @@ function fetchPage(
  *  The header already hides a total below the rendered row count. */
 function commitTotal(total: number): void {
   pageTotal.value = total;
+  loadFailed.value = false;
 }
 
 // ─── Results mode ────────────────────────────────────────────────
