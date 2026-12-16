@@ -895,6 +895,14 @@ mod tests {
             .insert("Beta".to_string(), 21);
         data.skill_internal_name_index
             .insert("Gamma".to_string(), 22);
+        // Helper-level pin: the fold lookup itself must return BOTH matches
+        // (a single-find implementation returns exactly one, by HashMap order).
+        let mut ids: Vec<u32> = resolve_skills_case_insensitive(&data, "beta")
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![21, 22], "fold lookup must return every match");
         let kept = apply_skill_block_list(
             &["Gamma".to_string(), "ALPHA".to_string()],
             &["beta".to_string()],

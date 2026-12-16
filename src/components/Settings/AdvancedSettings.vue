@@ -276,6 +276,7 @@ async function pickChatLogForReplay() {
     if (selected) {
       replayChatPath.value = selected;
       replayError.value = null;
+      replayResultText.value = null;
     }
   } catch (e) {
     replayResultText.value = null;

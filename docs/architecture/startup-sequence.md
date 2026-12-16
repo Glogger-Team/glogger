@@ -167,7 +167,7 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 - `"App is interactive"` logged to backend
 - Main UI renders (MenuBar, view panels, ToastContainer)
 - Game data, game state, and character data are all available
-- Log watchers are already running (started during catch-up and kept flowing by the periodic poll)
+- Log watchers are already running (started during catch-up; live polling continues via the periodic background poll unless its start failed, in which case the app is ready with tailing degraded — see the Task 2 row below)
 
 ### Character Identity During Startup
 

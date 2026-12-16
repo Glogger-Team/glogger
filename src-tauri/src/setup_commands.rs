@@ -451,6 +451,12 @@ const SCOPED_TABLES: &[&str] = &[
     "chat_xp_awards",
 ];
 
+/// Snapshot parent tables moved by rename after the scoped loops (children
+/// keyed by snapshot id follow their parents). `character_item_snapshots`
+/// also appears in `SCOPED_TABLES` above; both sites share this const so
+/// the retained-rows guard and the UPDATE loop can never drift apart.
+const SNAPSHOT_PARENT_TABLES: &[&str] = &["character_snapshots", "character_item_snapshots"];
+
 /// Delete a character and all their character-scoped data.
 ///
 /// Deletes every row keyed by `(character_name, server_name)` — all
@@ -797,7 +803,7 @@ fn rename_character_on_write_conn(
     for table in GAME_STATE_TABLES
         .iter()
         .chain(SCOPED_TABLES.iter())
-        .chain(["character_snapshots", "character_item_snapshots"].iter())
+        .chain(SNAPSHOT_PARENT_TABLES.iter())
     {
         let retained: i64 = conn
             .query_row(
@@ -845,7 +851,7 @@ fn rename_character_on_write_conn(
     }
     // Parent rows: children keyed by snapshot/item-snapshot id follow
     // automatically; survey/death/kill children follow their renamed parents.
-    for table in ["character_snapshots", "character_item_snapshots"] {
+    for table in SNAPSHOT_PARENT_TABLES {
         conn.execute(
             &format!(
                 "UPDATE {table} SET character_name = ?1, server_name = ?2 WHERE character_name = ?3 AND server_name = ?4"
