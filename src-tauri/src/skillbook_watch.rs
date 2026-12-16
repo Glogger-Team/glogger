@@ -146,11 +146,11 @@ fn resolve_skills_case_insensitive<'a>(
         .collect()
 }
 
-/// Drop whole skills before lookup (mode-1 per-skill block-list). Both sides
-/// are expanded to every resolvable form (raw text, display name, internal
-/// name, numeric id), compared case-insensitively, so a block on any one form
-/// catches an input on any other — display ↔ internal ↔ numeric in both
-/// directions.
+/// Drop whole skills before lookup (mode-1 per-skill block-list). Block
+/// entries expand (case-insensitively) to every resolvable skill; inputs
+/// that resolve match by skill id, so an exact entry blocks only its own
+/// skill — never a fold-colliding sibling that shares a string form.
+/// Unresolvable inputs fall back to lowercased string-form matching.
 pub fn apply_skill_block_list(
     skills: &[String],
     blocked_skills: &[String],

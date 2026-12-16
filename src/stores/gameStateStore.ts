@@ -1701,7 +1701,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     // than mutating fields (local mutation races revision-monotonic
     // installs from picker/wizard switches).
     await settingsStore
-      .reloadFromBackend(true)
+      .reloadFromBackend()
       .catch((e) => console.warn("Server-detected settings reload failed:", e));
   });
 
@@ -1713,7 +1713,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     // sequence still handles loading explicitly after the poll; the
     // install keeps the UI identity current either way.
     await settingsStore
-      .reloadFromBackend(true)
+      .reloadFromBackend()
       .catch((e) => console.warn("Character-login settings reload failed:", e));
 
     if (!startupComplete.value) return;
