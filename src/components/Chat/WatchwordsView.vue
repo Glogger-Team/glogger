@@ -581,7 +581,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
   pendingWatchwordAlertId,
@@ -593,7 +592,16 @@ import type {
   ConditionMatch,
   ChatMessage,
 } from "../../types/database";
+import type {
+  ChatInsertedMessage,
+  ChatMessagesInsertedPayload,
+} from "../../types/chatEvents";
 import ChatMessageList from "./ChatMessageList.vue";
+import {
+  createChatInsertSubscription,
+  foldSearchText,
+  isJsonChannel,
+} from "../../composables/useChatLiveRefresh";
 import { useChatRequestGuard } from "../../composables/useChatRequestGuard";
 import { useAutoSkillbookWatch } from "../../composables/useAutoSkillbookWatch";
 import { useWatchwordAlertStore } from "../../stores/watchwordAlertStore";
@@ -664,10 +672,10 @@ const LIMIT = 100;
 const insertEpoch = ref(0);
 const insertPendingGate = ref(false);
 const pendingCount = ref(0);
-let insertUnlisten: UnlistenFn | null = null;
 let insertMounted = false;
-// Every load awaits subscribeToInserts(), so a transient registration failure
-// is retried on the next load instead of leaving this view deaf for the mount.
+// The listener subscription retries with capped backoff on failure; every
+// load also awaits subscribeToInserts() so a load never proceeds behind a
+// pending retry timer.
 
 /** Any deliberate fresh window retires the pending pill and the More gate. */
 function beginFreshWindow() {
@@ -704,9 +712,12 @@ async function loadMessages() {
   loadFailed.value = false;
   const epoch = insertEpoch.value;
   try {
+    // One extra row is a snapshot lookahead probe: an extra row proves another
+    // page exists, while an exact-LIMIT total reports hasMore=false (unlike
+    // length === LIMIT, which shows a phantom More that fetches an empty page).
     const newMessages = await invoke<ChatMessage[]>("get_watch_rule_messages", {
       ruleId: selectedRuleId.value,
-      limit: LIMIT,
+      limit: LIMIT + 1,
       offset: offset.value,
     });
 
@@ -717,14 +728,16 @@ async function loadMessages() {
       return;
     }
 
+    const pageRows =
+      newMessages.length > LIMIT ? newMessages.slice(0, LIMIT) : newMessages;
     if (offset.value === 0) {
-      messages.value = newMessages;
+      messages.value = pageRows;
     } else {
-      messages.value = [...messages.value, ...newMessages];
+      messages.value = [...messages.value, ...pageRows];
     }
 
-    hasMore.value = newMessages.length === LIMIT;
-    offset.value += newMessages.length;
+    hasMore.value = newMessages.length > LIMIT;
+    offset.value += pageRows.length;
     insertPendingGate.value = false;
   } catch (e) {
     console.error("Failed to load watch rule messages:", e);
@@ -772,47 +785,87 @@ function showNewest() {
   refreshMessages();
 }
 
-let insertSubscribePromise: Promise<void> | null = null;
-let subscriptionFailed = false;
-async function subscribeToInserts(): Promise<void> {
-  if (insertUnlisten || !insertMounted) return;
-  if (insertSubscribePromise) return insertSubscribePromise;
-  insertSubscribePromise = (async () => {
-    try {
-      const stop = await listen<number>("chat-messages-inserted", (event) => {
-        if (!insertMounted) return;
-        insertEpoch.value += 1;
-        insertPendingGate.value = true;
-        pendingCount.value +=
-          typeof event.payload === "number" ? event.payload : 1;
-      });
-      if (insertMounted) {
-        insertUnlisten = stop;
-        // A load may have committed while the listener was down; an insert in
-        // that gap was missed, so invalidate the page and reload it.
-        if (subscriptionFailed) {
-          subscriptionFailed = false;
-          insertEpoch.value += 1;
-          insertPendingGate.value = false;
-          // Supersede the loader that ran while the listener was down, then
-          // open a fresh page-0 window; never resume from its advanced offset.
-          reqGuard.begin();
-          messages.value = [];
-          offset.value = 0;
-          hasMore.value = true;
-          void loadMessages();
-        }
-      } else stop();
-    } catch (e) {
-      console.error("Failed to subscribe to watch-rule inserts:", e);
-      subscriptionFailed = true;
-      // No listener installed: the next load retries. The load still runs so
-      // no view hangs on an empty, non-spinning list.
-    } finally {
-      insertSubscribePromise = null;
+/** Whether one inserted message satisfies the selected watch rule's
+ *  channel/condition predicates (conservative: never rejects a possible
+ *  backend match). */
+function watchRuleMessageMatches(
+  meta: ChatInsertedMessage,
+  rule: WatchRule,
+): boolean {
+  if (rule.conditions.length === 0) return true;
+  const matchesCondition = (condition: WatchCondition): boolean => {
+    const needle = foldSearchText(condition.value);
+    switch (condition.type) {
+      case "ContainsText":
+        return (
+          foldSearchText(meta.message).includes(needle) ||
+          meta.itemNames.some((name) => foldSearchText(name).includes(needle))
+        );
+      case "ContainsItemLink":
+        return meta.itemNames.some((name) =>
+          foldSearchText(name).includes(needle),
+        );
+      case "FromSender":
+        return meta.sender !== null && foldSearchText(meta.sender) === needle;
+      default:
+        return false;
     }
-  })();
-  return insertSubscribePromise;
+  };
+  return rule.match_mode === "All"
+    ? rule.conditions.every(matchesCondition)
+    : rule.conditions.some(matchesCondition);
+}
+
+/** Number of inserted rows that can match the selected rule. */
+function countMatchingRuleInserts(
+  payload: ChatMessagesInsertedPayload,
+  rule: WatchRule,
+): number {
+  if (payload.messages.length === 0) return payload.count;
+  let matched = 0;
+  for (const meta of payload.messages) {
+    if (isJsonChannel(meta.channel)) continue;
+    if (
+      rule.channels &&
+      rule.channels.length > 0 &&
+      (!meta.channel || !rule.channels.includes(meta.channel))
+    )
+      continue;
+    if (!watchRuleMessageMatches(meta, rule)) continue;
+    matched += 1;
+  }
+  return matched;
+}
+
+function handleInsertPayload(payload: ChatMessagesInsertedPayload): void {
+  if (!insertMounted || !selectedRule.value) return;
+  const matched = countMatchingRuleInserts(payload, selectedRule.value);
+  if (matched === 0) return;
+  insertEpoch.value += 1;
+  insertPendingGate.value = true;
+  pendingCount.value += matched;
+}
+
+const insertSubscription = createChatInsertSubscription({
+  onInsert: handleInsertPayload,
+  onLateAttach: () => {
+    // A load may have committed while the listener was down; an insert in that
+    // gap was missed, so invalidate the page and reload it.
+    insertEpoch.value += 1;
+    insertPendingGate.value = false;
+    // Supersede the loader that ran while the listener was down, then open a
+    // fresh page-0 window; never resume from its advanced offset.
+    reqGuard.begin();
+    messages.value = [];
+    offset.value = 0;
+    hasMore.value = true;
+    void loadMessages();
+  },
+});
+
+async function subscribeToInserts(): Promise<void> {
+  if (!insertMounted) return;
+  await insertSubscription.subscribe();
 }
 
 onMounted(() => {
@@ -822,7 +875,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   insertMounted = false;
-  insertUnlisten?.();
+  insertSubscription.stop();
 });
 
 // ── Rule CRUD state ─────────────────────────────────────────────

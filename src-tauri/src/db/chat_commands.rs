@@ -4,6 +4,29 @@ use crate::chat_parser::ChatMessage;
 use crate::settings::{ConditionMatch, WatchCondition, WatchRule};
 use rusqlite::{OptionalExtension, Result, params};
 
+/// Filter-relevant metadata for one row actually inserted into `chat_messages`.
+/// The `chat-messages-inserted` event carries these so frontend chat views can
+/// ignore inserts that cannot match their visible filter.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsertedChatMessage {
+    pub channel: Option<String>,
+    pub sender: Option<String>,
+    pub timestamp: String,
+    pub message: String,
+    pub item_names: Vec<String>,
+}
+
+/// Outcome of one batch insert: the inserted row count plus per-row metadata
+/// for the rows that were actually inserted (excluded channels and duplicate
+/// rows are omitted from both).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatInsertOutcome {
+    pub count: usize,
+    pub messages: Vec<InsertedChatMessage>,
+}
+
 /// Insert a batch of chat messages into the database.
 /// Messages on excluded channels are silently skipped — they must never be stored.
 ///
@@ -15,8 +38,20 @@ pub fn insert_chat_messages(
     log_file: &str,
     excluded_channels: &[String],
 ) -> Result<usize> {
+    Ok(insert_chat_messages_with_meta(conn, messages, log_file, excluded_channels)?.count)
+}
+
+/// Same as [`insert_chat_messages`], also returning filter metadata for the
+/// rows that actually inserted. The live coordinator emits this outcome as the
+/// `chat-messages-inserted` payload.
+pub fn insert_chat_messages_with_meta(
+    conn: &rusqlite::Connection,
+    messages: &[ChatMessage],
+    log_file: &str,
+    excluded_channels: &[String],
+) -> Result<ChatInsertOutcome> {
     let tx = conn.unchecked_transaction()?;
-    let mut inserted = 0;
+    let mut outcome = ChatInsertOutcome::default();
 
     for msg in messages {
         // Never store messages from excluded channels
@@ -26,12 +61,14 @@ pub fn insert_chat_messages(
             continue;
         }
 
+        let timestamp = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+
         // Insert the message - use INSERT OR IGNORE to handle duplicates gracefully
         let rows_affected = tx.execute(
             "INSERT OR IGNORE INTO chat_messages (timestamp, channel, sender, message, is_system, log_file, from_player)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
-                msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
+                timestamp,
                 msg.channel,
                 msg.sender,
                 msg.message,
@@ -67,11 +104,18 @@ pub fn insert_chat_messages(
             )?;
         }
 
-        inserted += 1;
+        outcome.messages.push(InsertedChatMessage {
+            channel: msg.channel.clone(),
+            sender: msg.sender.clone(),
+            timestamp,
+            message: msg.message.clone(),
+            item_names: msg.item_links.iter().map(|l| l.item_name.clone()).collect(),
+        });
+        outcome.count += 1;
     }
 
     tx.commit()?;
-    Ok(inserted)
+    Ok(outcome)
 }
 
 /// Scope of `JSON:<Type>` raw lines in a message query. `Search` never sets
@@ -1900,6 +1944,45 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM chat_messages", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 4);
+    }
+
+    #[test]
+    fn test_insert_chat_messages_with_meta_tracks_only_inserted_rows() {
+        let conn = setup();
+        let lines = [
+            "26-11-22 15:23:16\t[Trade] Alice: hello",
+            "26-11-22 15:23:17\t[Global] Bob: excluded channel",
+            "26-11-22 15:23:18\t[Trade] Carol: second",
+        ];
+        let msgs: Vec<crate::chat_parser::ChatMessage> = lines
+            .iter()
+            .map(|l| crate::chat_parser::parse_chat_line(l).unwrap())
+            .collect();
+
+        let first = insert_chat_messages_with_meta(
+            &conn,
+            &msgs,
+            "Chat-26-11-22.log",
+            &["Global".to_string()],
+        )
+        .unwrap();
+        assert_eq!(first.count, 2);
+        assert_eq!(first.messages.len(), 2);
+        assert_eq!(first.messages[0].channel.as_deref(), Some("Trade"));
+        assert_eq!(first.messages[0].sender.as_deref(), Some("Alice"));
+        assert_eq!(first.messages[0].message, "hello");
+        assert_eq!(first.messages[0].timestamp, "2026-11-22 15:23:16");
+        assert_eq!(first.messages[1].sender.as_deref(), Some("Carol"));
+
+        let replay = insert_chat_messages_with_meta(
+            &conn,
+            &msgs,
+            "Chat-26-11-22.log",
+            &["Global".to_string()],
+        )
+        .unwrap();
+        assert_eq!(replay.count, 0);
+        assert!(replay.messages.is_empty());
     }
 }
 

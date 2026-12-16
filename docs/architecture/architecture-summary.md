@@ -118,7 +118,7 @@ DataIngestCoordinator.poll()
   │
   └─> process_chat_events()
         ├─> Batch insert to database (INSERT OR IGNORE)
-        └─> Emit 'chat-messages-inserted' event
+        └─> Emit 'chat-messages-inserted' event (count + inserted-row metadata)
               │
               ▼
             Frontend updates message count
@@ -226,7 +226,7 @@ const result = await invoke('scan_chat_logs', {
 | `coordinator-status` | `CoordinatorStatus` | Watcher started/stopped, status changed |
 | `character-login` | `string` (character name) | Character logs in |
 | `area-transition` | `string` (area name) | Player enters new area |
-| `chat-messages-inserted` | `number` (count) | New messages added to database |
+| `chat-messages-inserted` | `ChatMessagesInsertedPayload` (`{ count, messages }` — inserted-row channel/sender/timestamp/message/itemNames metadata) | New messages added to database; chat views filter the payload against their visible filter before invalidating |
 
 ### Frontend Listeners
 
@@ -245,7 +245,7 @@ listen('area-transition', (event) => {
 })
 
 listen('chat-messages-inserted', (event) => {
-  newChatMessageCount.value += event.payload
+  newChatMessageCount.value += event.payload.count
 })
 ```
 
@@ -362,7 +362,7 @@ await coordinator.startChatTailing()
 
 // Listen for updates
 listen('chat-messages-inserted', (event) => {
-  console.log('New messages:', event.payload)
+  console.log('New messages:', event.payload.count)
 })
 ```
 
