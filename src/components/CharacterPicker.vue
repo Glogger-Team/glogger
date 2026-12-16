@@ -347,10 +347,10 @@ async function switchTo(char: UserCharacter) {
       characterName: char.character_name,
       serverName: char.server_name,
     });
-    if (
-      !settingsStore.installFromBackend(backend) &&
-      settingsStore.settings.activeCharacterName !== char.character_name
-    ) {
+    if (!settingsStore.installFromBackend(backend)) {
+      // handleRefusedInstall re-reads and checks BOTH name and server —
+      // a same-name/different-server switch must not be mistaken for a
+      // successful install.
       await handleRefusedInstall(
         { character: char.character_name, server: char.server_name },
         "Switch",
@@ -485,10 +485,9 @@ async function addCharacter() {
       characterName: name,
       serverName: server,
     });
-    if (
-      !settingsStore.installFromBackend(backend) &&
-      settingsStore.settings.activeCharacterName !== name
-    ) {
+    if (!settingsStore.installFromBackend(backend)) {
+      // Full-identity check lives in the helper (same name, other server
+      // is a different character).
       await handleRefusedInstall({ character: name, server }, "Add");
     }
 

@@ -410,7 +410,7 @@ const pathStatus = ref("");
 const pathStatusError = ref(false);
 // Separate error slots per saver family: a successful path save must not
 // erase a still-visible persist() error (and vice versa). One banner shows
-// the most recent non-empty slot.
+// the persist error first when both slots are populated.
 const persistError = ref("");
 const pathError = ref("");
 const settingsError = computed(() => persistError.value || pathError.value);
@@ -891,6 +891,11 @@ async function doRename() {
   renameError.value = "";
   renameDone.value = "";
   renameWarn.value = "";
+  // An idle-alt rename does not change the active identity: only warn about
+  // a refused install when the renamed character was the active one.
+  const renamedWasActive =
+    settingsStore.settings.activeCharacterName === target.character_name &&
+    settingsStore.settings.activeServerName === target.server_name;
   let committed = false;
   try {
     // Install the backend's post-rename settings; the backend owns the active
@@ -901,10 +906,7 @@ async function doRename() {
       newCharacterName: newName,
       newServerName: newServer,
     });
-    if (
-      !settingsStore.installFromBackend(backend) &&
-      settingsStore.settings.activeCharacterName !== newName
-    ) {
+    if (!settingsStore.installFromBackend(backend) && renamedWasActive) {
       renameWarn.value =
         "Renamed in the database, but a newer local settings snapshot kept a different active identity. Refresh to verify.";
     }
