@@ -410,7 +410,7 @@
                 ref="listRef"
                 :messages="messages"
                 :loading="loading"
-                :has-more="hasMore"
+                :has-more="hasMore && !!selectedRuleId"
                 :append-pending="insertPendingGate"
                 :load-failed="loadFailed"
                 show-channel

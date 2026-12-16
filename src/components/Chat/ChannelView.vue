@@ -64,7 +64,7 @@
         ref="listRef"
         :messages="messages"
         :loading="loading"
-        :has-more="hasMore"
+        :has-more="hasMore && !!selectedChannel"
         :append-pending="insertPendingGate"
         :load-failed="loadFailed"
         :sort-order="sortOrder"
