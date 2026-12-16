@@ -1,0 +1,413 @@
+import { computed, ref, watch } from "vue";
+import {
+  useBuildPlannerStore,
+  type RememberedGearPrompt,
+  type RememberedGearSkip,
+  type RememberedGearSkipReason,
+} from "../stores/buildPlannerStore";
+import { EQUIPMENT_SLOTS } from "../types/buildPlanner";
+import type {
+  EquippedSelection,
+  EquippedSlotCandidates,
+} from "../types/buildPlanner";
+
+export type GearImportPhase =
+  "idle" | "prompting" | "picker-open" | "awaiting-confirm" | "done";
+
+type PromptIdentity = { presetId: number; characterId: string; token: number };
+
+const REASON_LABELS: Record<RememberedGearSkipReason, string> = {
+  "no-candidate": "not in report",
+  "ambiguous-type": "multiple copies",
+  "augment-uncertain": "augment unclear",
+  "apply-failed": "apply failed — recheck",
+  unknown: "unrecognized reason — review manually",
+};
+
+function noticeText(
+  skipped: RememberedGearSkip[],
+  pickerAvailable: boolean,
+): string {
+  const labelFor = (id: string) =>
+    id === ""
+      ? "Equipped gear"
+      : (EQUIPMENT_SLOTS.find((s) => s.id === id)?.label ?? id);
+  const shown = skipped
+    .slice(0, 3)
+    .map((s) => `${labelFor(s.slotId)} — ${REASON_LABELS[s.reason]}`);
+  const extra = skipped.length > 3 ? ` +${skipped.length - 3} more` : "";
+  const action = pickerAvailable
+    ? "Review in the picker."
+    : "Picker unavailable — check the gear report first.";
+  return `Couldn't auto-fill ${skipped.length} slot${skipped.length === 1 ? "" : "s"}: ${shown.join(", ")}${extra}. ${action}`;
+}
+
+/**
+ * The create-flow gear prompt and the Import Equipped picker, owned by one
+ * state machine. The component renders only; all identity, retry, reconciliation
+ * and consume rules live here.
+ */
+export function useGearImportFlow() {
+  const store = useBuildPlannerStore();
+
+  const phase = ref<GearImportPhase>("idle");
+  const showPicker = ref(false);
+  const loading = ref(false);
+  const candidates = ref<EquippedSlotCandidates[]>([]);
+  const remembered = ref<Record<string, number>>({});
+  const message = ref("");
+  const error = ref(false);
+  const skipped = ref<RememberedGearSkip[]>([]);
+  const noticePresetId = ref<number | null>(null);
+  const pickerUnavailable = ref(false);
+  /** Suppress display without wiping an in-flight session's skipped/identity. */
+  const noticeSuppressed = ref(false);
+
+  // Non-reactive prompt session: consumed once, never inherited by a manual
+  // picker (a cancelled prompt must not poison a later import).
+  let identity: PromptIdentity | null = null;
+  let handledKey = "";
+
+  const outstanding = computed(() => {
+    if (
+      noticePresetId.value === null ||
+      noticePresetId.value !== store.activePreset?.id
+    )
+      return [];
+    return skipped.value.filter(
+      (s) =>
+        // The synthetic generic skip cannot match a slot row; keep it visible.
+        s.slotId === "" ||
+        !store.slotItems.some(
+          (si) => si.equip_slot === s.slotId && si.item_id !== 0,
+        ),
+    );
+  });
+  const notice = computed(() =>
+    !noticeSuppressed.value && outstanding.value.length > 0
+      ? noticeText(outstanding.value, !pickerUnavailable.value)
+      : "",
+  );
+
+  let messageSeq = 0;
+  function clearMessageLater() {
+    // Only the newest message may be cleared: an older timer must not truncate
+    // a message written after it.
+    const seq = ++messageSeq;
+    setTimeout(() => {
+      if (seq === messageSeq) message.value = "";
+    }, 5000);
+  }
+
+  function disarm() {
+    identity = null;
+    phase.value = "done";
+  }
+
+  function clearNotice() {
+    skipped.value = [];
+    noticePresetId.value = null;
+    pickerUnavailable.value = false;
+    noticeSuppressed.value = false;
+    identity = null;
+    handledKey = "";
+  }
+
+  /** Fetch candidates and open the picker; returns whether it actually opened. */
+  async function openPicker(): Promise<boolean> {
+    if (!store.activePreset || loading.value || showPicker.value) return false;
+    loading.value = true;
+    message.value = "";
+    error.value = false;
+    let opened = false;
+    try {
+      const result = await store.fetchEquippedCandidates();
+      if (result.reason === "no-preset") {
+        error.value = true;
+        pickerUnavailable.value = true;
+        message.value = "Select a build before importing equipped gear.";
+      } else if (result.reason === "no-character") {
+        error.value = true;
+        pickerUnavailable.value = true;
+        message.value = "No active character selected.";
+      } else if (result.reason === "no-gear") {
+        error.value = true;
+        pickerUnavailable.value = true;
+        message.value =
+          "No equippable items found — import an items report first.";
+      } else if (result.reason === null) {
+        candidates.value = result.slots;
+        remembered.value = result.remembered;
+        pickerUnavailable.value = false;
+        showPicker.value = true;
+        opened = true;
+      }
+    } catch (e) {
+      error.value = true;
+      pickerUnavailable.value = true;
+      message.value = `Load failed: ${e}`;
+    } finally {
+      loading.value = false;
+      if (error.value) clearMessageLater();
+    }
+    return opened;
+  }
+
+  /** Manual "Import Equipped" click: no prompt identity is involved. */
+  async function openManual() {
+    const presetId = store.activePreset?.id;
+    const characterId = store.characterId;
+    if (await openPicker()) {
+      phase.value = "picker-open";
+      // A manual picker opened for one build must not survive a switch (LOW).
+      if (
+        store.activePreset?.id !== presetId ||
+        store.characterId !== characterId
+      ) {
+        showPicker.value = false;
+        error.value = true;
+        message.value =
+          "Build changed while loading gear — reopen Import Equipped.";
+        phase.value = "done";
+        clearMessageLater();
+      }
+    }
+  }
+
+  function setPickerOpen(open: boolean) {
+    if (open) return;
+    // Cancel or confirm closes the picker: end any prompt session so a later
+    // manual import starts clean.
+    showPicker.value = false;
+    if (phase.value === "awaiting-confirm" || phase.value === "prompting")
+      disarm();
+  }
+
+  /** Consume a create-flow prompt, leaving it armed until its build is active. */
+  async function handlePrompt(prompt: RememberedGearPrompt) {
+    const token = prompt.token;
+    const stillOurs = () => store.pendingGearPrompt?.token === token;
+    const consume = () => {
+      if (stillOurs()) store.consumeGearPrompt(token);
+    };
+    // A report for another character stays queued until that character is
+    // active again; dropping it would contradict "every slot is reported".
+    if (prompt.characterId !== store.characterId) return;
+    if (prompt.skipped.length === 0 || !stillOurs()) {
+      consume();
+      return;
+    }
+    if (prompt.presetId !== store.activePreset?.id) return;
+    // A prompt already satisfied by manual edits must not reopen the picker.
+    if (
+      noticePresetId.value === prompt.presetId &&
+      skipped.value.length > 0 &&
+      outstanding.value.length === 0
+    ) {
+      // Mirror the post-fetch sibling: a consumed prompt must not leave a
+      // session that can resurrect the notice when a slot is later cleared.
+      consume();
+      clearNotice();
+      phase.value = "done";
+      return;
+    }
+    const key = `${token}:${prompt.presetId}`;
+    if (handledKey === key) return;
+    // Compute the guard BEFORE assigning session state (B11 M1): a prompt
+    // arriving during a manual picker load/open must not be inherited by
+    // that manual confirm. Retry re-enters once the blocker clears.
+    // presetLoadError too: confirming while the aggregate failed to load is
+    // guaranteed to apply 0; the retry watcher re-fires after a good reload.
+    const guardBlocked =
+      showPicker.value || loading.value || store.presetLoadError;
+    if (guardBlocked) {
+      noticeSuppressed.value = true;
+      handledKey = "";
+      return;
+    }
+    handledKey = key;
+
+    skipped.value = prompt.skipped;
+    noticePresetId.value = prompt.presetId;
+    // The pending path owns the notice; unsuppress the mount/switch default.
+    // Availability is re-derived by the fetch below, so reset any stale flag.
+    noticeSuppressed.value = false;
+    pickerUnavailable.value = false;
+    identity = {
+      presetId: prompt.presetId,
+      characterId: prompt.characterId,
+      token,
+    };
+    const session = identity;
+    phase.value = "prompting";
+    const opened = await openPicker();
+
+    if (store.pendingGearPrompt && !stillOurs()) {
+      // A newer prompt took over: leave it armed and disarm this session —
+      // but only if the shared session slot is still ours; a retry during
+      // the await may already have installed the newer session.
+      if (opened) showPicker.value = false;
+      if (identity === session) {
+        disarm();
+        if (handledKey === key) handledKey = "";
+      }
+      return;
+    }
+    if (
+      !stillOurs() ||
+      prompt.presetId !== store.activePreset?.id ||
+      prompt.characterId !== store.characterId
+    ) {
+      // The build changed during the fetch: close any stale picker but keep
+      // the prompt armed for when the user returns to its build (M1).
+      if (opened) showPicker.value = false;
+      if (identity === session) {
+        identity = null;
+        handledKey = "";
+        phase.value = "done";
+      }
+      return;
+    }
+    if (
+      noticePresetId.value === prompt.presetId &&
+      skipped.value.length > 0 &&
+      outstanding.value.length === 0
+    ) {
+      // The fetch may have satisfied the skips; do not leave a stale picker
+      // open behind this early return (M1), and reset the session so a later
+      // confirm cannot act on an identity that was already consumed (LOW).
+      if (opened) showPicker.value = false;
+      consume();
+      // Only clear the notice/session this invocation installed; a newer
+      // session installed during the await owns the shared slots now.
+      if (identity === session) {
+        clearNotice();
+        phase.value = "done";
+      }
+      return;
+    }
+    if (!opened) {
+      pickerUnavailable.value = true;
+      disarm();
+    } else {
+      pickerUnavailable.value = false;
+      phase.value = "awaiting-confirm";
+    }
+    consume();
+  }
+
+  /** Confirm the picker's selections, refusing a stale prompt identity. */
+  async function confirmSelections(selections: EquippedSelection[]) {
+    message.value = "";
+    error.value = false;
+    // Bind the consume to THIS session's token, never the ambient queue head:
+    // a manual confirm must not eat a still-armed prompt, and a prompt confirm
+    // must not eat the next queued token after its own was consumed (H1).
+    const session = identity;
+    const sessionToken = session?.token;
+    const noticePresetAtStart = noticePresetId.value;
+    if (session) {
+      if (
+        session.presetId !== store.activePreset?.id ||
+        session.characterId !== store.characterId
+      ) {
+        error.value = true;
+        message.value =
+          "Build changed while the picker was open — reopen Import Equipped.";
+        if (identity === session) disarm();
+        clearMessageLater();
+        return;
+      }
+    }
+    try {
+      const count = await store.applyEquippedGear(
+        selections,
+        session ?? undefined,
+      );
+      if (count === 0) {
+        // A stale discard or a blocked write is not a successful import.
+        error.value = true;
+        message.value =
+          "Nothing imported — the build may have changed or is still loading.";
+      } else {
+        message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
+        // Only clear the notice this confirm started with, for the build it
+        // belongs to; a switch or retry during the write must not be wiped.
+        if (
+          noticePresetId.value === noticePresetAtStart &&
+          noticePresetAtStart === store.activePreset?.id
+        )
+          clearNotice();
+      }
+    } catch (e) {
+      error.value = true;
+      message.value = `Import failed: ${e}`;
+    } finally {
+      // Idempotent: the token may already have been consumed by handlePrompt.
+      if (sessionToken !== undefined) store.consumeGearPrompt(sessionToken);
+      // A guard retry may have installed a newer session while we awaited.
+      if (identity === session) disarm();
+      clearMessageLater();
+    }
+  }
+
+  // A real preset switch suppresses the notice (it resurrects on return to
+  // its build); a prompt waiting on the new build re-fires when that build
+  // becomes active.
+  watch(
+    () => store.activePreset?.id ?? null,
+    (id) => {
+      // A picker opened for one build must not apply to another (M1); route
+      // through setPickerOpen so its session is disarmed too (B11 LOW).
+      if (showPicker.value) setPickerOpen(false);
+      // Suppress the notice on a switch away/back without wiping an in-flight
+      // session's identity or handled key (B10 LOW).
+      noticeSuppressed.value = id !== noticePresetId.value;
+      // Returning to the notice's build re-derives picker availability on
+      // the next open; don't let a stale "unavailable" label stick.
+      if (id !== null && id === noticePresetId.value)
+        pickerUnavailable.value = false;
+      const waiting = store.pendingGearPrompt;
+      if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
+    },
+    { immediate: true },
+  );
+  watch(
+    () => store.pendingGearPrompt,
+    (prompt) => {
+      if (prompt) void handlePrompt(prompt);
+    },
+    { immediate: true },
+  );
+  // Retry a guard-blocked prompt once the picker closes / the fetch finishes.
+  function retryPrompt() {
+    if (showPicker.value || loading.value) return;
+    const waiting = store.pendingGearPrompt;
+    if (waiting && waiting.presetId === store.activePreset?.id) {
+      noticeSuppressed.value = false;
+      void handlePrompt(waiting);
+    }
+  }
+  watch([showPicker, loading], retryPrompt);
+  watch(() => store.characterId, retryPrompt);
+  // A prompt guard-blocked by a failed aggregate load retries once a reload
+  // succeeds (presetLoadError clears); the preset id itself may not change.
+  watch(
+    () => store.presetLoadError,
+    (failed) => {
+      if (!failed) retryPrompt();
+    },
+  );
+  return {
+    showPicker,
+    loading,
+    candidates,
+    remembered,
+    message,
+    error,
+    notice,
+    openManual,
+    setPickerOpen,
+    confirmSelections,
+  };
+}

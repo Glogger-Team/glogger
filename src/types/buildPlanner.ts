@@ -13,6 +13,10 @@ export type {
   BuildPresetAbilityInput,
   BuildPresetModInput,
   BuildPresetCpRecipe,
+  BuildPresetCpRecipeInput,
+  BuildPresetFull,
+  SavePresetFullInput,
+  SaveSlotItemInput,
   EquippedGearMod,
   EquippedCandidate,
   EquippedSlotCandidates,
@@ -225,8 +229,9 @@ export const RARITY_CONFIGS: Record<string, ModConfig[]> = Object.fromEntries(
 );
 
 /** Given the current mod counts on an item, determine what types of mods can still be added.
- *  Returns { canAddSkillMod: boolean, canAddGeneric: boolean, mustBeSkill: boolean }
- *  where mustBeSkill means the remaining slots MUST be skill mods (no generic allowed). */
+ *  `growableSkills` is the per-skill answer (which existing skills can still
+ *  grow); `canAddSkillMod` is only the any-skill aggregate — gate a specific
+ *  power's skill against `growableSkills`, not the aggregate. */
 export interface SlotConstraints {
   /** Can a mod from an existing combat skill be added? (any existing skill) */
   canAddSkillMod: boolean;

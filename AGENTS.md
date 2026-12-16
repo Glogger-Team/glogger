@@ -163,7 +163,7 @@ Frozen-review + CodeRabbit rounds on the `todo-burndown` series (22 commits, ~ha
 - **Rust only**; conventional in-file `#[cfg(test)] mod tests` blocks at file bottom, no external runner, no integration dir. Count per `cargo test --lib` run; all fast except the slow/path-dependent suites, which are `#[ignore]`-gated (chat-log backfill + character-report import).
 - DB tests use `rusqlite::Connection::open_in_memory()` + `crate::db::migrations::run_migrations` via a local `setup()` helper per module; parser tests embed real log-line fixtures as string constants.
 - **Full-fixture tests.** Parser/dispatch tests feed the whole fixture file (`parse_all`-style) plus targeted asserts — single-line synthetics encode the implementation (the pigeon same-second pair and the Riding XP sequence both escaped tests that dispatched one line; the full-fixture dispatch caught them). Synthetic single-line only when ≤1 live exemplar is observed (entity_report today: one arena-tip line). Freeze fixtures from the raw logs first, docs second — the EntityReport body sat truncated in the docs (`Here's a hot tip:…`) while the full line waited in the live Chat.log; a doc-sourced fixture pins the truncation.
-- Frontend: **no tests** — `vue-tsc --noEmit` is the only gate; the dev panel is for manual/live testing.
+- Frontend: `node --test` helper pins (`mise run test:frontend-helpers`, gated in CI and `lint:full`) plus `vue-tsc --noEmit`; no component tests — the dev panel is for manual/live testing.
 - Live smoke = `skill://glogger-smoke` recipe (verbatim owner, read it):
   - Launch: `export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222; npm run tauri dev` (same command — the export does not carry across calls).
   - Attach at `http://127.0.0.1:9222` after verifying the port LISTENs (stale `msedgewebview2.exe` renderers block it — kill + restart the app).
@@ -177,7 +177,7 @@ Frozen-review + CodeRabbit rounds on the `todo-burndown` series (22 commits, ~ha
 
 Before committing, lint every file type you changed and fix what the linter reports — local feedback first, not CI. Tools live in `mise.toml` (`mise install` fetches them); run from the repo root:
 
-- `mise run lint` — the push set (pre-push hook entrypoint: `lint:fast` slices + `lint:markdown-push` + `lint:parity-push` + `lint:typecheck` + `lint:clippy`). `mise run lint:full` — the full gate, push set plus `lint:test` + `lint:audit` + `lint:constraints` (manual stage A; CI runs each gated `lint:*` slice individually — aggregate, push-only and advisory tasks are local-only). Only the full vite bundle stays CI-only (`lint:build`, not in either — too slow even for push).
+- `mise run lint` — the push set (pre-push hook entrypoint: `lint:fast` slices + `lint:markdown-push` + `lint:parity-push` + `lint:typecheck` + `lint:clippy`). `mise run lint:full` — the full gate, push set plus `lint:test` + `test:frontend-helpers` + `lint:audit` + `lint:constraints` (manual stage A; CI runs each gated `lint:*` slice individually — aggregate, push-only and advisory tasks are local-only). Only the full vite bundle stays CI-only (`lint:build`, not in either — too slow even for push).
 
 | File type | Linter | Covered by |
 | --------- | ------ | ---------- |

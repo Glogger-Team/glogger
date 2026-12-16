@@ -210,7 +210,18 @@ function skillOptions(barId: string) {
 
 async function onSkillChange(barId: BarId, val: string) {
   const key = barId === "primary" ? "skill_primary" : "skill_secondary";
-  await store.updatePreset({ [key]: val || null });
+  const presetIdAtStart = store.activePreset?.id;
+  try {
+    await store.updatePreset({ [key]: val || null });
+  } catch (e) {
+    // The save failed and was logged by the store; don't clear the bar
+    // against a preset whose skill change never landed.
+    console.error("[buildPlanner] Skill change save failed:", e);
+    return;
+  }
+  // A switch during the save discards it without throwing; clearing now
+  // would wipe the newly active preset's bar instead.
+  if (store.activePreset?.id !== presetIdAtStart) return;
   await store.clearBar(barId);
   await store.onBuildParamsChanged();
   resolveAbilityIcons();

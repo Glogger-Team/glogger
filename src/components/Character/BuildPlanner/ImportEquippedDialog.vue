@@ -75,7 +75,7 @@
               </button>
               <button
                 class="px-3 py-1.5 text-xs font-medium rounded cursor-pointer bg-accent-gold/20 border border-accent-gold/40 text-accent-gold hover:bg-accent-gold/30 disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="selectedCount === 0"
+                :disabled="selectedCount === 0 || submitted"
                 @click="confirm"
               >
                 Import {{ selectedCount || "" }}
@@ -91,6 +91,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
+import { useClosingLatch } from "../../../composables/useClosingLatch";
 import {
   EQUIPMENT_SLOTS,
   getRarityTextColor,
@@ -115,6 +116,21 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
+// Latched on confirm, cancel, or any close until the next open: the 150ms
+// leave transition keeps buttons clickable — a second confirm emit would
+// repeat the apply+remember (losing prompt-session identity on the
+// duplicate), and a confirm after Cancel/switch-close would apply the
+// just-dismissed selections. Self-heals after 300ms (mirroring
+// ModalDialog) so a sync close→reopen that collapses the show watcher
+// cannot brick the dialog permanently; the heal also re-seeds the
+// selection the collapsed watcher never reset.
+const {
+  latched: submitted,
+  latch: latchSubmitted,
+  reset: resetSubmitted,
+} = useClosingLatch(300, () => {
+  if (props.show) seedSelection();
+});
 
 const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
   const map: Record<string, EquippedCandidate[]> = {};
@@ -125,35 +141,46 @@ const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
 let previouslyFocused: HTMLElement | null = null;
 const dialogRef = ref<HTMLElement | null>(null);
 
-// On open, prefer the last confirmed item per slot; fall back to the best
-// guess (index 0, ordered worn/attuned/level-first by the backend).
+// Prefer the last confirmed item per slot; fall back to the best guess
+// (index 0, ordered worn/attuned/level-first by the backend). Also re-run by
+// the latch heal so a collapsed open-watcher cannot leave stale indices.
+function seedSelection() {
+  const next: Record<string, number> = {};
+  for (const s of props.slots) {
+    const rememberedId = props.remembered?.[s.equip_slot];
+    const matches =
+      rememberedId === undefined
+        ? []
+        : s.candidates.filter((c) => c.item_id === rememberedId);
+    const index =
+      matches.length === 1
+        ? s.candidates.indexOf(matches[0])
+        : s.candidates.length > 0
+          ? 0
+          : -1;
+    next[s.equip_slot] =
+      index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
+  }
+  selection.value = next;
+}
+
 watch(
   () => props.show,
   (open) => {
     if (open) {
+      resetSubmitted();
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
       nextTick(() => dialogRef.value?.focus());
-      const next: Record<string, number> = {};
-      for (const s of props.slots) {
-        const rememberedId = props.remembered?.[s.equip_slot];
-        const matches =
-          rememberedId === undefined
-            ? []
-            : s.candidates.filter((c) => c.item_id === rememberedId);
-        const index =
-          matches.length === 1
-            ? s.candidates.indexOf(matches[0])
-            : s.candidates.length > 0
-              ? 0
-              : -1;
-        next[s.equip_slot] =
-          index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
-      }
-      selection.value = next;
+      seedSelection();
     } else {
+      // Latch on ANY close (incl. parent-initiated preset/character switches
+      // via setPickerOpen): the leave transition keeps buttons clickable,
+      // and a confirm landing there would apply to the newly active
+      // preset/character with no session identity bound.
+      latchSubmitted();
       previouslyFocused?.focus();
       previouslyFocused = null;
     }
@@ -206,6 +233,8 @@ const selectedCount = computed(
 );
 
 function confirm() {
+  if (submitted.value) return;
+  latchSubmitted();
   const selections: EquippedSelection[] = [];
   for (const [slotId, idx] of Object.entries(selection.value)) {
     if (idx < 0) continue;
@@ -217,6 +246,10 @@ function confirm() {
 }
 
 function cancel() {
+  // Same latch as confirm: a click on Import during the leave transition
+  // after Cancel must not apply the just-cancelled selections.
+  if (submitted.value) return;
+  latchSubmitted();
   emit("update:show", false);
 }
 

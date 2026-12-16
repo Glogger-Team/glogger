@@ -11,15 +11,30 @@
     >
       <EmptyState
         primary="No build selected"
-        secondary="Create a new build or select an existing one above."
+        :secondary="
+          store.presets.length > 0
+            ? 'Select an existing build below or create a new one.'
+            : 'Create a new build to start planning.'
+        "
+      />
+      <StyledSelect
+        v-if="store.presets.length > 0"
+        :model-value="''"
+        :options="presetOptions"
+        placeholder="Select an existing build..."
+        size="sm"
+        class="w-64"
+        @update:model-value="onSelectPreset"
       />
       <button
-        v-if="store.presets.length === 0"
         class="px-3 py-1.5 text-sm bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30"
         @click="showCreate = true"
       >
         + New Build
       </button>
+      <span v-if="createError" class="text-xs text-red-400">{{
+        createError
+      }}</span>
     </div>
 
     <!-- Three-panel PaneLayout -->
@@ -61,12 +76,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import EmptyState from "../../Shared/EmptyState.vue";
 import ModalDialog from "../../Shared/ModalDialog.vue";
 import PaneLayout from "../../Shared/PaneLayout.vue";
+import StyledSelect from "../../Shared/StyledSelect.vue";
 import PaperDollLayout from "./PaperDollLayout.vue";
 import SlotDetailPanel from "./SlotDetailPanel.vue";
 import BuildCompleteness from "./BuildCompleteness.vue";
@@ -77,9 +94,30 @@ const store = useBuildPlannerStore();
 const settings = useSettingsStore();
 const showCreate = ref(false);
 
+// The selector normally lives in PaperDollLayout, which unmounts in this empty
+// branch. Offer it here too so existing builds stay reachable (M4).
+const presetOptions = computed(() =>
+  store.presets.map((p) => ({ value: String(p.id), label: p.name })),
+);
+
+function onSelectPreset(val: string) {
+  const preset = store.presets.find((p) => p.id === Number(val));
+  if (preset)
+    void store
+      .selectPreset(preset)
+      .catch((e) => setCreateError(`Select failed: ${e}`));
+}
+
+const { message: createError, setMessage: setCreateError } =
+  useTransientMessage(5000);
+
 async function handleCreate(name: string) {
   if (!name) return;
-  await store.createPreset(name);
+  try {
+    await store.createPreset(name);
+  } catch (e) {
+    setCreateError(`Create failed: ${e}`);
+  }
 }
 
 async function reloadForCharacter() {
@@ -91,7 +129,11 @@ async function reloadForCharacter() {
   }
 }
 
-onMounted(reloadForCharacter);
+onMounted(() => {
+  void reloadForCharacter().catch((e) =>
+    console.warn("[buildPlanner] Initial load failed:", e),
+  );
+});
 
 watch(
   [
@@ -99,7 +141,9 @@ watch(
     () => settings.settings.activeServerName,
   ],
   () => {
-    void reloadForCharacter();
+    void reloadForCharacter().catch((e) =>
+      console.warn("[buildPlanner] Reload for character failed:", e),
+    );
   },
 );
 </script>

@@ -162,10 +162,11 @@ run = [
 ]
 
 [tasks."lint:full"]
-description = "Full gate: push set plus test/audit/constraints (manual stage A; CI runs slices individually + lint:build)"
+description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (manual stage A; CI runs slices individually + lint:build)"
 run = [
   "mise run lint",
   "mise run lint:test",
+  "mise run test:frontend-helpers",
   "mise run lint:audit",
   "mise run lint:constraints",
 ]
@@ -190,5 +191,5 @@ run = ["python scripts/new_worktree.py"]
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
 run = [
-  "node --test src/composables/useZoneKeys.test.ts src/composables/useTravelConfig.test.ts src/composables/statehelmPlannerLogic.test.ts src/composables/autoSkillbookScheduler.test.ts src/composables/chatPager.test.ts",
+  "node --test src/composables/useZoneKeys.test.ts src/composables/useTravelConfig.test.ts src/composables/statehelmPlannerLogic.test.ts src/composables/autoSkillbookScheduler.test.ts src/composables/chatPager.test.ts src/composables/buildPlannerIntents.test.ts src/composables/useClosingLatch.test.ts src/composables/useTransientMessage.test.ts",
 ]

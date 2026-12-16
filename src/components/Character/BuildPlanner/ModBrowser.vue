@@ -244,7 +244,7 @@ function addMod(power: SlotTsysPower, tierId?: string) {
   if (isGeneric) {
     if (!constraints.canAddGeneric) return;
   } else if (skillCounts.has(power.skill!)) {
-    if (!constraints.canAddSkillMod) return;
+    if (!constraints.growableSkills.has(power.skill!)) return;
   } else {
     if (!constraints.canAddNewSkill) return;
   }
@@ -261,10 +261,8 @@ function addAugment(power: SlotTsysPower, tierId?: string) {
   );
   if (alreadyAssigned) return;
 
-  // Replace existing augment if present
-  const existingAug = store.selectedSlotMods.find((m) => m.is_augment);
-  if (existingAug) store.removeMod(existingAug);
-
+  // No entry-time remove: addModIntent replaces the existing slot augment in
+  // the same write.
   store.addMod(power, true, tierId);
 }
 </script>

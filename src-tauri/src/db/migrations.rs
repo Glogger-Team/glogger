@@ -591,6 +591,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 109)?;
     }
 
+    if current_version < 110 {
+        migration_v110_remembered_gear_fingerprint(conn)?;
+        super::record_migration(conn, 110)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5276,6 +5281,17 @@ fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
     )
 }
 
+/// Migration V110: disambiguate remembered gear by item identity + mod signature.
+/// A type id alone is not unique among owned copies, which left slots like Main
+/// Hand and Ring empty. Legacy rows keep an empty fingerprint and fall back to
+/// the old unambiguous-type rule until the user reconfirms the loadout.
+fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE build_remembered_gear
+            ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5739,13 +5755,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            109,
+            110,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 109);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 110);
     }
 
     #[test]
@@ -5879,7 +5895,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 109) plus the purge itself on the three aggregate source tables.
+        // 110) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -5887,7 +5903,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 109, "migration chain head");
+        assert_eq!(head, 110, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5939,7 +5955,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 109. The dispatch
+        // Chain wiring: full run_migrations head must be 110. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -5950,7 +5966,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 109, "migration chain head");
+        assert_eq!(head, 110, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -7929,5 +7945,42 @@ mod tests {
             .unwrap();
         assert_eq!(tables, 1);
         run_migrations(&c, None).unwrap();
+    }
+
+    #[test]
+    fn migration_v109_preserves_legacy_rows_with_empty_fingerprint() {
+        let c = Connection::open_in_memory().unwrap();
+        // Recreate a v108 database: the remembered-gear table predates the
+        // fingerprint column and already holds a user's confirmed choice.
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (108);
+             CREATE TABLE build_remembered_gear (
+                character_id TEXT NOT NULL,
+                equip_slot TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (character_id, equip_slot)
+             );
+             INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+              VALUES ('A@Dreva', 'Head', 42);",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        // The existing row survives the ALTER with the legacy sentinel, which
+        // the apply path resolves by the old unambiguous-id rule.
+        let (item_id, fingerprint): (i64, String) = c
+            .query_row(
+                "SELECT item_id, fingerprint FROM build_remembered_gear
+                 WHERE character_id = 'A@Dreva' AND equip_slot = 'Head'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(item_id, 42);
+        assert_eq!(fingerprint, "");
     }
 }

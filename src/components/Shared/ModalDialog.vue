@@ -65,6 +65,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
+import { useClosingLatch } from "../../composables/useClosingLatch";
 
 const props = withDefaults(
   defineProps<{
@@ -96,6 +97,17 @@ const emit = defineEmits<{
 const dialogRef = ref<HTMLElement>();
 const inputRef = ref<HTMLInputElement>();
 const inputValue = ref("");
+// Set on first confirm/cancel/any close: the leave transition keeps buttons
+// clickable for ~150ms, so a double-click must not emit (or create) twice.
+// Self-heals after 300ms; if the parent kept the dialog open, restore the
+// session state the collapsed open-watcher never reset.
+const {
+  latched: closing,
+  latch: latchClosing,
+  reset: resetClosing,
+} = useClosingLatch(300, () => {
+  if (props.show) inputValue.value = props.initialValue;
+});
 // Focus restore: dialogs steal focus on open; return it on close so
 // keyboard users don't lose their place.
 let previouslyFocused: HTMLElement | null = null;
@@ -110,6 +122,7 @@ watch(
   () => props.show,
   async (open) => {
     if (open) {
+      resetClosing();
       previouslyFocused =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -123,6 +136,11 @@ watch(
         dialogRef.value?.focus();
       }
     } else {
+      // Latch on ANY close (incl. parent-initiated): buttons stay clickable
+      // through the leave transition, and a confirm landing there would
+      // emit for a dialog the parent already dismissed. The self-heal
+      // timer still re-arms a dialog a parent chose to keep open.
+      latchClosing();
       previouslyFocused?.focus();
       previouslyFocused = null;
     }
@@ -130,12 +148,16 @@ watch(
 );
 
 function handleConfirm() {
+  if (closing.value) return;
   if (props.type === "prompt" && !inputValue.value.trim()) return;
+  latchClosing();
   emit("confirm", inputValue.value.trim());
   emit("update:show", false);
 }
 
 function handleCancel() {
+  if (closing.value) return;
+  latchClosing();
   emit("cancel");
   emit("update:show", false);
 }

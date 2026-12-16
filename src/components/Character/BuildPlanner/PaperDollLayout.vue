@@ -12,28 +12,32 @@
       />
       <div class="flex items-center gap-2">
         <button
-          class="px-2 py-1 text-xs bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30 shrink-0"
+          class="px-2 py-1 text-xs bg-accent-gold/20 border border-accent-gold/40 text-accent-gold rounded cursor-pointer hover:bg-accent-gold/30 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showCreate = true"
         >
           + New
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
+          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showRename = true"
         >
           Rename
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0"
+          class="px-1.5 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showClone = true"
         >
           Clone
         </button>
         <button
           v-if="store.activePreset"
-          class="px-1.5 py-1 text-xs bg-red-900/20 border border-red-700/40 text-red-400 rounded cursor-pointer hover:bg-red-900/30 shrink-0"
+          class="px-1.5 py-1 text-xs bg-red-900/20 border border-red-700/40 text-red-400 rounded cursor-pointer hover:bg-red-900/30 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          :disabled="store.presetLoadError"
           @click="showDelete = true"
         >
           Del
@@ -59,9 +63,9 @@
       <button
         v-if="store.activePreset"
         class="px-2 py-1 text-xs bg-surface-elevated border border-border-default text-text-secondary rounded cursor-pointer hover:bg-surface-hover disabled:opacity-50 disabled:cursor-wait"
-        :disabled="importingEquipped"
+        :disabled="importingEquipped || store.presetLoadError"
         title="Fill slots from your character's equipped gear (latest items report)"
-        @click="openImportEquipped"
+        @click="openImportEquipped()"
       >
         {{ importingEquipped ? "Loading…" : "Import Equipped" }}
       </button>
@@ -71,12 +75,38 @@
       <span v-if="importError" class="text-xs text-red-400">{{
         importError
       }}</span>
+      <span v-if="actionError" class="text-xs text-red-400">{{
+        actionError
+      }}</span>
       <span
         v-if="equipMessage"
         class="text-xs"
         :class="equipError ? 'text-red-400' : 'text-accent-gold'"
         >{{ equipMessage }}</span
       >
+    </div>
+
+    <!-- Slots the backend could not auto-fill; the picker may be open for review. -->
+    <div
+      v-if="skippedGearNotice"
+      class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 leading-snug shrink-0"
+    >
+      {{ skippedGearNotice }}
+    </div>
+
+    <!-- A failed aggregate read leaves the children empty; edits are paused so
+         the empty arrays cannot overwrite the stored build (B10 M2). -->
+    <div
+      v-if="store.presetLoadError"
+      class="flex items-center justify-between gap-2 text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded px-2 py-1.5 leading-snug shrink-0"
+    >
+      <span>Build data failed to load — edits are paused.</span>
+      <button
+        class="px-2 py-0.5 rounded border border-red-700/50 hover:bg-red-900/40 cursor-pointer shrink-0"
+        @click="store.retryPresetLoad()"
+      >
+        Retry
+      </button>
     </div>
 
     <!-- Set Defaults (collapsible) -->
@@ -108,7 +138,8 @@
             :value="store.activePreset.target_level"
             min="1"
             max="125"
-            class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary w-12 text-center"
+            :disabled="store.presetLoadError"
+            class="bg-surface-elevated border border-border-default rounded px-1.5 py-0.5 text-xs text-text-primary w-12 text-center disabled:opacity-50"
             @change="onLevelChange"
           />
         </div>
@@ -244,10 +275,10 @@
     />
 
     <ImportEquippedDialog
-      :show="showImportEquipped"
+      :show="showPicker"
       :slots="equipCandidates"
       :remembered="equipRemembered"
-      @update:show="showImportEquipped = $event"
+      @update:show="setImportEquippedOpen($event)"
       @confirm="handleImportEquipped"
     />
 
@@ -267,6 +298,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { useGearImportFlow } from "../../../composables/useGearImportFlow";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
 import { EQUIPMENT_SLOTS, RARITY_DEFS } from "../../../types/buildPlanner";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -275,12 +308,20 @@ import PaperDollSlot from "./PaperDollSlot.vue";
 import PaperDollStats from "./PaperDollStats.vue";
 import AbilityBarSummary from "./AbilityBarSummary.vue";
 import ImportEquippedDialog from "./ImportEquippedDialog.vue";
-import type {
-  EquippedSlotCandidates,
-  EquippedSelection,
-} from "../../../types/buildPlanner";
 
 const store = useBuildPlannerStore();
+const {
+  showPicker,
+  loading: importingEquipped,
+  candidates: equipCandidates,
+  remembered: equipRemembered,
+  message: equipMessage,
+  error: equipError,
+  notice: skippedGearNotice,
+  openManual: openImportEquipped,
+  setPickerOpen: setImportEquippedOpen,
+  confirmSelections: handleImportEquipped,
+} = useGearImportFlow();
 
 // Left column: armor slots (Head, Chest, Legs, Feet, Hands)
 const leftSlots = computed(() =>
@@ -328,138 +369,147 @@ const showRename = ref(false);
 const showClone = ref(false);
 const showDelete = ref(false);
 const showImport = ref(false);
-const showImportEquipped = ref(false);
-const importingEquipped = ref(false);
-const equipCandidates = ref<EquippedSlotCandidates[]>([]);
-const equipRemembered = ref<Record<string, number>>({});
-const exportMessage = ref("");
-const importError = ref("");
-const equipMessage = ref("");
-const equipError = ref(false);
-
+// Token-guarded transient messages: only the newest may be cleared by its
+// own timer (an older timer must not truncate a newer message).
+const { message: exportMessage, setMessage: setExportMessage } =
+  useTransientMessage(3000);
+const {
+  message: importError,
+  setMessage: setImportError,
+  clear: clearImportError,
+} = useTransientMessage(5000);
+const { message: actionError, setMessage: setActionError } =
+  useTransientMessage(5000);
+function reportActionError(action: string, e: unknown) {
+  setActionError(`${action} failed: ${e}`);
+}
 function onPresetChange(val: string) {
+  // The active-preset watcher suppresses the notice on a switch away (it
+  // resurrects on return); re-picking the current build must not drop it (B-L1).
   const id = Number(val);
   const preset = store.presets.find((p) => p.id === id);
-  if (preset) store.selectPreset(preset);
+  if (preset)
+    void store
+      .selectPreset(preset)
+      .catch((e) => reportActionError("Select", e));
 }
 
 async function handleCreate(name: string) {
   if (!name) return;
-  await store.createPreset(name);
+  try {
+    await store.createPreset(name);
+  } catch (e) {
+    reportActionError("Create", e);
+  }
 }
 
 async function handleRename(name: string) {
   if (!name || name === store.activePreset?.name) return;
-  await store.updatePreset({ name });
+  try {
+    await store.updatePreset({ name });
+  } catch (e) {
+    reportActionError("Rename", e);
+  }
 }
 
 async function handleClone(name: string) {
-  if (!name || !store.activePreset) return;
-  await store.clonePreset(store.activePreset.id, name);
+  const sourceId = store.activePreset?.id;
+  if (!name || sourceId === undefined) return;
+  try {
+    // Clone copies the committed DB; wait for queued edits first.
+    await store.flushWrites();
+    if (store.activePreset?.id !== sourceId) {
+      reportActionError("Clone", "build changed while saving");
+      return;
+    }
+    await store.clonePreset(sourceId, name);
+  } catch (e) {
+    reportActionError("Clone", e);
+  }
 }
 
 async function handleExport() {
-  if (!store.activePreset) return;
+  const presetId = store.activePreset?.id;
+  if (presetId === undefined) return;
   try {
-    const code = await store.exportPreset(store.activePreset.id);
+    // Export reads the committed DB; wait for queued edits first.
+    await store.flushWrites();
+    // A switch during the flush must not export a different build under
+    // this click (the pre-await check is stale by now).
+    if (store.activePreset?.id !== presetId) {
+      setExportMessage("Build changed while saving — export again.", 5000);
+      return;
+    }
+    const code = await store.exportPreset(presetId);
     await navigator.clipboard.writeText(code);
-    exportMessage.value = "Copied to clipboard!";
-    setTimeout(() => {
-      exportMessage.value = "";
-    }, 3000);
+    setExportMessage("Copied to clipboard!");
   } catch (e) {
-    exportMessage.value = `Export failed: ${e}`;
-    setTimeout(() => {
-      exportMessage.value = "";
-    }, 5000);
+    setExportMessage(`Export failed: ${e}`, 5000);
   }
 }
 
 async function handleImport(code: string) {
   if (!code) return;
-  importError.value = "";
+  clearImportError();
   try {
     await store.importPreset(code);
   } catch (e) {
-    importError.value = `${e}`;
-    setTimeout(() => {
-      importError.value = "";
-    }, 5000);
+    setImportError(`${e}`);
   }
 }
 
 async function handleDelete() {
   if (!store.activePreset) return;
-  await store.deletePreset(store.activePreset.id);
-}
-
-async function openImportEquipped() {
-  if (!store.activePreset || importingEquipped.value) return;
-  importingEquipped.value = true;
-  equipMessage.value = "";
-  equipError.value = false;
+  // A rejected/cancelled delete must keep the notice; a successful delete
+  // drops its queued reports in the store and the watcher suppresses any
+  // leftover notice for the vanished build (B-L1).
   try {
-    const result = await store.fetchEquippedCandidates();
-    if (result.reason === "no-character") {
-      equipError.value = true;
-      equipMessage.value = "No active character selected.";
-    } else if (result.reason === "no-gear") {
-      equipError.value = true;
-      equipMessage.value =
-        "No equippable items found — import an items report first.";
-    } else if (result.reason === null) {
-      equipCandidates.value = result.slots;
-      equipRemembered.value = result.remembered;
-      showImportEquipped.value = true;
-    }
+    await store.deletePreset(store.activePreset.id);
   } catch (e) {
-    equipError.value = true;
-    equipMessage.value = `Load failed: ${e}`;
-  } finally {
-    importingEquipped.value = false;
-    if (equipError.value)
-      setTimeout(() => {
-        equipMessage.value = "";
-      }, 5000);
-  }
-}
-
-async function handleImportEquipped(selections: EquippedSelection[]) {
-  equipMessage.value = "";
-  equipError.value = false;
-  try {
-    const count = await store.applyEquippedGear(selections);
-    equipMessage.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
-  } catch (e) {
-    equipError.value = true;
-    equipMessage.value = `Import failed: ${e}`;
-  } finally {
-    setTimeout(() => {
-      equipMessage.value = "";
-    }, 5000);
+    reportActionError("Delete", e);
   }
 }
 
 async function onRarityChange(val: string) {
-  await store.updatePreset({ target_rarity: val });
-  await store.onBuildParamsChanged();
+  if (store.presetLoadError) return;
+  try {
+    await store.updatePreset({ target_rarity: val });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update rarity", e);
+  }
 }
 
 async function onPrimarySkillChange(val: string) {
-  await store.updatePreset({ skill_primary: val || null });
-  await store.onBuildParamsChanged();
+  if (store.presetLoadError) return;
+  try {
+    await store.updatePreset({ skill_primary: val || null });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update skill", e);
+  }
 }
 
 async function onSecondarySkillChange(val: string) {
-  await store.updatePreset({ skill_secondary: val || null });
-  await store.onBuildParamsChanged();
+  if (store.presetLoadError) return;
+  try {
+    await store.updatePreset({ skill_secondary: val || null });
+    await store.onBuildParamsChanged();
+  } catch (e) {
+    reportActionError("Update skill", e);
+  }
 }
 
 async function onLevelChange(e: Event) {
+  if (store.presetLoadError) return;
   const val = Number((e.target as HTMLInputElement).value);
   if (val >= 1 && val <= 125) {
-    await store.updatePreset({ target_level: val });
-    await store.onBuildParamsChanged();
+    try {
+      await store.updatePreset({ target_level: val });
+      await store.onBuildParamsChanged();
+    } catch (e) {
+      reportActionError("Update level", e);
+    }
   }
 }
 </script>

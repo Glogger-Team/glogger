@@ -95,7 +95,8 @@ Three-panel PaneLayout with resizable/collapsible panes:
 | Backend | `src-tauri/src/cdn_commands.rs` | CDN queries: combat skills, TSys powers, power info, CP recipes for slot, item search with effect resolution, batch TSys↔ability lookup |
 | Backend | `src-tauri/src/game_data/mod.rs` | GameData struct with precomputed TSys↔Ability index, constraint solver data |
 | Backend | `src-tauri/src/db/migrations.rs` | v5: build tables, v6: slot items, v7: abilities, v8-v9: per-slot props, v21: CP recipes |
-| Store | `src/stores/buildPlannerStore.ts` | Pinia store: build state, CRUD, mod/ability/CP recipe management, slot-addressed ability bars |
+| Store | `src/stores/buildPlannerStore.ts` | Pinia store: backend projection, CRUD orchestration, aggregate writes through one serialized `save_preset_full` queue |
+| Composable | `src/composables/buildPlannerIntents.ts` | Pure intent builders: derive the complete desired preset state; no IPC or local mutation |
 | Types | `src/types/buildPlanner.ts` | Interfaces, constants, rarity configs (`RARITY_CONFIGS`), constraint solver (`computeSlotConstraints`), helper functions |
 | Composable | `src/composables/useBuildCrossRef.ts` | Mod↔ability cross-referencing via precomputed backend index (single batch call) |
 | Composable | `src/composables/useBuildStats.ts` | Shared item attribute aggregation, CP budget totals |
@@ -115,12 +116,12 @@ Stored as two `HashMap`s in `GameData`:
 
 Frontend access via `get_tsys_ability_map` Tauri command (batch lookup, O(1) per key). `useBuildCrossRef.ts` makes one batch call when slot powers change, caches the result, and provides `isAbilityRelated()` / `getAbilitiesForPower()` as pure in-memory lookups.
 
-### Components
+### Components and Composables
 
-All in `src/components/Character/BuildPlanner/`:
+Components live in `src/components/Character/BuildPlanner/`; the build-planner composables are in `src/composables/`:
 
-| Component | Purpose |
-|-----------|---------|
+| Component / composable | Purpose |
+|-------------------------|---------|
 | `BuildPlannerScreen.vue` | Top-level: PaneLayout with left/center/right panels |
 | `BuildCompleteness.vue` | "X/10 slots, X/Y mods, X/3 bars" progress in header |
 | `PaperDollLayout.vue` | Left pane: build selector, defaults (rarity/level), paper doll grid, ability bars |
@@ -144,6 +145,7 @@ All in `src/components/Character/BuildPlanner/`:
 | `EffectLine.vue` | Color-coded effect (green positive, red negative), raw string or structured |
 | `TierSelector.vue` | Segmented control (<=5 tiers) or StyledSelect dropdown (>5 tiers) |
 | `GlobalModSearch.vue` | Cross-slot search of all assigned mods |
+| `useGearImportFlow.ts` | `src/composables/`: prompt/picker state machine for remembered-gear review and manual imports |
 
 ### Database Tables
 
@@ -154,7 +156,7 @@ All in `src/components/Character/BuildPlanner/`:
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Same recipe can appear multiple times (stackable) |
-| `build_remembered_gear` | v108 | Last confirmed slot→item choice per character, used to pre-fill new presets |
+| `build_remembered_gear` | v108, v109 | Last confirmed slot→item choice per character (type id + name + rarity + sorted mod signature; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
 
 ### Data Flow
 
@@ -170,6 +172,15 @@ BuildPlanner components (Vue)
   | user edits
 Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cleaned explicitly)
 ```
+
+Every edit builds a complete `SavePresetFullInput` from the current aggregate and
+calls `save_preset_full` (one write per edit; a composite gesture such as a
+skill change may issue more than one edit). The backend replaces all child
+tables and the base fields in one `BEGIN IMMEDIATE` transaction and returns
+the resulting aggregate; the store assigns children only from that response.
+`get_build_preset_full`
+is the read path, and `apply_remembered_gear` stays a specialised create-flow
+operation because it reports per-slot skips.
 
 ---
 
@@ -194,11 +205,20 @@ Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cle
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. Confirmed slot→item types are remembered per character (level/rarity/mods may differ
-  on reuse) and applied automatically only to newly created presets from scratch (the picker still
-  pre-selects them on later opens); reselecting a cleared or edited preset never restores gear automatically.
-  Duplicate item types and flagged items are skipped by auto-apply; the picker leaves flagged items
-  unselected for manual review.
+  the user confirms. Confirmed slot→item choices are remembered per character with a fingerprint
+  (item id + name + rarity + sorted mod signature) so owned copies of one type stay distinct, and are
+  applied automatically only to newly created presets from scratch (the picker still
+  pre-selects an unambiguous, unflagged remembered match on later opens — a best guess otherwise,
+  and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
+  Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
+  unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
+  notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
+  report is reported the same way and the notice says the picker is unavailable if the retry cannot
+  open it. Cancel closes the picker without applying anything. Slots with neither a candidate nor a
+  remembered pick are left untouched and are not listed.
+- Deleting the active build clears all of that build's state and auto-selects the next remaining
+  build (or its predecessor, or the first). With no build selected, the empty state offers both a
+  build selector for existing builds and a "+ New Build" button.
 
 ### Slot Detail Panel (Center Panel)
 

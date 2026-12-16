@@ -50,6 +50,19 @@ export type BuildPresetCpRecipeInput = {
 	sort_order: number,
 };
 
+/**
+ *  Everything a build planner screen needs for one preset, returned in a
+ *  single read snapshot so the four child lists cannot be observed at mixed
+ *  points in time.
+ */
+export type BuildPresetFull = {
+	preset: BuildPreset,
+	mods: BuildPresetMod[],
+	slot_items: BuildPresetSlotItem[],
+	abilities: BuildPresetAbility[],
+	cp_recipes: BuildPresetCpRecipe[],
+};
+
 export type BuildPresetMod = {
 	id: number,
 	preset_id: number,
@@ -130,35 +143,64 @@ export type EquippedSlotCandidates = {
 	candidates: EquippedCandidate[],
 };
 
-/**  A single slot→item choice the user confirmed in the loadout picker. */
+export type RememberedGearApplyResult = {
+	applied: number,
+	skipped: RememberedGearSkip[],
+};
+
+/**
+ *  A single slot→item choice the user confirmed in the loadout picker. The
+ *  whole candidate is sent so the backend can derive a stable fingerprint.
+ */
 export type RememberedGearInput = {
 	equip_slot: string,
-	item_id: number,
+	item: EquippedCandidate,
+};
+
+export type RememberedGearSkip = {
+	slot: string,
+	reason: string,
 };
 
 /**  The same choice returned to the frontend so the picker can pre-select it. */
 export type RememberedGearSlot = {
 	equip_slot: string,
 	item_id: number,
+	/**  Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+	fingerprint: string,
 };
 
-export type SetSlotItemInput = {
-	preset_id: number,
-	equip_slot: string,
-	item_id: number,
-	item_name: string | null,
-	slot_level: number | null,
-	slot_rarity: string | null,
-	is_crafted: boolean | null,
-	is_masterwork: boolean | null,
-};
-
-export type UpdateBuildPresetInput = {
-	id: number,
+/**
+ *  The complete desired state of one preset. One user action derives this
+ *  whole shape from the current aggregate; the backend writes all of it in a
+ *  single transaction and returns the resulting aggregate.
+ */
+export type SavePresetFullInput = {
+	character_id: string,
 	name: string,
 	skill_primary: string | null,
 	skill_secondary: string | null,
 	target_level: number,
 	target_rarity: string,
 	notes: string | null,
+	slot_items: SaveSlotItemInput[],
+	mods: BuildPresetModInput[],
+	abilities: BuildPresetAbilityInput[],
+	cp_recipes: BuildPresetCpRecipeInput[],
+};
+
+/**
+ *  One complete slot-item row in an aggregate save. Every field is explicit:
+ *  the whole child table is replaced from this list.
+ */
+export type SaveSlotItemInput = {
+	equip_slot: string,
+	item_id: number,
+	item_name: string | null,
+	slot_level: number,
+	slot_rarity: string,
+	is_crafted: boolean,
+	is_masterwork: boolean,
+	slot_skill_primary: string | null,
+	slot_skill_secondary: string | null,
 };
