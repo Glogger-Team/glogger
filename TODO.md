@@ -231,3 +231,5 @@ WO-completion tooltips + dropped-field persistence (v74/v81) shipped in history.
   - **Suspects:** `src/composables/useAutoSkillbookWatch.ts:39-42`.
 - [ ] PR #509 delta low (2026-12-15): silence-gate exemptions recognize only `invoke()`/`reloadFromBackend()` enclosures — a banner/resolveItem call nested inside a store-method `.then()` chain is still exempt even though the outer promise's failure is the catch's subject. No live victim (delta-5 census); widen the disqualifier to any preceding `.then(` in the receiver when next touching the gate.
   - **Suspects:** `scripts/check-review-patterns.py` (`console_only_invoke_catch_findings` exemption arms).
+- [ ] PR #509 delta low (2026-12-15): silence-gate anchor lazy generic span can stop early when a generic contains a `>` followed by `(` (e.g. a function-type member `() => ("lit")`), capturing the literal as the "command" — no live shape in-tree (tree exit 0, TellsView nested trace unaffected); disqualifier sites are existence-only and unaffected. Revisit if a live false-negative appears.
+  - **Suspects:** `scripts/check-review-patterns.py` (`_INVOKE_ANCHOR_RE` generic span).

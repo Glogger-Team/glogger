@@ -1418,6 +1418,14 @@ fn claim_receipt(
         != [],
     )
     check(
+        "semicolon-generic enclosing invoke disqualifies resolve exemption",
+        console_only_invoke_catch_findings(
+            'invoke<{a: string; b: number}>("x").then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
         "semicolon-generic anchored invoke catch fires",
         console_only_invoke_catch_findings(
             'invoke<{a: string; b: number}>("x").catch((e) => console.error(e));',
