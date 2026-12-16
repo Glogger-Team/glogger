@@ -32,7 +32,10 @@
     </div>
 
     <!-- Validation checkmarks -->
-    <div v-if="validation" class="space-y-2 mb-6">
+    <div
+      v-if="validation && startupStore.pathValidationFor === localPath"
+      class="space-y-2 mb-6"
+    >
       <ValidationRow :ok="validation.path_exists" label="Folder exists" />
       <ValidationRow
         :ok="validation.player_log_found"

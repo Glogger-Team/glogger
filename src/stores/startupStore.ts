@@ -178,17 +178,29 @@ export const useStartupStore = defineStore("startup", () => {
 
   let validatePathSeq = 0;
 
-  async function validatePath(path: string): Promise<GameDataPathValidation> {
+  async function validatePath(
+    path: string,
+  ): Promise<GameDataPathValidation | null> {
     const seq = ++validatePathSeq;
-    const result = await invoke<GameDataPathValidation>(
-      "validate_game_data_path",
-      { path },
-    );
-    // A slow validation for an older path must not overwrite the newest one.
-    if (seq === validatePathSeq) {
-      pathValidation.value = result;
-      pathValidationFor.value = path;
+    let result: GameDataPathValidation;
+    try {
+      result = await invoke<GameDataPathValidation>("validate_game_data_path", {
+        path,
+      });
+    } catch (e) {
+      // Only the latest validation may fail loudly: a stale failure must
+      // not clear a newer path's fresh result or surface an error for a
+      // path that is no longer current.
+      if (seq !== validatePathSeq) {
+        console.warn("Stale path validation failed:", e);
+        return null;
+      }
+      throw e;
     }
+    // A slow validation for an older path must not overwrite the newest one.
+    if (seq !== validatePathSeq) return null;
+    pathValidation.value = result;
+    pathValidationFor.value = path;
     return result;
   }
 
@@ -498,17 +510,19 @@ export const useStartupStore = defineStore("startup", () => {
       console.warn("Log watcher startup error:", e);
       updateTask(TASK_LOG_CATCHUP, "running", "Retrying live polling...");
       try {
-        // Start polling anyway so live tailing still works — but a failed
-        // retry must surface as an error task, not propagate out of
-        // runStartupTasks and strand the loading screen pending forever.
+        // Start polling anyway so live tailing still works. Guarded: a
+        // failed retry surfaces in the task detail/log below and startup
+        // continues — it must never propagate out of runStartupTasks and
+        // strand the loading screen with pending tasks and no banner.
         await coordinator.startPolling();
         updateTask(TASK_LOG_CATCHUP, "done", "Some watchers failed to start");
       } catch (retryErr) {
         log(`Live polling retry FAILED: ${retryErr}`);
-        updateTask(TASK_LOG_CATCHUP, "error", String(retryErr));
-        error.value = `Log catch-up failed: ${retryErr}`;
-        startBackfills();
-        return;
+        updateTask(
+          TASK_LOG_CATCHUP,
+          "done",
+          `Live polling failed to start: ${retryErr}`,
+        );
       }
     }
 
