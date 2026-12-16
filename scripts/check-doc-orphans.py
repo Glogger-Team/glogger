@@ -74,6 +74,7 @@ STOPWORDS = {
     # pre-existing docs mentions of those types (rez-dedup removal,
     # 2026-11-24 — the guard fn + per-target maps used both).
     "hashmap",
+    "hashset",
     "naivedatetime",
     # Sibling chrono types, same reasoning: `DateTime`/`NaiveDate` are
     # only ever used (in `use` lists + type positions), never defined
@@ -951,11 +952,17 @@ def self_test() -> int:
         [
             (1, "    let mut rez: HashMap<String, (String, String)> = HashMap::new();"),
             (2, "    chrono::NaiveDateTime::parse_from_str(earlier, FMT),"),
+            (3, "    let blocked: HashSet<String> = blocked.iter().collect();"),
         ],
-        ["    let mut rez = Map::new();", "    parse(earlier, FMT),"],
+        [
+            "    let mut rez = Map::new();",
+            "    parse(earlier, FMT),",
+            "    let blocked = ids.collect();",
+        ],
     )
     check("std HashMap silent", "HashMap" not in std_idents)
     check("std NaiveDateTime silent", "NaiveDateTime" not in std_idents)
+    check("std HashSet silent", "HashSet" not in std_idents)
 
     # #212: a removed string literal that still occurs quoted in the new
     # tree is not an orphan (unconditional emit made conditional, same
