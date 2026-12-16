@@ -825,6 +825,13 @@
             </div>
 
             <!-- You Own -->
+            <div
+              v-if="ownershipError"
+              class="text-accent-red text-xs"
+              role="alert"
+            >
+              {{ ownershipError }}
+            </div>
             <div v-if="ownershipInfo" class="flex flex-col gap-1.5">
               <div
                 class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
@@ -869,6 +876,7 @@
             <div
               v-if="
                 projectNeedsLoading ||
+                projectNeedsError ||
                 (projectNeeds !== null && craftingStore.projects.length > 0)
               "
               class="flex flex-col gap-1.5"
@@ -888,6 +896,13 @@
                 class="text-text-dim text-xs italic px-2"
               >
                 Checking projects...
+              </div>
+              <div
+                v-else-if="projectNeedsError"
+                class="text-accent-red text-xs px-2"
+                role="alert"
+              >
+                {{ projectNeedsError }}
               </div>
               <div
                 v-else-if="!projectNeeds || projectNeeds.length === 0"
@@ -1108,6 +1123,7 @@ interface ItemOwnershipInfo {
   locations: ItemOwnershipLocation[];
 }
 const ownershipInfo = ref<ItemOwnershipInfo | null>(null);
+const ownershipError = ref("");
 
 // Friendly vault names + zones for ownership locations
 const vaultZoneMap = ref(
@@ -1131,6 +1147,7 @@ function vaultArea(location: string): string | null {
 // Crafting projects that need the selected item
 const projectNeeds = ref<ProjectItemNeed[] | null>(null);
 const projectNeedsLoading = ref(false);
+const projectNeedsError = ref("");
 let projectNeedsGen = 0;
 
 const totalProjectNeed = computed(() =>
@@ -1402,7 +1419,9 @@ async function selectItem(item: ItemInfo) {
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
+  ownershipError.value = "";
   projectNeeds.value = null;
+  projectNeedsError.value = "";
 
   // Load market value
   marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
@@ -1417,6 +1436,11 @@ async function selectItem(item: ItemInfo) {
     })
     .catch((e) => {
       console.warn("Project needs fetch failed:", e);
+      if (needsGen === projectNeedsGen) {
+        projectNeedsError.value = `Failed to load project needs: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
     })
     .finally(() => {
       if (needsGen === projectNeedsGen) projectNeedsLoading.value = false;
@@ -1436,6 +1460,9 @@ async function selectItem(item: ItemInfo) {
       })
       .catch((e) => {
         console.warn("Ownership fetch failed:", e);
+        ownershipError.value = `Failed to load ownership info: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
       });
   }
 
@@ -1566,8 +1593,10 @@ function clearSelection() {
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
+  ownershipError.value = "";
   projectNeedsGen++;
   projectNeeds.value = null;
+  projectNeedsError.value = "";
   projectNeedsLoading.value = false;
 }
 

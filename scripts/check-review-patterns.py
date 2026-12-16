@@ -268,8 +268,10 @@ def _handler_is_console_only(handler: str) -> bool:
 
 
 _INVOKE_ANCHOR_RE = re.compile(
-    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|let\s+[\w$]+\s*=\s+)*"
-    r"invoke\s*(?:<[^;]*>)?\s*\("
+    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|let\s+[\w$]+\s*=\s+"
+    r"|if\s*\([^;]*\)\s*\{\s*|else\s*\{\s*|while\s*\([^;]*\)\s*\{\s*"
+    r"|for\s*\([^;]*\)\s*\{\s*)*"
+    r"invoke\s*(?:<[^;]*>)?\s*\(\s*[\"']([^\"']+)[\"']"
 )
 
 
@@ -308,12 +310,14 @@ def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
         seg = text[seg_start:seg_end]
         for m in re.finditer(r"\.catch\s*\(", seg):
             receiver = seg[: m.start()]
-            if not _INVOKE_ANCHOR_RE.match(receiver):
+            anchor = _INVOKE_ANCHOR_RE.match(receiver)
+            if not anchor:
                 continue
             # Diagnostic logging invokes are fire-and-forget by design (the
-            # log() helper itself never catches): a failed log write has no
-            # user surface and must not mask the error being logged.
-            if "log_startup" in receiver:
+            # log() helper itself never catches): exempt only when the
+            # ANCHORED command itself is log_startup, not a chained later
+            # log call in the same statement.
+            if anchor.group(1) == "log_startup":
                 continue
             open_idx = seg.index("(", m.start())
             close_idx = _matching_paren(seg, open_idx)
@@ -1307,6 +1311,22 @@ fn claim_receipt(
             'invoke("log_startup", { message }).catch(() => {});', "t.ts"
         )
         == [],
+    )
+    check(
+        "if-prefixed invoke catch fires",
+        console_only_invoke_catch_findings(
+            'if (charName && serverName) { invoke("x").catch((e) => console.error(e)); }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "chained log_startup does not exempt real invoke",
+        console_only_invoke_catch_findings(
+            'invoke("x").then(() => invoke("log_startup", {})).catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
     )
     check(
         "generic invoke then-chain catch fires",

@@ -235,6 +235,7 @@ async function loadResults(reset: boolean) {
           hasMore.value = offset.value + messages.value.length < n;
         })
         .catch((e) => {
+          if (countGeneration !== queryGeneration) return;
           console.error("Failed to count messages:", e);
           resultCount.value = null;
         });

@@ -37,8 +37,9 @@
 
           <div
             v-if="!allAreas.length && !loading"
-            class="text-text-dim text-xs italic py-1"
-            :class="{ '!text-accent-red': loadError }"
+            class="text-xs italic py-1"
+            :class="loadError ? 'text-accent-red' : 'text-text-dim'"
+            :role="loadError ? 'alert' : undefined"
           >
             {{ loadError || "No areas loaded" }}
           </div>
