@@ -1147,6 +1147,7 @@ const vaultZoneMap = ref(
 );
 const vaultZonesError = ref("");
 const projectsLoadError = ref("");
+let projectsMountGen = 0;
 
 function vaultLabel(location: string): string {
   if (location === "Inventory") return "Inventory";
@@ -1255,11 +1256,17 @@ onMounted(async () => {
     });
 
   // Project list so the Needed For Projects panel knows whether any exist
+  const mountGen = projectsMountGen;
   craftingStore.loadProjects().catch((e) => {
     console.warn("Failed to load projects:", e);
-    projectsLoadError.value = `Failed to load projects: ${
-      e instanceof Error ? e.message : String(e)
-    }`;
+    // A selection made while this mount-time load was in flight supersedes
+    // it (its needs fetch rebuilds the same index and clears on success);
+    // a late rejection must not resurrect the banner over a good list.
+    if (mountGen === projectsMountGen) {
+      projectsLoadError.value = `Failed to load projects: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
   });
 
   try {
@@ -1448,6 +1455,7 @@ async function selectItem(item: ItemInfo) {
   projectNeeds.value = null;
   projectNeedsError.value = "";
   projectsLoadError.value = "";
+  projectsMountGen++;
 
   // Load market value
   marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
@@ -1633,6 +1641,7 @@ function clearSelection() {
   projectNeeds.value = null;
   projectNeedsError.value = "";
   projectsLoadError.value = "";
+  projectsMountGen++;
   projectNeedsLoading.value = false;
 }
 
