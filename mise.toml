@@ -6,7 +6,8 @@ pinact = "latest"
 # Ad-hoc use, not gated: arbitre replaces actionlint wherever actionlint
 # would be called (actionlint's cache-poisoning rule can't ignore accepted drift).
 # Explicit github backend: bare `arbitre` registry entry needs mise newer than 2026.12.10 (CI floor).
-"github:jdx/arbitre" = "latest"
+# 3.0.0 is first release under jdx/arbitre; pre-rename 2.7.2 attestations name the former repo and fail verification.
+"github:jdx/arbitre" = "3.0.0"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
 sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
