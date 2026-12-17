@@ -637,6 +637,8 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
+  /** Increments on every accepted install (including forced reloads). */
+  const installGeneration = ref(0);
   /** Keyed save failures (settings key / screen pref key / path field key), surfaced in the app shell. */
   const saveErrors = ref<Record<string, string>>({});
   /** Per-key write generation; a newer write for a key supersedes older ones. */
@@ -711,6 +713,7 @@ export const useSettingsStore = defineStore("settings", () => {
     }
     applyDerived(incoming);
     isLoaded.value = true;
+    installGeneration.value++;
     return true;
   }
 
@@ -1127,6 +1130,7 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
+    installGeneration,
     saveErrors,
     setSaveError,
     clearSaveError,

@@ -1,5 +1,9 @@
 <template>
-  <div ref="widgetRoot" class="flex flex-col gap-3 text-sm">
+  <div
+    ref="widgetRoot"
+    tabindex="-1"
+    class="flex flex-col gap-3 text-sm focus:outline-none"
+  >
     <div
       v-if="saveError"
       class="text-[11px] text-amber-400 flex items-center gap-2"
@@ -232,20 +236,31 @@ let hiddenWriteSeq = 0;
 let hiddenCommitSeq = 0;
 const saveError = ref("");
 const saving = ref(false);
-let pendingFocus: "retry" | "restore" | "heading" | null = null;
+type PendingFocus = "retry" | "restore" | "heading" | "switch";
+let pendingFocus: PendingFocus | null = null;
+
+function flushPendingFocus(kinds: readonly PendingFocus[]) {
+  const target = pendingFocus;
+  if (!target || !kinds.includes(target)) return;
+  pendingFocus = null;
+  void nextTick(() => {
+    if (target === "retry") focusControl(retryButton.value);
+    else if (target === "heading") focusControl(headingButton.value);
+    else if (target === "restore")
+      focusControl(restoreButton.value ?? headingButton.value);
+    else focusControl(headingButton.value ?? widgetRoot.value);
+  });
+}
 
 // Focus only after the busy flag clears: the target button is disabled while
 // saving, and Chromium drops focus to body if we focus a disabled element.
 watch(saving, (busy) => {
-  if (busy) return;
-  const target = pendingFocus;
-  pendingFocus = null;
-  if (!target) return;
-  void nextTick(() => {
-    if (target === "retry") focusControl(retryButton.value);
-    else if (target === "heading") focusControl(headingButton.value);
-    else focusControl(restoreButton.value ?? headingButton.value);
-  });
+  if (!busy) flushPendingFocus(["retry", "restore", "heading"]);
+});
+// After a switch/skeleton transition, settle focus inside the widget once the
+// skeleton is gone (outside-widget focus is guarded in focusControl).
+watch(loading, (busy) => {
+  if (!busy) flushPendingFocus(["switch"]);
 });
 // Retry rebases a delta op on live optimistic ids — never a stale snapshot.
 type FailedHiddenOp = {
@@ -264,6 +279,7 @@ function clearHiddenState() {
   saveError.value = "";
   loadError.value = "";
   lastFailedOp = null;
+  pendingFocus = null;
   // A switch invalidates the queued write; its seq-guarded finally will not
   // clear the busy flag, so release it here before the next character loads.
   saving.value = false;
@@ -312,6 +328,7 @@ const loadRetryButton = ref<HTMLButtonElement | null>(null);
 // guard as the save-settle focus path).
 watch(loadError, (err) => {
   if (!err) return;
+  pendingFocus = null;
   void nextTick(() => focusControl(loadRetryButton.value));
 });
 const widgetRoot = ref<HTMLDivElement | null>(null);
@@ -484,8 +501,10 @@ async function load(showLoading = true) {
     identityKey(loadedIdentity.value) !==
       identityKey({ character: characterName, server: serverName })
   ) {
+    const ownedFocus = !!widgetRoot.value?.contains(document.activeElement);
     clearHiddenState();
     identityChanged = true;
+    if (ownedFocus) pendingFocus = "switch";
   }
   const seq = ++loadSeq;
   const writeSeqAtLoad = hiddenWriteSeq;
@@ -574,8 +593,12 @@ watch(
     () => settings.settings.activeServerName,
   ],
   () => {
+    const ownedFocus = !!widgetRoot.value?.contains(document.activeElement);
     clearHiddenState();
     clearTimeout(reloadTimer);
+    const character = settings.settings.activeCharacterName;
+    const server = settings.settings.activeServerName;
+    if (character && server && ownedFocus) pendingFocus = "switch";
     void load(true);
   },
 );
