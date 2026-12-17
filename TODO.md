@@ -352,3 +352,26 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `.github/workflows/lint.yml`, `scripts/check-review-patterns.py`, `scripts/check-workflow-expressions.py`. **Effort: Small | Impact: Low**
 - [ ] Character-switch focus polish — PR #518 fixed the empty-state flash, but the original #509 entry also included focus polish; restore that half as an open item (focus handling around the switch/skeleton transition).
   - **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue`, `src/components/CharacterPicker.vue`. **Effort: Small | Impact: Low**
+
+## Follow-ups from #528-#532 review batch
+
+- [ ] Silence-gate: remove dead legacy-silent-action allowlist entries for removed catches — delete entries for `applyEquippedGear` (buildPlannerStore), `AbilityBarSummary.onSkillChange`, `CharacterPicker.handleFollowFailure`, and `GeneralSettings.doRename`; update the stale `scripts/check-review-patterns.py` legacy early-return fixture pin; re-point the relocated `startupStore.handleFollowFailure` catch only if it still needs exemption.
+  - **Suspects:** `scripts/check-review-patterns-ast.mjs`, `scripts/check-review-patterns.py`. **Effort: Small | Impact: Low**
+- [ ] Review-gate workflow parity parser hardening — strip unquoted trailing YAML comments before unquoting; require the review predicate as an independent OR branch (reject narrowed `&&` conditions); handle flow-style sequences and brace-expanded globs explicitly or emit a clear unsupported-syntax error.
+  - **Suspects:** `scripts/check-review-patterns.py`, `.github/workflows/lint.yml`. **Effort: Small | Impact: Low**
+- [ ] Startup transitions: committed delete/rename retry result-reporting edges — preserve committed state when a committed-delete retry fails with a non-follow error (currently reports committed:false/Delete failed); report `tailStarted:false` on the rename converge-warning early return before the tail runs.
+  - **Suspects:** `src/stores/startupStore.ts` (`runDeleteTransition`, `runRenameTransition`). **Effort: Small | Impact: Low**
+- [ ] `useViewPrefs` authoritative re-seed after terminal save failure — `settledGeneration` stays ahead of `generation` after retries exhaust/setSaveError, suppressing re-seeds on later accepted installs until a later update succeeds; gate only genuinely pending updates or mark aborted/settled on terminal failure.
+  - **Suspects:** `src/composables/useViewPrefs.ts`, `src/composables/useViewPrefs.test.ts`. **Effort: Small | Impact: Low**
+- [ ] Clear per-character widget error state on character/NPC switch — clear stale inline errors when active character/server changes in NpcVendorSection (also watch `props.npc.key`), VendorCouncilWidget, and WordsOfPowerWidget; consider the RecipeItemsWidget pattern.
+  - **Suspects:** `src/components/Character/NpcDetailSections/NpcVendorSection.vue`, `src/components/Dashboard/widgets/VendorCouncilWidget.vue`, `src/components/Dashboard/widgets/WordsOfPowerWidget.vue`. **Effort: Small | Impact: Low**
+- [ ] Build-planner synthetic-skip latch reload race — slotItems watcher returns early while `loadingFull` is true, so a slot-item edit applied during a same-preset reload can drop the synthetic-satisfied latch; compare/latch using write-apply/load-completion or include loadingFull transitions.
+  - **Suspects:** `src/composables/useGearImportFlow.ts`, `src/composables/buildPlannerIntents.test.ts`, `docs/features/screens/character/character-buildplanner.md`. **Effort: Small | Impact: Low**
+- [ ] `confirmSelections` unmount-guard claim mismatch — docs/comment advertise unmount-guarded async continuations, but confirmSelections finally unconditionally calls store.consumeGearPrompt(sessionToken)/disarm after await; guard the continuation or document the idempotent exemption.
+  - **Suspects:** `src/composables/useGearImportFlow.ts`, `docs/features/screens/character/character-buildplanner.md`. **Effort: Small | Impact: Low**
+- [ ] Build-planner fingerprint sort-order mirror edge — frontend `gearFingerprint` sorts UTF-16 code units while Rust `gear_fingerprint` sorts UTF-8/code points; use an explicit code-point/UTF-8 comparator to mirror Rust exactly for supplementary-plane characters.
+  - **Suspects:** `src/composables/buildPlannerIntents.ts`, `src-tauri/src/db/build_planner_commands.rs`, tests. **Effort: Trivial | Impact: Low**
+- [ ] Build-planner GlobalModSearch duplicate catalog-add error — `addCatalogModToSlot` records writeError for blocked/deferred/save failures while GlobalModSearch renders its own inline applyMessage for the same failure, double-surfacing/mislabeling with queue-dependent behavior; suppress inline error when the shared banner owns it (same pattern as useGearImportFlow/PaperDollLayout).
+  - **Suspects:** `src/components/Character/BuildPlanner/GlobalModSearch.vue`, `src/stores/buildPlannerStore.ts`. **Effort: Small | Impact: Low**
+- [ ] Build-planner nextWriteError superseded-discard test gap — add assertion for `{status:"discarded", reason:"superseded"}` so a mutant narrowing the discard guard to reloading cannot clear an existing writeError.
+  - **Suspects:** `src/composables/buildPlannerIntents.test.ts`. **Effort: Trivial | Impact: Low**
