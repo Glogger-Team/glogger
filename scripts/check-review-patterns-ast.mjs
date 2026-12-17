@@ -214,6 +214,7 @@ const ALLOWLIST_BY_CATEGORY = {
   "legacy-silent-action": {
     "src/components/Character/BuildPlanner/AbilityBarSummary.vue::try::onSkillChange::[buildPlanner] Skill change save failed:": 1,
     "src/components/Character/NpcDetailSections/NpcVendorSection.vue::try::saveEdit::[NpcVendorSection] Failed to save vendor gold:": 1,
+    "src/components/Crafting/ProjectsTab.vue::try::resolveProject::[crafting] Project resolve failed: | log_startup": 1,
     "src/components/Dashboard/widgets/VendorCouncilWidget.vue::try::saveVendorGold::[VendorCouncilWidget] Failed to save vendor gold:": 1,
     "src/components/Dashboard/widgets/WordsOfPowerWidget.vue::try::addManualWord::Failed to add word of power:": 1,
     "src/components/Dashboard/widgets/WordsOfPowerWidget.vue::try::removeWord::Failed to delete word of power:": 1,
@@ -251,7 +252,15 @@ function maskVueScripts(text) {
   // as code. Using the Vue SFC compiler's block parse avoids matching
   // `<script>` inside template text/comments and handles raw-text script end
   // tags (mixed case, whitespace, attributes) exactly as browsers/SFC do.
-  const { descriptor } = parseSfc(text, { filename: "SilenceGate.vue" });
+  const { descriptor, errors } = parseSfc(text, {
+    filename: "SilenceGate.vue",
+  });
+  if (errors.length > 0) {
+    const detail = errors
+      .map((err) => (err && err.message ? err.message : String(err)))
+      .join("; ");
+    throw new Error(`Vue SFC parse failed: ${detail}`);
+  }
   for (const block of [descriptor.script, descriptor.scriptSetup]) {
     if (!block) continue;
     const start = block.loc.start.offset;
@@ -314,10 +323,29 @@ function isNoOpValue(node) {
   return false;
 }
 
+function isLogStartupExpression(rawExpr) {
+  const expr = unwrapExpression(rawExpr);
+  if (!ts.isCallExpression(expr)) return false;
+  if (isDirectLogStartup(expr)) return true;
+  if (
+    ts.isPropertyAccessExpression(expr.expression) &&
+    expr.expression.name.text === "catch"
+  ) {
+    const recv = unwrapExpression(expr.expression.expression);
+    if (!isDirectLogStartup(recv)) return false;
+    const handler = expr.arguments[0];
+    return !!handler && classifyHandler(handler) !== null;
+  }
+  return false;
+}
+
 function classifyExpression(rawExpr) {
   const expr = unwrapExpression(rawExpr);
   if (isConsoleCall(expr)) {
     return { kind: "console", message: consoleMessage(expr) };
+  }
+  if (isLogStartupExpression(expr)) {
+    return { kind: "log", message: "log_startup" };
   }
   if (isPromiseOrCacheAssignment(expr)) {
     return { kind: "cache", name: expr.left.text };
@@ -355,7 +383,7 @@ function classifyStatements(statements) {
     }
     const classified = classifyExpression(expr);
     if (!classified) return null;
-    if (classified.kind === "console") {
+    if (classified.kind === "console" || classified.kind === "log") {
       messages.push(classified.message);
     } else if (classified.kind === "cache") {
       cacheResets.push(classified.name);
@@ -386,7 +414,9 @@ function classifyHandler(rawHandler) {
   }
   const classified = classifyExpression(handler.body);
   if (!classified) return null;
-  if (classified.kind === "console") return classified.message;
+  if (classified.kind === "console" || classified.kind === "log") {
+    return classified.message;
+  }
   if (classified.kind === "cache") return `cache-reset:${classified.name}`;
   return "empty";
 }

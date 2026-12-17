@@ -2,6 +2,8 @@
 """Gate: mechanically-checkable defect shapes from frozen-review/CodeRabbit rounds."""
 
 import atexit
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -1774,6 +1776,42 @@ fn claim_receipt(
         == [],
     )
     check(
+        "try/catch console + log_startup fires",
+        console_only_catch_findings(
+            'async function resolveProject() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "try/catch only log_startup fires",
+        console_only_catch_findings(
+            'async function logFailure() { try { run(); } catch (e) { invoke("log_startup", { message: String(e) }).catch(() => {}); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "ProjectsTab resolveProject log_startup catch allowlisted silent",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function resolveProject() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }\n'
+            "</script>\n",
+            "src/components/Crafting/ProjectsTab.vue",
+        )
+        == [],
+    )
+    check(
+        "new log_startup catch in ProjectsTab fires",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function otherCraftAction() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }\n'
+            "</script>\n",
+            "src/components/Crafting/ProjectsTab.vue",
+        )
+        != [],
+    )
+    check(
         "direct console handler fires",
         console_only_catch_findings('await invoke("x").catch(console.error);', "t.ts")
         != [],
@@ -1841,6 +1879,20 @@ fn claim_receipt(
         len(red_hits) == 3,
     )
     check("tree probe silent on retired-mode green sibling", green_hits == [])
+    malformed_stderr = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(malformed_stderr):
+            console_only_catch_findings(
+                '<script setup lang="ts">\nconst x = 1;\n',
+                "src/Malformed.vue",
+            )
+    except SystemExit as exc:
+        malformed_failed_closed = (
+            exc.code == 2 and "AST helper failed" in malformed_stderr.getvalue()
+        )
+    else:
+        malformed_failed_closed = False
+    check("malformed Vue SFC fails closed", malformed_failed_closed)
     return 1 if failures else 0
 
 
