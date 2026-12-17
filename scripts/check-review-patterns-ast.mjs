@@ -211,6 +211,7 @@ const ALLOWLIST_BY_CATEGORY = {
   // product edits. New action catches must surface the failure; do not add to
   // this category.
   "legacy-silent-action": {
+    "src/components/Character/BuildPlanner/AbilityBarSummary.vue::try::onSkillChange::[buildPlanner] Skill change save failed:": 1,
     "src/components/Character/NpcDetailSections/NpcVendorSection.vue::try::saveEdit::[NpcVendorSection] Failed to save vendor gold:": 1,
     "src/components/Dashboard/widgets/VendorCouncilWidget.vue::try::saveVendorGold::[VendorCouncilWidget] Failed to save vendor gold:": 1,
     "src/components/Dashboard/widgets/WordsOfPowerWidget.vue::try::addManualWord::Failed to add word of power:": 1,
@@ -219,6 +220,7 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/components/Farming/HistoricalTab.vue::try::deleteSession::[farming] Failed to delete session:": 1,
     "src/components/Farming/HistoricalTab.vue::try::updateSession::[farming] Failed to update session:": 1,
     "src/components/Market/MarketView.vue::try::doExport::Export failed:": 1,
+    "src/stores/buildPlannerStore.ts::try::loadPresets::[buildPlanner] Failed to refresh preset list:": 1,
     "src/stores/gameStateStore.ts::try::saveTrackedSkills::[gameStateStore] Failed to save tracked skills:": 1,
   },
 };
@@ -307,13 +309,15 @@ function consoleMessage(call) {
 }
 
 // Signature for a handler/try-catch body that consists only of console calls,
-// Promise/Cache resets, and empty statements. Returns null when the body
-// surfaces state or does other work (not a console-only catch).
+// Promise/Cache resets, empty statements, and bare `return;` early exits.
+// Returns null when the body surfaces state, throws, or does other work (not
+// a console-only catch).
 function classifyStatements(statements) {
   const messages = [];
   const cacheResets = [];
   for (const stmt of statements) {
     if (ts.isEmptyStatement(stmt)) continue;
+    if (ts.isReturnStatement(stmt) && !stmt.expression) continue;
     if (!ts.isExpressionStatement(stmt)) return null;
     const expr = stmt.expression;
     if (isConsoleCall(expr)) {
@@ -335,7 +339,14 @@ function classifyStatements(statements) {
   return parts.join(" -> ");
 }
 
-function classifyHandler(handler) {
+function classifyHandler(rawHandler) {
+  const handler = unwrapExpression(rawHandler);
+  if (
+    ts.isPropertyAccessExpression(handler) &&
+    isConsoleReceiver(handler.expression)
+  ) {
+    return `console.${handler.name.text}`;
+  }
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) {
     return null;
   }

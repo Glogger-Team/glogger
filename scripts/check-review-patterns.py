@@ -1650,16 +1650,82 @@ fn claim_receipt(
         )
         != [],
     )
+    check(
+        "early-return try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); return; } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "early-return promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { console.error(e); return; });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "throwing try/catch silent",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { throw e; } }',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "direct console handler fires",
+        console_only_catch_findings('await invoke("x").catch(console.error);', "t.ts")
+        != [],
+    )
+    check(
+        "direct console handler warning fires",
+        console_only_catch_findings(
+            'store.getAbilitiesForSkill("x").catch(console.warn);', "t.ts"
+        )
+        != [],
+    )
+    check(
+        "direct console handler on exempt receiver silent",
+        console_only_catch_findings(
+            'settingsStore.updateViewPrefs("k", v).catch(console.error);',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "legacy early-return catch allowlisted silent",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function onSkillChange() { try { await store.updatePreset({}); } catch (e) { console.error("[buildPlanner] Skill change save failed:", e); return; } }\n'
+            "</script>\n",
+            "src/components/Character/BuildPlanner/AbilityBarSummary.vue",
+        )
+        == [],
+    )
+    check(
+        "new early-return catch in allowlisted file fires",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function otherAction() { try { await store.updatePreset({}); } catch (e) { console.error("[buildPlanner] Skill change save failed:", e); return; } }\n'
+            "</script>\n",
+            "src/components/Character/BuildPlanner/AbilityBarSummary.vue",
+        )
+        != [],
+    )
     with (
         tempfile.TemporaryDirectory() as red_dir,
         tempfile.TemporaryDirectory() as green_dir,
     ):
         red_text = (
             'invoke<{ f: () => ("log_startup") }>("x").catch((e) => console.error(e));\n'
-            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            'invoke("y").catch(console.error);\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); return; } }\n'
         )
         green_text = (
             'invoke<{ f: () => ("log_startup") }>("log_startup").catch(() => {});\n'
+            'invoke("y").catch((e) => { saveError.value = String(e); });\n'
             'async function save() { try { await invoke("save"); } catch (e) { saveError.value = String(e); } }\n'
         )
         for root, body in (
@@ -1672,8 +1738,8 @@ fn claim_receipt(
         red_hits = findings_for_tree(Path(red_dir))
         green_hits = findings_for_tree(Path(green_dir))
     check(
-        "tree probe fires on lazy-generic + try/catch consoles",
-        len(red_hits) == 2,
+        "tree probe fires on lazy-generic + direct console + early-return try/catch consoles",
+        len(red_hits) == 3,
     )
     check("tree probe silent on retired-mode green sibling", green_hits == [])
     return 1 if failures else 0
