@@ -1,5 +1,12 @@
 <template>
   <div class="flex flex-col gap-2">
+    <div
+      v-if="actionError"
+      role="alert"
+      class="text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded px-2 py-1.5 leading-snug"
+    >
+      {{ actionError }}
+    </div>
     <div v-for="bar in bars" :key="bar.id">
       <!-- Bar card -->
       <div
@@ -171,6 +178,8 @@ import AbilityTooltip from "../../Shared/Ability/AbilityTooltip.vue";
 import AbilityEffectiveStats from "./AbilityEffectiveStats.vue";
 import AbilityPickerDialog from "./AbilityPickerDialog.vue";
 import { useAbilityBuildStats } from "../../../composables/useAbilityBuildStats";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
+import { describeWriteError } from "../../../composables/buildPlannerIntents";
 
 type BarId = "primary" | "secondary" | "sidebar";
 
@@ -180,6 +189,11 @@ const { statsForAbility, prefetch } = useAbilityBuildStats();
 const bars = ABILITY_BARS;
 
 const resolvedAbilities = ref<Record<number, AbilityInfo>>({});
+const {
+  message: actionError,
+  setMessage: setActionError,
+  clear: clearActionError,
+} = useTransientMessage(6000);
 
 // Picker state
 const showPicker = ref(false);
@@ -211,18 +225,32 @@ function skillOptions(barId: string) {
 async function onSkillChange(barId: BarId, val: string) {
   const key = barId === "primary" ? "skill_primary" : "skill_secondary";
   const presetIdAtStart = store.activePreset?.id;
+  clearActionError();
   try {
     await store.updatePreset({ [key]: val || null });
   } catch (e) {
-    // The save failed and was logged by the store; don't clear the bar
-    // against a preset whose skill change never landed.
-    console.error("[buildPlanner] Skill change save failed:", e);
+    // Real save failures are recorded in the shared writeError banner; a
+    // reload discard throws without a store error, so keep a local message
+    // either way. Never clear the bar when the skill change did not land.
+    if (!store.writeError)
+      setActionError(`Skill change failed: ${describeWriteError(e)}`);
     return;
   }
   // A switch during the save discards it without throwing; clearing now
   // would wipe the newly active preset's bar instead.
   if (store.activePreset?.id !== presetIdAtStart) return;
-  await store.clearBar(barId);
+  const outcome = await store.clearBar(barId);
+  if (outcome.status === "failed") {
+    if (!store.writeError) setActionError(outcome.message);
+    return;
+  }
+  if (outcome.status === "discarded") {
+    if (outcome.reason === "superseded") return;
+    setActionError(
+      "Skill updated, but the ability bar could not be cleared while the build was reloading — clear it manually.",
+    );
+    return;
+  }
   await store.onBuildParamsChanged();
   resolveAbilityIcons();
 }

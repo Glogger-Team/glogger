@@ -40,6 +40,91 @@ export interface PresetAggregate {
   cp_recipes: BuildPresetCpRecipe[];
 }
 
+/** Outcome of one serialized aggregate write attempt. */
+export type WriteOutcome =
+  | { status: "committed" }
+  | { status: "failed"; message: string }
+  | { status: "discarded"; reason: "superseded" | "reloading" };
+
+/** Store-level record of the most recent write failure for the active build. */
+export interface WriteErrorState {
+  message: string;
+  presetId: number;
+  characterId: string;
+  seq: number;
+}
+
+export interface WriteOutcomeContext {
+  outcome: WriteOutcome;
+  presetId: number;
+  characterId: string;
+  seq: number;
+  activePresetId: number | null;
+  activeCharacterId: string;
+}
+
+export function describeWriteError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return String(error);
+}
+
+export function writeFailureMessage(action: string, detail?: string): string {
+  const text = detail?.trim();
+  return text ? `Could not ${action}: ${text}` : `Could not ${action}.`;
+}
+
+/** Human-readable message for a runtime intent rejection reason code. */
+export function intentRejectionMessage(
+  action: string,
+  reason?: string,
+): string {
+  switch (reason) {
+    case "duplicate":
+      return writeFailureMessage(action, "it is already applied there");
+    case "full":
+      return writeFailureMessage(action, "that slot is full");
+    case "no-room":
+      return writeFailureMessage(
+        action,
+        "there is no room for that skill or type at this rarity",
+      );
+    default:
+      return writeFailureMessage(
+        action,
+        reason ?? "the change is not allowed in the current build state",
+      );
+  }
+}
+
+/**
+ * Coalescing rule for the store write-error surface: a current-preset failure
+ * replaces older errors, a successful current-preset write clears older
+ * errors, and stale/superseded/discarded outcomes never overwrite or clear a
+ * newer message (preset/character switches clear the record separately).
+ */
+export function nextWriteError(
+  current: WriteErrorState | null,
+  context: WriteOutcomeContext,
+): WriteErrorState | null {
+  if (
+    context.presetId !== context.activePresetId ||
+    context.characterId !== context.activeCharacterId
+  )
+    return current;
+  if (context.outcome.status === "discarded") return current;
+  if (current && current.seq > context.seq) return current;
+  if (context.outcome.status === "failed") {
+    return {
+      message: context.outcome.message,
+      presetId: context.presetId,
+      characterId: context.characterId,
+      seq: context.seq,
+    };
+  }
+  return null;
+}
+
 export interface FullIntentOverrides {
   preset?: Partial<
     Pick<

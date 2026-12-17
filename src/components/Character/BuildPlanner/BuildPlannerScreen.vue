@@ -4,6 +4,22 @@
       <BuildCompleteness v-if="store.activePreset" />
     </div>
 
+    <!-- Shared write-failure surface for every commitFull-backed planner action
+         (mods, slot items/props, abilities, CP recipes, build fields). -->
+    <div
+      v-if="store.writeError"
+      role="alert"
+      class="flex items-center justify-between gap-2 text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded px-2 py-1.5 leading-snug shrink-0"
+    >
+      <span>{{ store.writeError.message }}</span>
+      <button
+        class="px-2 py-0.5 rounded border border-red-700/50 hover:bg-red-900/40 cursor-pointer shrink-0"
+        @click="store.clearWriteError()"
+      >
+        Dismiss
+      </button>
+    </div>
+
     <!-- No preset selected -->
     <div
       v-if="!store.activePreset"

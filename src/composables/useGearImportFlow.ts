@@ -321,17 +321,26 @@ export function useGearImportFlow() {
       }
     }
     try {
-      const count = await store.applyEquippedGear(
+      const result = await store.applyEquippedGear(
         selections,
         session ?? undefined,
       );
+      const count = result.applied;
       if (count === 0) {
         // A stale discard or a blocked write is not a successful import.
         error.value = true;
         message.value =
           "Nothing imported — the build may have changed or is still loading.";
       } else {
-        message.value = `Imported ${count} slot${count === 1 ? "" : "s"}.`;
+        const slots = `${count} slot${count === 1 ? "" : "s"}`;
+        if (result.rememberError) {
+          // The aggregate write landed; keep the successful import count and
+          // report only the best-effort remember step that failed.
+          error.value = true;
+          message.value = `Imported ${slots}, but could not remember gear choices: ${result.rememberError}`;
+        } else {
+          message.value = `Imported ${slots}.`;
+        }
         // Only clear the notice this confirm started with, for the build it
         // belongs to; a switch or retry during the write must not be wiped.
         if (

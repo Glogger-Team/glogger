@@ -16,8 +16,11 @@ import {
   clearBarIntent,
   clearSlotItemIntent,
   defaultTierIdForLevel,
+  describeWriteError,
   fullIntent,
+  intentRejectionMessage,
   newValidationErrors,
+  nextWriteError,
   removeAbilityIntent,
   removeCpRecipeIntent,
   removeModIntent,
@@ -26,7 +29,10 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   validatePresetInput,
+  writeFailureMessage,
   type PresetAggregate,
+  type WriteErrorState,
+  type WriteOutcome,
 } from "./buildPlannerIntents.ts";
 import {
   getSlotCraftingPoints,
@@ -1546,6 +1552,102 @@ describe("remaining pure builder coverage", () => {
       removedClone.cp_recipes[0].effect_type,
       "second",
       "value clone takes the first natural-key match",
+    );
+  });
+});
+
+describe("write outcome/error surface helpers", () => {
+  const context = (
+    outcome: WriteOutcome,
+    overrides: Partial<Parameters<typeof nextWriteError>[1]> = {},
+  ) => ({
+    outcome,
+    presetId: 1,
+    characterId: "Alice@Dreva",
+    seq: 2,
+    activePresetId: 1,
+    activeCharacterId: "Alice@Dreva",
+    ...overrides,
+  });
+
+  it("formats failure and rejection messages", () => {
+    assert.equal(writeFailureMessage("add mod"), "Could not add mod.");
+    assert.equal(
+      writeFailureMessage("add mod", " slot is full "),
+      "Could not add mod: slot is full",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod", "duplicate"),
+      "Could not add mod: it is already applied there",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod", "no-room"),
+      "Could not add mod: there is no room for that skill or type at this rarity",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod"),
+      "Could not add mod: the change is not allowed in the current build state",
+    );
+    assert.equal(describeWriteError(new Error("backend down")), "backend down");
+    assert.equal(describeWriteError("raw failure"), "raw failure");
+    assert.equal(describeWriteError(42), "42");
+  });
+
+  it("sets current-preset failures and clears on a committed write", () => {
+    const failure = nextWriteError(
+      null,
+      context({ status: "failed", message: "Could not add mod: full" }),
+    );
+    assert.deepEqual(failure, {
+      message: "Could not add mod: full",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 2,
+    });
+    assert.equal(
+      nextWriteError(failure, context({ status: "committed" })),
+      null,
+    );
+  });
+
+  it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {
+    const current: WriteErrorState = {
+      message: "newer failure",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 5,
+    };
+    // Switch/character supersession: failure belongs to another identity.
+    assert.equal(
+      nextWriteError(
+        current,
+        context(
+          { status: "failed", message: "stale failure" },
+          { activePresetId: 2, seq: 9 },
+        ),
+      ),
+      current,
+    );
+    // Queued reload drop: non-error discard leaves the message alone.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "discarded", reason: "reloading" }, { seq: 9 }),
+      ),
+      current,
+    );
+    // An older write finishing later must not overwrite a newer message.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "failed", message: "older failure" }, { seq: 4 }),
+      ),
+      current,
+    );
+    // Nor may an older commit clear a newer failure.
+    assert.equal(
+      nextWriteError(current, context({ status: "committed" }, { seq: 4 })),
+      current,
     );
   });
 });
