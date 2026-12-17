@@ -379,13 +379,13 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/components/Character/BuildPlanner/GlobalModSearch.vue`, `src/stores/buildPlannerStore.ts`. **Effort: Small | Impact: Low**
 - [x] FIXED + PR #535 — Build-planner nextWriteError superseded-discard test gap — add assertion for `{status:"discarded", reason:"superseded"}` so a mutant narrowing the discard guard to reloading cannot clear an existing writeError.
   - **Suspects:** `src/composables/buildPlannerIntents.test.ts`. **Effort: Trivial | Impact: Low**
-- [ ] WordsOfPowerWidget: reset `exportStatus` import errors on identity switch and guard late async add/remove rejections against captured identity
+- [x] FIXED + PR #543 — WordsOfPowerWidget: reset `exportStatus` import errors on identity switch and guard late async add/remove rejections against captured identity
   - **Suspects:** `src/components/Dashboard/widgets/WordsOfPowerWidget.vue` (~232, 400, 411, 494-497). **Effort: Small | Impact: Low**
-- [ ] NpcVendorSection: guard late `saveEdit` failure against captured character/server/npc key so old failure cannot repopulate new identity error
+- [x] FIXED + PR #543 — NpcVendorSection: guard late `saveEdit` failure against captured character/server/npc key so old failure cannot repopulate new identity error
   - **Suspects:** `src/components/Character/NpcDetailSections/NpcVendorSection.vue` (~268, 297-323). **Effort: Small | Impact: Low**
-- [ ] VendorCouncilWidget: guard late `saveVendorGold` failure against captured character/server before setting saveError
+- [x] FIXED + PR #543 — VendorCouncilWidget: guard late `saveVendorGold` failure against captured character/server before setting saveError
   - **Suspects:** `src/components/Dashboard/widgets/VendorCouncilWidget.vue` (~712, 743-759). **Effort: Small | Impact: Low**
-- [ ] useViewPrefs: re-seed after terminal save failure when an authoritative install landed during the pending save window
+- [x] FIXED + PR #543 — useViewPrefs: re-seed after terminal save failure when an authoritative install landed during the pending save window
   - **Suspects:** `src/composables/useViewPrefs.ts` (~50, 91). **Effort: Small | Impact: Low**
 - [x] FIXED + PR #542 — Build-planner list-refresh clear-condition comment/docs — correct the writeError clear-condition wording: a null-preset list failure is preserved across selection but cleared by a successful list refresh, character switch, dismiss, a newer successful write, or active-delete resets.
   - **Suspects:** `src/composables/buildPlannerIntents.ts` (`nextWriteErrorAfterSelection` comment, `:255`), `docs/features/screens/character/character-buildplanner.md` (`:199`). **Effort: Trivial | Impact: Low**
@@ -403,3 +403,4 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src-tauri/src/db/build_planner_commands.rs`, `src/composables/buildPlannerIntents.ts`, `test_data/build_planner_validator_parity.json`. **Effort: Small | Impact: Low**
 - [x] FIXED + PR #542 — Build planner: correct misleading UTF-16 sort comment in fingerprint Unicode test — comment claims default `Array.sort()` would put the astral mod first, but default UTF-16 order places `Alpha` before the astral surrogate pair (astral second); pin still kills mutant, comment only.
   - **Suspects:** `src/composables/buildPlannerIntents.test.ts:1928`. **Effort: Trivial | Impact: Low**
+- [ ] Pin useViewPrefs re-seed after a successful save in useViewPrefs.test.ts — added tests cover a pending-window install and a later terminal failure after success, but not an authoritative install arriving while idle after a successful save; deleting the success-branch settledGeneration = gen assignment still passes all six useViewPrefs tests. Add an idle-post-success install re-seed test mirroring the pending-install test. **Suspects:** src/composables/useViewPrefs.test.ts:297, src/composables/useViewPrefs.ts:61-62,92. **Effort: Small | Impact: Low**

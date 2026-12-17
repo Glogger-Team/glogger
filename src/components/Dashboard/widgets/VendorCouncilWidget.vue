@@ -618,24 +618,39 @@ interface AggregateVendorEntry {
 
 const aggregateData = ref<AggregateVendorEntry[]>([]);
 const aggregateLoading = ref(false);
+let aggregateLoadSeq = 0;
 
 async function loadAggregate() {
   const serverName = settingsStore.settings.activeServerName;
   if (!serverName) return;
+  const seq = ++aggregateLoadSeq;
   aggregateLoading.value = true;
   try {
-    aggregateData.value = await invoke<AggregateVendorEntry[]>(
+    const loaded = await invoke<AggregateVendorEntry[]>(
       "get_aggregate_vendor",
       { serverName },
     );
+    if (
+      seq !== aggregateLoadSeq ||
+      settingsStore.settings.activeServerName !== serverName
+    ) {
+      return;
+    }
+    aggregateData.value = loaded;
   } catch (e) {
     console.error(
       "[VendorCouncilWidget] Failed to load aggregate vendor data:",
       e,
     );
+    if (
+      seq !== aggregateLoadSeq ||
+      settingsStore.settings.activeServerName !== serverName
+    ) {
+      return;
+    }
     aggregateData.value = [];
   } finally {
-    aggregateLoading.value = false;
+    if (seq === aggregateLoadSeq) aggregateLoading.value = false;
   }
 }
 
@@ -756,6 +771,12 @@ async function saveVendorGold(
     await gameState.refreshDomain("vendor");
   } catch (e) {
     console.error("[VendorCouncilWidget] Failed to save vendor gold:", e);
+    if (
+      settingsStore.settings.activeCharacterName !== characterName ||
+      settingsStore.settings.activeServerName !== serverName
+    ) {
+      return;
+    }
     saveError.value = `Failed to save vendor gold: ${e instanceof Error ? e.message : String(e)}`;
   }
 }

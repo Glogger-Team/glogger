@@ -230,8 +230,20 @@ watch(
   ],
   () => {
     actionError.value = "";
+    exportStatus.value = "";
   },
 );
+
+function sameIdentity(
+  characterName: string | null | undefined,
+  serverName: string | null | undefined,
+): boolean {
+  return (
+    settings.settings.activeCharacterName === characterName &&
+    settings.settings.activeServerName === serverName
+  );
+}
+
 const now = ref(Date.now());
 const collapsedGroups = ref(new Set<string>());
 
@@ -368,10 +380,12 @@ async function loadWords() {
   if (!char || !server) return;
 
   try {
-    words.value = await invoke<WordOfPower[]>("get_words_of_power", {
+    const loaded = await invoke<WordOfPower[]>("get_words_of_power", {
       characterName: char,
       serverName: server,
     });
+    if (!sameIdentity(char, server)) return;
+    words.value = loaded;
   } catch (e) {
     console.error("Failed to load words of power:", e);
   }
@@ -393,21 +407,27 @@ async function addManualWord() {
         description: null,
       },
     });
+    if (!sameIdentity(char, server)) return;
     cancelAdd();
     await loadWords();
   } catch (e) {
     console.error("Failed to add word of power:", e);
+    if (!sameIdentity(char, server)) return;
     actionError.value = `Failed to add word of power: ${e}`;
   }
 }
 
 async function removeWord(id: number) {
+  const char = settings.settings.activeCharacterName;
+  const server = settings.settings.activeServerName;
   actionError.value = "";
   try {
     await invoke("delete_word_of_power", { id });
+    if (!sameIdentity(char, server)) return;
     words.value = words.value.filter((w) => w.id !== id);
   } catch (e) {
     console.error("Failed to delete word of power:", e);
+    if (!sameIdentity(char, server)) return;
     actionError.value = `Failed to delete word of power: ${e}`;
   }
 }
@@ -417,6 +437,8 @@ function csvField(value: string): string {
 }
 
 async function exportCsv() {
+  const char = settings.settings.activeCharacterName;
+  const server = settings.settings.activeServerName;
   exportStatus.value = "";
   try {
     const { save } = await import("@tauri-apps/plugin-dialog");
@@ -457,12 +479,14 @@ async function exportCsv() {
 
     const content = [header, ...rows].join("\n") + "\n";
     await invoke("export_text_file", { filePath, content });
+    if (!sameIdentity(char, server)) return;
     exportStatus.value = "Exported";
     setTimeout(() => {
-      exportStatus.value = "";
+      if (sameIdentity(char, server)) exportStatus.value = "";
     }, 2500);
   } catch (e) {
     console.error("Failed to export words of power CSV:", e);
+    if (!sameIdentity(char, server)) return;
     exportStatus.value = "Export failed";
   }
 }
@@ -486,13 +510,16 @@ async function importCsv() {
       serverName: server,
       filePath,
     });
+    if (!sameIdentity(char, server)) return;
     exportStatus.value = `Imported ${count} word${count !== 1 ? "s" : ""}`;
     await loadWords();
+    if (!sameIdentity(char, server)) return;
     setTimeout(() => {
-      exportStatus.value = "";
+      if (sameIdentity(char, server)) exportStatus.value = "";
     }, 3000);
   } catch (e) {
     console.error("Failed to import words of power CSV:", e);
+    if (!sameIdentity(char, server)) return;
     exportStatus.value = `Import failed: ${e}`;
   }
 }

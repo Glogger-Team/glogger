@@ -27,6 +27,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
   let settledGeneration = 0;
+  let appliedInstallGeneration = settingsStore.installGeneration;
   const maxRetries = 2;
 
   // Read existing prefs or use defaults
@@ -40,6 +41,16 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // accepted install so already-created shared refs follow it too. The watcher
   // lives in a detached scope: _sharedRefs outlives the first consumer's setup
   // scope, so an unmounted first consumer must not stop future re-seeds.
+  function reseedFromSettings() {
+    const persisted = settingsStore.settings.viewPreferences?.[screenKey] as
+      Partial<T> | undefined;
+    const next = { ...defaults, ...(persisted ?? {}) } as T;
+    if (JSON.stringify(next) !== JSON.stringify(prefs.value)) {
+      prefs.value = next;
+    }
+    appliedInstallGeneration = settingsStore.installGeneration;
+  }
+
   const reseedScope = effectScope(true);
   reseedScope.run(() => {
     watch(
@@ -48,13 +59,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         if (!settingsStore.isLoaded) return;
         // A pre-load or in-flight update is still pending: its generation wins.
         if (settledGeneration !== generation) return;
-        const persisted = settingsStore.settings.viewPreferences?.[
-          screenKey
-        ] as Partial<T> | undefined;
-        const next = { ...defaults, ...(persisted ?? {}) } as T;
-        if (JSON.stringify(next) !== JSON.stringify(prefs.value)) {
-          prefs.value = next;
-        }
+        reseedFromSettings();
       },
     );
   });
@@ -64,6 +69,15 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     if (retryTimer) clearTimeout(retryTimer);
     debounceTimer = null;
     retryTimer = null;
+  }
+
+  // An install accepted while an update is in flight is skipped by the watcher
+  // (the pending update wins). Once that update settles, reflect any skipped
+  // install so a later terminal failure cannot mistake it for an unapplied one.
+  function applySkippedInstall() {
+    if (settingsStore.installGeneration !== appliedInstallGeneration) {
+      reseedFromSettings();
+    }
   }
 
   // Retries are scoped to one update generation: a newer click invalidates
@@ -76,6 +90,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         if (gen !== generation) return;
         if (result.ok || result.superseded) {
           settledGeneration = gen;
+          applySkippedInstall();
           return;
         }
         if (retries < maxRetries) {
@@ -89,6 +104,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
           // Terminal failure: the update is no longer pending, so a later
           // authoritative install must be allowed to re-seed the shared ref.
           settledGeneration = gen;
+          applySkippedInstall();
           const message = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${result.error}`;
           settingsStore.setSaveError(viewPrefsWriteKey(screenKey), message);
           console.error(message);

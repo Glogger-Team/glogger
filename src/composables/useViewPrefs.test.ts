@@ -257,4 +257,74 @@ describe("useViewPrefs shared ref re-seed", () => {
     await nextTick();
     assert.equal(prefs.value.collapsed, false);
   });
+
+  it("re-seeds after a terminal save failure when an install landed while pending", async (t: MockTimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-terminal-failure-during-pending-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    tauri.setFailSaves(true);
+    update({ collapsed: true });
+    // An authoritative install lands while the update is still pending; the
+    // pending local update keeps precedence until it settles.
+    tauri.setBackend(
+      makeBackend({
+        revision: 2,
+        view_preferences: { [key]: { collapsed: false } },
+      }),
+    );
+    assert.equal(await store.initialize(true), true);
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+
+    // Debounce, then both retries, then the terminal failure settles.
+    for (const delay of [550, 500, 1000]) {
+      t.mock.timers.tick(delay);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    await nextTick();
+    // Nothing is pending anymore, so the install from inside the pending
+    // window re-seeds the shared ref.
+    assert.equal(prefs.value.collapsed, false);
+  });
+
+  it("does not re-seed a later terminal failure after an earlier successful save", async (t: MockTimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-terminal-failure-after-success-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    // First update succeeds; its accepted install lands while it is pending.
+    update({ collapsed: true });
+    t.mock.timers.tick(550);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+    const saved = tauri.current.view_preferences[key];
+    assert.ok(saved && typeof saved === "object" && "collapsed" in saved);
+    assert.equal(saved.collapsed, true);
+
+    // A later update fails terminally with no new authoritative install. The
+    // failed local value must remain visible instead of reverting to the
+    // earlier saved value.
+    tauri.setFailSaves(true);
+    update({ collapsed: false });
+    for (const delay of [550, 500, 1000]) {
+      t.mock.timers.tick(delay);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    await nextTick();
+    assert.equal(prefs.value.collapsed, false);
+  });
 });
