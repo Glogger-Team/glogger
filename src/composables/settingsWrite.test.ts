@@ -11,6 +11,8 @@ import assert from "node:assert/strict";
 import { createPinia, setActivePinia } from "pinia";
 import { watch } from "vue";
 import {
+  autoPurgeToggleSettings,
+  revertAutoPurgeSettings,
   useSettingsStore,
   type BackendSettings,
 } from "../stores/settingsStore.ts";
@@ -133,6 +135,13 @@ function createFakeTauri(initial: BackendSettings) {
     calls,
     setOnPatch(fn: (call: PatchCall, index: number) => Promise<void> | void) {
       onPatch = fn;
+    },
+    applyExternal(patch: Partial<BackendSettings>) {
+      current = {
+        ...current,
+        ...patch,
+        revision: current.revision + 1,
+      };
     },
   };
 }
@@ -550,8 +559,7 @@ describe("settings per-key write pipeline", () => {
     releaseLog.resolve();
     const [logResult, gameResult] = await Promise.all([log, game]);
 
-    assert.equal(logResult.ok, false);
-    if (!logResult.ok) assert.equal(logResult.superseded, true);
+    assert.equal(logResult.ok, true);
     assert.equal(gameResult.ok, false);
     if (!gameResult.ok) {
       assert.equal(gameResult.superseded, false);
@@ -568,35 +576,35 @@ describe("settings per-key write pipeline", () => {
     assert.equal(store.saveErrors.logFilePath, undefined);
   });
 
-  it("success clears keyed errors only for keys present in the attempted patch", async () => {
+  it("game success after a stale rebase clears only attempted patch keys", async () => {
     const { tauri, store } = await setup(
       makeBackend({
         game_data_path: "/old/game",
         log_file_path: "/old/game/Player.log",
       }),
     );
-    const secondLogStarted = deferred();
-    const releaseSecondLog = deferred();
+    const gameStarted = deferred();
+    const releaseGame = deferred();
     tauri.setOnPatch(async (_call, index) => {
       if (index === 0) throw new Error("disk full");
       if (index === 1) {
-        secondLogStarted.resolve();
-        await releaseSecondLog.promise;
+        gameStarted.resolve();
+        await releaseGame.promise;
       }
     });
-    const failedLog = await store.updateLogFilePath("/custom/Player.log");
+    const failedLog = await store.updateLogFilePath("/custom-bad/Player.log");
     assert.equal(failedLog.ok, false);
     assert.notEqual(store.saveErrors.logFilePath, undefined);
 
-    const secondLog = store.updateLogFilePath("/custom/Player.log");
-    await secondLogStarted.promise;
     const game = store.updateGameDataPath("/new/game");
-    releaseSecondLog.resolve();
-    const [secondLogResult, gameResult] = await Promise.all([secondLog, game]);
+    await gameStarted.promise;
+    tauri.applyExternal({ log_file_path: "/custom/Player.log" });
+    releaseGame.resolve();
+    const gameResult = await game;
 
-    assert.equal(secondLogResult.ok, false);
-    if (!secondLogResult.ok) assert.equal(secondLogResult.superseded, true);
     assert.equal(gameResult.ok, true);
+    assert.equal(tauri.calls.length, 3);
+    assert.deepEqual(tauri.calls[2].patch, { game_data_path: "/new/game" });
     assert.equal(store.settings.gameDataPath, "/new/game");
     assert.equal(store.settings.logFilePath, "/custom/Player.log");
     assert.equal(store.saveErrors.gameDataPath, undefined);
@@ -605,6 +613,117 @@ describe("settings per-key write pipeline", () => {
     const retryLog = await store.updateLogFilePath("/other/Player.log");
     assert.equal(retryLog.ok, true);
     assert.equal(store.saveErrors.logFilePath, undefined);
+  });
+
+  it("a stale rebase updates a Player.log path that became derived in flight", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/custom/Player.log",
+      }),
+    );
+    const logStarted = deferred();
+    const releaseLog = deferred();
+    const gameStarted = deferred();
+    const releaseGame = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        logStarted.resolve();
+        await releaseLog.promise;
+        return;
+      }
+      if (index === 1) {
+        gameStarted.resolve();
+        await releaseGame.promise;
+      }
+    });
+    const log = store.updateLogFilePath("/old/game/Player.log");
+    await logStarted.promise;
+    const game = store.updateGameDataPath("/new/game");
+    await gameStarted.promise;
+    releaseLog.resolve();
+    const logResult = await log;
+    assert.equal(logResult.ok, true);
+    assert.equal(tauri.current.log_file_path, "/old/game/Player.log");
+
+    releaseGame.resolve();
+    const gameResult = await game;
+    assert.equal(gameResult.ok, true);
+    assert.equal(tauri.calls.length, 3);
+    assert.equal(tauri.calls[2].expectedRevision, 1);
+    assert.deepEqual(tauri.calls[2].patch, {
+      game_data_path: "/new/game",
+      log_file_path: "/new/game/Player.log",
+    });
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/new/game/Player.log");
+    assert.equal(tauri.current.log_file_path, "/new/game/Player.log");
+  });
+
+  it("auto-purge toggle failure reverts only the attempted enabled field", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({ auto_purge_enabled: false, auto_purge_days: 90 }),
+    );
+    const toggleStarted = deferred();
+    const releaseToggle = deferred();
+    const daysStarted = deferred();
+    const releaseDays = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        toggleStarted.resolve();
+        await releaseToggle.promise;
+        throw new Error("disk full");
+      }
+      if (index === 1) {
+        daysStarted.resolve();
+        await releaseDays.promise;
+      }
+    });
+    const payload = autoPurgeToggleSettings(
+      true,
+      store.settings.autoPurgeDays,
+      90,
+    );
+    assert.deepEqual(payload, { autoPurgeEnabled: true });
+    const toggle = store.updateSettings(payload);
+    await toggleStarted.promise;
+    const days = store.updateSettings({ autoPurgeDays: 30 });
+    await daysStarted.promise;
+    releaseToggle.resolve();
+    const toggleResult = await toggle;
+    assert.equal(toggleResult.ok, false);
+    if (!toggleResult.ok) {
+      assert.equal(toggleResult.superseded, false);
+      if (!toggleResult.superseded) {
+        assert.equal(toggleResult.error, "disk full");
+      }
+    }
+    assert.equal(store.settings.autoPurgeDays, 90);
+    assert.notEqual(store.saveErrors.autoPurgeEnabled, undefined);
+
+    const revert = revertAutoPurgeSettings(payload, store.settings);
+    assert.deepEqual(revert, { autoPurgeEnabled: false });
+    assert.equal("autoPurgeDays" in revert, false);
+
+    releaseDays.resolve();
+    const daysResult = await days;
+    assert.equal(daysResult.ok, true);
+    assert.equal(store.settings.autoPurgeDays, 30);
+    assert.equal(store.saveErrors.autoPurgeDays, undefined);
+    assert.notEqual(store.saveErrors.autoPurgeEnabled, undefined);
+
+    const enabling = autoPurgeToggleSettings(true, 0, 45);
+    assert.deepEqual(enabling, {
+      autoPurgeEnabled: true,
+      autoPurgeDays: 45,
+    });
+    assert.deepEqual(
+      revertAutoPurgeSettings(enabling, {
+        autoPurgeEnabled: false,
+        autoPurgeDays: 30,
+      }),
+      { autoPurgeEnabled: false, autoPurgeDays: 30 },
+    );
   });
 
   it("a failed viewPrefs save clears failed desired state for retry", async () => {

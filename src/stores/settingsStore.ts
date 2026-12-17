@@ -493,6 +493,41 @@ export function viewPrefsWriteKey(screenKey: string): string {
   return `viewPrefs:${screenKey}`;
 }
 
+export interface AutoPurgeToggleSettings {
+  autoPurgeEnabled?: boolean;
+  autoPurgeDays?: number;
+}
+
+/** Toggle payload for auto-purge; includes days only when enabling from an
+ *  unset persisted baseline, seeded from valid local input (fallback 90). */
+export function autoPurgeToggleSettings(
+  enabled: boolean,
+  persistedDays: number,
+  localDays: number,
+): AutoPurgeToggleSettings {
+  if (!enabled || persistedDays) return { autoPurgeEnabled: enabled };
+  return {
+    autoPurgeEnabled: enabled,
+    autoPurgeDays: localDays && localDays > 0 ? localDays : 90,
+  };
+}
+
+/** Fields to restore from persisted settings after a failed partial update:
+ *  only keys present in the attempted payload. */
+export function revertAutoPurgeSettings(
+  attempted: AutoPurgeToggleSettings,
+  persisted: { autoPurgeEnabled: boolean; autoPurgeDays: number },
+): AutoPurgeToggleSettings {
+  const revert: AutoPurgeToggleSettings = {};
+  if (attempted.autoPurgeEnabled !== undefined) {
+    revert.autoPurgeEnabled = persisted.autoPurgeEnabled;
+  }
+  if (attempted.autoPurgeDays !== undefined) {
+    revert.autoPurgeDays = persisted.autoPurgeDays;
+  }
+  return revert;
+}
+
 type SaveResult =
   | { ok: true; settings: AppSettings }
   | { ok: false; stale: AppSettings | null; message: string };
@@ -772,8 +807,9 @@ export const useSettingsStore = defineStore("settings", () => {
     keys: string[],
     mutate: (current: AppSettings, active: Set<string>) => AppSettings,
     errorPrefix: string,
+    extraKeysForBase?: (base: AppSettings) => string[],
   ): Promise<SettingsSaveResult> {
-    const uniqueKeys = [...new Set(keys)];
+    let uniqueKeys = [...new Set(keys)];
     if (uniqueKeys.length === 0) return { ok: true, settings: settings.value };
     const priorPending = [
       ...new Set(
@@ -829,7 +865,58 @@ export const useSettingsStore = defineStore("settings", () => {
       }
       const maxAttempts = 5;
       let base = newestSnapshot();
+      /** Acquire dependent field keys from the base actually being mutated
+       *  (after waiting on prior writes and stale rebases). Waiting happens
+       *  before acquiring so an earlier independent write is never silently
+       *  superseded; a late-arriving writer still serializes behind us. */
+      const ensureDependentKeys = async (
+        candidate: AppSettings,
+      ): Promise<AppSettings> => {
+        if (!extraKeysForBase) return candidate;
+        let current = candidate;
+        for (let wait = 0; wait < 10; wait++) {
+          if (activeKeysFor(token).length === 0) return current;
+          const required = extraKeysForBase(current).filter(
+            (key) => !uniqueKeys.includes(key),
+          );
+          if (required.length === 0) return current;
+          const blocking = [
+            ...new Set(
+              required
+                .map((key) => pendingWrites.get(key))
+                .filter(
+                  (entry): entry is PendingSettingsWrite =>
+                    entry !== undefined && entry !== pending,
+                ),
+            ),
+          ];
+          if (blocking.length === 0) {
+            const extraToken = beginWrite(required);
+            for (const [key, generation] of extraToken) {
+              token.set(key, generation);
+              pendingWrites.set(key, pending);
+              uniqueKeys.push(key);
+            }
+            return current;
+          }
+          await Promise.all(blocking.map((entry) => entry.promise));
+          for (const entry of blocking) {
+            const snapshot = entry.outcome.settings;
+            if (
+              snapshot &&
+              (!latestSnapshot || snapshot.revision > latestSnapshot.revision)
+            ) {
+              latestSnapshot = snapshot;
+            }
+          }
+          current = newestSnapshot();
+        }
+        throw new Error(
+          "settings still changing while acquiring dependent keys",
+        );
+      };
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        base = await ensureDependentKeys(base);
         const active = activeKeysFor(token);
         if (active.length === 0) return { ok: false, superseded: true };
         attemptedKeys = active;
@@ -905,32 +992,28 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   async function updateGameDataPath(path: string): Promise<SettingsSaveResult> {
-    const current = settings.value;
-    // A derived Player.log path is owned alongside gameDataPath so a
-    // concurrent Player.log write serializes/supersedes only the field it
-    // actually updates; an unrelated log path leaves the keys independent.
-    const ownsLogPath = Boolean(
-      current.gameDataPath &&
-      current.logFilePath.startsWith(current.gameDataPath),
-    );
     return persistWithRebase(
-      ownsLogPath ? ["gameDataPath", "logFilePath"] : ["gameDataPath"],
+      ["gameDataPath"],
       (base, active) => {
         if (!active.has("gameDataPath")) return base;
         const next = { ...base, gameDataPath: path };
-        // Update log path only if it was derived from the old game data path
-        // and this write still owns that field.
+        // Update log path only when it is derived from the old game data path
+        // in the actual mutation base and this write owns that field.
         if (
           active.has("logFilePath") &&
           base.gameDataPath &&
-          next.logFilePath.startsWith(base.gameDataPath)
+          base.logFilePath.startsWith(base.gameDataPath)
         ) {
           next.logFilePath =
-            path + next.logFilePath.slice(base.gameDataPath.length);
+            path + base.logFilePath.slice(base.gameDataPath.length);
         }
         return next;
       },
       "Settings could not be saved",
+      (base) =>
+        base.gameDataPath && base.logFilePath.startsWith(base.gameDataPath)
+          ? ["logFilePath"]
+          : [],
     );
   }
 
