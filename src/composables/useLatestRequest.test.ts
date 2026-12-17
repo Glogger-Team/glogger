@@ -200,7 +200,7 @@ describe("useLatestRequest", () => {
     assert.equal(request.loading.value, false);
   });
 
-  it("formats failures with the default message, prefix, non-Error values, and formatError", async () => {
+  it("formats failures with the default message, prefix, and non-Error values", async () => {
     const request = useLatestRequest();
 
     await request.run(async () => {
@@ -223,6 +223,27 @@ describe("useLatestRequest", () => {
     });
     assert.equal(request.error.value, "", "a later success clears the error");
     assert.equal(target.value, "ok");
+  });
+
+  it("starting a new request clears a prior error", async () => {
+    const request = useLatestRequest();
+
+    await request.run(async () => {
+      throw new Error("first failure");
+    });
+    assert.equal(request.error.value, "Request failed: first failure");
+
+    const gate = deferred<void>();
+    const rerun = request.run(async () => {
+      await gate.promise;
+    });
+    assert.equal(request.error.value, "", "new run must clear the prior error");
+    assert.equal(request.loading.value, true);
+
+    gate.resolve();
+    await rerun;
+    assert.equal(request.error.value, "");
+    assert.equal(request.loading.value, false);
   });
 
   it("surfaces failures through logLabel, formatError, and onError", async () => {
