@@ -72,21 +72,28 @@
           </div>
 
           <div
-            v-else-if="selectedSkillFilter === 'All' && !query"
+            v-else-if="
+              !skillListError && selectedSkillFilter === 'All' && !query
+            "
             class="text-text-dim text-xs italic py-1"
           >
             Select a skill or start typing to search recipes
           </div>
 
           <div
-            v-else-if="filteredRecipes.length === 0 && !loading && query"
+            v-else-if="
+              !skillListError &&
+              filteredRecipes.length === 0 &&
+              !loading &&
+              query
+            "
             class="text-text-dim text-xs italic py-1"
           >
             No recipes found for "{{ query }}"
           </div>
 
           <div
-            v-else-if="allRecipes.length === 0 && !loading"
+            v-else-if="!skillListError && allRecipes.length === 0 && !loading"
             class="text-text-dim text-xs italic py-1"
           >
             No recipes for {{ selectedSkillFilter }}
@@ -94,7 +101,7 @@
 
           <ul
             ref="listRef"
-            v-else
+            v-else-if="!skillListError || filteredRecipes.length > 0"
             class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated"
           >
             <li

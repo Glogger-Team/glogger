@@ -67,21 +67,23 @@
           </div>
 
           <div
-            v-else-if="!query && !skillFilter"
+            v-else-if="!baselineError && !query && !skillFilter"
             class="text-text-dim text-xs italic py-1"
           >
             Start typing or pick a skill to browse treasure mods
           </div>
 
           <div
-            v-else-if="filteredResults.length === 0 && !loading"
+            v-else-if="
+              !baselineError && filteredResults.length === 0 && !loading
+            "
             class="text-text-dim text-xs italic py-1"
           >
             No treasure mods found
           </div>
 
           <ul
-            v-else
+            v-else-if="!baselineError || filteredResults.length > 0"
             ref="listRef"
             class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated"
           >
