@@ -1651,10 +1651,10 @@ export const useGameStateStore = defineStore("gameState", () => {
   // Session + per-character live state clears synchronously on identity
   // change (switch, add, delete-active, login): session skills and live
   // inventory are keyed to whoever was active, combat is live-only, deaths
-  // are per-character. Runs before any await so stale rows never render
-  // while the reloads run. The generation bump makes an in-flight loadDeaths
-  // for the previous character drop its result instead of overwriting the
-  // new rows.
+  // and their damage-source cache are per-character. Runs before any await so
+  // stale rows never render while the reloads run. The generation bump makes
+  // an in-flight loadDeaths/loadDamageSources for the previous character drop
+  // its result instead of overwriting or repopulating the new identity's state.
   function clearSessionForCharacter() {
     const combatStore = useCombatStore();
     const deathStore = useDeathStore();
@@ -1665,9 +1665,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     combatStore.resetForCharacter();
     farmingStore.resetForCharacter();
     rezStore.resetForCharacter();
-    deathStore.deathsGeneration++;
-    deathStore.deaths = [];
-    deathStore.loaded = false;
+    deathStore.resetForCharacter();
   }
 
   // Async re-seed after the gameState/character reloads. resetForCharacter
