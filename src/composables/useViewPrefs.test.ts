@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 // @ts-ignore: no @types/node on purpose
 import assert from "node:assert/strict";
-import { nextTick } from "vue";
+import { effectScope, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { useViewPrefs } from "./useViewPrefs.ts";
 import {
@@ -155,6 +155,36 @@ describe("useViewPrefs shared ref re-seed", () => {
     assert.equal(await store.initialize(true), true);
     await nextTick();
     assert.equal(prefs.value.collapsed, false);
+  });
+
+  it("keeps re-seeding a cached shared ref after the first consumer scope stops", async () => {
+    const key = `shared-detached-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    const consumerScope = effectScope();
+    const first = consumerScope.run(() =>
+      useViewPrefs(key, { collapsed: false }),
+    );
+    if (!first) throw new Error("useViewPrefs did not run");
+    assert.equal(await store.initialize(), true);
+    await nextTick();
+    assert.equal(first.prefs.value.collapsed, false);
+
+    // Simulate the first component unmounting while _sharedRefs still holds the
+    // shared ref. The re-seed watcher must keep observing later installs.
+    consumerScope.stop();
+    tauri.setBackend(
+      makeBackend({
+        revision: 2,
+        view_preferences: { [key]: { collapsed: true } },
+      }),
+    );
+    assert.equal(await store.initialize(true), true);
+    await nextTick();
+    assert.equal(first.prefs.value.collapsed, true);
   });
 
   it("keeps a pending unsaved update when an authoritative install arrives", async (t: MockTimerContext) => {

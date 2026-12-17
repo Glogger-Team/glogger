@@ -439,7 +439,10 @@ const serverList = ref<string[]>([]);
 const renameTarget = ref<UserCharacter | null>(null);
 const renameName = ref("");
 const renameServer = ref("");
-const renameBusy = computed(() => startupStore.identityTransition.busy);
+const renameTailBusy = ref(false);
+const renameBusy = computed(
+  () => startupStore.identityTransition.busy || renameTailBusy.value,
+);
 const renameError = ref("");
 const renameDone = ref("");
 const renameLocalWarn = ref("");
@@ -855,44 +858,54 @@ async function doRename() {
     cancelRename();
     return;
   }
-  renameError.value = "";
-  renameDone.value = "";
-  renameLocalWarn.value = "";
-  const result = await startupStore.renameCharacter(
-    target.character_name,
-    target.server_name,
-    newName,
-    newServer,
-  );
-  if (!result.committed) {
-    renameError.value = result.message ?? "Rename failed";
-    return;
+  renameTailBusy.value = true;
+  try {
+    renameError.value = "";
+    renameDone.value = "";
+    renameLocalWarn.value = "";
+    const result = await startupStore.renameCharacter(
+      target.character_name,
+      target.server_name,
+      newName,
+      newServer,
+    );
+    if (!result.committed) {
+      renameError.value = result.message ?? "Rename failed";
+      return;
+    }
+    if (!(await loadCharacters())) {
+      renameLocalWarn.value = [
+        renameLocalWarn.value,
+        "Could not refresh the character list.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+    renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
+    renameTarget.value = null;
+  } finally {
+    renameTailBusy.value = false;
   }
-  if (!(await loadCharacters())) {
-    renameLocalWarn.value = [
-      renameLocalWarn.value,
-      "Could not refresh the character list.",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  }
-  renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
-  renameTarget.value = null;
 }
 
 async function retryRename() {
   if (renameBusy.value) return;
+  renameTailBusy.value = true;
   renameLocalWarn.value = "";
-  const result = await startupStore.retryIdentityTransition();
-  if (!result) return;
-  if (!result.committed) {
-    renameError.value = result.message ?? "Rename failed";
-    return;
+  try {
+    const result = await startupStore.retryIdentityTransition();
+    if (!result) return;
+    if (!result.committed) {
+      renameError.value = result.message ?? "Rename failed";
+      return;
+    }
+    if (!(await loadCharacters())) {
+      renameLocalWarn.value = "Could not refresh the character list.";
+    }
+    renameTarget.value = null;
+  } finally {
+    renameTailBusy.value = false;
   }
-  if (!(await loadCharacters())) {
-    renameLocalWarn.value = "Could not refresh the character list.";
-  }
-  renameTarget.value = null;
 }
 
 onMounted(loadCharacters);

@@ -150,12 +150,12 @@ export const useStartupStore = defineStore("startup", () => {
     ],
     () => {
       const transition = identityTransition.value;
-      if (transition.busy || (!transition.warning && !transition.retry)) return;
+      if (!transition.warning && !transition.retry) return;
       identityTransition.value = {
         ...transition,
-        phase: "idle",
-        operation: null,
-        target: null,
+        phase: transition.busy ? "pending" : "idle",
+        operation: transition.busy ? transition.operation : null,
+        target: transition.busy ? transition.target : null,
         warning: null,
         retry: null,
       };

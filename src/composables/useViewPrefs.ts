@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from "vue";
+import { ref, effectScope, watch, type Ref } from "vue";
 import {
   useSettingsStore,
   viewPrefsWriteKey,
@@ -37,21 +37,27 @@ export function useViewPrefs<T extends Record<string, unknown>>(
 
   // App.vue creates "app" prefs before settings load, and a forced reload
   // after catch-up installs a second authoritative snapshot. Re-seed on every
-  // accepted install so already-created shared refs follow it too.
-  watch(
-    [() => settingsStore.isLoaded, () => settingsStore.installGeneration],
-    () => {
-      if (!settingsStore.isLoaded) return;
-      // A pre-load or in-flight update is still pending: its generation wins.
-      if (settledGeneration !== generation) return;
-      const persisted = settingsStore.settings.viewPreferences?.[screenKey] as
-        Partial<T> | undefined;
-      const next = { ...defaults, ...(persisted ?? {}) } as T;
-      if (JSON.stringify(next) !== JSON.stringify(prefs.value)) {
-        prefs.value = next;
-      }
-    },
-  );
+  // accepted install so already-created shared refs follow it too. The watcher
+  // lives in a detached scope: _sharedRefs outlives the first consumer's setup
+  // scope, so an unmounted first consumer must not stop future re-seeds.
+  const reseedScope = effectScope(true);
+  reseedScope.run(() => {
+    watch(
+      [() => settingsStore.isLoaded, () => settingsStore.installGeneration],
+      () => {
+        if (!settingsStore.isLoaded) return;
+        // A pre-load or in-flight update is still pending: its generation wins.
+        if (settledGeneration !== generation) return;
+        const persisted = settingsStore.settings.viewPreferences?.[
+          screenKey
+        ] as Partial<T> | undefined;
+        const next = { ...defaults, ...(persisted ?? {}) } as T;
+        if (JSON.stringify(next) !== JSON.stringify(prefs.value)) {
+          prefs.value = next;
+        }
+      },
+    );
+  });
 
   function clearTimers() {
     if (debounceTimer) clearTimeout(debounceTimer);

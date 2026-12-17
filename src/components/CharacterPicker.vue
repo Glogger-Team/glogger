@@ -255,24 +255,29 @@ async function retryPickerAction() {
     return;
   }
   const operation = transitionWarning.value?.operation ?? null;
+  listBusy.value = true;
   listWarning.value = "";
-  const result = await startupStore.retryIdentityTransition();
-  if (!result) return;
-  if (result.tailStarted && operation === "add") {
-    newName.value = "";
-    newServer.value = "";
-    showAdd.value = false;
-  }
-  if (result.committed) {
-    if (!(await loadCharacters())) {
-      console.error("Failed to refresh character list after retry");
+  try {
+    const result = await startupStore.retryIdentityTransition();
+    if (!result) return;
+    if (result.tailStarted && operation === "add") {
+      newName.value = "";
+      newServer.value = "";
+      showAdd.value = false;
     }
-  }
-  if (operation === "delete" && result.committed) {
-    deleteTarget.value = null;
-    if (result.tailCompleted) open.value = true;
-  } else if (result.tailCompleted) {
-    open.value = false;
+    if (result.committed) {
+      if (!(await loadCharacters())) {
+        console.error("Failed to refresh character list after retry");
+      }
+    }
+    if (operation === "delete" && result.committed) {
+      deleteTarget.value = null;
+      if (result.tailCompleted) open.value = true;
+    } else if (result.tailCompleted) {
+      open.value = false;
+    }
+  } finally {
+    listBusy.value = false;
   }
 }
 
@@ -301,9 +306,12 @@ async function switchTo(char: UserCharacter) {
   if (busy.value) return;
   if (isSelected(char)) {
     open.value = false;
-    // Re-clicking the selected character is the retry path for a failed
-    // refresh — closing alone left stale rows under the new identity.
-    if (pickerWarning.value) void retryPickerAction();
+    // Re-clicking the selected character only retries the non-mutating list
+    // refresh. A transition warning retries its original mutation from the
+    // explicit Retry button, never from selecting the active row.
+    if (listWarning.value && !transitionWarning.value) {
+      void retryRefresh();
+    }
     return;
   }
   listWarning.value = "";
@@ -322,36 +330,46 @@ function confirmDelete(char: UserCharacter) {
 async function doDelete() {
   if (!deleteTarget.value || busy.value) return;
   const char = deleteTarget.value;
+  listBusy.value = true;
   listWarning.value = "";
-  const result = await startupStore.deleteCharacter(
-    char.character_name,
-    char.server_name,
-  );
-  if (!result.committed) return;
-  deleteTarget.value = null;
-  const listed = await loadCharacters();
-  if (!listed && !startupStore.identityTransition.warning) {
-    listWarning.value =
-      "Deleted in the database, but follow-up failed: character list reload did not complete";
+  try {
+    const result = await startupStore.deleteCharacter(
+      char.character_name,
+      char.server_name,
+    );
+    if (!result.committed) return;
+    deleteTarget.value = null;
+    const listed = await loadCharacters();
+    if (!listed && !startupStore.identityTransition.warning) {
+      listWarning.value =
+        "Deleted in the database, but follow-up failed: character list reload did not complete";
+    }
+    if (result.tailCompleted) open.value = true;
+  } finally {
+    listBusy.value = false;
   }
-  if (result.tailCompleted) open.value = true;
 }
 
 async function addCharacter() {
   const name = newName.value.trim();
   const server = newServer.value.trim();
   if (!name || !server || busy.value) return;
+  listBusy.value = true;
   listWarning.value = "";
-  const result = await startupStore.addCharacter(name, server);
-  if (result.tailStarted) {
-    newName.value = "";
-    newServer.value = "";
-    showAdd.value = false;
+  try {
+    const result = await startupStore.addCharacter(name, server);
+    if (result.tailStarted) {
+      newName.value = "";
+      newServer.value = "";
+      showAdd.value = false;
+    }
+    if (result.committed && !(await loadCharacters())) {
+      console.error("Failed to refresh character list after add");
+    }
+    if (result.tailCompleted) open.value = false;
+  } finally {
+    listBusy.value = false;
   }
-  if (result.committed && !(await loadCharacters())) {
-    console.error("Failed to refresh character list after add");
-  }
-  if (result.tailCompleted) open.value = false;
 }
 
 // Close dropdown on outside click
