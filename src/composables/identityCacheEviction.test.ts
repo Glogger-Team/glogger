@@ -57,6 +57,62 @@ function makeDamageSource(deathId: number, id: number): DeathDamageSource {
 }
 
 describe("ability history backfill identity cache", () => {
+  it("caps settled state when every remembered slot is in flight", async () => {
+    const releases: Array<() => void> = [];
+    let invokeCount = 0;
+    let gateCalls = true;
+    installFakeInvoke(async (cmd) => {
+      assert.equal(cmd, "backfill_ability_history");
+      invokeCount++;
+      if (gateCalls) {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        releases.push(resolve);
+        await promise;
+      }
+      return BACKFILL_RESULT;
+    });
+    lastError.value = null;
+    const identity = (index: number) => `Concurrent${index}`;
+
+    const scans: Promise<void>[] = [];
+    for (let i = 0; i < MAX_REMEMBERED_IDENTITIES; i++) {
+      scans.push(ensureAbilityHistory(identity(i), "Server"));
+    }
+    // Every scan is in flight; a repeat request for one identity is dropped.
+    const repeat = ensureAbilityHistory(identity(0), "Server");
+    assert.equal(invokeCount, MAX_REMEMBERED_IDENTITIES);
+    // A distinct identity beyond the cap starts without overflowing active work.
+    const overflow = ensureAbilityHistory(
+      identity(MAX_REMEMBERED_IDENTITIES),
+      "Server",
+    );
+    assert.equal(invokeCount, MAX_REMEMBERED_IDENTITIES + 1);
+
+    gateCalls = false;
+    for (let i = 0; i < MAX_REMEMBERED_IDENTITIES; i++) {
+      releases[i]();
+      await scans[i];
+    }
+    releases[MAX_REMEMBERED_IDENTITIES]();
+    await Promise.all([repeat, overflow]);
+
+    // Settled states are capped to the newest MAX identities: the oldest is
+    // evicted, while the newest and in-flight guards remain intact.
+    const before = invokeCount;
+    await ensureAbilityHistory(identity(0), "Server");
+    assert.equal(
+      invokeCount,
+      before + 1,
+      "the oldest settled identity should restart after eviction",
+    );
+    await ensureAbilityHistory(identity(MAX_REMEMBERED_IDENTITIES), "Server");
+    assert.equal(
+      invokeCount,
+      before + 1,
+      "the newest settled identity stays remembered",
+    );
+  });
+
   it("preserves the one-retry semantics and attempt cap for a failing identity", async () => {
     let invokeCount = 0;
     let shouldFail = true;

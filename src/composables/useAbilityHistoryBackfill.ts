@@ -31,9 +31,10 @@ export const scanning = ref(false);
 export const lastError = ref<string | null>(null);
 
 /**
- * Attempts made per identity this session. Keyed per character/server, not per
- * session: the command only imports the character it is given, so a session-wide
- * flag would starve every character after the first.
+ * Attempts made per remembered identity in the current bounded-memory epoch.
+ * Keyed per character/server, not per session: the command only imports the
+ * character it is given, so a session-wide flag would starve every character
+ * after the first.
  */
 interface BackfillAttemptState {
   attempts: number;
@@ -41,33 +42,36 @@ interface BackfillAttemptState {
   failed: boolean;
 }
 
+/** Settled per-identity states, bounded as an LRU of remembered identities. */
 const attemptStates = new Map<string, BackfillAttemptState>();
 
-/** Identities with a scan in flight; never evicted while they are active. */
-const inFlight = new Set<string>();
+/** In-flight scans live outside the capped LRU so active work cannot overflow it. */
+const activeAttempts = new Map<string, BackfillAttemptState>();
 
-/** Stop after this many attempts per identity per session. */
+/** Stop after this many attempts per remembered identity (until it is evicted). */
 const MAX_ATTEMPTS = 2;
 
-/** Cap remembered identities so switching through many characters cannot grow
- *  the attempt map without bound. Oldest inactive identities are evicted first. */
+/** Cap settled remembered identities so switching through many characters cannot
+ *  grow the attempt map without bound. Oldest settled identities are evicted first. */
 export const MAX_REMEMBERED_IDENTITIES = 64;
 
-function rememberIdentity(key: string) {
+function rememberIdentity(key: string): BackfillAttemptState | undefined {
   const existing = attemptStates.get(key);
-  if (existing) {
-    // Refresh recency so the active identity survives eviction.
-    attemptStates.delete(key);
-    attemptStates.set(key, existing);
-    return;
+  if (!existing) return undefined;
+  // Refresh recency so the active identity survives eviction.
+  attemptStates.delete(key);
+  attemptStates.set(key, existing);
+  return existing;
+}
+
+function storeSettledIdentity(key: string, state: BackfillAttemptState) {
+  attemptStates.delete(key);
+  while (attemptStates.size >= MAX_REMEMBERED_IDENTITIES) {
+    const oldest = attemptStates.keys().next().value;
+    if (oldest === undefined) break;
+    attemptStates.delete(oldest);
   }
-  if (attemptStates.size >= MAX_REMEMBERED_IDENTITIES) {
-    for (const oldKey of [...attemptStates.keys()]) {
-      if (attemptStates.size < MAX_REMEMBERED_IDENTITIES) break;
-      if (inFlight.has(oldKey)) continue;
-      attemptStates.delete(oldKey);
-    }
-  }
+  attemptStates.set(key, state);
 }
 
 /** Result of the scan (counts of newly recorded events). */
@@ -82,11 +86,14 @@ export interface AbilityHistoryBackfillResult {
 /**
  * Import archived ability history for `char`/`server`.
  *
- * At most {@link MAX_ATTEMPTS} attempts per identity per session: the first
+ * At most {@link MAX_ATTEMPTS} attempts per remembered identity: the first
  * trigger runs the sweep, and if it *failed* the next trigger retries once, so a
  * transient problem self-heals without repeatedly re-reading the whole archive
  * when the cause is permanent (an unconfigured chat-logs directory is the usual
- * one, and retrying cannot fix it). A successful scan ends it for the session.
+ * one, and retrying cannot fix it). A successful scan ends retries for that
+ * remembered identity. The cache holds at most
+ * {@link MAX_REMEMBERED_IDENTITIES} settled identities; an evicted identity
+ * that is revisited later starts a fresh attempt epoch.
  *
  * Never throws: failures are recorded in {@link lastError} and logged.
  */
@@ -95,15 +102,18 @@ export async function ensureAbilityHistory(
   server: string,
 ): Promise<void> {
   const key = `${char}\u0000${server}`;
-  rememberIdentity(key);
-  const state = attemptStates.get(key);
+  // One attempt already happened and it worked, or its scan is still in flight.
+  if (activeAttempts.has(key)) return;
+  const state = rememberIdentity(key);
   const made = state?.attempts ?? 0;
   if (made >= MAX_ATTEMPTS) return;
-  // One attempt already happened and it worked (or is still in flight).
   if (made >= 1 && !state?.failed) return;
 
-  attemptStates.set(key, { attempts: made + 1, failed: false });
-  inFlight.add(key);
+  const nextState: BackfillAttemptState = {
+    attempts: made + 1,
+    failed: false,
+  };
+  activeAttempts.set(key, nextState);
   scanning.value = true;
   try {
     await invoke<AbilityHistoryBackfillResult>("backfill_ability_history", {
@@ -112,11 +122,12 @@ export async function ensureAbilityHistory(
     });
     lastError.value = null;
   } catch (e) {
-    attemptStates.set(key, { attempts: made + 1, failed: true });
+    nextState.failed = true;
     lastError.value = String(e);
     console.error("Ability history backfill failed:", e);
   } finally {
-    inFlight.delete(key);
+    activeAttempts.delete(key);
+    storeSettledIdentity(key, nextState);
     scanning.value = false;
   }
 }
