@@ -177,10 +177,22 @@ const autoCheck = ref(settingsStore.settings.autoCheckGameData);
 const autoUpdate = ref(settingsStore.settings.autoUpdateGameData);
 
 function saveAutoCheck() {
-  settingsStore.updateSettings({ autoCheckGameData: autoCheck.value });
+  void settingsStore
+    .updateSettings({ autoCheckGameData: autoCheck.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        autoCheck.value = settingsStore.settings.autoCheckGameData;
+      }
+    });
 }
 
 function saveAutoUpdate() {
-  settingsStore.updateSettings({ autoUpdateGameData: autoUpdate.value });
+  void settingsStore
+    .updateSettings({ autoUpdateGameData: autoUpdate.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        autoUpdate.value = settingsStore.settings.autoUpdateGameData;
+      }
+    });
 }
 </script>

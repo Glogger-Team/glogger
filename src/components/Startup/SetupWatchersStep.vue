@@ -77,11 +77,12 @@ async function next() {
       autoTailPlayerLog: startupStore.setupAutoTailPlayerLog,
       autoTailChat: startupStore.setupAutoTailChat,
     });
-    if (!saved) {
-      // The saveError banner only renders in the ready phase; surface the
+    if (!saved.ok) {
+      // The keyed error banner only renders in the ready phase; surface the
       // failure on this step and stay put instead of advancing unsaved.
-      error.value =
-        settingsStore.saveError || "Could not save startup preferences.";
+      error.value = saved.superseded
+        ? "A newer settings change superseded the startup preferences. Retry."
+        : `Could not save startup preferences: ${saved.error}`;
       return;
     }
     startupStore.goToPhase("setup-character");

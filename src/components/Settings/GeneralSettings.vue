@@ -1,12 +1,5 @@
 <template>
   <div>
-    <div
-      v-if="settingsError"
-      class="mb-3 text-[11px] text-amber-400"
-      role="alert"
-    >
-      {{ settingsError }}
-    </div>
     <div class="settings-section">
       <h3 class="panel-label">Game Data Directory</h3>
 
@@ -400,6 +393,7 @@ import {
   useSettingsStore,
   type AppSettings,
   type BackendSettings,
+  type SettingsSaveResult,
 } from "../../stores/settingsStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
@@ -408,12 +402,6 @@ import type { UserCharacter } from "../../stores/startupStore";
 const settingsStore = useSettingsStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
-// Separate error slots per saver family: a successful path save must not
-// erase a still-visible persist() error (and vice versa). One banner shows
-// the persist error first when both slots are populated.
-const persistError = ref("");
-const pathError = ref("");
-const settingsError = computed(() => persistError.value || pathError.value);
 const localGameDataPath = ref(settingsStore.settings.gameDataPath);
 const autoTailChat = ref(settingsStore.settings.autoTailChat);
 const autoTailPlayerLog = ref(settingsStore.settings.autoTailPlayerLog);
@@ -565,24 +553,22 @@ async function browseGameDataFolder() {
     return;
   }
   if (selected) {
-    const previous = settingsStore.settings.gameDataPath;
     localGameDataPath.value = selected;
     await savePath(
       () => settingsStore.updateGameDataPath(selected),
       () => {
-        localGameDataPath.value = previous;
+        localGameDataPath.value = settingsStore.settings.gameDataPath;
       },
     );
   }
 }
 
 function handleGameDataPathInput() {
-  const previous = settingsStore.settings.gameDataPath;
   const next = localGameDataPath.value;
   void savePath(
     () => settingsStore.updateGameDataPath(next),
     () => {
-      localGameDataPath.value = previous;
+      localGameDataPath.value = settingsStore.settings.gameDataPath;
     },
   );
 }
@@ -620,13 +606,12 @@ async function autoDetectGamePath() {
       "Couldn't auto-detect the game data folder on this operating system. Please set it manually with Browse.";
     return;
   }
-  const previous = settingsStore.settings.gameDataPath;
   localGameDataPath.value = path;
   if (
     !(await savePath(
       () => settingsStore.updateGameDataPath(path),
       () => {
-        localGameDataPath.value = previous;
+        localGameDataPath.value = settingsStore.settings.gameDataPath;
       },
     ))
   ) {
@@ -672,13 +657,12 @@ async function resetPaths() {
     pathStatus.value = `Couldn't load the default paths: ${saveFailureMessage(e)}`;
     return;
   }
-  const previousGamePath = settingsStore.settings.gameDataPath;
   localGameDataPath.value = gamePath;
   if (
     !(await savePath(
       () => settingsStore.updateGameDataPath(gamePath),
       () => {
-        localGameDataPath.value = previousGamePath;
+        localGameDataPath.value = settingsStore.settings.gameDataPath;
       },
     ))
   ) {
@@ -695,73 +679,41 @@ function saveFailureMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function surfaceSaveFailure(
-  e: unknown,
-  revert?: () => void,
-  target: "persist" | "path" = "persist",
-) {
-  const message = `Settings could not be saved: ${saveFailureMessage(e)}`;
-  if (target === "path") pathError.value = message;
-  else persistError.value = message;
-  revert?.(); // v-model locals stay flipped on failure — put them back.
-  console.error("settings save failed:", e);
-  return message;
-}
-
-/** Per-field sequence so a late failure/success cannot clobber a newer toggle. */
-const saveSequences = new Map<string, number>();
-
-/** Fire-and-forget settings save: revert the flipped local and show the error. */
+/** Fire-and-forget settings save: revert the flipped local on real failure. */
 function persist(partial: Partial<AppSettings>, revert?: () => void) {
-  const key = Object.keys(partial)[0] ?? "default";
-  const seq = (saveSequences.get(key) ?? 0) + 1;
-  saveSequences.set(key, seq);
-  const current = () => saveSequences.get(key) === seq;
-  void settingsStore.updateSettings(partial, current).then((ok) => {
-    if (!current()) return;
-    if (ok) persistError.value = "";
-    else surfaceSaveFailure(new Error("settings save failed"), revert);
+  void settingsStore.updateSettings(partial).then((result) => {
+    if (!result.ok && !result.superseded) revert?.();
   });
 }
 
-/** Awaited settings save for path handlers, with the same failure contract. */
-let pathSeq = 0;
-
+/** Awaited settings save for path handlers; supersession leaves the newer save
+ *  and its status in charge instead of reverting or overwriting it. */
 async function savePath(
-  operation: () => Promise<void>,
+  operation: () => Promise<SettingsSaveResult>,
   revert?: () => void,
 ): Promise<boolean> {
-  const seq = ++pathSeq;
-  const current = () => pathSeq === seq;
-  try {
-    await operation();
-    if (current()) pathError.value = "";
-    return true;
-  } catch (e) {
-    if (current()) prefsWarningForPaths(e, revert);
-    return false;
-  }
-}
-
-function prefsWarningForPaths(e: unknown, revert?: () => void) {
-  pathStatus.value = surfaceSaveFailure(e, revert, "path");
+  const result = await operation();
+  if (result.ok) return true;
+  if (result.superseded) return false;
+  const message = `Settings could not be saved: ${result.error}`;
+  pathStatus.value = message;
   pathStatusError.value = true;
+  revert?.();
+  console.error("settings save failed:", result.error);
+  return false;
 }
 
 function handleAutoDetectPathsToggle() {
-  const previous = settingsStore.settings.autoDetectPathsOnStartup;
-  persist(
-    { autoDetectPathsOnStartup: autoDetectPathsOnStartup.value },
-    () => (autoDetectPathsOnStartup.value = previous),
-  );
+  persist({ autoDetectPathsOnStartup: autoDetectPathsOnStartup.value }, () => {
+    autoDetectPathsOnStartup.value =
+      settingsStore.settings.autoDetectPathsOnStartup;
+  });
 }
 
 function handleAutoIngestToggle() {
-  const previous = settingsStore.settings.autoIngestPlayerPrev;
-  persist(
-    { autoIngestPlayerPrev: autoIngestPlayerPrev.value },
-    () => (autoIngestPlayerPrev.value = previous),
-  );
+  persist({ autoIngestPlayerPrev: autoIngestPlayerPrev.value }, () => {
+    autoIngestPlayerPrev.value = settingsStore.settings.autoIngestPlayerPrev;
+  });
 }
 
 /** Save all three archive limits together, clamped to the same minimums the
@@ -772,11 +724,6 @@ function handleArchiveLimitsChange() {
   archiveRetentionDays.value = atLeast(archiveRetentionDays.value, 1, 365);
   archiveMaxFiles.value = atLeast(archiveMaxFiles.value, 1, 200);
   archiveMaxMb.value = atLeast(archiveMaxMb.value, 1, 8192);
-  const previous = {
-    days: settingsStore.settings.playerLogArchiveRetentionDays,
-    files: settingsStore.settings.playerLogArchiveMaxFiles,
-    mb: settingsStore.settings.playerLogArchiveMaxMb,
-  };
   persist(
     {
       playerLogArchiveRetentionDays: archiveRetentionDays.value,
@@ -784,50 +731,45 @@ function handleArchiveLimitsChange() {
       playerLogArchiveMaxMb: archiveMaxMb.value,
     },
     () => {
-      archiveRetentionDays.value = previous.days;
-      archiveMaxFiles.value = previous.files;
-      archiveMaxMb.value = previous.mb;
+      archiveRetentionDays.value =
+        settingsStore.settings.playerLogArchiveRetentionDays;
+      archiveMaxFiles.value = settingsStore.settings.playerLogArchiveMaxFiles;
+      archiveMaxMb.value = settingsStore.settings.playerLogArchiveMaxMb;
     },
   );
 }
 
 function handleAutoTailChatToggle() {
-  const previous = settingsStore.settings.autoTailChat;
-  persist(
-    { autoTailChat: autoTailChat.value },
-    () => (autoTailChat.value = previous),
-  );
+  persist({ autoTailChat: autoTailChat.value }, () => {
+    autoTailChat.value = settingsStore.settings.autoTailChat;
+  });
 }
 
 function handleAutoTailPlayerLogToggle() {
-  const previous = settingsStore.settings.autoTailPlayerLog;
-  persist(
-    { autoTailPlayerLog: autoTailPlayerLog.value },
-    () => (autoTailPlayerLog.value = previous),
-  );
+  persist({ autoTailPlayerLog: autoTailPlayerLog.value }, () => {
+    autoTailPlayerLog.value = settingsStore.settings.autoTailPlayerLog;
+  });
 }
 
 function handleExcludeMaxEnchantedToggle() {
-  const previous = settingsStore.settings.excludeMaxEnchantedRecipes;
-  persist(
-    { excludeMaxEnchantedRecipes: excludeMaxEnchanted.value },
-    () => (excludeMaxEnchanted.value = previous),
-  );
+  persist({ excludeMaxEnchantedRecipes: excludeMaxEnchanted.value }, () => {
+    excludeMaxEnchanted.value =
+      settingsStore.settings.excludeMaxEnchantedRecipes;
+  });
 }
 
 function handleTimestampModeChange(mode: "local" | "server" | "utc") {
-  const previous = settingsStore.settings.timestampDisplayMode;
   timestampMode.value = mode;
-  persist(
-    { timestampDisplayMode: mode },
-    () => (timestampMode.value = previous),
-  );
+  persist({ timestampDisplayMode: mode }, () => {
+    timestampMode.value = settingsStore.settings.timestampDisplayMode;
+  });
 }
 
 function handleHourFormatChange(value: boolean) {
-  const previous = settingsStore.settings.use24HourTime;
   use24Hour.value = value;
-  persist({ use24HourTime: value }, () => (use24Hour.value = previous));
+  persist({ use24HourTime: value }, () => {
+    use24Hour.value = settingsStore.settings.use24HourTime;
+  });
 }
 
 function isActive(char: UserCharacter): boolean {

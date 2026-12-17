@@ -70,16 +70,18 @@ The `SettingsManager` struct owns the settings lifecycle:
 - **`SettingsManager::get()`** - Returns a clone of the current in-memory settings.
 - **`SettingsManager::update(settings, expected_revision)`** - Revision-CAS write: rejects with a structured `stale_revision` payload (carrying the current settings) when `expected_revision` doesn't match, writing nothing. On match it bumps the revision, writes `settings.json` first (a failed write publishes nothing), then swaps memory, and returns the committed `AppSettings`.
 - **`SettingsManager::update_with(expected_revision?, mutate)`** - Read-modify-write under the write lock: the closure sees a fresh snapshot, an optional expected revision is CAS-checked, and on change it writes the file first (atomically) then publishes; a closure returning `false` aborts with the untouched snapshot and no write. Internal backend writers (identity, coordinator sync) use this path.
+- **`SettingsManager::update_patch(patch, expected_revision)`** - Per-key read-modify-write: the patch is a partial snake_case JSON object merged onto the fresh snapshot under the write lock. Unknown keys and a patched `revision` are rejected, types are validated by deserializing the merged object, a no-op patch returns the untouched snapshot without bumping the revision, and a stale expected revision returns the structured `stale_revision` rejection before any write.
 - **`SettingsManager::get_db_path()`** - Returns the custom `db_path` if set, otherwise `{app_data_dir}/glogger.db`.
 - **`SettingsManager::get_player_log_path()`** - Derives `Player.log` path from `game_data_path`.
 - **`SettingsManager::get_chat_logs_dir()`** - Derives `ChatLogs/` directory from `game_data_path`.
 
-Settings-related Tauri commands exposed to the frontend (the three CRUD commands plus path/server helpers):
+Settings-related Tauri commands exposed to the frontend (the CRUD commands plus path/server helpers):
 
 | Tauri Command | Rust Function | Purpose |
 |---------------|---------------|---------|
 | `load_settings` | `load_settings()` | Returns the current `AppSettings` to the frontend |
-| `save_settings` | `save_settings(settings, expected_revision)` | CAS-writes an `AppSettings` object; returns the committed settings or a `stale_revision` rejection carrying the current settings |
+| `save_settings_patch` | `save_settings_patch(patch, expected_revision)` | CAS-writes a partial snake_case patch of changed keys only; returns the committed `AppSettings` or a `stale_revision` rejection carrying the current settings |
+| `save_settings` | `save_settings(settings, expected_revision)` | Full-object CAS write retained for backend/full-snapshot callers; frontend writes go through `save_settings_patch` |
 | `get_settings_file_path` | `get_settings_file_path()` | Returns the absolute path to `settings.json` for display |
 | `get_server_list` | `get_server_list()` | Returns the known server names for character pickers |
 | `get_default_game_data_path_command` | `get_default_game_data_path_command()` | Platform default game data folder (empty where unknown) |
@@ -90,8 +92,10 @@ Settings-related Tauri commands exposed to the frontend (the three CRUD commands
 The Pinia `settingsStore` mirrors the Rust settings as reactive state:
 
 - **`initialize(force?)`** - Called on app startup and once more (forced) after the log catch-up poll. Invokes `load_settings` to hydrate the store, and `get_settings_file_path` to display the file location. Returns `false` when the backend read fails: the store keeps its current copy, and a failed first load leaves `isLoaded` false so a later call retries.
-- **Individual updaters** (`updateLogFilePath`, `updateGameDataPath`, etc.) - Each persists via `persistWithRebase` (revision-CAS with per-key rebase on stale rejection) and installs only the backend-accepted snapshot; local state is never written ahead of the backend.
-- **`updateSettings(partial)`** - Merges a partial settings object onto the freshest settings and CAS-saves with rebase; returns `false` on failure instead of throwing, setting the visible `saveError` banner except when superseded by a newer save (the accepted write already landed).
+- **Per-key write pipeline** - Every writer goes through `persistWithRebase`, which owns a generation token per key (`settings key`, `viewPrefs:<screenKey>`, or `paths` for game-data/Player.log path saves): a newer write for a key supersedes older writes for that key (and only that key) before issuing and after the response. Each attempt diffs the fresh snapshot to a partial `save_settings_patch` payload, rebases on a `stale_revision` rejection, and installs only the backend-accepted snapshot; local state is never written ahead of the backend.
+- **Keyed error surface** - Failures are recorded in `saveErrors` under the affected key(s) (cleared only by a current-generation success for that same key). The app shell aggregates the distinct messages in one banner; components can still show their own status or revert optimistic locals. Writers never throw: they return a `SettingsSaveResult` (`ok`, `superseded`, or `superseded: false` + raw error).
+- **Individual updaters** (`updateLogFilePath`, `updateGameDataPath`, `updateViewPrefs`) - Return the `SettingsSaveResult`; path updates share the `paths` generation/error key so disparate path actions supersede each other instead of landing out of order, and `viewPrefs:<screenKey>` entries are generated/rebased per screen key.
+- **`updateSettings(partial)`** - Reduces the supplied object to keys that differ from the last installed per-key baseline (so whole-map callers never revert a co-fired winner's key), applies the still-current keys on each rebase attempt, and returns a `SettingsSaveResult`. Every caller handles the result (reverting optimistic local state on a real failure, ignoring supersession, and surfacing startup-step errors inline). Supersession means a newer write owns that key, so the older call never sets an error or reverts local state.
 
 ### Case Conversion
 
@@ -182,7 +186,7 @@ When transferring to another machine, update `game_data_path` to match the new m
 - Check file permissions on the app data directory
 - Check disk space
 - Check antivirus (some block writes to AppData)
-- View console logs for error messages from `save_settings`
+- View console logs for error messages from `save_settings_patch` (the keyed error is also shown in the app banner)
 
 ### Settings Reset on Startup
 

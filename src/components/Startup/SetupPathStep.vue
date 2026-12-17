@@ -141,12 +141,12 @@ async function next() {
     return;
   }
   const reportsFound = validation.value?.reports_found === true;
-  try {
-    await settingsStore.updateGameDataPath(localPath.value);
-  } catch (e) {
-    // updateGameDataPath throws on failure (unlike updateSettings): surface
-    // it here and stay on this step instead of advancing unsaved.
-    error.value = `Could not save the game folder: ${e instanceof Error ? e.message : String(e)}`;
+  const result = await settingsStore.updateGameDataPath(localPath.value);
+  if (!result.ok) {
+    // Surface the failure on this step and stay put instead of advancing unsaved.
+    error.value = result.superseded
+      ? "Another settings change superseded the folder save. Retry."
+      : `Could not save the game folder: ${result.error}`;
     busy.value = false;
     return;
   }

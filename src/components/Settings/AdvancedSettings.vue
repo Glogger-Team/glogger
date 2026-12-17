@@ -196,7 +196,13 @@ const devMode = ref(settingsStore.settings.devModeEnabled);
 const showRawJson = ref(settingsStore.settings.showRawJsonInDataBrowser);
 
 function saveShowRawJson() {
-  settingsStore.updateSettings({ showRawJsonInDataBrowser: showRawJson.value });
+  void settingsStore
+    .updateSettings({ showRawJsonInDataBrowser: showRawJson.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        showRawJson.value = settingsStore.settings.showRawJsonInDataBrowser;
+      }
+    });
 }
 
 // Unobtainable items visibility
@@ -213,13 +219,23 @@ function saveHistoryMax() {
 }
 
 function saveShowUnobtainable() {
-  settingsStore.updateSettings({
-    showUnobtainableItems: showUnobtainable.value,
-  });
+  void settingsStore
+    .updateSettings({ showUnobtainableItems: showUnobtainable.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        showUnobtainable.value = settingsStore.settings.showUnobtainableItems;
+      }
+    });
 }
 
 function saveDevMode() {
-  settingsStore.updateSettings({ devModeEnabled: devMode.value });
+  void settingsStore
+    .updateSettings({ devModeEnabled: devMode.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        devMode.value = settingsStore.settings.devModeEnabled;
+      }
+    });
 }
 
 // Report watching
@@ -233,12 +249,16 @@ async function saveReportWatchSettings() {
   reportWatchInterval.value = interval;
   // Restart only after the new interval is persisted; characterStore reads
   // settings at start time, so an earlier restart would keep the old interval.
-  if (
-    !(await settingsStore.updateSettings({
-      autoWatchReports: autoWatchReports.value,
-      reportWatchIntervalSeconds: interval,
-    }))
-  ) {
+  const result = await settingsStore.updateSettings({
+    autoWatchReports: autoWatchReports.value,
+    reportWatchIntervalSeconds: interval,
+  });
+  if (!result.ok) {
+    if (!result.superseded) {
+      autoWatchReports.value = settingsStore.settings.autoWatchReports;
+      reportWatchInterval.value =
+        settingsStore.settings.reportWatchIntervalSeconds;
+    }
     return;
   }
   characterStore.stopReportWatching();

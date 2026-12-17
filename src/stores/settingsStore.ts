@@ -383,6 +383,26 @@ function seedViewPrefBaselines(settings: AppSettings) {
   }
 }
 
+/** Detached per-key baseline of the last installed settings snapshot, used to
+ *  derive the keys a whole-map caller actually changed (and never revert a
+ *  co-fired winner's key). Global like viewPrefBaselines so HMR keeps it. */
+const SETTINGS_BASELINES_KEY = Symbol.for("glogger.settings.baselines");
+const settingsBaselineScope = globalThis as unknown as Record<
+  symbol,
+  Map<string, unknown> | undefined
+>;
+const settingsBaselines: Map<string, unknown> =
+  settingsBaselineScope[SETTINGS_BASELINES_KEY] ?? new Map<string, unknown>();
+settingsBaselineScope[SETTINGS_BASELINES_KEY] = settingsBaselines;
+
+function seedSettingsBaselines(settings: AppSettings) {
+  settingsBaselines.clear();
+  for (const [key, value] of Object.entries(settings)) {
+    if (key === "revision") continue;
+    settingsBaselines.set(key, deepCopy(value));
+  }
+}
+
 /** Fields whose value changed from the snapshot — a per-key delta for CAS replay. */
 function deltaFrom<T>(
   snapshot: T | undefined,
@@ -413,16 +433,46 @@ function deltaFrom<T>(
   return delta;
 }
 
+export type SettingsSaveResult =
+  | { ok: true; settings: AppSettings }
+  | { ok: false; superseded: true }
+  | { ok: false; superseded: false; error: string };
+
+/** Keyed write generation/error slot for one viewPreferences screen entry. */
+export function viewPrefsWriteKey(screenKey: string): string {
+  return `viewPrefs:${screenKey}`;
+}
+
 type SaveResult =
   | { ok: true; settings: AppSettings }
   | { ok: false; stale: AppSettings | null; message: string };
 
-/** Sends the settings' own revision as the expected base; never writes stale. */
-async function saveSettings(settings: AppSettings): Promise<SaveResult> {
+/** Changed snake_case keys only — the backend merges them onto its fresh copy. */
+function backendPatch(
+  base: AppSettings,
+  next: AppSettings,
+): Record<string, unknown> {
+  const before = toBackendSettings(base) as unknown as Record<string, unknown>;
+  const after = toBackendSettings(next) as unknown as Record<string, unknown>;
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(after)) {
+    if (key === "revision") continue;
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      patch[key] = after[key];
+    }
+  }
+  return patch;
+}
+
+/** Sends a partial patch with the captured revision as the expected base. */
+async function saveSettingsPatch(
+  patch: Record<string, unknown>,
+  expectedRevision: number,
+): Promise<SaveResult> {
   try {
-    const saved = await invoke<BackendSettings>("save_settings", {
-      settings: toBackendSettings(settings),
-      expectedRevision: settings.revision,
+    const saved = await invoke<BackendSettings>("save_settings_patch", {
+      patch,
+      expectedRevision,
     });
     return { ok: true, settings: fromBackendSettings(saved) };
   } catch (e) {
@@ -450,10 +500,41 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
-  /** Last settings-save failure, surfaced in the app shell (not console-only). */
-  const saveError = ref("");
-  /** Monotonic stamp bumped on every saveError set; ownership checks compare stamps, not banner text. */
-  const saveErrorSeq = ref(0);
+  /** Keyed save failures (settings key / screen pref key / "paths"), surfaced in the app shell. */
+  const saveErrors = ref<Record<string, string>>({});
+  /** Per-key write generation; a newer write for a key supersedes older ones. */
+  const writeGenerations = new Map<string, number>();
+  if (settingsBaselines.size === 0) seedSettingsBaselines(settings.value);
+
+  function setSaveError(key: string, message: string) {
+    if (saveErrors.value[key] === message) return;
+    saveErrors.value = { ...saveErrors.value, [key]: message };
+  }
+
+  function clearSaveError(key: string) {
+    if (!(key in saveErrors.value)) return;
+    const next = { ...saveErrors.value };
+    delete next[key];
+    saveErrors.value = next;
+  }
+
+  function beginWrite(keys: string[]): Map<string, number> {
+    const token = new Map<string, number>();
+    for (const key of keys) {
+      const generation = (writeGenerations.get(key) ?? 0) + 1;
+      writeGenerations.set(key, generation);
+      token.set(key, generation);
+    }
+    return token;
+  }
+
+  function activeKeysFor(token: Map<string, number>): string[] {
+    const active: string[] = [];
+    for (const [key, generation] of token) {
+      if ((writeGenerations.get(key) ?? 0) === generation) active.push(key);
+    }
+    return active;
+  }
 
   // Initialize settings on store creation.
   //
@@ -480,6 +561,8 @@ export const useSettingsStore = defineStore("settings", () => {
       return false;
     }
     settings.value = incoming;
+    seedSettingsBaselines(incoming);
+    seedViewPrefBaselines(incoming);
     applyDerived(incoming);
     isLoaded.value = true;
     return true;
@@ -490,13 +573,11 @@ export const useSettingsStore = defineStore("settings", () => {
 
     // A failed read is `null`: keep whatever is loaded — on the forced re-read
     // that is the splash-phase copy — instead of replacing it with defaults,
-    // which a later full-object `save_settings` would then persist. `isLoaded`
+    // which a later settings write would then persist. `isLoaded`
     // stays false when the *first* load fails, so the next call retries.
     const loaded = await loadSettings();
     if (!loaded) return false;
-    if (installIfNewer({ ...getDefaultSettings(), ...loaded })) {
-      seedViewPrefBaselines(settings.value);
-    }
+    installIfNewer({ ...getDefaultSettings(), ...loaded });
 
     // Get settings file path for user reference
     try {
@@ -513,7 +594,6 @@ export const useSettingsStore = defineStore("settings", () => {
     force = false,
   ): boolean {
     const installed = installIfNewer(fromBackendSettings(backend), force);
-    if (installed) seedViewPrefBaselines(settings.value);
     if (!installed) {
       console.warn("[settings] ignored an older backend settings snapshot");
     }
@@ -528,15 +608,15 @@ export const useSettingsStore = defineStore("settings", () => {
 
   /**
    * Persist a change to ONE viewPreferences key. The mutator is re-executed on
-   * the fresh settings after a CAS rejection, so a losing writer's whole-map
-   * snapshot cannot overwrite a winner's different key (same-key value-form
-   * writes still settle by revision order).
+   * the fresh settings after a CAS rejection, so a losing writer's snapshot
+   * cannot overwrite a winner's different key (same-key value-form writes
+   * still settle by revision order). Generation/error ownership is per screen
+   * key, so independent screens never supersede or clear each other.
    */
   async function updateViewPrefs<T extends Record<string, unknown>>(
     key: string,
     value: T | ((current: T | undefined) => T),
-    isCurrent: () => boolean = () => true,
-  ) {
+  ): Promise<SettingsSaveResult> {
     // Use the persisted baseline captured at load/install, not a copy of the
     // live store: sibling stores mutate aliased arrays in place right after
     // load(), so a save-entry copy would already contain their change and the
@@ -544,9 +624,11 @@ export const useSettingsStore = defineStore("settings", () => {
     const snapshot = viewPrefBaselines.has(key)
       ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
       : baselineFor<T>(settings.value.viewPreferences, key);
-    const bannerSeqAtStart = saveErrorSeq.value;
-    try {
-      await persistWithRebase((current) => {
+    const writeKey = viewPrefsWriteKey(key);
+    return persistWithRebase(
+      [writeKey],
+      (current, active) => {
+        if (!active.has(writeKey)) return current;
         const existing = current.viewPreferences[key] as T | undefined;
         const next =
           typeof value === "function"
@@ -561,104 +643,150 @@ export const useSettingsStore = defineStore("settings", () => {
           ...current,
           viewPreferences: { ...current.viewPreferences, [key]: next },
         };
-      }, isCurrent);
-      // Clear only if nobody else replaced the banner while we saved: a
-      // concurrent writer's fresh failure must not be erased by our success.
-      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      // Mirror updateSettings: supersession means the backend accepted the
-      // write (a newer generation owns the save), so only a real failure
-      // deserves the visible banner. Direct callers previously logged to the
-      // console only, losing prefs silently on restart.
-      if (!message.includes("superseded")) {
-        saveError.value = `Preferences could not be saved: ${message}`;
-        saveErrorSeq.value++;
-        console.error("view prefs save failed:", e);
-      }
-      throw e;
-    }
+      },
+      "Preferences could not be saved",
+    );
   }
 
-  /** Save a mutation, rebasing on fresh settings until writes quiesce (capped). */
+  /**
+   * Send a partial patch and rebase on fresh settings until writes quiesce
+   * (capped). `keys` are the per-key generation/error ownership units: a newer
+   * write for a key supersedes older writes for that key, and only that key.
+   * The mutator receives the still-current key set so a mixed multi-key write
+   * keeps writing unaffected keys. Never throws; failures record a keyed error
+   * and return the raw reason.
+   */
   async function persistWithRebase(
-    mutate: (current: AppSettings) => AppSettings,
-    isCurrent: () => boolean = () => true,
-  ): Promise<AppSettings> {
-    const maxAttempts = 5;
-    let base = settings.value;
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      // A newer click invalidates this sequence: stop before issuing a write
-      // with older field values, and again before installing the response.
-      if (!isCurrent()) throw new Error("settings save superseded");
-      const result = await saveSettings(mutate(base));
-      if (result.ok) {
-        // The backend accepted this write: always adopt its revision and
-        // refresh the baseline BEFORE honouring local supersession, or the
-        // next generation would diff against a stale pre-write baseline.
-        if (installIfNewer(result.settings)) {
-          seedViewPrefBaselines(result.settings);
+    keys: string[],
+    mutate: (current: AppSettings, active: Set<string>) => AppSettings,
+    errorPrefix: string,
+  ): Promise<SettingsSaveResult> {
+    const uniqueKeys = [...new Set(keys)];
+    if (uniqueKeys.length === 0) return { ok: true, settings: settings.value };
+    const token = beginWrite(uniqueKeys);
+    const fail = (active: string[], message: string): SettingsSaveResult => {
+      const display = `${errorPrefix}: ${message}`;
+      for (const key of active) setSaveError(key, display);
+      console.error(errorPrefix, message);
+      return { ok: false, superseded: false, error: message };
+    };
+    try {
+      const maxAttempts = 5;
+      let base = settings.value;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const active = activeKeysFor(token);
+        if (active.length === 0) return { ok: false, superseded: true };
+        const next = mutate(base, new Set(active));
+        const patch = backendPatch(base, next);
+        if (Object.keys(patch).length === 0) {
+          for (const key of active) clearSaveError(key);
+          return { ok: true, settings: settings.value };
         }
-        if (!isCurrent()) throw new Error("settings save superseded");
-        return result.settings;
+        const result = await saveSettingsPatch(patch, base.revision);
+        if (result.ok) {
+          // Always adopt the backend-accepted revision/baseline BEFORE
+          // honouring supersession, or the next generation diffs stale.
+          installIfNewer(result.settings);
+          const remaining = activeKeysFor(token);
+          if (remaining.length === 0) return { ok: false, superseded: true };
+          for (const key of remaining) clearSaveError(key);
+          return { ok: true, settings: settings.value };
+        }
+        const stillActive = activeKeysFor(token);
+        if (stillActive.length === 0) return { ok: false, superseded: true };
+        if (result.stale && attempt < maxAttempts - 1) {
+          base = result.stale;
+          continue;
+        }
+        return fail(
+          stillActive,
+          result.stale
+            ? `settings still changing after ${maxAttempts - 1} rebases; retry the operation`
+            : result.message,
+        );
       }
-      if (!isCurrent()) throw new Error("settings save superseded");
-      if (result.stale && attempt < maxAttempts - 1) {
-        base = result.stale;
-        continue;
-      }
-      throw new Error(
-        result.stale
-          ? `settings still changing after ${maxAttempts - 1} rebases; retry the operation`
-          : result.message,
-      );
+      return fail(activeKeysFor(token), "settings save failed after rebase");
+    } catch (e) {
+      const active = activeKeysFor(token);
+      if (active.length === 0) return { ok: false, superseded: true };
+      return fail(active, e instanceof Error ? e.message : String(e));
     }
-    throw new Error("settings save failed after rebase");
   }
 
-  async function updateLogFilePath(path: string) {
-    await persistWithRebase((current) => ({ ...current, logFilePath: path }));
+  async function updateLogFilePath(path: string): Promise<SettingsSaveResult> {
+    return persistWithRebase(
+      ["paths"],
+      (current, active) =>
+        active.has("paths") ? { ...current, logFilePath: path } : current,
+      "Settings could not be saved",
+    );
   }
 
-  async function updateGameDataPath(path: string) {
-    await persistWithRebase((current) => {
-      const next = { ...current, gameDataPath: path };
-      // Update log path only if it was derived from the old game data path.
+  async function updateGameDataPath(path: string): Promise<SettingsSaveResult> {
+    return persistWithRebase(
+      ["paths"],
+      (current, active) => {
+        if (!active.has("paths")) return current;
+        const next = { ...current, gameDataPath: path };
+        // Update log path only if it was derived from the old game data path.
+        if (
+          current.gameDataPath &&
+          next.logFilePath.startsWith(current.gameDataPath)
+        ) {
+          next.logFilePath =
+            path + next.logFilePath.slice(current.gameDataPath.length);
+        }
+        return next;
+      },
+      "Settings could not be saved",
+    );
+  }
+
+  /** Keys changed versus the last installed per-key baseline (revision is CAS-only). */
+  function changedSettingsKeys(
+    values: Partial<AppSettings>,
+  ): (keyof AppSettings)[] {
+    const keys: (keyof AppSettings)[] = [];
+    for (const key of Object.keys(values) as (keyof AppSettings)[]) {
+      if (key === "revision") continue;
       if (
-        current.gameDataPath &&
-        next.logFilePath.startsWith(current.gameDataPath)
+        !settingsBaselines.has(key) ||
+        JSON.stringify(settingsBaselines.get(key)) !==
+          JSON.stringify(values[key])
       ) {
-        next.logFilePath =
-          path + next.logFilePath.slice(current.gameDataPath.length);
+        keys.push(key);
       }
-      return next;
-    });
+    }
+    return keys;
   }
 
-  /** Returns false on save failure instead of throwing (no bare-call rejections). */
+  /**
+   * Patch one or more named settings keys. Every caller must handle the
+   * result: `ok` on commit, `superseded` when a newer write owns every key, or
+   * `superseded: false` with the raw error (also recorded under each
+   * still-current key). Whole-map callers are reduced to keys that differ from
+   * the last installed baseline, so a co-fired winner's key is never reverted.
+   */
   async function updateSettings(
     newSettings: Partial<AppSettings>,
-    isCurrent: () => boolean = () => true,
-  ): Promise<boolean> {
-    const bannerSeqAtStart = saveErrorSeq.value;
-    try {
-      await persistWithRebase(
-        (current) => ({ ...current, ...newSettings }),
-        isCurrent,
-      );
-      if (saveErrorSeq.value === bannerSeqAtStart) saveError.value = "";
-      return true;
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      // Supersession means the backend accepted the write; only a real save
-      // failure deserves the visible error banner.
-      if (!message.includes("superseded")) {
-        saveError.value = `Settings could not be saved: ${message}`;
-        saveErrorSeq.value++;
-        console.error("settings save failed:", e);
-      }
-      return false;
-    }
+  ): Promise<SettingsSaveResult> {
+    const values = deepCopy(newSettings);
+    const changedKeys = changedSettingsKeys(values);
+    if (changedKeys.length === 0) return { ok: true, settings: settings.value };
+    const keyNames = changedKeys.map((key) => String(key));
+    return persistWithRebase(
+      keyNames,
+      (current, active) => {
+        const next = { ...current } as Record<string, unknown>;
+        for (const key of changedKeys) {
+          if (active.has(String(key))) {
+            next[key] = (values as Record<string, unknown>)[key];
+          }
+        }
+        return next as unknown as AppSettings;
+      },
+      "Settings could not be saved",
+    );
   }
 
   function getPlayerLogPath(): string {
@@ -669,8 +797,9 @@ export const useSettingsStore = defineStore("settings", () => {
     settings,
     settingsFilePath,
     isLoaded,
-    saveError,
-    saveErrorSeq,
+    saveErrors,
+    setSaveError,
+    clearSaveError,
     initialize,
     installFromBackend,
     reloadFromBackend,

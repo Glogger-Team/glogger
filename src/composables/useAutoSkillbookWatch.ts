@@ -1,7 +1,10 @@
 import { computed, ref, watch, type Ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useSettingsStore } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  type SettingsSaveResult,
+} from "../stores/settingsStore";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { useViewPrefs } from "./useViewPrefs";
 import type { WatchRule } from "../types/database";
@@ -318,12 +321,20 @@ export function useAutoSkillbookWatch() {
     () => settingsStore.settings.autoSkillbookSoundEnabled ?? false,
   );
 
+  function requireSaved(result: SettingsSaveResult) {
+    if (!result.ok && !result.superseded) throw new Error(result.error);
+  }
+
   async function setAutoWatchEnabled(on: boolean): Promise<void> {
-    await settingsStore.updateSettings({ autoSkillbookWatchEnabled: on });
+    requireSaved(
+      await settingsStore.updateSettings({ autoSkillbookWatchEnabled: on }),
+    );
   }
 
   async function setAutoSoundEnabled(on: boolean): Promise<void> {
-    await settingsStore.updateSettings({ autoSkillbookSoundEnabled: on });
+    requireSaved(
+      await settingsStore.updateSettings({ autoSkillbookSoundEnabled: on }),
+    );
   }
 
   const blockedSkills = computed(
@@ -331,7 +342,11 @@ export function useAutoSkillbookWatch() {
   );
 
   async function setBlockedSkills(skills: string[]): Promise<void> {
-    await settingsStore.updateSettings({ autoSkillbookBlockedSkills: skills });
+    requireSaved(
+      await settingsStore.updateSettings({
+        autoSkillbookBlockedSkills: skills,
+      }),
+    );
   }
 
   const dismissals = computed(
@@ -342,19 +357,23 @@ export function useAutoSkillbookWatch() {
     const needle = name.toLowerCase();
     const cur = settingsStore.settings.autoSkillbookDismissals;
     if (cur.some((n) => n.toLowerCase() === needle)) return;
-    await settingsStore.updateSettings({
-      autoSkillbookDismissals: [...cur, name],
-    });
+    requireSaved(
+      await settingsStore.updateSettings({
+        autoSkillbookDismissals: [...cur, name],
+      }),
+    );
   }
 
   async function undismissBook(name: string): Promise<void> {
     const needle = name.toLowerCase();
-    await settingsStore.updateSettings({
-      autoSkillbookDismissals:
-        settingsStore.settings.autoSkillbookDismissals.filter(
-          (n) => n.toLowerCase() !== needle,
-        ),
-    });
+    requireSaved(
+      await settingsStore.updateSettings({
+        autoSkillbookDismissals:
+          settingsStore.settings.autoSkillbookDismissals.filter(
+            (n) => n.toLowerCase() !== needle,
+          ),
+      }),
+    );
   }
 
   function setFutureSkills(skills: string[]): void {

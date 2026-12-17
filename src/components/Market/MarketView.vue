@@ -25,7 +25,7 @@
         <select
           :value="settingsStore.settings.marketPriceMode"
           class="input text-xs"
-          @change="updateMode(($event.target as HTMLSelectElement).value)"
+          @change="updateMode($event.target as HTMLSelectElement)"
         >
           <option value="universal">Universal prices</option>
           <option value="per_server">Per-server prices</option>
@@ -109,9 +109,7 @@
         <select
           :value="settingsStore.settings.itemValuationMode"
           class="input text-xs flex-1"
-          @change="
-            updateValuationMode(($event.target as HTMLSelectElement).value)
-          "
+          @change="updateValuationMode($event.target as HTMLSelectElement)"
         >
           <option value="highest_market_vendor">
             Highest of market or vendor value
@@ -1110,13 +1108,26 @@ async function doImport() {
   }
 }
 
-async function updateMode(mode: string) {
-  await settingsStore.updateSettings({ marketPriceMode: mode });
+async function updateMode(select: HTMLSelectElement) {
+  const result = await settingsStore.updateSettings({
+    marketPriceMode: select.value,
+  });
+  if (!result.ok) {
+    if (!result.superseded) {
+      select.value = settingsStore.settings.marketPriceMode;
+    }
+    return;
+  }
   await marketStore.loadAll();
 }
 
-async function updateValuationMode(mode: string) {
-  await settingsStore.updateSettings({ itemValuationMode: mode });
+async function updateValuationMode(select: HTMLSelectElement) {
+  const result = await settingsStore.updateSettings({
+    itemValuationMode: select.value,
+  });
+  if (!result.ok && !result.superseded) {
+    select.value = settingsStore.settings.itemValuationMode;
+  }
 }
 
 onMounted(() => {

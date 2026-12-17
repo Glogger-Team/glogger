@@ -950,7 +950,7 @@ function toggleChannel(ch: string) {
   }
 }
 
-function saveRule() {
+async function saveRule() {
   const existingSource =
     editingId.value !== null
       ? (rules.value.find((r) => r.id === editingId.value)?.source ?? null)
@@ -979,7 +979,8 @@ function saveRule() {
     updated = [...rules.value, rule];
   }
 
-  settingsStore.updateSettings({ watchRules: updated });
+  const saved = await settingsStore.updateSettings({ watchRules: updated });
+  if (!saved.ok) return;
   editing.value = false;
   editingId.value = null;
 
@@ -993,9 +994,10 @@ function confirmDeleteRule(id: number) {
   deleteConfirmId.value = id;
 }
 
-function deleteRule(id: number) {
+async function deleteRule(id: number) {
   const updated = rules.value.filter((r) => r.id !== id);
-  settingsStore.updateSettings({ watchRules: updated });
+  const saved = await settingsStore.updateSettings({ watchRules: updated });
+  if (!saved.ok) return;
   deleteConfirmId.value = null;
 
   // Drop an edit of the deleted rule regardless of which rule is selected:
@@ -1051,7 +1053,10 @@ watch(selectedFutureSkills, (skills) => {
 });
 
 watch(selectedBlockedSkills, (skills) => {
-  void autoWatch.setBlockedSkills([...skills]);
+  void autoWatch.setBlockedSkills([...skills]).catch((err) => {
+    autoError.value = err instanceof Error ? err.message : String(err);
+    selectedBlockedSkills.value = [...autoWatch.blockedSkills.value];
+  });
 });
 
 function shortBookName(rule: WatchRule): string {
@@ -1093,6 +1098,7 @@ async function onToggleEnabled(e: Event) {
       : "Auto-watch off — manual rules unaffected.";
   } catch (err) {
     autoError.value = err instanceof Error ? err.message : String(err);
+    (e.target as HTMLInputElement).checked = autoWatchEnabled.value;
   } finally {
     autoBusy.value = false;
   }
@@ -1108,6 +1114,7 @@ async function onToggleSound(e: Event) {
       : "Auto sound off — auto alerts stay silent.";
   } catch (err) {
     autoError.value = err instanceof Error ? err.message : String(err);
+    (e.target as HTMLInputElement).checked = autoSoundEnabled.value;
   }
 }
 

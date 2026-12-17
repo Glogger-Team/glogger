@@ -218,29 +218,57 @@ watch(
 );
 
 function handleFontChange() {
-  settingsStore.updateSettings({ uiFontFamily: uiFontFamily.value });
+  void settingsStore
+    .updateSettings({ uiFontFamily: uiFontFamily.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        uiFontFamily.value = settingsStore.settings.uiFontFamily;
+      }
+    });
 }
 
 function handleFontSizeChange() {
-  settingsStore.updateSettings({ uiFontSize: uiFontSize.value });
+  void settingsStore
+    .updateSettings({ uiFontSize: uiFontSize.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        uiFontSize.value = settingsStore.settings.uiFontSize;
+      }
+    });
 }
 
 function resetFontSize() {
   uiFontSize.value = DEFAULT_FONT_SIZE;
-  settingsStore.updateSettings({ uiFontSize: DEFAULT_FONT_SIZE });
+  void settingsStore
+    .updateSettings({ uiFontSize: DEFAULT_FONT_SIZE })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        uiFontSize.value = settingsStore.settings.uiFontSize;
+      }
+    });
 }
 
 function handleWidgetOpacityChange() {
-  settingsStore.updateSettings({
-    dashboardWidgetOpacity: dashboardWidgetOpacity.value,
-  });
+  void settingsStore
+    .updateSettings({ dashboardWidgetOpacity: dashboardWidgetOpacity.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        dashboardWidgetOpacity.value =
+          settingsStore.settings.dashboardWidgetOpacity;
+      }
+    });
 }
 
 function resetWidgetOpacity() {
   dashboardWidgetOpacity.value = DEFAULT_WIDGET_OPACITY;
-  settingsStore.updateSettings({
-    dashboardWidgetOpacity: DEFAULT_WIDGET_OPACITY,
-  });
+  void settingsStore
+    .updateSettings({ dashboardWidgetOpacity: DEFAULT_WIDGET_OPACITY })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        dashboardWidgetOpacity.value =
+          settingsStore.settings.dashboardWidgetOpacity;
+      }
+    });
 }
 
 // Live-apply the zoom as the slider drags (visual only), then persist on release
@@ -249,8 +277,16 @@ function handleUiScaleInput() {
   applyUiScale(uiScale.value);
 }
 
+function revertUiScale(result: { ok: boolean; superseded?: boolean }) {
+  if (result.ok || result.superseded) return;
+  uiScale.value = settingsStore.settings.uiScale;
+  applyUiScale(settingsStore.settings.uiScale);
+}
+
 function handleUiScaleChange() {
-  settingsStore.updateSettings({ uiScale: uiScale.value });
+  void settingsStore
+    .updateSettings({ uiScale: uiScale.value })
+    .then(revertUiScale);
 }
 
 // Typed-in value from the number box: clamp into range (handles empty/out-of-range
@@ -262,11 +298,13 @@ function handleUiScaleCommit() {
   );
   uiScale.value = clamped;
   applyUiScale(clamped);
-  settingsStore.updateSettings({ uiScale: clamped });
+  void settingsStore.updateSettings({ uiScale: clamped }).then(revertUiScale);
 }
 
 function resetUiScale() {
   uiScale.value = DEFAULT_UI_SCALE;
-  settingsStore.updateSettings({ uiScale: DEFAULT_UI_SCALE });
+  void settingsStore
+    .updateSettings({ uiScale: DEFAULT_UI_SCALE })
+    .then(revertUiScale);
 }
 </script>

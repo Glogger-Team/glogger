@@ -39,11 +39,13 @@
           <!-- Inside the menu-padded content: the fixed opaque MenuBar would
                cover an in-flow banner placed before it. -->
           <div
-            v-if="settingsStore.saveError"
+            v-if="settingsSaveErrors.length"
             class="mb-2 text-[11px] text-amber-400"
             role="alert"
           >
-            {{ settingsStore.saveError }}
+            <div v-for="message in settingsSaveErrors" :key="message">
+              {{ message }}
+            </div>
           </div>
           <div class="flex-1 min-h-0">
             <div
@@ -193,7 +195,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted, onBeforeUnmount } from "vue";
+import {
+  ref,
+  reactive,
+  computed,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+} from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useStartupStore } from "./stores/startupStore";
 import { useUpdateStore } from "./stores/updateStore";
@@ -238,6 +247,9 @@ import type { SearchResult } from "./composables/useUnifiedSearch";
 
 const toast = useToast();
 const settingsStore = useSettingsStore();
+const settingsSaveErrors = computed(() => [
+  ...new Set(Object.values(settingsStore.saveErrors)),
+]);
 const startup = useStartupStore();
 const updateStore = useUpdateStore();
 const gameDataStore = useGameDataStore();

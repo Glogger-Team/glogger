@@ -334,16 +334,27 @@ async function backupData() {
 const autoPurgeEnabled = ref(settingsStore.settings.autoPurgeEnabled || false);
 const autoPurgeDays = ref(settingsStore.settings.autoPurgeDays || 90);
 
-function handleAutoPurgeToggle() {
-  settingsStore.updateSettings({ autoPurgeEnabled: autoPurgeEnabled.value });
-  if (autoPurgeEnabled.value && !settingsStore.settings.autoPurgeDays) {
-    settingsStore.updateSettings({ autoPurgeDays: 90 });
+async function handleAutoPurgeToggle() {
+  const result = await settingsStore.updateSettings(
+    autoPurgeEnabled.value && !settingsStore.settings.autoPurgeDays
+      ? { autoPurgeEnabled: autoPurgeEnabled.value, autoPurgeDays: 90 }
+      : { autoPurgeEnabled: autoPurgeEnabled.value },
+  );
+  if (result.ok) {
+    autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
+  } else if (!result.superseded) {
+    autoPurgeEnabled.value = settingsStore.settings.autoPurgeEnabled;
+    autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
   }
 }
 
-function handleAutoPurgeDaysChange() {
-  if (autoPurgeDays.value && autoPurgeDays.value > 0) {
-    settingsStore.updateSettings({ autoPurgeDays: autoPurgeDays.value });
+async function handleAutoPurgeDaysChange() {
+  if (!autoPurgeDays.value || autoPurgeDays.value <= 0) return;
+  const result = await settingsStore.updateSettings({
+    autoPurgeDays: autoPurgeDays.value,
+  });
+  if (!result.ok && !result.superseded) {
+    autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
   }
 }
 
