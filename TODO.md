@@ -401,3 +401,5 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `test_data/build_planner_validator_parity.json`, `src/composables/buildPlannerIntents.test.ts` (~2199). **Effort: Medium | Impact: Low**
 - [ ] Build planner: probe/fix duplicate slot-row precedence parity — Rust keeps the first slot row (`or_insert`), TS keeps the last (`Map.set`); legacy-tolerated duplicate rows with differing `is_crafted`/`slot_rarity` can diverge on `cp-over-budget`, mod rarity, or capacity.
   - **Suspects:** `src-tauri/src/db/build_planner_commands.rs`, `src/composables/buildPlannerIntents.ts`, `test_data/build_planner_validator_parity.json`. **Effort: Small | Impact: Low**
+- [ ] Build planner: correct misleading UTF-16 sort comment in fingerprint Unicode test — comment claims default `Array.sort()` would put the astral mod first, but default UTF-16 order places `Alpha` before the astral surrogate pair (astral second); pin still kills mutant, comment only.
+  - **Suspects:** `src/composables/buildPlannerIntents.test.ts:1928`. **Effort: Trivial | Impact: Low**
