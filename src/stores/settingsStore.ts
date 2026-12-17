@@ -1024,10 +1024,12 @@ export const useSettingsStore = defineStore("settings", () => {
       (base, active) => {
         if (!active.has("gameDataPath")) return base;
         const next = { ...base, gameDataPath: path };
-        // Update log path only when it is derived from the old game data path
-        // in the actual mutation base and this write owns that field.
+        // Update a derived log path in the same patch even if a newer
+        // logFilePath write superseded the dependent generation: that newer
+        // write serializes behind this pending write, adopts this committed
+        // snapshot, and either overrides it on success or its failure revert
+        // preserves this derived path. A custom log path is left untouched.
         if (
-          active.has("logFilePath") &&
           base.gameDataPath &&
           base.logFilePath.startsWith(base.gameDataPath)
         ) {

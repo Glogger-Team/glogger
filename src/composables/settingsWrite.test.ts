@@ -835,6 +835,81 @@ describe("settings per-key write pipeline", () => {
     assert.equal(store.settings.logFilePath, "/newer/game/Player.log");
   });
 
+  it("game-data derive commits both paths when a newer log write fails", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    tauri.setOnPatch((_call, index) => {
+      if (index === 1) throw new Error("disk full");
+    });
+    const game = store.updateGameDataPath("/new/game");
+    const log = store.updateLogFilePath("/custom/Player.log");
+    const [gameResult, logResult] = await Promise.all([game, log]);
+
+    assert.equal(gameResult.ok, true);
+    assert.equal(logResult.ok, false);
+    if (!logResult.ok) {
+      assert.equal(logResult.superseded, false);
+      if (!logResult.superseded) assert.equal(logResult.error, "disk full");
+    }
+    assert.deepEqual(tauri.calls[0].patch, {
+      game_data_path: "/new/game",
+      log_file_path: "/new/game/Player.log",
+    });
+    assert.equal(tauri.current.game_data_path, "/new/game");
+    assert.equal(tauri.current.log_file_path, "/new/game/Player.log");
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/new/game/Player.log");
+  });
+
+  it("game-data derive commits both paths and a newer log write still overrides", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const game = store.updateGameDataPath("/new/game");
+    const log = store.updateLogFilePath("/custom/Player.log");
+    const [gameResult, logResult] = await Promise.all([game, log]);
+
+    assert.equal(gameResult.ok, true);
+    assert.equal(logResult.ok, true);
+    assert.deepEqual(tauri.calls[0].patch, {
+      game_data_path: "/new/game",
+      log_file_path: "/new/game/Player.log",
+    });
+    assert.deepEqual(tauri.calls[1].patch, {
+      log_file_path: "/custom/Player.log",
+    });
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/custom/Player.log");
+  });
+
+  it("game-data update leaves a custom Player.log path untouched", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/custom/Player.log",
+      }),
+    );
+    const game = store.updateGameDataPath("/new/game");
+    const log = store.updateLogFilePath("/other/Player.log");
+    const [gameResult, logResult] = await Promise.all([game, log]);
+
+    assert.equal(gameResult.ok, true);
+    assert.equal(logResult.ok, true);
+    assert.deepEqual(tauri.calls[0].patch, { game_data_path: "/new/game" });
+    assert.deepEqual(tauri.calls[1].patch, {
+      log_file_path: "/other/Player.log",
+    });
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/other/Player.log");
+  });
+
   it("a failed viewPrefs save clears failed desired state for retry", async () => {
     const { tauri, store } = await setup(
       makeBackend({
