@@ -448,7 +448,10 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
-import { useLatestRequest } from "../../composables/useLatestRequest";
+import {
+  useLatestRequest,
+  type RequestGuard,
+} from "../../composables/useLatestRequest";
 import {
   useDataBrowserSearch,
   checkSkillFilter,
@@ -481,11 +484,14 @@ const selected = ref<AbilityFamily | null>(null);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 const resolvedTiers = ref<AbilityInfo[]>([]);
-const tiersLoading = ref(false);
 const relatedTsys = ref<TsysAbilityXref[]>([]);
-const relatedTsysLoading = ref(false);
-const relatedTsysError = ref("");
-let relatedTsysGen = 0;
+const tiersRequest = useLatestRequest();
+const iconRequest = useLatestRequest();
+const relatedTsysRequest = useLatestRequest();
+const tiersLoading = tiersRequest.loading;
+const iconLoading = iconRequest.loading;
+const relatedTsysLoading = relatedTsysRequest.loading;
+const relatedTsysError = relatedTsysRequest.error;
 /** Guards the families list installs (skill loads + All-mode search)
  *  that share `allFamilies`/`tauriSearchResults` and the loading flag.
  *  The skill-counts list has its OWN request guard: it must not be
@@ -496,7 +502,6 @@ const skillListRequest = useLatestRequest();
 const listError = familyRequest.error;
 const skillListError = skillListRequest.error;
 const iconSrc = ref<string | null>(null);
-const iconLoading = ref(false);
 const loading = computed(
   () => familyRequest.loading.value || skillListRequest.loading.value,
 );
@@ -684,10 +689,9 @@ function levelRange(family: AbilityFamily): string {
 }
 
 async function selectFamily(family: AbilityFamily) {
-  const famGen = ++relatedTsysGen;
-  relatedTsysError.value = "";
-  iconLoading.value = false;
-  relatedTsysLoading.value = false;
+  tiersRequest.invalidate();
+  iconRequest.invalidate();
+  relatedTsysRequest.invalidate();
   selected.value = family;
   iconSrc.value = null;
   expandedTierId.value = null;
@@ -700,53 +704,51 @@ async function selectFamily(family: AbilityFamily) {
   relatedTsys.value = [];
 
   // Resolve all tier abilities in parallel
-  tiersLoading.value = true;
-  try {
-    const tierPromises = family.tier_ids.map((id) => store.resolveAbility(id));
-    const tiers = await Promise.all(tierPromises);
-    if (famGen === relatedTsysGen)
-      resolvedTiers.value = tiers.filter((t): t is AbilityInfo => t !== null);
-  } finally {
-    if (famGen === relatedTsysGen) tiersLoading.value = false;
-  }
-
-  if (famGen !== relatedTsysGen) return;
+  let tiersGuard!: RequestGuard;
+  await tiersRequest.run(
+    async (request) => {
+      tiersGuard = request;
+      const tierPromises = family.tier_ids.map((id) =>
+        store.resolveAbility(id),
+      );
+      const tiers = await Promise.all(tierPromises);
+      request.install(
+        resolvedTiers,
+        tiers.filter((t): t is AbilityInfo => t !== null),
+      );
+    },
+    { logLabel: "Ability tier resolve failed:" },
+  );
+  if (!tiersGuard.isCurrent()) return;
+  if (tiersRequest.error.value) return;
 
   // Load icon from base tier
   if (family.icon_id) {
-    iconLoading.value = true;
-    try {
-      const path = await store.getIconPath(family.icon_id);
-      if (famGen === relatedTsysGen) iconSrc.value = convertFileSrc(path);
-    } catch (e) {
-      console.warn("Icon fetch failed:", e);
-    } finally {
-      if (famGen === relatedTsysGen) iconLoading.value = false;
-    }
+    const iconId = family.icon_id;
+    let iconGuard!: RequestGuard;
+    await iconRequest.run(
+      async (request) => {
+        iconGuard = request;
+        const path = await store.getIconPath(iconId);
+        request.install(iconSrc, convertFileSrc(path));
+      },
+      { logLabel: "Icon fetch failed:" },
+    );
+    if (!iconGuard.isCurrent()) return;
   }
-
-  if (famGen !== relatedTsysGen) return;
 
   // Load related treasure mods (from base tier)
   if (family.tier_ids.length > 0) {
-    const gen = famGen;
-    relatedTsysLoading.value = true;
-    store
-      .getTsysForAbility(family.tier_ids[0])
-      .then((t) => {
-        if (gen === relatedTsysGen) relatedTsys.value = t;
-      })
-      .catch((e) => {
-        console.warn("TSys xref fetch failed:", e);
-        if (gen === relatedTsysGen) {
-          relatedTsysError.value = `Failed to load treasure mods: ${
-            e instanceof Error ? e.message : String(e)
-          }`;
-        }
-      })
-      .finally(() => {
-        if (gen === relatedTsysGen) relatedTsysLoading.value = false;
-      });
+    void relatedTsysRequest.run(
+      async (request) => {
+        const t = await store.getTsysForAbility(family.tier_ids[0]);
+        request.install(relatedTsys, t);
+      },
+      {
+        logLabel: "TSys xref fetch failed:",
+        errorPrefix: "Failed to load treasure mods",
+      },
+    );
   }
 }
 
@@ -772,13 +774,11 @@ const abilityFlags = computed(() => {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
-  iconLoading.value = false;
-  tiersLoading.value = false;
   resolvedTiers.value = [];
   relatedTsys.value = [];
-  relatedTsysError.value = "";
-  relatedTsysLoading.value = false;
-  relatedTsysGen++;
+  tiersRequest.invalidate();
+  iconRequest.invalidate();
+  relatedTsysRequest.invalidate();
 }
 
 useKeyboard({

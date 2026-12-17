@@ -394,9 +394,9 @@ const {
 const loading = computed(() => searchLoading.value || baselineLoading.value);
 const skillFilter = ref("");
 const relatedAbilities = ref<AbilityTsysXref[]>([]);
-const relatedAbilitiesLoading = ref(false);
-const relatedAbilitiesError = ref("");
-let relatedAbilitiesGen = 0;
+const relatedAbilitiesRequest = useLatestRequest();
+const relatedAbilitiesLoading = relatedAbilitiesRequest.loading;
+const relatedAbilitiesError = relatedAbilitiesRequest.error;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -522,32 +522,21 @@ function selectEntry(entry: TsysBrowserEntry) {
     label: entry.internal_name || entry.key,
   });
 
-  const gen = ++relatedAbilitiesGen;
-  relatedAbilitiesLoading.value = true;
-  relatedAbilitiesError.value = "";
-  store
-    .getAbilitiesForTsys(entry.key)
-    .then((a) => {
-      if (gen === relatedAbilitiesGen) relatedAbilities.value = a;
-    })
-    .catch((e) => {
-      console.warn("Ability xref fetch failed:", e);
-      if (gen === relatedAbilitiesGen) {
-        relatedAbilitiesError.value = `Failed to load related abilities: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (gen === relatedAbilitiesGen) relatedAbilitiesLoading.value = false;
-    });
+  void relatedAbilitiesRequest.run(
+    async (request) => {
+      const abilities = await store.getAbilitiesForTsys(entry.key);
+      request.install(relatedAbilities, abilities);
+    },
+    {
+      logLabel: "Ability xref fetch failed:",
+      errorPrefix: "Failed to load related abilities",
+    },
+  );
 }
 
 function clearSelection() {
   selected.value = null;
   relatedAbilities.value = [];
-  relatedAbilitiesError.value = "";
-  relatedAbilitiesLoading.value = false;
-  relatedAbilitiesGen++;
+  relatedAbilitiesRequest.invalidate();
 }
 </script>

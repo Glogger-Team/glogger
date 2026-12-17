@@ -205,6 +205,7 @@ import { useGameStateStore } from "../../stores/gameStateStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import {
   useDataBrowserSearch,
   checkAreaFilter,
@@ -258,8 +259,8 @@ const selectedVendorStatus = computed(() => {
 const selectedArea = ref<string>("All Areas");
 const selected = ref<NpcInfo | null>(null);
 const vendorItems = ref<VendorItemSummary[]>([]);
-const vendorError = ref("");
-let vendorGen = 0;
+const vendorRequest = useLatestRequest();
+const vendorError = vendorRequest.error;
 
 const vendorColumns: ColumnDef[] = [
   { key: "item_id", label: "Item" },
@@ -319,28 +320,24 @@ function selectNpc(npc: NpcInfo) {
     label: npc.name,
   });
   vendorItems.value = [];
-  vendorError.value = "";
-  const gen = ++vendorGen;
-
-  invoke<VendorItemSummary[]>("get_npc_vendor_items", { npcKey: npc.key })
-    .then((items) => {
-      if (gen === vendorGen) vendorItems.value = items;
-    })
-    .catch((e) => {
-      console.warn("Vendor items fetch failed:", e);
-      if (gen === vendorGen) {
-        vendorError.value = `Failed to load vendor items: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    });
+  void vendorRequest.run(
+    async (request) => {
+      const items = await invoke<VendorItemSummary[]>("get_npc_vendor_items", {
+        npcKey: npc.key,
+      });
+      request.install(vendorItems, items);
+    },
+    {
+      logLabel: "Vendor items fetch failed:",
+      errorPrefix: "Failed to load vendor items",
+    },
+  );
 }
 
 function clearSelection() {
   selected.value = null;
   vendorItems.value = [];
-  vendorError.value = "";
-  vendorGen++;
+  vendorRequest.invalidate();
 }
 
 useKeyboard({

@@ -234,6 +234,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import { useDataBrowserSearch } from "../../composables/useDataBrowserSearch";
 import { combineFields } from "../../utils/SearchParser";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
@@ -274,6 +275,7 @@ const listRef = ref<HTMLElement | null>(null);
 const areaNpcs = ref<NpcInfo[]>([]);
 const areaMonsters = ref<string[]>([]);
 const areaVaults = ref<VaultSummary[]>([]);
+const areaDetailsRequest = useLatestRequest();
 
 // Load all areas on mount
 const allAreas = ref<AreaSummary[]>([]);
@@ -318,6 +320,7 @@ function clearSelection() {
   areaNpcs.value = [];
   areaMonsters.value = [];
   areaVaults.value = [];
+  areaDetailsRequest.invalidate();
 }
 
 async function loadAreaDetails(areaKey: string) {
@@ -325,24 +328,23 @@ async function loadAreaDetails(areaKey: string) {
   areaMonsters.value = [];
   areaVaults.value = [];
 
-  const [npcs, monsters, vaults] = await Promise.all([
-    invoke<NpcInfo[]>("get_npcs_in_area", { area: areaKey }).catch(
-      () => [] as NpcInfo[],
-    ),
-    invoke<string[]>("get_monsters_in_area", { area: areaKey }).catch(
-      () => [] as string[],
-    ),
-    invoke<VaultSummary[]>("get_storage_vaults_in_area", {
-      area: areaKey,
-    }).catch(() => [] as VaultSummary[]),
-  ]);
+  await areaDetailsRequest.run(async (request) => {
+    const [npcs, monsters, vaults] = await Promise.all([
+      invoke<NpcInfo[]>("get_npcs_in_area", { area: areaKey }).catch(
+        () => [] as NpcInfo[],
+      ),
+      invoke<string[]>("get_monsters_in_area", { area: areaKey }).catch(
+        () => [] as string[],
+      ),
+      invoke<VaultSummary[]>("get_storage_vaults_in_area", {
+        area: areaKey,
+      }).catch(() => [] as VaultSummary[]),
+    ]);
 
-  // Only update if still viewing the same area
-  if (selected.value?.key === areaKey) {
-    areaNpcs.value = npcs;
-    areaMonsters.value = monsters;
-    areaVaults.value = vaults;
-  }
+    request.install(areaNpcs, npcs);
+    request.install(areaMonsters, monsters);
+    request.install(areaVaults, vaults);
+  });
 }
 
 useKeyboard({
