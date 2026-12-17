@@ -328,12 +328,12 @@ export function useGearImportFlow() {
       const count = result.applied;
       if (count === 0) {
         // A stale discard or a blocked write is not a successful import.
-        // Prefer the shared writeError (blocked/rejected/backend failure)
-        // over the generic discard wording so a real failure is not mislabeled.
+        // When the shared writeError banner owns the failure message, leave
+        // the local notice empty instead of duplicating it.
         error.value = true;
-        message.value =
-          store.writeError?.message ??
-          "Nothing imported — the build may have changed or is still loading.";
+        message.value = store.writeError
+          ? ""
+          : "Nothing imported — the build may have changed or is still loading.";
       } else {
         const slots = `${count} slot${count === 1 ? "" : "s"}`;
         if (result.rememberError) {

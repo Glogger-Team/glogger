@@ -49,7 +49,7 @@ import {
   equippedGearApplyOutcome,
   intentRejectionMessage,
   nextWriteError,
-  supersedeFailedOutcome,
+  resolveIdentityOutcome,
   validatePresetInput,
   writeFailureMessage,
   type EquippedGearApplyOutcome,
@@ -320,9 +320,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     characterAtStart: string,
     outcome: WriteOutcome,
   ): WriteOutcome {
-    if (!isCurrent(generationAtStart, presetId))
-      return supersedeFailedOutcome(outcome);
     const activeCharacterId = getCharacterId();
+    const identityMatches =
+      isCurrent(generationAtStart, presetId) &&
+      characterAtStart === activeCharacterId;
+    if (!identityMatches) return resolveIdentityOutcome(outcome, false);
     writeError.value = nextWriteError(writeError.value, {
       outcome,
       presetId,

@@ -81,6 +81,15 @@ export function supersedeFailedOutcome(outcome: WriteOutcome): WriteOutcome {
     : outcome;
 }
 
+/** Apply the identity guard: mismatched preset/generation/character suppresses
+ * failure recording and turns a failed write into a non-error supersession. */
+export function resolveIdentityOutcome(
+  outcome: WriteOutcome,
+  identityMatches: boolean,
+): WriteOutcome {
+  return identityMatches ? outcome : supersedeFailedOutcome(outcome);
+}
+
 export function blockedWriteDetail(
   presetLoadError: boolean,
   loadingFull: boolean,

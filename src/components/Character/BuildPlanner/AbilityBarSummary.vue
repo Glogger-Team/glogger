@@ -199,6 +199,12 @@ const {
   clear: clearActionError,
 } = useTransientMessage(6000);
 
+// Local action errors belong to the build/character that raised them; a
+// switch must not leave an old failure banner hanging in the new build.
+watch([() => store.activePreset?.id, () => store.characterId], () =>
+  clearActionError(),
+);
+
 // Picker state
 const showPicker = ref(false);
 const pickerBar = ref<BarId | null>(null);
@@ -250,6 +256,9 @@ async function onSkillChange(barId: BarId, val: string) {
   // so a later clear failure still leaves the selected slot reconciled.
   await store.onBuildParamsChanged();
   resolveAbilityIcons();
+  // The powers reload awaited an IPC round trip; a switch during it must not
+  // let clearBar wipe the newly active build's ability bar.
+  if (store.activePreset?.id !== presetIdAtStart) return;
   const clearOutcome = await store.clearBar(barId);
   if (clearOutcome.status === "failed") {
     if (!store.writeError) setActionError(clearOutcome.message);

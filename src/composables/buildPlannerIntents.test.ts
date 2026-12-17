@@ -24,6 +24,7 @@ import {
   isCommittedOutcome,
   newValidationErrors,
   nextWriteError,
+  resolveIdentityOutcome,
   supersedeFailedOutcome,
   removeAbilityIntent,
   removeCpRecipeIntent,
@@ -1730,6 +1731,25 @@ describe("write outcome/error surface helpers", () => {
       supersedeFailedOutcome({ status: "discarded", reason: "reloading" }),
       { status: "discarded", reason: "reloading" },
     );
+    // mutant-killing: character identity drift must return a superseded
+    // outcome (not the original failed outcome) so dependent callers stop.
+    assert.deepEqual(
+      resolveIdentityOutcome(
+        { status: "failed", message: "other character" },
+        false,
+      ),
+      { status: "discarded", reason: "superseded" },
+    );
+    assert.deepEqual(
+      resolveIdentityOutcome(
+        { status: "failed", message: "same character" },
+        true,
+      ),
+      { status: "failed", message: "same character" },
+    );
+    assert.deepEqual(resolveIdentityOutcome({ status: "committed" }, false), {
+      status: "committed",
+    });
   });
 
   it("builds blocked-write details and gear-apply remember outcomes", () => {
