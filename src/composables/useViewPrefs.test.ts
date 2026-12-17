@@ -293,4 +293,38 @@ describe("useViewPrefs shared ref re-seed", () => {
     // window re-seeds the shared ref.
     assert.equal(prefs.value.collapsed, false);
   });
+
+  it("does not re-seed a later terminal failure after an earlier successful save", async (t: MockTimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-terminal-failure-after-success-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    // First update succeeds; its accepted install lands while it is pending.
+    update({ collapsed: true });
+    t.mock.timers.tick(550);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+    const saved = tauri.current.view_preferences[key];
+    assert.ok(saved && typeof saved === "object" && "collapsed" in saved);
+    assert.equal(saved.collapsed, true);
+
+    // A later update fails terminally with no new authoritative install. The
+    // failed local value must remain visible instead of reverting to the
+    // earlier saved value.
+    tauri.setFailSaves(true);
+    update({ collapsed: false });
+    for (const delay of [550, 500, 1000]) {
+      t.mock.timers.tick(delay);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    await nextTick();
+    assert.equal(prefs.value.collapsed, false);
+  });
 });

@@ -71,6 +71,15 @@ export function useViewPrefs<T extends Record<string, unknown>>(
     retryTimer = null;
   }
 
+  // An install accepted while an update is in flight is skipped by the watcher
+  // (the pending update wins). Once that update settles, reflect any skipped
+  // install so a later terminal failure cannot mistake it for an unapplied one.
+  function applySkippedInstall() {
+    if (settingsStore.installGeneration !== appliedInstallGeneration) {
+      reseedFromSettings();
+    }
+  }
+
   // Retries are scoped to one update generation: a newer click invalidates
   // both timers and its own sequence, so counters cannot burn across updates.
   function saveNow(gen: number, retries: number) {
@@ -81,6 +90,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
         if (gen !== generation) return;
         if (result.ok || result.superseded) {
           settledGeneration = gen;
+          applySkippedInstall();
           return;
         }
         if (retries < maxRetries) {
@@ -94,11 +104,7 @@ export function useViewPrefs<T extends Record<string, unknown>>(
           // Terminal failure: the update is no longer pending, so a later
           // authoritative install must be allowed to re-seed the shared ref.
           settledGeneration = gen;
-          // An install that landed while this update was pending was skipped
-          // by the watcher above; apply it now that nothing is pending.
-          if (settingsStore.installGeneration !== appliedInstallGeneration) {
-            reseedFromSettings();
-          }
+          applySkippedInstall();
           const message = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${result.error}`;
           settingsStore.setSaveError(viewPrefsWriteKey(screenKey), message);
           console.error(message);
