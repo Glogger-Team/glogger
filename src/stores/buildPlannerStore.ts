@@ -33,6 +33,8 @@ import {
   clearAbilitySlotIntent,
   clearBarIntent,
   clearSlotItemIntent,
+  fullIntent,
+  newValidationErrors,
   removeAbilityIntent,
   removeCpRecipeIntent,
   removeModIntent,
@@ -41,6 +43,7 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   addCpRecipeIntent,
+  validatePresetInput,
   type PresetAggregate,
 } from "../composables/buildPlannerIntents";
 import type { ArmorType } from "../types/buildPlanner";
@@ -52,6 +55,7 @@ export type RememberedGearSkipReason =
   | "no-candidate"
   | "ambiguous-type"
   | "augment-uncertain"
+  | "invalid-state"
   | "apply-failed"
   | "unknown";
 
@@ -75,6 +79,7 @@ const APPLY_SKIP_REASONS = new Set<RememberedGearSkipReason>([
   "no-candidate",
   "ambiguous-type",
   "augment-uncertain",
+  "invalid-state",
   "apply-failed",
 ]);
 
@@ -95,6 +100,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const combatSkills = ref<SkillInfo[]>([]);
   const selectedSlot = ref<string | null>(null);
   const slotPowers = ref<SlotTsysPower[]>([]);
+  /** CDN-cached power-name → skill for run-time validation/display, independent of the selected slot's loaded list. */
+  const powerSkills = ref<Record<string, string | null>>({});
   const loadingPowers = ref(false);
   const modFilter = ref("");
   const slotItems = ref<BuildPresetSlotItem[]>([]);
@@ -180,6 +187,60 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     };
   }
 
+  function resolveModSkill(powerName: string): string | null | undefined {
+    if (Object.prototype.hasOwnProperty.call(powerSkills.value, powerName))
+      return powerSkills.value[powerName];
+    const power = slotPowers.value.find(
+      (p) => (p.internal_name ?? p.key) === powerName,
+    );
+    return power ? power.skill : undefined;
+  }
+
+  function mergePowerSkills(powers: SlotTsysPower[]) {
+    let next: Record<string, string | null> | null = null;
+    for (const power of powers) {
+      const name = power.internal_name ?? power.key;
+      if (Object.prototype.hasOwnProperty.call(powerSkills.value, name))
+        continue;
+      next ??= { ...powerSkills.value };
+      next[name] = power.skill ?? null;
+    }
+    if (next) powerSkills.value = next;
+  }
+
+  async function loadPowerSkillsForMods(mods: BuildPresetMod[]) {
+    const needed: [string, number][] = [];
+    const seen = new Set<string>();
+    for (const mod of mods) {
+      if (
+        Object.prototype.hasOwnProperty.call(powerSkills.value, mod.power_name)
+      )
+        continue;
+      const tier = mod.tier ?? 0;
+      const key = `${mod.power_name}:${tier}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      needed.push([mod.power_name, tier]);
+    }
+    if (needed.length === 0) return;
+    try {
+      const result = await invoke<Record<string, { skill: string | null }>>(
+        "get_tsys_power_info_batch",
+        { powers: needed },
+      );
+      let next: Record<string, string | null> | null = null;
+      for (const [name, tier] of needed) {
+        const info = result[`${name}:${tier}`];
+        if (!info) continue;
+        next ??= { ...powerSkills.value };
+        next[name] = info.skill ?? null;
+      }
+      if (next) powerSkills.value = next;
+    } catch (e) {
+      console.warn("[buildPlanner] Could not resolve mod skills:", e);
+    }
+  }
+
   /** Assign a backend aggregate in one shot; no local optimistic writes. */
   function applyFull(full: BuildPresetFull) {
     activePreset.value = full.preset;
@@ -199,6 +260,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presetLoadError.value = false;
     projectionCleared = false;
     readSeq++;
+    void loadPowerSkillsForMods(full.mods);
     void resolveSlotItemData(selectSeq, readSeq);
   }
 
@@ -250,6 +312,21 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         }
         const input = build();
         if (!input) return false;
+        const validationContext = { skillForPower: resolveModSkill };
+        const blocking = newValidationErrors(
+          validatePresetInput(
+            fullIntent(aggregate(), input.character_id),
+            validationContext,
+          ),
+          validatePresetInput(input, validationContext),
+        );
+        if (blocking.length > 0) {
+          console.warn(
+            "[buildPlanner] Rejected invalid preset write:",
+            blocking.map((issue) => issue.message).join("; "),
+          );
+          return false;
+        }
         const full = await invoke<BuildPresetFull>("save_preset_full", {
           presetId,
           input,
@@ -973,6 +1050,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       });
       if (!stillCurrent()) return;
       slotPowers.value = powers;
+      mergePowerSkills(powers);
     } catch (e) {
       console.error("[buildPlanner] Failed to load slot powers:", e);
       if (stillCurrent()) slotPowers.value = [];
@@ -996,6 +1074,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Skill lookup for the run-time constraint re-derivation: the slot
     // browser's loaded powers for this (entry-time selected) slot.
     const powersAtEntry = slotPowers.value;
+    mergePowerSkills([power]);
     await commitFull(
       () =>
         addModIntent(
@@ -1011,6 +1090,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           getMaxModsForSlot(slotId),
           getSlotRarity(slotId),
           powersAtEntry,
+          { skillForPower: resolveModSkill, slotLevel: getSlotLevel(slotId) },
         ),
       presetId,
       generationAtStart,
@@ -1084,6 +1164,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       (p) => (p.internal_name ?? p.key) === internalName,
     );
     if (!power) return { ok: false, reason: "not-eligible" };
+    mergePowerSkills(powers);
 
     const rarity = getSlotRarity(slotId);
     const maxMods = getMaxModsForSlot(slotId);
@@ -1096,6 +1177,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       powers,
       rarity,
       maxMods,
+      { slotLevel: getSlotLevel(slotId), skillForPower: resolveModSkill },
     );
     // With a write queued ahead, the preview reflects the pre-write
     // projection (e.g. "full" before a queued remove frees the slot): defer
@@ -1114,6 +1196,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           powers,
           getSlotRarity(slotId),
           getMaxModsForSlot(slotId),
+          { slotLevel: getSlotLevel(slotId), skillForPower: resolveModSkill },
         );
         if ("reason" in fresh) {
           deferredReason = fresh.reason;
@@ -1559,6 +1642,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     changeModTier,
     onBuildParamsChanged,
     getSlotItem,
+    resolveModSkill,
     getSlotLevel,
     getSlotRarity,
     getSlotSkillPrimary,

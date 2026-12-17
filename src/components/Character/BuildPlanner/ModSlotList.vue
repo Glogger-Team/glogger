@@ -113,7 +113,7 @@
           :accent-class="accentClassForMod(mod)"
           :label="mod ? '' : emptySlotLabel"
           @remove="removeMod(mod!)"
-          @drop="(key) => onDropToSlot(key, false, i)"
+          @drop="(key) => onDropToSlot(key, false)"
         />
       </div>
       <!-- Over-limit warning -->
@@ -287,12 +287,9 @@ const rarityDef = computed(() => {
 
 const rarityLabel = computed(() => rarityDef.value.label);
 
-/** Resolve which skill a mod belongs to */
+/** Resolve which skill a mod belongs to (CDN lookup, not the slot's eligible list). */
 function getModSkill(powerName: string): string | null {
-  const power = store.slotPowers.find(
-    (p) => (p.internal_name ?? p.key) === powerName,
-  );
-  return power?.skill ?? null;
+  return store.resolveModSkill(powerName) ?? null;
 }
 
 function isGenericSkill(skill: string | null): boolean {
@@ -374,8 +371,9 @@ const emptySlotLabel = computed(() => {
 /** Check if adding a mod with the given skill is allowed by the constraint solver */
 function canAddModWithSkill(modSkill: string | null): boolean {
   if (assignedRegularMods.value.length >= maxMods.value) return false;
-  // Belts only accept generic mods (no skill-specific, not even endurance)
-  if (isBelt.value) return !modSkill || modSkill === "AnySkill";
+  // Belt rule awaits live-game verification (see character-buildplanner.md):
+  // honor the current planner model — generic (including Endurance) only.
+  if (isBelt.value) return isGenericSkill(modSkill);
   if (isGenericSkill(modSkill)) return constraints.value.canAddGeneric;
   // Existing skill — check if that specific skill can grow
   if (skillModCounts.value.has(modSkill!))
@@ -448,11 +446,7 @@ function removeAugment() {
   }
 }
 
-function onDropToSlot(
-  powerKey: string,
-  isAugment: boolean,
-  slotIndex?: number,
-) {
+function onDropToSlot(powerKey: string, isAugment: boolean) {
   const power = store.slotPowers.find((p) => p.key === powerKey);
   if (!power) return;
 
@@ -467,16 +461,8 @@ function onDropToSlot(
   // Augments need no entry-time remove: addModIntent replaces the existing
   // slot augment in the same write.
   if (!isAugment) {
-    // Check skill count limits
+    // Full slots are refused here; remove-then-drop remains the replace path.
     if (!canAddModWithSkill(power.skill)) return;
-
-    if (assignedRegularMods.value.length >= maxMods.value) {
-      // Slots full — replace the mod at the dropped position
-      if (slotIndex == null) return;
-      const target = orderedRegularMods.value[slotIndex];
-      if (target) store.removeMod(target);
-      else return;
-    }
   }
 
   const tierId = power.tier_id ?? undefined;

@@ -436,7 +436,9 @@ export const AUGMENT_CP_COST = 100;
  *  Mastercrafted/foretold legendaries are a flat 160 CP.
  *  Otherwise: crafted = 120, dropped = 100. */
 export function getSlotCraftingPoints(
-  slotItem: BuildPresetSlotItem | undefined,
+  slotItem:
+    | Pick<BuildPresetSlotItem, "equip_slot" | "is_crafted" | "is_masterwork">
+    | undefined,
 ): number {
   if (!slotItem) return 0;
   if (slotItem.equip_slot === "Belt") return 0;

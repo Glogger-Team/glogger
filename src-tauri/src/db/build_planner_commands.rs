@@ -1,7 +1,10 @@
 use super::{DbPool, DbRead};
+use crate::cdn_commands::GameDataState;
+use crate::game_data::{GameData, TsysClientInfo};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 /// Build planner persistence commands
 use tauri::State;
 
@@ -166,6 +169,838 @@ pub struct BuildPresetFull {
     pub slot_items: Vec<BuildPresetSlotItem>,
     pub abilities: Vec<BuildPresetAbility>,
     pub cp_recipes: Vec<BuildPresetCpRecipe>,
+}
+
+// ── Aggregate preset constraint validation ──────────────────────────────────
+// One validator shared by save_preset_full, import_build_preset and
+// apply_remembered_gear. Game-legit/legacy oddities warn (Belt generic slots,
+// over-capacity flagged picker picks, unresolved legacy powers); provably
+// invalid new writes reject. Pre-existing reject issues in a stored preset are
+// tolerated on save so a user can repair a legacy row (see finish_validation).
+
+const PLANNER_RARITY_IDS: [&str; 6] = [
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Exceptional",
+    "Epic",
+    "Legendary",
+];
+const MAX_MODS_PER_SKILL: usize = 3;
+const AUGMENT_CP_COST: i32 = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValidationSeverity {
+    Reject,
+    Warn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PresetIssue {
+    severity: ValidationSeverity,
+    code: &'static str,
+    message: String,
+    slot: Option<String>,
+    subject: Option<String>,
+    amount: Option<i64>,
+}
+
+impl PresetIssue {
+    fn new(severity: ValidationSeverity, code: &'static str, message: String) -> Self {
+        Self {
+            severity,
+            code,
+            message,
+            slot: None,
+            subject: None,
+            amount: None,
+        }
+    }
+
+    fn slot(mut self, slot: &str) -> Self {
+        self.slot = Some(slot.to_string());
+        self
+    }
+
+    fn subject(mut self, subject: String) -> Self {
+        self.subject = Some(subject);
+        self
+    }
+
+    fn amount(mut self, amount: i64) -> Self {
+        self.amount = Some(amount);
+        self
+    }
+}
+
+fn reject_issue(code: &'static str, message: String) -> PresetIssue {
+    PresetIssue::new(ValidationSeverity::Reject, code, message)
+}
+
+fn warn_issue(code: &'static str, message: String) -> PresetIssue {
+    PresetIssue::new(ValidationSeverity::Warn, code, message)
+}
+
+struct PlannerSlotMeta {
+    no_mods: bool,
+    max_rarity_index: Option<usize>,
+    default_rarity: Option<&'static str>,
+}
+
+fn planner_slot_meta(slot: &str) -> Option<PlannerSlotMeta> {
+    match slot {
+        "Belt" => Some(PlannerSlotMeta {
+            no_mods: false,
+            max_rarity_index: Some(1),
+            default_rarity: Some("Uncommon"),
+        }),
+        "Racial" => Some(PlannerSlotMeta {
+            no_mods: true,
+            max_rarity_index: Some(0),
+            default_rarity: Some("Common"),
+        }),
+        "Head" | "Chest" | "Legs" | "Hands" | "Feet" | "MainHand" | "OffHand" | "Ring"
+        | "Necklace" => Some(PlannerSlotMeta {
+            no_mods: false,
+            max_rarity_index: None,
+            default_rarity: None,
+        }),
+        _ => None,
+    }
+}
+
+fn rarity_index(rarity: &str) -> Option<usize> {
+    PLANNER_RARITY_IDS.iter().position(|r| *r == rarity)
+}
+
+struct SlotItemRow<'a> {
+    equip_slot: &'a str,
+    slot_rarity: &'a str,
+    is_crafted: bool,
+    is_masterwork: bool,
+}
+
+struct ModRow<'a> {
+    equip_slot: &'a str,
+    power_name: &'a str,
+    is_augment: bool,
+    tier: Option<i32>,
+}
+
+struct CpRecipeRow<'a> {
+    equip_slot: &'a str,
+    recipe_id: i64,
+    cp_cost: i32,
+    effect_type: &'a str,
+    sort_order: i32,
+}
+
+struct AbilityRow<'a> {
+    bar: &'a str,
+    slot_position: i32,
+    ability_id: i64,
+}
+
+fn lookup_power_info<'a>(game_data: &'a GameData, power_name: &str) -> Option<&'a TsysClientInfo> {
+    game_data
+        .tsys_internal_name_index
+        .get(power_name)
+        .and_then(|key| game_data.tsys.client_info.get(key))
+        .or_else(|| game_data.tsys.client_info.get(power_name))
+}
+
+fn resolve_power_skill(game_data: &GameData, power_name: &str) -> Option<Option<String>> {
+    let info = lookup_power_info(game_data, power_name)?;
+    let skill = info.skill.as_deref().map(|raw| {
+        game_data
+            .resolve_skill(raw)
+            .map(|skill| skill.name.clone())
+            .unwrap_or_else(|| raw.to_string())
+    });
+    Some(skill)
+}
+
+fn is_generic_skill_name(skill: Option<&str>) -> bool {
+    matches!(
+        skill,
+        None | Some("") | Some("AnySkill") | Some("Endurance")
+    )
+}
+
+fn slot_cp_budget(slot: &str, item: Option<&SlotItemRow<'_>>) -> i32 {
+    let Some(item) = item else { return 0 };
+    if slot == "Belt" {
+        return 0;
+    }
+    if planner_slot_meta(slot).is_some_and(|meta| meta.no_mods) {
+        return 0;
+    }
+    if item.is_masterwork {
+        160
+    } else if item.is_crafted {
+        120
+    } else {
+        100
+    }
+}
+
+fn validate_preset_rows<'a>(
+    target_rarity: &'a str,
+    slot_items: &'a [SlotItemRow<'a>],
+    mods: &'a [ModRow<'a>],
+    cp_recipes: &'a [CpRecipeRow<'a>],
+    abilities: &'a [AbilityRow<'a>],
+    game_data: &GameData,
+) -> Vec<PresetIssue> {
+    let mut issues: Vec<PresetIssue> = Vec::new();
+
+    if rarity_index(target_rarity).is_none() {
+        issues.push(
+            reject_issue(
+                "unknown-rarity",
+                format!("unknown target rarity '{target_rarity}'"),
+            )
+            .subject(target_rarity.to_string()),
+        );
+    }
+
+    let mut slot_items_by_slot: BTreeMap<&'a str, &'a SlotItemRow<'a>> = BTreeMap::new();
+    let mut slot_item_counts: BTreeMap<&'a str, i64> = BTreeMap::new();
+    for item in slot_items {
+        let slot = item.equip_slot;
+        let Some(meta) = planner_slot_meta(slot) else {
+            issues.push(
+                reject_issue("unknown-slot", format!("unknown equipment slot '{slot}'")).slot(slot),
+            );
+            continue;
+        };
+        *slot_item_counts.entry(slot).or_insert(0) += 1;
+        slot_items_by_slot.entry(slot).or_insert(item);
+        let Some(index) = rarity_index(item.slot_rarity) else {
+            issues.push(
+                reject_issue(
+                    "unknown-rarity",
+                    format!("unknown rarity '{}' for slot {slot}", item.slot_rarity),
+                )
+                .slot(slot)
+                .subject(item.slot_rarity.to_string()),
+            );
+            continue;
+        };
+        if let Some(max_index) = meta.max_rarity_index
+            && index > max_index
+        {
+            issues.push(
+                warn_issue(
+                    "slot-rarity-capped",
+                    format!(
+                        "slot {slot} rarity '{}' exceeds the planner cap",
+                        item.slot_rarity
+                    ),
+                )
+                .slot(slot)
+                .subject(item.slot_rarity.to_string()),
+            );
+        }
+    }
+    for (slot, count) in &slot_item_counts {
+        if *count > 1 {
+            issues.push(
+                reject_issue(
+                    "duplicate-slot-item",
+                    format!("duplicate slot item row for slot {slot} ({count} rows)"),
+                )
+                .slot(slot)
+                .subject((*slot).to_string())
+                .amount(*count),
+            );
+        }
+    }
+
+    let mut mod_counts: BTreeMap<(&'a str, &'a str, bool), i64> = BTreeMap::new();
+    let mut mods_by_slot: BTreeMap<&'a str, Vec<&'a ModRow<'a>>> = BTreeMap::new();
+    for row in mods {
+        let slot = row.equip_slot;
+        let Some(meta) = planner_slot_meta(slot) else {
+            issues.push(
+                reject_issue(
+                    "unknown-slot",
+                    format!("unknown equipment slot '{slot}' on mod {}", row.power_name),
+                )
+                .slot(slot),
+            );
+            continue;
+        };
+        if meta.no_mods {
+            issues.push(
+                reject_issue(
+                    "no-mods-slot",
+                    format!("slot {slot} is fixed-effect and takes no mods"),
+                )
+                .slot(slot)
+                .subject(row.power_name.to_string()),
+            );
+            continue;
+        }
+        *mod_counts
+            .entry((slot, row.power_name, row.is_augment))
+            .or_insert(0) += 1;
+        mods_by_slot.entry(slot).or_default().push(row);
+    }
+    for ((slot, power, is_augment), count) in mod_counts {
+        if count > 1 {
+            let kind = if is_augment { "augment" } else { "mod" };
+            issues.push(
+                reject_issue(
+                    "duplicate-mod",
+                    format!("duplicate {kind} '{power}' in slot {slot} ({count} rows)"),
+                )
+                .slot(slot)
+                .subject(format!("{power}:{}", if is_augment { 1 } else { 0 }))
+                .amount(count),
+            );
+        }
+    }
+
+    let mut unknown_skill_warned: BTreeSet<String> = BTreeSet::new();
+    for (slot, rows) in mods_by_slot {
+        let item = slot_items_by_slot.get(slot).copied();
+        let rarity = item
+            .map(|item| item.slot_rarity)
+            .or_else(|| planner_slot_meta(slot).and_then(|meta| meta.default_rarity))
+            .unwrap_or(target_rarity);
+
+        let augment_count = rows.iter().filter(|m| m.is_augment).count() as i64;
+        if augment_count > 1 {
+            issues.push(
+                reject_issue(
+                    "multiple-augments",
+                    format!("slot {slot} has {augment_count} augments (max 1)"),
+                )
+                .slot(slot)
+                .amount(augment_count),
+            );
+        }
+        if slot == "Belt" && augment_count > 0 {
+            issues.push(
+                reject_issue(
+                    "augment-on-belt",
+                    "belts cannot carry an augment".to_string(),
+                )
+                .slot(slot),
+            );
+        }
+
+        let mut power_flags: BTreeMap<&str, (bool, bool)> = BTreeMap::new();
+        for row in &rows {
+            let flags = power_flags.entry(row.power_name).or_insert((false, false));
+            if row.is_augment {
+                flags.1 = true;
+            } else {
+                flags.0 = true;
+            }
+        }
+        for (power, (regular, augment)) in power_flags {
+            if regular && augment {
+                issues.push(
+                    warn_issue(
+                        "same-power-augment",
+                        format!("slot {slot} has '{power}' as both a regular mod and an augment"),
+                    )
+                    .slot(slot)
+                    .subject(power.to_string()),
+                );
+            }
+        }
+
+        for row in &rows {
+            let Some(tier) = row.tier else { continue };
+            let Some(info) = lookup_power_info(game_data, row.power_name) else {
+                continue;
+            };
+            if !info.tiers.is_empty() && !info.tiers.contains_key(&format!("id_{tier}")) {
+                issues.push(
+                    warn_issue(
+                        "unknown-tier",
+                        format!(
+                            "slot {slot} mod '{}' references unknown tier {tier}",
+                            row.power_name
+                        ),
+                    )
+                    .slot(slot)
+                    .subject(format!("{}:{tier}", row.power_name)),
+                );
+            }
+        }
+
+        let regular: Vec<&ModRow> = rows.iter().copied().filter(|m| !m.is_augment).collect();
+        if slot == "Belt" && regular.len() > 1 {
+            issues.push(
+                warn_issue(
+                    "belt-extra-generic-slots",
+                    format!(
+                        "slot Belt has {} regular mods; belt 1-vs-3 slot rule awaits live-game verification",
+                        regular.len()
+                    ),
+                )
+                .slot(slot)
+                .amount(regular.len() as i64),
+            );
+        }
+        if let Some(total_mods) = base_mod_count(rarity)
+            && regular.len() > total_mods
+        {
+            issues.push(
+                warn_issue(
+                    "mod-capacity-exceeded",
+                    format!(
+                        "slot {slot} has {} regular mods for {rarity} (capacity {total_mods})",
+                        regular.len()
+                    ),
+                )
+                .slot(slot)
+                .amount(regular.len() as i64),
+            );
+        }
+
+        let mut skill_counts: BTreeMap<String, i64> = BTreeMap::new();
+        for row in &regular {
+            match resolve_power_skill(game_data, row.power_name) {
+                None => {
+                    let key = format!("{slot}\u{0}{}", row.power_name);
+                    if unknown_skill_warned.insert(key) {
+                        issues.push(
+                            warn_issue(
+                                "unknown-power-skill",
+                                format!(
+                                    "slot {slot} mod '{}' is not in the CDN power catalog",
+                                    row.power_name
+                                ),
+                            )
+                            .slot(slot)
+                            .subject(row.power_name.to_string()),
+                        );
+                    }
+                }
+                Some(None) => {}
+                Some(Some(skill)) => {
+                    if is_generic_skill_name(Some(&skill)) {
+                        continue;
+                    }
+                    if slot == "Belt" {
+                        issues.push(
+                            reject_issue(
+                                "belt-skill-mod",
+                                format!(
+                                    "belt cannot carry skill-specific mod '{}' ({skill})",
+                                    row.power_name
+                                ),
+                            )
+                            .slot(slot)
+                            .subject(row.power_name.to_string()),
+                        );
+                    }
+                    *skill_counts.entry(skill).or_insert(0) += 1;
+                }
+            }
+        }
+        if skill_counts.len() > 2 {
+            issues.push(
+                reject_issue(
+                    "too-many-skills",
+                    format!(
+                        "slot {slot} has mods from {} combat skills (max 2)",
+                        skill_counts.len()
+                    ),
+                )
+                .slot(slot)
+                .amount(skill_counts.len() as i64),
+            );
+        }
+        for (skill, count) in skill_counts {
+            if count > MAX_MODS_PER_SKILL as i64 {
+                issues.push(
+                    reject_issue(
+                        "skill-cap-exceeded",
+                        format!(
+                            "slot {slot} has {count} '{skill}' mods (max {MAX_MODS_PER_SKILL})"
+                        ),
+                    )
+                    .slot(slot)
+                    .subject(skill)
+                    .amount(count),
+                );
+            }
+        }
+    }
+
+    let mut cp_group_counts: BTreeMap<(&'a str, i64, i32), i64> = BTreeMap::new();
+    let mut cp_used_by_slot: BTreeMap<&'a str, i64> = BTreeMap::new();
+    let mut infusions_by_slot: BTreeMap<&'a str, i64> = BTreeMap::new();
+    for recipe in cp_recipes {
+        let slot = recipe.equip_slot;
+        if planner_slot_meta(slot).is_none() {
+            issues.push(
+                reject_issue(
+                    "unknown-slot",
+                    format!("unknown equipment slot '{slot}' on CP recipe"),
+                )
+                .slot(slot),
+            );
+            continue;
+        }
+        if recipe.cp_cost < 0 {
+            issues.push(
+                reject_issue(
+                    "negative-cp-cost",
+                    format!(
+                        "CP recipe {} on slot {slot} has negative cost {}",
+                        recipe.recipe_id, recipe.cp_cost
+                    ),
+                )
+                .slot(slot)
+                .subject(recipe.recipe_id.to_string()),
+            );
+        }
+        *cp_group_counts
+            .entry((slot, recipe.recipe_id, recipe.sort_order))
+            .or_insert(0) += 1;
+        *cp_used_by_slot.entry(slot).or_insert(0) += recipe.cp_cost as i64;
+        if recipe.effect_type == "shamanic_infusion" {
+            *infusions_by_slot.entry(slot).or_insert(0) += 1;
+        }
+    }
+    for ((slot, recipe_id, sort_order), count) in cp_group_counts {
+        if count > 1 {
+            issues.push(
+                reject_issue(
+                    "duplicate-cp-recipe",
+                    format!(
+                        "duplicate CP recipe {recipe_id} at sort order {sort_order} in slot {slot} ({count} rows)"
+                    ),
+                )
+                .slot(slot)
+                .subject(format!("{recipe_id}:{sort_order}"))
+                .amount(count),
+            );
+        }
+    }
+    for (slot, count) in infusions_by_slot {
+        if count > 1 {
+            issues.push(
+                reject_issue(
+                    "multiple-infusions",
+                    format!("slot {slot} has {count} shamanic infusions (max 1)"),
+                )
+                .slot(slot)
+                .subject("shamanic_infusion".to_string())
+                .amount(count),
+            );
+        }
+    }
+
+    let mut slots_with_augment: BTreeSet<&'a str> = BTreeSet::new();
+    for row in mods {
+        if row.is_augment && planner_slot_meta(row.equip_slot).is_some() {
+            slots_with_augment.insert(row.equip_slot);
+        }
+    }
+    let slots_to_budget: BTreeSet<&'a str> = cp_used_by_slot
+        .keys()
+        .copied()
+        .chain(slots_with_augment.iter().copied())
+        .collect();
+    for slot in slots_to_budget {
+        let used = cp_used_by_slot.get(slot).copied().unwrap_or(0)
+            + if slots_with_augment.contains(slot) {
+                AUGMENT_CP_COST as i64
+            } else {
+                0
+            };
+        let item = slot_items_by_slot.get(slot).copied();
+        let budget = slot_cp_budget(slot, item) as i64;
+        if used > budget {
+            issues.push(
+                reject_issue(
+                    "cp-over-budget",
+                    format!("slot {slot} uses {used} CP over its {budget} CP budget"),
+                )
+                .slot(slot)
+                .amount(used),
+            );
+        }
+    }
+
+    let mut ability_groups: BTreeMap<(&'a str, i32, i64), i64> = BTreeMap::new();
+    let mut ability_positions: BTreeMap<(&'a str, i32), i64> = BTreeMap::new();
+    let mut ability_ids: BTreeMap<(&'a str, i64), i64> = BTreeMap::new();
+    for ability in abilities {
+        if !matches!(ability.bar, "primary" | "secondary" | "sidebar") {
+            issues.push(
+                reject_issue(
+                    "unknown-bar",
+                    format!("unknown ability bar '{}'", ability.bar),
+                )
+                .subject(ability.bar.to_string()),
+            );
+            continue;
+        }
+        let max_position = if ability.bar == "sidebar" { 12 } else { 6 };
+        if ability.slot_position < 0 || ability.slot_position >= max_position {
+            issues.push(
+                reject_issue(
+                    "ability-slot-range",
+                    format!(
+                        "ability {} position {} is out of range on bar '{}'",
+                        ability.ability_id, ability.slot_position, ability.bar
+                    ),
+                )
+                .subject(ability.bar.to_string()),
+            );
+        }
+        *ability_groups
+            .entry((ability.bar, ability.slot_position, ability.ability_id))
+            .or_insert(0) += 1;
+        *ability_positions
+            .entry((ability.bar, ability.slot_position))
+            .or_insert(0) += 1;
+        *ability_ids
+            .entry((ability.bar, ability.ability_id))
+            .or_insert(0) += 1;
+    }
+    for ((bar, position, ability_id), count) in ability_groups {
+        if count > 1 {
+            issues.push(
+                reject_issue(
+                    "duplicate-ability",
+                    format!(
+                        "duplicate ability {ability_id} at position {position} on bar '{bar}' ({count} rows)"
+                    ),
+                )
+                .subject(format!("{bar}\u{0}{position}\u{0}{ability_id}"))
+                .amount(count),
+            );
+        }
+    }
+    for ((bar, position), count) in ability_positions {
+        if count > 1 {
+            issues.push(
+                reject_issue(
+                    "duplicate-ability-slot",
+                    format!("bar '{bar}' position {position} has {count} abilities"),
+                )
+                .subject(format!("{bar}\u{0}{position}"))
+                .amount(count),
+            );
+        }
+    }
+    for ((bar, ability_id), count) in ability_ids {
+        if count > 1 {
+            issues.push(
+                reject_issue(
+                    "duplicate-ability-id",
+                    format!("ability {ability_id} appears {count} times on bar '{bar}'"),
+                )
+                .subject(format!("{bar}\u{0}{ability_id}"))
+                .amount(count),
+            );
+        }
+    }
+
+    issues
+}
+
+fn validate_save_input(input: &SavePresetFullInput, game_data: &GameData) -> Vec<PresetIssue> {
+    let slot_items: Vec<SlotItemRow> = input
+        .slot_items
+        .iter()
+        .map(|item| SlotItemRow {
+            equip_slot: &item.equip_slot,
+            slot_rarity: &item.slot_rarity,
+            is_crafted: item.is_crafted,
+            is_masterwork: item.is_masterwork,
+        })
+        .collect();
+    let mods: Vec<ModRow> = input
+        .mods
+        .iter()
+        .map(|row| ModRow {
+            equip_slot: &row.equip_slot,
+            power_name: &row.power_name,
+            is_augment: row.is_augment,
+            tier: row.tier,
+        })
+        .collect();
+    let cp_recipes: Vec<CpRecipeRow> = input
+        .cp_recipes
+        .iter()
+        .map(|recipe| CpRecipeRow {
+            equip_slot: &recipe.equip_slot,
+            recipe_id: recipe.recipe_id,
+            cp_cost: recipe.cp_cost,
+            effect_type: &recipe.effect_type,
+            sort_order: recipe.sort_order,
+        })
+        .collect();
+    let abilities: Vec<AbilityRow> = input
+        .abilities
+        .iter()
+        .map(|ability| AbilityRow {
+            bar: &ability.bar,
+            slot_position: ability.slot_position,
+            ability_id: ability.ability_id,
+        })
+        .collect();
+    validate_preset_rows(
+        &input.target_rarity,
+        &slot_items,
+        &mods,
+        &cp_recipes,
+        &abilities,
+        game_data,
+    )
+}
+
+fn validate_build_preset_full(full: &BuildPresetFull, game_data: &GameData) -> Vec<PresetIssue> {
+    let slot_items: Vec<SlotItemRow> = full
+        .slot_items
+        .iter()
+        .map(|item| SlotItemRow {
+            equip_slot: &item.equip_slot,
+            slot_rarity: &item.slot_rarity,
+            is_crafted: item.is_crafted,
+            is_masterwork: item.is_masterwork,
+        })
+        .collect();
+    let mods: Vec<ModRow> = full
+        .mods
+        .iter()
+        .map(|row| ModRow {
+            equip_slot: &row.equip_slot,
+            power_name: &row.power_name,
+            is_augment: row.is_augment,
+            tier: row.tier,
+        })
+        .collect();
+    let cp_recipes: Vec<CpRecipeRow> = full
+        .cp_recipes
+        .iter()
+        .map(|recipe| CpRecipeRow {
+            equip_slot: &recipe.equip_slot,
+            recipe_id: recipe.recipe_id,
+            cp_cost: recipe.cp_cost,
+            effect_type: &recipe.effect_type,
+            sort_order: recipe.sort_order,
+        })
+        .collect();
+    let abilities: Vec<AbilityRow> = full
+        .abilities
+        .iter()
+        .map(|ability| AbilityRow {
+            bar: &ability.bar,
+            slot_position: ability.slot_position,
+            ability_id: ability.ability_id,
+        })
+        .collect();
+    validate_preset_rows(
+        &full.preset.target_rarity,
+        &slot_items,
+        &mods,
+        &cp_recipes,
+        &abilities,
+        game_data,
+    )
+}
+
+fn validate_exported_build(build: &ExportedBuild, game_data: &GameData) -> Vec<PresetIssue> {
+    let slot_items: Vec<SlotItemRow> = build
+        .slot_items
+        .iter()
+        .map(|item| SlotItemRow {
+            equip_slot: &item.equip_slot,
+            slot_rarity: &item.slot_rarity,
+            is_crafted: item.is_crafted,
+            is_masterwork: item.is_masterwork,
+        })
+        .collect();
+    let mods: Vec<ModRow> = build
+        .mods
+        .iter()
+        .map(|row| ModRow {
+            equip_slot: &row.equip_slot,
+            power_name: &row.power_name,
+            is_augment: row.is_augment,
+            tier: row.tier,
+        })
+        .collect();
+    let cp_recipes: Vec<CpRecipeRow> = build
+        .cp_recipes
+        .iter()
+        .map(|recipe| CpRecipeRow {
+            equip_slot: &recipe.equip_slot,
+            recipe_id: recipe.recipe_id,
+            cp_cost: recipe.cp_cost,
+            effect_type: &recipe.effect_type,
+            sort_order: recipe.sort_order,
+        })
+        .collect();
+    let abilities: Vec<AbilityRow> = build
+        .abilities
+        .iter()
+        .map(|ability| AbilityRow {
+            bar: &ability.bar,
+            slot_position: ability.slot_position,
+            ability_id: ability.ability_id,
+        })
+        .collect();
+    validate_preset_rows(
+        &build.target_rarity,
+        &slot_items,
+        &mods,
+        &cp_recipes,
+        &abilities,
+        game_data,
+    )
+}
+
+fn issue_is_preexisting(current: &PresetIssue, previous: &[PresetIssue]) -> bool {
+    previous.iter().any(|prior| {
+        if prior.severity != ValidationSeverity::Reject
+            || prior.code != current.code
+            || prior.slot != current.slot
+            || prior.subject != current.subject
+        {
+            return false;
+        }
+        match (current.amount, prior.amount) {
+            (Some(current), Some(prior)) => current <= prior,
+            (None, None) => true,
+            _ => false,
+        }
+    })
+}
+
+fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Result<(), String> {
+    for issue in &current {
+        if issue.severity == ValidationSeverity::Warn {
+            eprintln!("[build-planner] validation warning: {}", issue.message);
+        }
+    }
+    let new_rejects: Vec<&PresetIssue> = current
+        .iter()
+        .filter(|issue| {
+            issue.severity == ValidationSeverity::Reject && !issue_is_preexisting(issue, previous)
+        })
+        .collect();
+    if new_rejects.is_empty() {
+        return Ok(());
+    }
+    let detail = new_rejects
+        .iter()
+        .map(|issue| issue.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    Err(format!("Invalid build preset: {detail}"))
 }
 
 /// A single slot→item choice the user confirmed in the loadout picker. The
@@ -456,11 +1291,22 @@ pub fn get_build_preset_full(
 }
 
 /// Core of the aggregate write, kept connection-generic so tests can prove
-/// atomicity and validation without a Tauri `State`.
+/// atomicity and validation without a Tauri `State`. Test wrapper with an
+/// empty CDN catalog (structural/CP/duplicate checks only).
+#[cfg(test)]
 fn save_preset_full_in_conn(
     conn: &Connection,
     preset_id: i64,
     input: &SavePresetFullInput,
+) -> Result<BuildPresetFull, String> {
+    save_preset_full_in_conn_with_catalog(conn, preset_id, input, &GameData::empty())
+}
+
+fn save_preset_full_in_conn_with_catalog(
+    conn: &Connection,
+    preset_id: i64,
+    input: &SavePresetFullInput,
+    game_data: &GameData,
 ) -> Result<BuildPresetFull, String> {
     let owner: Option<String> = conn
         .query_row(
@@ -478,8 +1324,17 @@ fn save_preset_full_in_conn(
         ));
     }
 
-    // The slot-item PK (preset_id, equip_slot) rejects duplicate slots during
-    // the insert loop; the surrounding transaction rolls the deletes back.
+    // Validate before touching any row. Pre-existing reject issues in the
+    // stored preset are tolerated so legacy invalid rows can be repaired by
+    // removing the offending child instead of blocking every save.
+    let previous = full_from_conn(conn, preset_id)?
+        .ok_or_else(|| format!("build preset {preset_id} disappeared during save"))?;
+    let current_issues = validate_save_input(input, game_data);
+    let previous_issues = validate_build_preset_full(&previous, game_data);
+    finish_validation(current_issues, &previous_issues)?;
+
+    // The slot-item PK (preset_id, equip_slot) remains the DB backstop; the
+    // surrounding transaction rolls the deletes back on any mid-batch failure.
 
     conn.execute(
         "DELETE FROM build_preset_slot_items WHERE preset_id = ?1",
@@ -615,18 +1470,20 @@ fn save_preset_full_in_conn(
 /// One IPC call writes the complete preset state in a single `BEGIN IMMEDIATE`
 /// transaction and returns the resulting aggregate from the same snapshot.
 #[tauri::command]
-pub fn save_preset_full(
+pub async fn save_preset_full(
     db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
     preset_id: i64,
     input: SavePresetFullInput,
 ) -> Result<BuildPresetFull, String> {
+    let data = game_data.read().await;
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin aggregate save: {e}"))?;
-    let result = save_preset_full_in_conn(&tx, preset_id, &input)?;
+    let result = save_preset_full_in_conn_with_catalog(&tx, preset_id, &input, &data)?;
     tx.commit()
         .map_err(|e| format!("Failed to commit aggregate save: {e}"))?;
     Ok(result)
@@ -1289,8 +2146,9 @@ fn export_build_preset_in_conn<C: DbRead + ?Sized>(
 }
 
 #[tauri::command]
-pub fn import_build_preset(
+pub async fn import_build_preset(
     db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
     character_id: String,
     encoded: String,
 ) -> Result<i64, String> {
@@ -1306,6 +2164,12 @@ pub fn import_build_preset(
             "Unsupported build version {} (this app supports version 1)",
             build.version
         ));
+    }
+
+    {
+        let data = game_data.read().await;
+        let issues = validate_exported_build(&build, &data);
+        finish_validation(issues, &[])?;
     }
 
     let mut conn = db
@@ -1516,18 +2380,20 @@ pub fn remember_build_gear(
 /// the same type distinguishable; legacy empty fingerprints use the old
 /// unambiguous-type rule until the user reconfirms.
 #[tauri::command]
-pub fn apply_remembered_gear(
+pub async fn apply_remembered_gear(
     db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
     preset_id: i64,
     character: String,
 ) -> Result<RememberedGearApplyResult, String> {
+    let data = game_data.read().await;
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear apply: {e}"))?;
-    let result = apply_remembered_gear_in_conn(&tx, preset_id, &character)?;
+    let result = apply_remembered_gear_in_conn_with_catalog(&tx, preset_id, &character, &data)?;
     tx.commit()
         .map_err(|e| format!("Failed to commit remembered gear apply: {e}"))?;
     Ok(result)
@@ -1535,16 +2401,26 @@ pub fn apply_remembered_gear(
 
 /// Core of the remembered-gear apply, kept connection-generic so tests can
 /// exercise fingerprint resolution, skip reasons and partial writes directly.
+#[cfg(test)]
 fn apply_remembered_gear_in_conn(
     conn: &Connection,
     preset_id: i64,
     character: &str,
 ) -> Result<RememberedGearApplyResult, String> {
-    let preset_character: String = conn
+    apply_remembered_gear_in_conn_with_catalog(conn, preset_id, character, &GameData::empty())
+}
+
+fn apply_remembered_gear_in_conn_with_catalog(
+    conn: &Connection,
+    preset_id: i64,
+    character: &str,
+    game_data: &GameData,
+) -> Result<RememberedGearApplyResult, String> {
+    let (preset_character, target_rarity): (String, String) = conn
         .query_row(
-            "SELECT character_id FROM build_presets WHERE id = ?1",
+            "SELECT character_id, target_rarity FROM build_presets WHERE id = ?1",
             [preset_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|e| format!("Preset lookup failed: {e}"))?
@@ -1609,7 +2485,50 @@ fn apply_remembered_gear_in_conn(
         selections.push((row.equip_slot, (*matches[0]).clone()));
     }
 
-    for (slot, item) in &selections {
+    // Validate each new slot row before writing; an invalid candidate is
+    // skipped with a report instead of aborting the whole apply.
+    let scoped_target_rarity = if rarity_index(&target_rarity).is_some() {
+        target_rarity.as_str()
+    } else {
+        "Epic"
+    };
+    let mut valid_selections: Vec<(String, EquippedCandidate)> = Vec::new();
+    for (slot, item) in selections {
+        let slot_item = SlotItemRow {
+            equip_slot: &slot,
+            slot_rarity: &item.slot_rarity,
+            is_crafted: item.is_crafted,
+            is_masterwork: false,
+        };
+        let mods: Vec<ModRow> = item
+            .mods
+            .iter()
+            .map(|m| ModRow {
+                equip_slot: &slot,
+                power_name: &m.power_name,
+                is_augment: m.is_augment,
+                tier: m.tier,
+            })
+            .collect();
+        let issues = validate_preset_rows(
+            scoped_target_rarity,
+            &[slot_item],
+            &mods,
+            &[],
+            &[],
+            game_data,
+        );
+        if finish_validation(issues, &[]).is_err() {
+            skipped.push(RememberedGearSkip {
+                slot,
+                reason: "invalid-state".to_string(),
+            });
+            continue;
+        }
+        valid_selections.push((slot, item));
+    }
+
+    for (slot, item) in &valid_selections {
         conn.execute(
             "INSERT INTO build_preset_slot_items
                 (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
@@ -1626,11 +2545,16 @@ fn apply_remembered_gear_in_conn(
                 item.is_crafted as i32,
                 false as i32,
             ],
-        )
+         )
         .map_err(|e| format!("Failed to apply remembered slot item: {e}"))?;
+        conn.execute(
+            "DELETE FROM build_preset_cp_recipes WHERE preset_id = ?1 AND equip_slot = ?2",
+            rusqlite::params![preset_id, slot],
+        )
+        .map_err(|e| format!("Failed to clear slot CP recipes: {e}"))?;
     }
 
-    for (slot, item) in &selections {
+    for (slot, item) in &valid_selections {
         conn.execute(
             "DELETE FROM build_preset_mods WHERE preset_id = ?1 AND equip_slot = ?2",
             rusqlite::params![preset_id, slot],
@@ -1655,7 +2579,7 @@ fn apply_remembered_gear_in_conn(
     }
 
     // A no-op apply must not reorder the preset in the selector.
-    if !selections.is_empty() {
+    if !valid_selections.is_empty() {
         conn.execute(
             "UPDATE build_presets SET updated_at = datetime('now') WHERE id = ?1",
             [preset_id],
@@ -1664,9 +2588,497 @@ fn apply_remembered_gear_in_conn(
     }
 
     Ok(RememberedGearApplyResult {
-        applied: selections.len() as i32,
+        applied: valid_selections.len() as i32,
         skipped,
     })
+}
+
+#[cfg(test)]
+mod preset_validation_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn game_data_with_powers(powers: &[(&str, Option<&str>)]) -> GameData {
+        let mut data = GameData::empty();
+        for (i, (name, skill)) in powers.iter().enumerate() {
+            let key = format!("power_{i}");
+            data.tsys.client_info.insert(
+                key.clone(),
+                TsysClientInfo {
+                    internal_name: Some((*name).to_string()),
+                    skill: skill.map(|s| s.to_string()),
+                    slots: vec![],
+                    prefix: None,
+                    suffix: None,
+                    tiers: HashMap::new(),
+                    is_unavailable: None,
+                    is_hidden_from_transmutation: None,
+                    raw_json: serde_json::Value::Null,
+                },
+            );
+            data.tsys_internal_name_index
+                .insert((*name).to_string(), key);
+        }
+        data
+    }
+
+    fn slot_item(
+        slot: &str,
+        rarity: &str,
+        is_crafted: bool,
+        is_masterwork: bool,
+    ) -> SaveSlotItemInput {
+        SaveSlotItemInput {
+            equip_slot: slot.to_string(),
+            item_id: 1,
+            item_name: Some(format!("{slot} item")),
+            slot_level: 90,
+            slot_rarity: rarity.to_string(),
+            is_crafted,
+            is_masterwork,
+            slot_skill_primary: None,
+            slot_skill_secondary: None,
+        }
+    }
+
+    fn mod_row(slot: &str, power: &str, is_augment: bool) -> BuildPresetModInput {
+        BuildPresetModInput {
+            equip_slot: slot.to_string(),
+            power_name: power.to_string(),
+            tier: Some(1),
+            is_augment,
+            sort_order: 0,
+        }
+    }
+
+    fn cp_row(
+        slot: &str,
+        recipe_id: i64,
+        cp_cost: i32,
+        effect_type: &str,
+        sort_order: i32,
+    ) -> BuildPresetCpRecipeInput {
+        BuildPresetCpRecipeInput {
+            equip_slot: slot.to_string(),
+            recipe_id,
+            recipe_name: Some(format!("R{recipe_id}")),
+            cp_cost,
+            effect_type: effect_type.to_string(),
+            effect_key: format!("key{recipe_id}"),
+            sort_order,
+        }
+    }
+
+    fn save_input() -> SavePresetFullInput {
+        SavePresetFullInput {
+            character_id: "Alice@Dreva".to_string(),
+            name: "Build".to_string(),
+            skill_primary: Some("Fire".to_string()),
+            skill_secondary: None,
+            target_level: 90,
+            target_rarity: "Epic".to_string(),
+            notes: None,
+            slot_items: vec![slot_item("Head", "Epic", false, false)],
+            mods: vec![],
+            abilities: vec![],
+            cp_recipes: vec![],
+        }
+    }
+
+    fn has_issue(issues: &[PresetIssue], code: &str, severity: ValidationSeverity) -> bool {
+        issues
+            .iter()
+            .any(|issue| issue.code == code && issue.severity == severity)
+    }
+
+    #[test]
+    fn rejects_duplicate_rows_and_cp_over_budget() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire")), ("FireB", Some("Fire"))]);
+        let mut duplicate_mods = save_input();
+        duplicate_mods.mods = vec![
+            mod_row("Head", "FireA", false),
+            mod_row("Head", "FireA", false),
+        ];
+        let issues = validate_save_input(&duplicate_mods, &data);
+        assert!(has_issue(
+            &issues,
+            "duplicate-mod",
+            ValidationSeverity::Reject
+        ));
+
+        let mut duplicate_cp = save_input();
+        duplicate_cp.cp_recipes = vec![
+            cp_row("Head", 1, 10, "crafting_enhancement", 0),
+            cp_row("Head", 1, 10, "crafting_enhancement", 0),
+        ];
+        let issues = validate_save_input(&duplicate_cp, &data);
+        assert!(has_issue(
+            &issues,
+            "duplicate-cp-recipe",
+            ValidationSeverity::Reject
+        ));
+
+        let mut over_budget = save_input();
+        over_budget.mods = vec![mod_row("Head", "FireA", true)];
+        over_budget.cp_recipes = vec![cp_row("Head", 1, 5, "crafting_enhancement", 0)];
+        let issues = validate_save_input(&over_budget, &data);
+        assert!(has_issue(
+            &issues,
+            "cp-over-budget",
+            ValidationSeverity::Reject
+        ));
+
+        let mut multiple_infusions = save_input();
+        multiple_infusions.slot_items = vec![slot_item("Head", "Epic", true, false)];
+        multiple_infusions.cp_recipes = vec![
+            cp_row("Head", 1, 10, "shamanic_infusion", 0),
+            cp_row("Head", 2, 10, "shamanic_infusion", 1),
+        ];
+        let issues = validate_save_input(&multiple_infusions, &data);
+        assert!(has_issue(
+            &issues,
+            "multiple-infusions",
+            ValidationSeverity::Reject
+        ));
+    }
+
+    #[test]
+    fn resolves_cdn_skills_for_skill_caps_and_warns_unknown_powers() {
+        let data = game_data_with_powers(&[
+            ("Fire1", Some("Fire")),
+            ("Fire2", Some("Fire")),
+            ("Fire3", Some("Fire")),
+            ("Fire4", Some("Fire")),
+            ("Ice1", Some("Ice")),
+            ("Light1", Some("Light")),
+        ]);
+        let mut capped = save_input();
+        capped.slot_items = vec![slot_item("Head", "Legendary", false, false)];
+        capped.mods = vec![
+            mod_row("Head", "Fire1", false),
+            mod_row("Head", "Fire2", false),
+            mod_row("Head", "Fire3", false),
+            mod_row("Head", "Fire4", false),
+        ];
+        let issues = validate_save_input(&capped, &data);
+        assert!(issues.iter().any(|issue| {
+            issue.severity == ValidationSeverity::Reject
+                && issue.code == "skill-cap-exceeded"
+                && issue.subject.as_deref() == Some("Fire")
+                && issue.amount == Some(4)
+        }));
+
+        let mut three_skills = save_input();
+        three_skills.slot_items = vec![slot_item("Head", "Legendary", false, false)];
+        three_skills.mods = vec![
+            mod_row("Head", "Fire1", false),
+            mod_row("Head", "Ice1", false),
+            mod_row("Head", "Light1", false),
+        ];
+        let issues = validate_save_input(&three_skills, &data);
+        assert!(has_issue(
+            &issues,
+            "too-many-skills",
+            ValidationSeverity::Reject
+        ));
+
+        let mut unknown = save_input();
+        unknown.mods = vec![mod_row("Head", "MysteryPower", false)];
+        let issues = validate_save_input(&unknown, &data);
+        assert!(has_issue(
+            &issues,
+            "unknown-power-skill",
+            ValidationSeverity::Warn
+        ));
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.severity == ValidationSeverity::Reject)
+        );
+    }
+
+    #[test]
+    fn belt_generic_slots_are_tolerated_but_skill_and_augment_reject() {
+        let data = game_data_with_powers(&[
+            ("Gen1", None),
+            ("Gen2", None),
+            ("Gen3", None),
+            ("EnduranceMod", Some("Endurance")),
+            ("FireMod", Some("Fire")),
+        ]);
+        let mut belt = save_input();
+        belt.slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        belt.mods = vec![
+            mod_row("Belt", "Gen1", false),
+            mod_row("Belt", "Gen2", false),
+            mod_row("Belt", "EnduranceMod", false),
+        ];
+        let issues = validate_save_input(&belt, &data);
+        assert!(has_issue(
+            &issues,
+            "belt-extra-generic-slots",
+            ValidationSeverity::Warn
+        ));
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.severity == ValidationSeverity::Reject)
+        );
+
+        belt.mods.push(mod_row("Belt", "FireMod", false));
+        let issues = validate_save_input(&belt, &data);
+        assert!(has_issue(
+            &issues,
+            "belt-skill-mod",
+            ValidationSeverity::Reject
+        ));
+
+        let mut belt_augment = save_input();
+        belt_augment
+            .slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        belt_augment.mods = vec![mod_row("Belt", "Gen1", true)];
+        let issues = validate_save_input(&belt_augment, &data);
+        assert!(has_issue(
+            &issues,
+            "augment-on-belt",
+            ValidationSeverity::Reject
+        ));
+        assert!(has_issue(
+            &issues,
+            "cp-over-budget",
+            ValidationSeverity::Reject
+        ));
+
+        // Flagged-picker over-capacity shape: warn only, not reject.
+        let mut over_capacity = save_input();
+        over_capacity.mods = (1..=5)
+            .map(|n| mod_row("Head", &format!("G{n}"), false))
+            .collect();
+        let issues = validate_save_input(&over_capacity, &data);
+        assert!(has_issue(
+            &issues,
+            "mod-capacity-exceeded",
+            ValidationSeverity::Warn
+        ));
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.severity == ValidationSeverity::Reject)
+        );
+    }
+
+    #[test]
+    fn save_tolerates_preexisting_violation_repairs_but_rejects_new_ones() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 1, 'R1', 150, 'crafting_enhancement', 'k', 0)",
+            [],
+        )
+        .unwrap();
+
+        let mut input = save_input();
+        input.cp_recipes = vec![cp_row("Head", 1, 140, "crafting_enhancement", 0)];
+        let saved = save_preset_full_in_conn_with_catalog(&conn, 1, &input, &data).unwrap();
+        assert_eq!(saved.cp_recipes[0].cp_cost, 140);
+
+        input.cp_recipes = vec![cp_row("Head", 1, 160, "crafting_enhancement", 0)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &input, &data)
+            .err()
+            .expect("worsened CP total must fail");
+        assert!(err.contains("160 CP over its 100 CP budget"));
+
+        input.cp_recipes = vec![];
+        input.mods = vec![
+            mod_row("Head", "FireA", false),
+            mod_row("Head", "FireA", false),
+        ];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &input, &data)
+            .err()
+            .expect("duplicate mod rows must fail");
+        assert!(err.contains("duplicate mod 'FireA'"));
+    }
+
+    #[test]
+    fn import_and_apply_paths_use_the_shared_validator() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
+        let build = ExportedBuild {
+            version: 1,
+            name: "Shared".to_string(),
+            skill_primary: None,
+            skill_secondary: None,
+            target_level: 90,
+            target_rarity: "Epic".to_string(),
+            notes: None,
+            mods: vec![
+                ExportedMod {
+                    equip_slot: "Head".to_string(),
+                    power_name: "FireA".to_string(),
+                    tier: Some(1),
+                    is_augment: false,
+                    sort_order: 0,
+                },
+                ExportedMod {
+                    equip_slot: "Head".to_string(),
+                    power_name: "FireA".to_string(),
+                    tier: Some(1),
+                    is_augment: false,
+                    sort_order: 1,
+                },
+            ],
+            slot_items: vec![ExportedSlotItem {
+                equip_slot: "Head".to_string(),
+                item_id: 1,
+                item_name: Some("Helm".to_string()),
+                slot_level: 90,
+                slot_rarity: "Epic".to_string(),
+                is_crafted: false,
+                is_masterwork: false,
+                slot_skill_primary: None,
+                slot_skill_secondary: None,
+            }],
+            abilities: vec![],
+            cp_recipes: vec![],
+        };
+        let issues = validate_exported_build(&build, &data);
+        let err = finish_validation(issues, &[]).unwrap_err();
+        assert!(err.contains("duplicate mod 'FireA'"));
+
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Dreva', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 1, 'R1', 10, 'crafting_enhancement', 'k', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = conn.last_insert_rowid();
+        let powers = serde_json::to_string(&vec![crate::db::inventory_commands::TsysPower {
+            power: "FireA".to_string(),
+            tier: 1,
+        }])
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![snapshot_id, powers],
+        )
+        .unwrap();
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let candidate = candidates[0].candidates[0].clone();
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: candidate,
+            }],
+        )
+        .unwrap();
+        let result =
+            apply_remembered_gear_in_conn_with_catalog(&conn, 1, "Alice@Dreva", &data).unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let head_recipes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_preset_cp_recipes
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(head_recipes, 0);
+
+        // Duplicate candidate mods are skipped as invalid-state.
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 2, '{}')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = conn.last_insert_rowid();
+        let duplicate_powers = serde_json::to_string(&vec![
+            crate::db::inventory_commands::TsysPower {
+                power: "DupPower".to_string(),
+                tier: 1,
+            },
+            crate::db::inventory_commands::TsysPower {
+                power: "DupPower".to_string(),
+                tier: 1,
+            },
+        ])
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity, tsys_powers)
+             VALUES (?1, 43, 1, 'DupHelm', 'Head', 90, 'Epic', ?2)",
+            rusqlite::params![snapshot_id, duplicate_powers],
+        )
+        .unwrap();
+        conn.execute(
+            "DELETE FROM build_remembered_gear WHERE character_id = 'Alice@Dreva'",
+            [],
+        )
+        .unwrap();
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let candidate = candidates[0].candidates[0].clone();
+        assert!(!candidate.augment_uncertain);
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: candidate,
+            }],
+        )
+        .unwrap();
+        let result =
+            apply_remembered_gear_in_conn_with_catalog(&conn, 1, "Alice@Dreva", &data).unwrap();
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped[0].reason, "invalid-state");
+    }
 }
 
 #[cfg(test)]
@@ -2363,22 +3775,24 @@ mod aggregate_save_tests {
     fn aggregate_save_rolls_back_on_mid_batch_failure() {
         let mut conn = setup();
         seed_preset(&conn, 1, "Alice@Dreva");
-        let mut bad = input("Alice@Dreva");
-        // Duplicate equip_slot fails the PK on the second INSERT, after the
-        // deletes and the first INSERT have already run inside the transaction.
-        bad.slot_items.push(bad.slot_items[0].clone());
+        // Force a DB failure after the deletes and slot-item INSERT have run.
+        conn.execute_batch(
+            "CREATE TRIGGER fail_mod_insert BEFORE INSERT ON build_preset_mods
+             BEGIN SELECT RAISE(ABORT, 'forced mid-batch failure'); END;",
+        )
+        .unwrap();
 
         let err = {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .unwrap();
-            let err = save_preset_full_in_conn(&tx, 1, &bad)
+            let err = save_preset_full_in_conn(&tx, 1, &input("Alice@Dreva"))
                 .err()
-                .expect("duplicate slot must fail");
+                .expect("forced mid-batch failure must fail the save");
             // Dropping the uncommitted tx rolls the whole batch back.
             err
         };
-        assert!(err.contains("slot item") || err.contains("UNIQUE"));
+        assert!(err.contains("forced mid-batch failure"));
 
         let (item_id, item_name, chest_mods): (i64, String, i64) = conn
             .query_row(

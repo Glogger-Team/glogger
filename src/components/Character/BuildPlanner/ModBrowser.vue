@@ -93,8 +93,10 @@ import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
 import { useCharacterStore } from "../../../stores/characterStore";
 import type { SlotTsysPower } from "../../../types/buildPlanner";
 import {
+  AUGMENT_CP_COST,
   computeSlotConstraints,
   expandBuildSkill,
+  getSlotCraftingPoints,
 } from "../../../types/buildPlanner";
 import { useBuildCrossRef } from "../../../composables/useBuildCrossRef";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -160,6 +162,10 @@ function isGenericPower(power: { skill: string | null }): boolean {
   return !power.skill || power.skill === "AnySkill";
 }
 
+function isGenericModSkill(skill: string | null | undefined): boolean {
+  return !skill || skill === "AnySkill" || skill === "Endurance";
+}
+
 const filteredPowers = computed(() => {
   let powers = store.filteredPowers;
 
@@ -211,6 +217,7 @@ const filteredPowers = computed(() => {
 
 function addMod(power: SlotTsysPower, tierId?: string) {
   if (!store.selectedSlot) return;
+  if (store.selectedSlot === "Belt" && !isGenericModSkill(power.skill)) return;
 
   const regularMods = store.selectedSlotMods.filter((m) => !m.is_augment);
   if (regularMods.length >= store.maxModsPerSlot) return;
@@ -222,21 +229,17 @@ function addMod(power: SlotTsysPower, tierId?: string) {
   if (alreadyAssigned) return;
 
   // Check skill constraints using the constraint solver
-  const isGeneric =
-    !power.skill || power.skill === "AnySkill" || power.skill === "Endurance";
+  const isGeneric = isGenericModSkill(power.skill);
   const rarity = store.getSlotRarity(store.selectedSlot);
 
   const skillCounts = new Map<string, number>();
   let genCount = 0;
   for (const m of regularMods) {
-    const p = store.slotPowers.find(
-      (sp) => (sp.internal_name ?? sp.key) === m.power_name,
-    );
-    const s = p?.skill;
-    if (!s || s === "AnySkill" || s === "Endurance") {
+    const s = store.resolveModSkill(m.power_name);
+    if (isGenericModSkill(s)) {
       genCount++;
     } else {
-      skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
+      skillCounts.set(s!, (skillCounts.get(s!) ?? 0) + 1);
     }
   }
 
@@ -254,6 +257,13 @@ function addMod(power: SlotTsysPower, tierId?: string) {
 
 function addAugment(power: SlotTsysPower, tierId?: string) {
   if (!store.selectedSlot) return;
+  if (store.selectedSlot === "Belt") return;
+  const budget = getSlotCraftingPoints(store.getSlotItem(store.selectedSlot));
+  const hasAugment = store.selectedSlotMods.some((m) => m.is_augment);
+  const projected =
+    store.getSlotCpUsed(store.selectedSlot) +
+    (hasAugment ? 0 : AUGMENT_CP_COST);
+  if (projected > budget) return;
 
   const powerName = power.internal_name ?? power.key;
   const alreadyAssigned = store.selectedSlotMods.some(
