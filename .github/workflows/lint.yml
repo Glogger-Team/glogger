@@ -15,8 +15,9 @@
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
 # markdown on **/*.md + its checker; frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
-# review-patterns on src-tauri/src/**/*.rs + both gate scripts (whole-tree rules);
-# sql-prepare on src-tauri/src/**/*.rs + its script; tests+clippy on
+# review-patterns on src-tauri/src/**/*.rs, src/**/*.{ts,vue} + both gate
+# scripts (whole-tree rules); sql-prepare on src-tauri/src/**/*.rs + its
+# script; tests+clippy on
 # src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
 # script; version-sync on manifests + sync script + release workflow;
 # prettier format rides the frontend scope, rustfmt rides the rust scope.
@@ -121,6 +122,8 @@ jobs:
               - 'docs/architecture/ux-standards.md'
             review:
               - 'src-tauri/src/**/*.rs'
+              - 'src/**/*.ts'
+              - 'src/**/*.vue'
               - 'scripts/check-review-patterns.py'
               - 'scripts/check-review-patterns-ast.mjs'
             watchers:
@@ -744,7 +747,7 @@ jobs:
           if [ "$REVIEW_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "review scope: ran"
           else
-            echo "review scope: skipped (no src-tauri/src/** or gate scripts changed)"
+            echo "review scope: skipped (no src-tauri/src/**, src/**/*.ts, src/**/*.vue or gate scripts changed)"
           fi
 
       - name: Watcher-forms gate (single-getter-array watch)
