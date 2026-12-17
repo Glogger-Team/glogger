@@ -1117,9 +1117,7 @@ const query = ref("");
 const results = ref<ItemInfo[]>([]);
 const selected = ref<ItemInfo | null>(null);
 const sources = ref<EntitySources | null>(null);
-const sourcesLoading = ref(false);
 const iconSrc = ref<string | null>(null);
-const iconLoading = ref(false);
 const {
   loading: searching,
   error: searchError,
@@ -1132,12 +1130,19 @@ const recipesUsing = ref<RecipeInfo[]>([]);
 const npcsWantingItem = ref<NpcFavorEntry[]>([]);
 const keywordRecipes = ref<RecipeInfo[]>([]);
 const gardeningChain = ref<GardeningProductChain | null>(null);
-const gardeningError = ref("");
-const sourcesFetchError = ref("");
-const recipesFetchError = ref("");
-const npcsFetchError = ref("");
-const keywordRecipesError = ref("");
-let itemFetchGen = 0;
+const gardeningRequest = useLatestRequest();
+const gardeningError = gardeningRequest.error;
+const sourcesRequest = useLatestRequest();
+const sourcesLoading = sourcesRequest.loading;
+const sourcesFetchError = sourcesRequest.error;
+const recipesRequest = useLatestRequest();
+const recipesFetchError = recipesRequest.error;
+const npcsRequest = useLatestRequest();
+const npcsFetchError = npcsRequest.error;
+const keywordRecipesRequest = useLatestRequest();
+const keywordRecipesError = keywordRecipesRequest.error;
+const iconRequest = useLatestRequest();
+const iconLoading = iconRequest.loading;
 const listRef = ref<HTMLElement | null>(null);
 
 interface ItemDropSource {
@@ -1149,8 +1154,9 @@ interface ItemDropSource {
   drop_rate: number;
 }
 const dropSources = ref<ItemDropSource[]>([]);
-const dropSourcesLoading = ref(false);
-const dropSourcesError = ref("");
+const dropSourcesRequest = useLatestRequest();
+const dropSourcesLoading = dropSourcesRequest.loading;
+const dropSourcesError = dropSourcesRequest.error;
 
 // Market value
 const marketValue = ref<MarketValue | null>(null);
@@ -1201,16 +1207,16 @@ interface ItemOwnershipInfo {
   locations: ItemOwnershipLocation[];
 }
 const ownershipInfo = ref<ItemOwnershipInfo | null>(null);
-const ownershipError = ref("");
-let ownershipGen = 0;
+const ownershipRequest = useLatestRequest();
+const ownershipError = ownershipRequest.error;
 
 // Friendly vault names + zones for ownership locations
 const vaultZoneMap = ref(
   new Map<string, { label: string; area: string | null }>(),
 );
 const vaultZonesError = ref("");
-const projectsLoadError = ref("");
-let projectsMountGen = 0;
+const projectsListRequest = useLatestRequest();
+const projectsLoadError = projectsListRequest.error;
 
 function vaultLabel(location: string): string {
   if (location === "Inventory") return "Inventory";
@@ -1228,9 +1234,9 @@ function vaultArea(location: string): string | null {
 
 // Crafting projects that need the selected item
 const projectNeeds = ref<ProjectItemNeed[] | null>(null);
-const projectNeedsLoading = ref(false);
-const projectNeedsError = ref("");
-let projectNeedsGen = 0;
+const projectNeedsRequest = useLatestRequest();
+const projectNeedsLoading = projectNeedsRequest.loading;
+const projectNeedsError = projectNeedsRequest.error;
 
 const totalProjectNeed = computed(() =>
   (projectNeeds.value ?? []).reduce(
@@ -1318,19 +1324,19 @@ onMounted(async () => {
       }`;
     });
 
-  // Project list so the Needed For Projects panel knows whether any exist
-  const mountGen = projectsMountGen;
-  craftingStore.loadProjects().catch((e) => {
-    console.warn("Failed to load projects:", e);
-    // A selection made while this mount-time load was in flight supersedes
-    // it (its needs fetch rebuilds the same index and clears on success);
-    // a late rejection must not resurrect the banner over a good list.
-    if (mountGen === projectsMountGen) {
-      projectsLoadError.value = `Failed to load projects: ${
-        e instanceof Error ? e.message : String(e)
-      }`;
-    }
-  });
+  // Project list so the Needed For Projects panel knows whether any exist.
+  // A selection made while this mount-time load is in flight supersedes it
+  // (its needs fetch rebuilds the same index and clears on success); a late
+  // rejection must not resurrect the banner over a good list.
+  void projectsListRequest.run(
+    async () => {
+      await craftingStore.loadProjects();
+    },
+    {
+      logLabel: "Failed to load projects:",
+      errorPrefix: "Failed to load projects",
+    },
+  );
 
   try {
     const [slots, keywords] = await Promise.all([
@@ -1514,7 +1520,6 @@ async function doSearch() {
 async function selectItem(item: ItemInfo) {
   selected.value = item;
   iconSrc.value = null;
-  iconLoading.value = false;
   dataBrowserStore.addToHistory({
     type: "item",
     reference: item.name,
@@ -1530,166 +1535,134 @@ async function selectItem(item: ItemInfo) {
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
-  ownershipError.value = "";
-  ownershipGen++;
   projectNeeds.value = null;
-  projectNeedsError.value = "";
-  projectsLoadError.value = "";
-  projectsMountGen++;
+  iconRequest.invalidate();
+  sourcesRequest.invalidate();
+  gardeningRequest.invalidate();
+  recipesRequest.invalidate();
+  npcsRequest.invalidate();
+  keywordRecipesRequest.invalidate();
+  dropSourcesRequest.invalidate();
+  ownershipRequest.invalidate();
+  projectsListRequest.invalidate();
+  projectNeedsRequest.invalidate();
 
   // Load market value
   marketValue.value = marketStore.valuesByItemId[item.id] ?? null;
 
   // Load crafting-project needs (first call resolves all projects, then cached)
-  const needsGen = ++projectNeedsGen;
-  projectNeedsLoading.value = true;
-  craftingStore
-    .getProjectNeedsForItem(item)
-    .then((needs) => {
-      if (needsGen === projectNeedsGen) {
-        projectNeeds.value = needs;
-        // A resolved needs list proves the projects index loaded — clear
-        // any earlier loadProjects failure so it cannot mask this panel.
-        projectsLoadError.value = "";
-      }
-    })
-    .catch((e) => {
-      console.warn("Project needs fetch failed:", e);
-      if (needsGen === projectNeedsGen) {
-        projectNeedsError.value = `Failed to load project needs: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (needsGen === projectNeedsGen) projectNeedsLoading.value = false;
-    });
+  void projectNeedsRequest.run(
+    async (request) => {
+      const needs = await craftingStore.getProjectNeedsForItem(item);
+      if (!request.install(projectNeeds, needs)) return;
+      // A resolved needs list proves the projects index loaded — clear
+      // any earlier loadProjects failure so it cannot mask this panel.
+      projectsListRequest.invalidate();
+    },
+    {
+      logLabel: "Project needs fetch failed:",
+      errorPrefix: "Failed to load project needs",
+    },
+  );
 
   // Load ownership info
   const charName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (charName && serverName) {
-    const ownershipGenForFetch = ++ownershipGen;
-    invoke<ItemOwnershipInfo>("get_item_ownership", {
-      characterName: charName,
-      serverName: serverName,
-      itemName: item.name,
-    })
-      .then((info) => {
-        if (ownershipGenForFetch === ownershipGen) ownershipInfo.value = info;
-      })
-      .catch((e) => {
-        console.warn("Ownership fetch failed:", e);
-        if (ownershipGenForFetch === ownershipGen) {
-          ownershipError.value = `Failed to load ownership info: ${
-            e instanceof Error ? e.message : String(e)
-          }`;
-        }
-      });
+    void ownershipRequest.run(
+      async (request) => {
+        const info = await invoke<ItemOwnershipInfo>("get_item_ownership", {
+          characterName: charName,
+          serverName: serverName,
+          itemName: item.name,
+        });
+        request.install(ownershipInfo, info);
+      },
+      {
+        logLabel: "Ownership fetch failed:",
+        errorPrefix: "Failed to load ownership info",
+      },
+    );
   }
 
   // Load gardening product chain
-  const fetchGen = ++itemFetchGen;
-  gardeningError.value = "";
-  sourcesFetchError.value = "";
-  recipesFetchError.value = "";
-  npcsFetchError.value = "";
-  keywordRecipesError.value = "";
-  store
-    .getGardeningProductChain(item.id)
-    .then((chain) => {
-      if (fetchGen === itemFetchGen) gardeningChain.value = chain;
-    })
-    .catch((e) => {
-      console.warn("Gardening chain fetch failed:", e);
-      if (fetchGen === itemFetchGen) {
-        gardeningError.value = `Failed to load gardening chain: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    });
+  void gardeningRequest.run(
+    async (request) => {
+      const chain = await store.getGardeningProductChain(item.id);
+      request.install(gardeningChain, chain);
+    },
+    {
+      logLabel: "Gardening chain fetch failed:",
+      errorPrefix: "Failed to load gardening chain",
+    },
+  );
 
   // Load sources
-  sourcesLoading.value = true;
-  store
-    .getItemSources(item.id)
-    .then((s) => {
-      if (fetchGen === itemFetchGen) sources.value = s;
-    })
-    .catch((e) => {
-      console.warn("Sources fetch failed:", e);
-      if (fetchGen === itemFetchGen) {
-        sourcesFetchError.value = `Failed to load sources: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (fetchGen === itemFetchGen) sourcesLoading.value = false;
-    });
+  void sourcesRequest.run(
+    async (request) => {
+      const s = await store.getItemSources(item.id);
+      request.install(sources, s);
+    },
+    {
+      logLabel: "Sources fetch failed:",
+      errorPrefix: "Failed to load sources",
+    },
+  );
 
   // Load related recipes
-  Promise.all([
-    store.getRecipesForItem(item.id),
-    store.getRecipesUsingItem(item.id),
-  ])
-    .then(([producing, using]) => {
-      if (fetchGen !== itemFetchGen) return;
-      recipesProducing.value = producing;
-      recipesUsing.value = using;
-    })
-    .catch((e) => {
-      console.warn("Recipe cross-ref fetch failed:", e);
-      if (fetchGen === itemFetchGen) {
-        recipesFetchError.value = `Failed to load related recipes: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    });
+  void recipesRequest.run(
+    async (request) => {
+      const [producing, using] = await Promise.all([
+        store.getRecipesForItem(item.id),
+        store.getRecipesUsingItem(item.id),
+      ]);
+      request.install(recipesProducing, producing);
+      request.install(recipesUsing, using);
+    },
+    {
+      logLabel: "Recipe cross-ref fetch failed:",
+      errorPrefix: "Failed to load related recipes",
+    },
+  );
 
   // Load NPCs wanting this item
-  store
-    .getNpcsWantingItem(item.id)
-    .then((entries) => {
-      if (fetchGen === itemFetchGen) npcsWantingItem.value = entries;
-    })
-    .catch((e) => {
-      console.warn("NPC favor fetch failed:", e);
-      if (fetchGen === itemFetchGen) {
-        npcsFetchError.value = `Failed to load NPC favor entries: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    });
+  void npcsRequest.run(
+    async (request) => {
+      const entries = await store.getNpcsWantingItem(item.id);
+      request.install(npcsWantingItem, entries);
+    },
+    {
+      logLabel: "NPC favor fetch failed:",
+      errorPrefix: "Failed to load NPC favor entries",
+    },
+  );
 
   // Load kill-tracked drop sources
-  dropSourcesLoading.value = true;
-  dropSourcesError.value = "";
-  invoke<ItemDropSource[]>("get_item_drop_sources", {
-    itemName: item.name,
-    internalName: item.internal_name,
-    scope: "combined",
-  })
-    .then((sources) => {
-      if (fetchGen === itemFetchGen) dropSources.value = sources;
-    })
-    .catch((e) => {
-      console.warn("Drop source fetch failed:", e);
-      if (fetchGen === itemFetchGen) {
-        dropSourcesError.value = `Failed to load drop sources: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (fetchGen === itemFetchGen) dropSourcesLoading.value = false;
-    });
+  void dropSourcesRequest.run(
+    async (request) => {
+      const found = await invoke<ItemDropSource[]>("get_item_drop_sources", {
+        itemName: item.name,
+        internalName: item.internal_name,
+        scope: "combined",
+      });
+      request.install(dropSources, found);
+    },
+    {
+      logLabel: "Drop source fetch failed:",
+      errorPrefix: "Failed to load drop sources",
+    },
+  );
 
   // Load keyword-based recipe matches
   const nonLintKeywords = item.keywords.filter((kw) => !kw.startsWith("Lint_"));
   if (nonLintKeywords.length) {
-    Promise.all(nonLintKeywords.map((kw) => store.getRecipesForKeyword(kw)))
-      .then((results) => {
+    const keywords = nonLintKeywords;
+    void keywordRecipesRequest.run(
+      async (request) => {
+        const results = await Promise.all(
+          keywords.map((kw) => store.getRecipesForKeyword(kw)),
+        );
+        if (!request.isCurrent()) return;
         // Deduplicate by recipe ID
         const seen = new Set<number>();
         const merged: RecipeInfo[] = [];
@@ -1701,28 +1674,24 @@ async function selectItem(item: ItemInfo) {
             }
           }
         }
-        if (fetchGen === itemFetchGen) keywordRecipes.value = merged;
-      })
-      .catch((e) => {
-        console.warn("Keyword recipe fetch failed:", e);
-        if (fetchGen === itemFetchGen) {
-          keywordRecipesError.value = `Failed to load keyword recipes: ${
-            e instanceof Error ? e.message : String(e)
-          }`;
-        }
-      });
+        request.install(keywordRecipes, merged);
+      },
+      {
+        logLabel: "Keyword recipe fetch failed:",
+        errorPrefix: "Failed to load keyword recipes",
+      },
+    );
   }
 
   if (item.icon_id) {
-    iconLoading.value = true;
-    try {
-      const path = await store.getIconPath(item.icon_id);
-      if (fetchGen === itemFetchGen) iconSrc.value = convertFileSrc(path);
-    } catch (e) {
-      console.warn("Icon fetch failed:", e);
-    } finally {
-      if (fetchGen === itemFetchGen) iconLoading.value = false;
-    }
+    const iconId = item.icon_id;
+    await iconRequest.run(
+      async (request) => {
+        const path = await store.getIconPath(iconId);
+        request.install(iconSrc, convertFileSrc(path));
+      },
+      { logLabel: "Icon fetch failed:" },
+    );
   }
 }
 
@@ -1741,34 +1710,27 @@ function searchByKeyword(kw: string) {
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
-  iconLoading.value = false;
   sources.value = null;
-  sourcesFetchError.value = "";
-  sourcesLoading.value = false;
   recipesProducing.value = [];
   recipesUsing.value = [];
-  recipesFetchError.value = "";
   npcsWantingItem.value = [];
-  npcsFetchError.value = "";
   keywordRecipes.value = [];
-  keywordRecipesError.value = "";
   gardeningChain.value = null;
-  gardeningError.value = "";
-  itemFetchGen++;
   dropSources.value = [];
-  dropSourcesError.value = "";
-  dropSourcesLoading.value = false;
   marketValue.value = null;
   editingMarket.value = false;
   ownershipInfo.value = null;
-  ownershipError.value = "";
-  ownershipGen++;
-  projectNeedsGen++;
   projectNeeds.value = null;
-  projectNeedsError.value = "";
-  projectsLoadError.value = "";
-  projectsMountGen++;
-  projectNeedsLoading.value = false;
+  iconRequest.invalidate();
+  sourcesRequest.invalidate();
+  gardeningRequest.invalidate();
+  recipesRequest.invalidate();
+  npcsRequest.invalidate();
+  keywordRecipesRequest.invalidate();
+  dropSourcesRequest.invalidate();
+  ownershipRequest.invalidate();
+  projectsListRequest.invalidate();
+  projectNeedsRequest.invalidate();
 }
 
 function dropRateColor(rate: number): string {

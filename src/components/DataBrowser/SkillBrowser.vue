@@ -382,6 +382,10 @@ import PaneLayout from "../Shared/PaneLayout.vue";
 import { ref, computed, onMounted, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useKeyboard } from "../../composables/useKeyboard";
+import {
+  useLatestRequest,
+  type RequestGuard,
+} from "../../composables/useLatestRequest";
 import { useDataBrowserSearch } from "../../composables/useDataBrowserSearch";
 import { combineFields } from "../../utils/SearchParser";
 import { useGameDataStore } from "../../stores/gameDataStore";
@@ -421,10 +425,11 @@ const relatedAbilities = ref<AbilityInfo[]>([]);
 const relatedRecipes = ref<RecipeInfo[]>([]);
 const npcsTraining = ref<NpcInfo[]>([]);
 const workOrderQuests = ref<QuestInfo[]>([]);
-const relatedError = ref("");
-let relatedGen = 0;
+const iconRequest = useLatestRequest();
+const relatedRequest = useLatestRequest();
+const relatedError = relatedRequest.error;
 const iconSrc = ref<string | null>(null);
-const iconLoading = ref(false);
+const iconLoading = iconRequest.loading;
 const loading = ref(false);
 
 const { query, filtered: filteredSkills } = useDataBrowserSearch(allSkills, {
@@ -484,62 +489,63 @@ async function selectSkill(skill: SkillInfo) {
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
-  const relatedGenForFetch = ++relatedGen;
-  relatedError.value = "";
-  iconLoading.value = false;
+  iconRequest.invalidate();
+  relatedRequest.invalidate();
 
   // Load icon if present
   if (skill.icon_id) {
-    iconLoading.value = true;
-    try {
-      const path = await store.getIconPath(skill.icon_id);
-      if (relatedGenForFetch === relatedGen)
-        iconSrc.value = convertFileSrc(path);
-    } catch (e) {
-      console.warn("Icon fetch failed:", e);
-    } finally {
-      if (relatedGenForFetch === relatedGen) iconLoading.value = false;
-    }
+    const iconId = skill.icon_id;
+    let iconGuard!: RequestGuard;
+    await iconRequest.run(
+      async (request) => {
+        iconGuard = request;
+        const path = await store.getIconPath(iconId);
+        request.install(iconSrc, convertFileSrc(path));
+      },
+      { logLabel: "Icon fetch failed:" },
+    );
+    if (!iconGuard.isCurrent()) return;
   }
 
   // Load related abilities, recipes, NPCs, and quests in parallel
-  Promise.all([
-    store.getAbilitiesForSkill(skill.name),
-    store.getRecipesForSkill(skill.name),
-    store.getNpcsTrainingSkill(skill.name),
-    store.getQuestsForSkill(skill.name),
-  ])
-    .then(([abilities, recipes, npcs, quests]) => {
-      if (relatedGenForFetch !== relatedGen) return;
-      relatedAbilities.value = abilities.sort(
-        (a, b) => (a.level || 0) - (b.level || 0),
+  void relatedRequest.run(
+    async (request) => {
+      const [abilities, recipes, npcs, quests] = await Promise.all([
+        store.getAbilitiesForSkill(skill.name),
+        store.getRecipesForSkill(skill.name),
+        store.getNpcsTrainingSkill(skill.name),
+        store.getQuestsForSkill(skill.name),
+      ]);
+      if (!request.isCurrent()) return;
+      request.install(
+        relatedAbilities,
+        abilities.sort((a, b) => (a.level || 0) - (b.level || 0)),
       );
-      relatedRecipes.value = recipes.sort(
-        (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
+      request.install(
+        relatedRecipes,
+        recipes.sort(
+          (a, b) => (a.skill_level_req || 0) - (b.skill_level_req || 0),
+        ),
       );
-      npcsTraining.value = npcs;
-      workOrderQuests.value = quests;
-    })
-    .catch((e) => {
-      console.warn("Failed to load related data:", e);
-      if (relatedGenForFetch === relatedGen) {
-        relatedError.value = `Failed to load related data: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    });
+      request.install(npcsTraining, npcs);
+      request.install(workOrderQuests, quests);
+    },
+    {
+      logLabel: "Failed to load related data:",
+      errorPrefix: "Failed to load related data",
+    },
+  );
 }
 
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
-  iconLoading.value = false;
   relatedAbilities.value = [];
   relatedRecipes.value = [];
   npcsTraining.value = [];
   workOrderQuests.value = [];
-  relatedError.value = "";
-  relatedGen++;
+  iconRequest.invalidate();
+  relatedRequest.invalidate();
 }
 
 // Navigate to a specific skill when navTarget changes

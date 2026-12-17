@@ -312,15 +312,14 @@ const selected = ref<EffectInfo | null>(null);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 const iconSrc = ref<string | null>(null);
-const iconLoading = ref(false);
+const iconRequest = useLatestRequest();
+const iconLoading = iconRequest.loading;
 const {
   loading: searching,
   error: searchError,
   run: runSearch,
   invalidate: invalidateSearch,
 } = useLatestRequest();
-
-let iconGen = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(query, (val) => {
@@ -367,10 +366,9 @@ useKeyboard({
 });
 
 async function selectEffect(effect: EffectInfo) {
-  const gen = ++iconGen;
   selected.value = effect;
   iconSrc.value = null;
-  iconLoading.value = false;
+  iconRequest.invalidate();
   dataBrowserStore.addToHistory({
     type: "effect",
     reference: String(effect.id),
@@ -378,23 +376,21 @@ async function selectEffect(effect: EffectInfo) {
   });
 
   if (effect.icon_id) {
-    iconLoading.value = true;
-    try {
-      const path = await store.getIconPath(effect.icon_id);
-      if (gen === iconGen) iconSrc.value = convertFileSrc(path);
-    } catch (e) {
-      console.warn("Icon fetch failed:", e);
-    } finally {
-      if (gen === iconGen) iconLoading.value = false;
-    }
+    const iconId = effect.icon_id;
+    await iconRequest.run(
+      async (request) => {
+        const path = await store.getIconPath(iconId);
+        request.install(iconSrc, convertFileSrc(path));
+      },
+      { logLabel: "Icon fetch failed:" },
+    );
   }
 }
 
 function clearSelection() {
   selected.value = null;
   iconSrc.value = null;
-  iconLoading.value = false;
-  iconGen++;
+  iconRequest.invalidate();
 }
 
 function formatDuration(duration: unknown): string {

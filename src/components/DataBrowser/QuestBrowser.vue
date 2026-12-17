@@ -444,6 +444,7 @@ import PaneLayout from "../Shared/PaneLayout.vue";
 import { ref, computed, onMounted, watch } from "vue";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import {
   useDataBrowserSearch,
   checkAreaFilter,
@@ -480,9 +481,9 @@ const isFav = computed(() =>
 const allQuests = ref<QuestInfo[]>([]);
 const selected = ref<QuestInfo | null>(null);
 const sources = ref<EntitySources | null>(null);
-const sourcesLoading = ref(false);
-const sourcesError = ref("");
-let sourcesGen = 0;
+const sourcesRequest = useLatestRequest();
+const sourcesLoading = sourcesRequest.loading;
+const sourcesError = sourcesRequest.error;
 const loading = ref(false);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
@@ -656,33 +657,22 @@ function selectQuest(quest: QuestInfo) {
   });
 
   // Load sources (items that bestow this quest)
-  const gen = ++sourcesGen;
-  sourcesLoading.value = true;
-  sourcesError.value = "";
-  store
-    .getQuestSources(quest.internal_name)
-    .then((s) => {
-      if (gen === sourcesGen) sources.value = s;
-    })
-    .catch((e) => {
-      console.warn("Sources fetch failed:", e);
-      if (gen === sourcesGen) {
-        sourcesError.value = `Failed to load sources: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    })
-    .finally(() => {
-      if (gen === sourcesGen) sourcesLoading.value = false;
-    });
+  void sourcesRequest.run(
+    async (request) => {
+      const s = await store.getQuestSources(quest.internal_name);
+      request.install(sources, s);
+    },
+    {
+      logLabel: "Sources fetch failed:",
+      errorPrefix: "Failed to load sources",
+    },
+  );
 }
 
 function clearSelection() {
   selected.value = null;
   sources.value = null;
-  sourcesError.value = "";
-  sourcesLoading.value = false;
-  sourcesGen++;
+  sourcesRequest.invalidate();
 }
 
 function getDisplayName(quest: QuestInfo): string {
