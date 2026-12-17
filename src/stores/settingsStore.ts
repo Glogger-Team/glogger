@@ -403,6 +403,51 @@ function seedSettingsBaselines(settings: AppSettings) {
   }
 }
 
+/** Rebuild a detached snapshot of the last installed settings.
+ *  Live settings.value can be mutated in place through aliased viewPreferences
+ *  arrays (referenceShelf pins, dataBrowser favorites/history), so patch diffs
+ *  must compare against these detached per-key baselines instead. */
+function installedSettingsSnapshot(revision: number): AppSettings {
+  const snapshot: Record<string, unknown> = { revision };
+  for (const [key, value] of settingsBaselines) {
+    snapshot[key] = deepCopy(value);
+  }
+  // Every AppSettings key (except revision) is seeded on install.
+  return snapshot as unknown as AppSettings;
+}
+
+/** Value-form delta plus uncommitted predecessor carry-over.
+ *  `snapshot` is what the caller last saw (its local state), while `existing`
+ *  is the actual backend base for this attempt. Fields the caller changed are
+ *  taken from `desired`; fields it left unchanged are re-applied only when the
+ *  prior requested snapshot differs from the actual base (a superseded
+ *  predecessor never committed). */
+function valueFormDelta<T extends Record<string, unknown>>(
+  snapshot: T | undefined,
+  desired: T,
+  existing: T | undefined,
+  reapplyUncommitted: boolean,
+): Record<string, unknown> {
+  const delta = deltaFrom(snapshot, desired);
+  if (!reapplyUncommitted || !snapshot) return delta;
+  const snap: Record<string, unknown> = snapshot;
+  const requested: Record<string, unknown> = desired;
+  const base: Record<string, unknown> = existing ?? {};
+  for (const field of new Set([
+    ...Object.keys(snap),
+    ...Object.keys(requested),
+  ])) {
+    if (JSON.stringify(snap[field]) !== JSON.stringify(requested[field])) {
+      continue;
+    }
+    if (JSON.stringify(base[field]) === JSON.stringify(requested[field])) {
+      continue;
+    }
+    delta[field] = requested[field];
+  }
+  return delta;
+}
+
 /** Fields whose value changed from the snapshot — a per-key delta for CAS replay. */
 function deltaFrom<T>(
   snapshot: T | undefined,
@@ -636,12 +681,12 @@ export const useSettingsStore = defineStore("settings", () => {
     // Not a copy of the live store: sibling stores mutate aliased arrays in
     // place right after load(), which would make the delta look empty.
     const valueForm = typeof value !== "function";
-    const snapshot =
-      valueForm && lastDesiredViewPrefs.has(key)
-        ? (deepCopy(lastDesiredViewPrefs.get(key)) as T | undefined)
-        : viewPrefBaselines.has(key)
-          ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
-          : baselineFor<T>(settings.value.viewPreferences, key);
+    const usingLastDesired = valueForm && lastDesiredViewPrefs.has(key);
+    const snapshot = usingLastDesired
+      ? (deepCopy(lastDesiredViewPrefs.get(key)) as T | undefined)
+      : viewPrefBaselines.has(key)
+        ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
+        : baselineFor<T>(settings.value.viewPreferences, key);
     const desiredValue = typeof value === "function" ? value : deepCopy(value);
     const hadLastDesired = lastDesiredViewPrefs.has(key);
     const previousLastDesired = lastDesiredViewPrefs.get(key);
@@ -659,11 +704,17 @@ export const useSettingsStore = defineStore("settings", () => {
         const next =
           typeof desiredValue === "function"
             ? (desiredValue as (c: T | undefined) => T)(existing)
-            : // Value form: replay only fields changed since our snapshot, so a
-              // concurrent writer's other fields of this same key survive.
+            : // Value form: replay fields changed since our snapshot, carrying
+              // unchanged predecessor fields the actual base never committed,
+              // while a concurrent writer's other fields of this key survive.
               {
                 ...(existing ?? {}),
-                ...deltaFrom(snapshot, desiredValue),
+                ...valueFormDelta(
+                  snapshot,
+                  desiredValue,
+                  existing,
+                  usingLastDesired,
+                ),
               };
         return {
           ...current,
@@ -717,10 +768,10 @@ export const useSettingsStore = defineStore("settings", () => {
     const pending: PendingSettingsWrite = { promise: pendingPromise, outcome };
     for (const key of uniqueKeys) pendingWrites.set(key, pending);
     let latestSnapshot: AppSettings | null = null;
-    const newestSnapshot = () =>
+    const newestSnapshot = (): AppSettings =>
       latestSnapshot && latestSnapshot.revision > settings.value.revision
-        ? latestSnapshot
-        : settings.value;
+        ? deepCopy(latestSnapshot)
+        : installedSettingsSnapshot(settings.value.revision);
     const fail = (active: string[], message: string): SettingsSaveResult => {
       const display = `${errorPrefix}: ${message}`;
       for (const key of active) setSaveError(key, display);
@@ -773,7 +824,7 @@ export const useSettingsStore = defineStore("settings", () => {
           };
         }
         if (result.stale && attempt < maxAttempts - 1) {
-          base = result.stale;
+          base = deepCopy(result.stale);
           continue;
         }
         return fail(
@@ -793,6 +844,13 @@ export const useSettingsStore = defineStore("settings", () => {
       resolvePending();
       for (const key of uniqueKeys) {
         if (pendingWrites.get(key) === pending) pendingWrites.delete(key);
+      }
+      // A settled key has no in-flight desired value left; the installed
+      // backend baseline (or restored failure snapshot) is authoritative.
+      for (const key of [...lastDesiredViewPrefs.keys()]) {
+        if (!pendingWrites.has(viewPrefsWriteKey(key))) {
+          lastDesiredViewPrefs.delete(key);
+        }
       }
     }
   }

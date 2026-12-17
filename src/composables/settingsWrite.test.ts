@@ -240,6 +240,104 @@ describe("settings per-key write pipeline", () => {
     assert.equal(tauri.calls[1].expectedRevision, 1);
   });
 
+  it("in-place aliased viewPrefs array writes still persist", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        view_preferences: {
+          referenceShelf: { pins: [], collapsed: false },
+        },
+      }),
+    );
+    const shelf = store.settings.viewPreferences.referenceShelf;
+    const pins = shelf.pins;
+    if (!Array.isArray(pins)) throw new Error("expected pins array");
+    pins.push({ type: "npc", reference: "npc-1", label: "NPC One" });
+    const result = await store.updateViewPrefs("referenceShelf", {
+      pins,
+      collapsed: shelf.collapsed,
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(tauri.calls.length, 1);
+    assert.deepEqual(tauri.calls[0].patch.view_preferences, {
+      referenceShelf: {
+        pins: [{ type: "npc", reference: "npc-1", label: "NPC One" }],
+        collapsed: false,
+      },
+    });
+    assert.deepEqual(tauri.current.view_preferences.referenceShelf, {
+      pins: [{ type: "npc", reference: "npc-1", label: "NPC One" }],
+      collapsed: false,
+    });
+  });
+
+  it("re-applies superseded value-form predecessor fields", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        view_preferences: {
+          screen: { a: false, b: false, c: false, z: false },
+        },
+      }),
+    );
+    const blockerStarted = deferred();
+    const releaseBlocker = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        blockerStarted.resolve();
+        await releaseBlocker.promise;
+      }
+    });
+    const blocker = store.updateViewPrefs("screen", {
+      a: false,
+      b: false,
+      c: false,
+      z: true,
+    });
+    await blockerStarted.promise;
+    const first = store.updateViewPrefs("screen", {
+      a: true,
+      b: false,
+      c: false,
+      z: true,
+    });
+    const second = store.updateViewPrefs("screen", {
+      a: true,
+      b: true,
+      c: false,
+      z: true,
+    });
+    const third = store.updateViewPrefs("screen", {
+      a: true,
+      b: true,
+      c: true,
+      z: true,
+    });
+    releaseBlocker.resolve();
+    const [blockerResult, firstResult, secondResult, thirdResult] =
+      await Promise.all([blocker, first, second, third]);
+
+    assert.equal(blockerResult.ok, false);
+    if (!blockerResult.ok) assert.equal(blockerResult.superseded, true);
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, false);
+    if (!secondResult.ok) assert.equal(secondResult.superseded, true);
+    assert.equal(thirdResult.ok, true);
+    assert.equal(tauri.calls.length, 2);
+    assert.deepEqual(tauri.current.view_preferences.screen, {
+      a: true,
+      b: true,
+      c: true,
+      z: true,
+    });
+    assert.deepEqual(store.settings.viewPreferences.screen, {
+      a: true,
+      b: true,
+      c: true,
+      z: true,
+    });
+  });
+
   it("a failed viewPrefs save restores the previous desired value for retry", async () => {
     const { tauri, store } = await setup(
       makeBackend({
