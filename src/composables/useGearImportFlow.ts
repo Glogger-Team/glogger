@@ -1,4 +1,11 @@
-import { computed, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  onUnmounted,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref,
+} from "vue";
 import {
   useBuildPlannerStore,
   type RememberedGearPrompt,
@@ -19,6 +26,19 @@ import type {
 
 export type GearImportPhase =
   "idle" | "prompting" | "picker-open" | "awaiting-confirm" | "done";
+
+export interface GearImportFlow {
+  showPicker: Ref<boolean>;
+  loading: Ref<boolean>;
+  candidates: Ref<EquippedSlotCandidates[]>;
+  remembered: Ref<Record<string, RememberedGearChoice>>;
+  message: Ref<string>;
+  error: Ref<boolean>;
+  notice: ComputedRef<string>;
+  openManual: () => Promise<void>;
+  setPickerOpen: (open: boolean) => void;
+  confirmSelections: (selections: EquippedSelection[]) => Promise<void>;
+}
 
 type PromptIdentity = { presetId: number; characterId: string; token: number };
 
@@ -54,7 +74,7 @@ function noticeText(
  * state machine. The component renders only; all identity, retry, reconciliation
  * and consume rules live here.
  */
-export function useGearImportFlow() {
+export function useGearImportFlow(): GearImportFlow {
   const store = useBuildPlannerStore();
 
   const phase = ref<GearImportPhase>("idle");

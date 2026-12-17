@@ -7948,7 +7948,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_v109_preserves_legacy_rows_with_empty_fingerprint() {
+    fn migration_v110_preserves_legacy_rows_with_empty_fingerprint() {
         let c = Connection::open_in_memory().unwrap();
         // Recreate a v108 database: the remembered-gear table predates the
         // fingerprint column and already holds a user's confirmed choice.

@@ -1,0 +1,342 @@
+/**
+ * Composable-level pins for useGearImportFlow: the synthetic-skip watcher's
+ * loadingFull dependency and the unmount guard around confirmSelections'
+ * pending apply. Run: `node --test src/composables/useGearImportFlow.test.ts`
+ */
+// @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
+import { describe, it } from "node:test";
+// @ts-ignore: no @types/node on purpose
+import assert from "node:assert/strict";
+// @ts-ignore: no @types/node on purpose
+import { registerHooks } from "node:module";
+// @ts-ignore: no @types/node on purpose
+import { existsSync } from "node:fs";
+// @ts-ignore: no @types/node on purpose
+import { fileURLToPath } from "node:url";
+import { createRenderer, nextTick } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import type {
+  BuildPreset,
+  BuildPresetFull,
+  BuildPresetSlotItem,
+  EquippedSelection,
+} from "../types/buildPlanner.ts";
+import type { GearImportFlow } from "./useGearImportFlow.ts";
+import type { BackendSettings } from "../stores/settingsStore.ts";
+
+// The store modules use bundler-style extensionless relative imports; the
+// native node test runner needs the .ts suffix for this harness only.
+registerHooks({
+  resolve(
+    specifier: string,
+    context: { parentURL?: string },
+    nextResolve: (specifier: string, context: unknown) => unknown,
+  ) {
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      context.parentURL?.startsWith("file:")
+    ) {
+      const candidate = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(candidate))) {
+        return nextResolve(candidate.href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+// Dynamic imports are required because registerHooks must run before the
+// store graph's extensionless specifiers are resolved by the node loader.
+const { useGearImportFlow } = await import("./useGearImportFlow.ts");
+const { useBuildPlannerStore } = await import("../stores/buildPlannerStore.ts");
+const { useSettingsStore } = await import("../stores/settingsStore.ts");
+
+interface TestNode {
+  tag?: string;
+}
+
+const renderer = createRenderer<TestNode, TestNode>({
+  patchProp() {},
+  insert() {},
+  remove() {},
+  createElement: (tag: string | symbol) => ({ tag: String(tag) }),
+  createText: (text: string) => ({ tag: `#text:${text}` }),
+  createComment: (text: string) => ({ tag: `#comment:${text}` }),
+  setText() {},
+  setElementText() {},
+  parentNode: () => null,
+  nextSibling: () => null,
+  setScopeId() {},
+  cloneNode: (node: TestNode) => ({ ...node }),
+  insertStaticContent: () => [{ tag: "static" }, { tag: "static-anchor" }],
+});
+
+const PRESET: BuildPreset = {
+  id: 1,
+  character_id: "Alice@Dreva",
+  name: "Test",
+  skill_primary: null,
+  skill_secondary: null,
+  target_level: 90,
+  target_rarity: "Epic",
+  notes: null,
+  created_at: "",
+  updated_at: "",
+};
+
+const EDITED_SLOT_ITEM: BuildPresetSlotItem = {
+  preset_id: 1,
+  equip_slot: "Head",
+  item_id: 42,
+  item_name: "Helmet",
+  slot_level: 10,
+  slot_rarity: "Common",
+  is_crafted: false,
+  is_masterwork: false,
+  slot_skill_primary: null,
+  slot_skill_secondary: null,
+};
+
+const SELECTION: EquippedSelection = {
+  equip_slot: "Head",
+  item: {
+    item_id: 42,
+    item_name: "Helmet",
+    slot_level: 10,
+    slot_rarity: "Common",
+    is_crafted: false,
+    is_worn: true,
+    is_attuned: true,
+    mods: [],
+    augment_uncertain: false,
+  },
+};
+
+function createBackend() {
+  const full = (slot_items: BuildPresetSlotItem[]): BuildPresetFull => ({
+    preset: PRESET,
+    mods: [],
+    slot_items,
+    abilities: [],
+    cp_recipes: [],
+  });
+  const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+    create_build_preset: () => PRESET.id,
+    get_build_presets: () => [PRESET],
+    get_build_preset_full: () => full([]),
+    apply_remembered_gear: () => ({
+      applied: 0,
+      skipped: [{ slot: "", reason: "apply-failed" }],
+    }),
+    get_equipped_gear_candidates: () => [
+      { equip_slot: "Head", candidates: [SELECTION.item] },
+    ],
+    get_remembered_build_gear: () => [],
+    remember_build_gear: () => null,
+  };
+  async function invoke(cmd: string, args?: Record<string, unknown>) {
+    const handler = commands[cmd];
+    if (!handler) throw new Error(`unexpected command: ${cmd}`);
+    return handler(args ?? {});
+  }
+  const scope = globalThis as unknown as Record<string, unknown>;
+  scope.window = {
+    __TAURI_INTERNALS__: { invoke },
+    addEventListener() {},
+  };
+  scope.document = {
+    visibilityState: "visible",
+    documentElement: { style: { setProperty() {}, zoom: "" } },
+    addEventListener() {},
+  };
+}
+
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await nextTick();
+}
+
+async function setupFlow() {
+  createBackend();
+  setActivePinia(createPinia());
+  const settings = useSettingsStore();
+  settings.installFromBackend({
+    revision: 0,
+    log_file_path: "",
+    game_data_path: "",
+    auto_purge_enabled: false,
+    auto_purge_days: 90,
+    active_character_name: "Alice",
+    active_server_name: "Dreva",
+  } as unknown as BackendSettings);
+  const store = useBuildPlannerStore();
+  // Seed an active build so createPreset takes its select/apply path.
+  store.activePreset = PRESET;
+
+  let flow!: GearImportFlow;
+  const App = {
+    setup() {
+      flow = useGearImportFlow();
+      return () => null;
+    },
+  };
+  const app = renderer.createApp(App);
+  app.mount({ tag: "root" });
+  await nextTick();
+
+  // Create a preset whose auto-apply reports a synthetic apply-failed skip;
+  // the pending-prompt watcher opens the picker with the notice session armed.
+  await store.createPreset("Test");
+  for (let i = 0; i < 20 && !flow.showPicker.value; i++) await flush();
+  assert.equal(flow.showPicker.value, true, "prompt picker opened");
+  assert.notEqual(flow.notice.value, "", "synthetic skip notice is active");
+
+  let unmounted = false;
+  return {
+    store,
+    flow,
+    unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      app.unmount();
+    },
+  };
+}
+
+describe("useGearImportFlow synthetic-skip watcher", () => {
+  it("re-evaluates when loadingFull clears after a slot edit during a reload", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      // An edit lands while a same-preset reload is in flight.
+      store.loadingFull = true;
+      store.slotItems = [EDITED_SLOT_ITEM];
+      await nextTick();
+      assert.notEqual(
+        flow.notice.value,
+        "",
+        "the latch waits for the reload to finish",
+      );
+
+      // Completion of the reload must trigger a re-evaluation of the same
+      // unchanged slotItems signature.
+      store.loadingFull = false;
+      await nextTick();
+      assert.equal(
+        flow.notice.value,
+        "",
+        "clearing loadingFull must latch the synthetic skip",
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  it("latches a slot edit made while no reload is in flight", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      store.slotItems = [EDITED_SLOT_ITEM];
+      await nextTick();
+      assert.equal(flow.notice.value, "");
+    } finally {
+      unmount();
+    }
+  });
+});
+
+describe("useGearImportFlow confirmSelections unmount guard", () => {
+  interface TimerContext {
+    mock: {
+      timers: {
+        enable(options: { apis: string[] }): void;
+      };
+    };
+  }
+
+  it("ignores a pending apply resolve after unmount", async (t: TimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { store, flow, unmount } = await setupFlow();
+    const pending = Promise.withResolvers<{
+      applied: number;
+      rememberError: string | null;
+      supersededAfterCommit: boolean;
+    }>();
+    const consumed: number[] = [];
+    store.applyEquippedGear = () => pending.promise;
+    store.consumeGearPrompt = (token: number) => {
+      consumed.push(token);
+    };
+
+    const confirm = flow.confirmSelections([SELECTION]);
+    await flush();
+    unmount();
+    pending.resolve({
+      applied: 1,
+      rememberError: null,
+      supersededAfterCommit: false,
+    });
+    await confirm;
+
+    assert.equal(flow.message.value, "", "no stale success message");
+    assert.equal(consumed.length, 0, "no post-unmount token consume");
+    assert.notEqual(flow.notice.value, "", "no stale notice close");
+  });
+
+  it("ignores a pending apply reject after unmount", async (t: TimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { store, flow, unmount } = await setupFlow();
+    const pending = Promise.withResolvers<{
+      applied: number;
+      rememberError: string | null;
+      supersededAfterCommit: boolean;
+    }>();
+    const consumed: number[] = [];
+    store.applyEquippedGear = () => pending.promise;
+    store.consumeGearPrompt = (token: number) => {
+      consumed.push(token);
+    };
+
+    const confirm = flow.confirmSelections([SELECTION]);
+    await flush();
+    unmount();
+    pending.reject(new Error("boom"));
+    await confirm;
+
+    assert.equal(flow.error.value, false, "no stale failure state");
+    assert.equal(flow.message.value, "", "no stale failure message");
+    assert.equal(consumed.length, 0, "no post-unmount token consume");
+    assert.notEqual(flow.notice.value, "", "no stale notice close");
+  });
+
+  it("still consumes and reports a mounted confirm", async (t: TimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      const pending = Promise.withResolvers<{
+        applied: number;
+        rememberError: string | null;
+        supersededAfterCommit: boolean;
+      }>();
+      const consumed: number[] = [];
+      store.applyEquippedGear = () => pending.promise;
+      store.consumeGearPrompt = (token: number) => {
+        consumed.push(token);
+      };
+
+      const confirm = flow.confirmSelections([SELECTION]);
+      await flush();
+      pending.resolve({
+        applied: 1,
+        rememberError: null,
+        supersededAfterCommit: false,
+      });
+      await confirm;
+
+      assert.equal(flow.message.value, "Imported 1 slot.");
+      assert.equal(consumed.length, 1);
+      assert.equal(flow.notice.value, "");
+    } finally {
+      unmount();
+    }
+  });
+});
