@@ -247,7 +247,10 @@ function maskVueScripts(text) {
   }
   // Preserve every script block in place so line/column positions match the
   // original SFC; template/CSS text is blanked so it cannot parse as code.
-  const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+  // HTML parsers accept end tags with whitespace and attributes (e.g.
+  // `</script >`, `</script foo="bar">`) and mixed case; match all of them so
+  // masking cannot stop before an actual script end tag.
+  const re = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
   let match;
   while ((match = re.exec(text)) !== null) {
     const openEnd = match.index + match[0].indexOf(">") + 1;

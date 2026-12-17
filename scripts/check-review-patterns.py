@@ -1634,6 +1634,21 @@ fn claim_receipt(
         )
         != [],
     )
+    for label, end_tag in (
+        ("Vue script whitespace/case end tag fires", "</SCRIPT >"),
+        ("Vue script attribute end tag fires", '</script foo="bar">'),
+    ):
+        check(
+            label,
+            console_only_catch_findings(
+                "<template><div><!-- try { } catch { } --></div></template>\n"
+                '<script setup lang="ts">\n'
+                'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+                f"{end_tag}\n",
+                "src/SilenceProbe.vue",
+            )
+            != [],
+        )
     check(
         "allowlisted catch silent",
         console_only_catch_findings(
