@@ -1,11 +1,16 @@
 <template>
   <div class="flex flex-col gap-4 h-full overflow-y-auto">
+    <!-- Action error (sticky so it stays visible while scrolling sessions) -->
+    <div
+      v-if="actionError"
+      class="sticky top-0 z-10 bg-surface-base py-1 text-xs text-[#c87e7e]"
+      role="alert"
+    >
+      {{ actionError }}
+    </div>
     <div class="text-[11px] text-text-dim italic">
       Farming sessions are frozen — the 10/21 game client stopped loot/XP
       tracking. New kills, deaths, and XP appear in the Combat view.
-    </div>
-    <div v-if="actionError" class="text-xs text-[#c87e7e]" role="alert">
-      {{ actionError }}
     </div>
     <div v-if="loading" class="space-y-3">
       <div class="flex gap-6">
