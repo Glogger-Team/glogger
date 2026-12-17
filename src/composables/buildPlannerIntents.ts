@@ -298,6 +298,16 @@ export function nextWriteErrorAfterSelection(
   return current?.presetId === null ? current : null;
 }
 
+/** True when the shared writeError banner recorded a new failure during the
+ * call: its monotonic sequence advanced past the pre-call value. A stale or
+ * preserved banner (same sequence) does not own the current inline failure. */
+export function writeErrorOwnsCall(
+  errorSeqBefore: number,
+  writeError: WriteErrorState | null,
+): boolean {
+  return writeError !== null && writeError.seq > errorSeqBefore;
+}
+
 export interface FullIntentOverrides {
   preset?: Partial<
     Pick<

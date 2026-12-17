@@ -42,6 +42,7 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   validatePresetInput,
+  writeErrorOwnsCall,
   writeFailureMessage,
   type PresetAggregate,
   type WriteErrorState,
@@ -1781,6 +1782,23 @@ describe("write outcome/error surface helpers", () => {
     // A preset switch still clears a build write error from the old view.
     assert.equal(nextWriteErrorAfterSelection(writeFailure), null);
     assert.equal(nextWriteErrorAfterSelection(null), null);
+  });
+
+  it("only treats a newly advanced banner sequence as owning the call", () => {
+    const listFailure: WriteErrorState = {
+      message: "Could not refresh preset list: backend down",
+      presetId: null,
+      characterId: "Alice@Dreva",
+      seq: 4,
+    };
+    // No banner, or a preserved stale banner from before the call, must not
+    // suppress inline feedback for the current click.
+    assert.equal(writeErrorOwnsCall(-1, null), false);
+    assert.equal(writeErrorOwnsCall(4, listFailure), false);
+    assert.equal(writeErrorOwnsCall(5, listFailure), false);
+    // A failure recorded during the call advances the monotonic sequence.
+    assert.equal(writeErrorOwnsCall(3, listFailure), true);
+    assert.equal(writeErrorOwnsCall(-1, { ...listFailure, seq: 1 }), true);
   });
 
   it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {
