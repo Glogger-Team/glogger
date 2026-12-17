@@ -129,10 +129,10 @@ The same card also renders a synthetic **Dungcrafting** group: the lifetime poop
 Pooping is the cow-curse ability whose skill the game displays as **Dungcrafting** (CDN `skills.name = 'Dungcrafting'` with `xp_table = 'Pooping'`; Player.log reports it as `ProcessLoadSkills({type=Pooping,...})`). Its only per-event trace is a Combat-channel chat line:
 
 ```text
-26-10-11 19:59:15  [Combat] TwinkleofToes: Poop on TwinkleofToes!
+26-10-11 19:59:15<TAB>[Combat] TwinkleofToes: Poop on TwinkleofToes!
 ```
 
-`Combat` is in `default_excluded_channels`, so those lines never reach `chat_messages` — the count is fed from the raw chat stream instead:
+`<TAB>` marks the Chat.log tab delimiter between the timestamp and channel. `Combat` is in `default_excluded_channels`, so those lines never reach `chat_messages` — the count is fed from the raw chat stream instead:
 
 | Source | Path |
 |---|---|
