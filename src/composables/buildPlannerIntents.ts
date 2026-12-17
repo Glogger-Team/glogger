@@ -127,16 +127,35 @@ export function equippedGearApplyOutcome(
   };
 }
 
+/** Compare strings by Unicode code point, matching Rust `String::sort`
+ * (UTF-8 byte order); JS `Array.sort()` defaults to UTF-16 code units, which
+ * orders astral characters before BMP characters above U+DFFF. */
+function compareCodePoints(a: string, b: string): number {
+  let aIndex = 0;
+  let bIndex = 0;
+  while (aIndex < a.length && bIndex < b.length) {
+    const aCode = a.codePointAt(aIndex)!;
+    const bCode = b.codePointAt(bIndex)!;
+    if (aCode !== bCode) return aCode < bCode ? -1 : 1;
+    aIndex += aCode > 0xffff ? 2 : 1;
+    bIndex += bCode > 0xffff ? 2 : 1;
+  }
+  if (aIndex < a.length) return 1;
+  if (bIndex < b.length) return -1;
+  return 0;
+}
+
 /** Stable identity for an owned gear copy, mirroring backend `gear_fingerprint`:
- * item id + name + rarity + sorted mod signature. Legacy remembered rows carry
- * an empty fingerprint and fall back to item_id matching. */
+ * item id + name + rarity + sorted mod signature (Unicode code-point order).
+ * Legacy remembered rows carry an empty fingerprint and fall back to item_id
+ * matching. */
 export function gearFingerprint(item: EquippedCandidate): string {
   const mods = item.mods
     .map(
       (m) =>
         `${m.power_name}:${m.tier === null || m.tier === undefined ? "" : String(m.tier)}:${m.is_augment ? 1 : 0}`,
     )
-    .sort();
+    .sort(compareCodePoints);
   return `${item.item_id}|${item.item_name ?? ""}|${item.slot_rarity}|${mods.join(",")}`;
 }
 
@@ -154,6 +173,24 @@ export function rememberedCandidateIndex(
       : c.item_id === remembered.item_id,
   );
   return matches.length === 1 ? candidates.indexOf(matches[0]) : -1;
+}
+
+/** Whether a slot-items observation should latch the synthetic apply-failed
+ * skip. The watcher must re-evaluate on `loadingFull` transitions too: an edit
+ * applied by a write that lands during a same-preset reload changes `slotItems`
+ * while `loadingFull` is true, and only the post-load completion can latch it. */
+export function shouldLatchSyntheticSkip(state: {
+  signature: string;
+  noticeSignature: string;
+  activePresetId: number | null;
+  noticePresetId: number | null;
+  loadingFull: boolean;
+  presetLoadError: boolean;
+}): boolean {
+  if (state.noticePresetId === null) return false;
+  if (state.activePresetId !== state.noticePresetId) return false;
+  if (state.loadingFull || state.presetLoadError) return false;
+  return state.signature !== state.noticeSignature;
 }
 
 /** Outstanding remembered-gear skips for a build: a concrete slot skip clears

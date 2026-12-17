@@ -1,0 +1,898 @@
+{
+  "powers": {
+    "FireA": "Fire",
+    "FireB": "Fire",
+    "FireC": "Fire",
+    "FireD": "Fire",
+    "FireE": "Fire",
+    "IceA": "Ice",
+    "LightA": "Light",
+    "GenericA": null
+  },
+  "cases": [
+    {
+      "name": "duplicate-mod",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA", "tier": 1 },
+          { "equip_slot": "Head", "power_name": "FireA", "tier": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-mod",
+          "slot": "Head",
+          "subject": "FireA:0",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "duplicate-slot-item",
+      "input": {
+        "slot_items": [
+          { "equip_slot": "Head", "item_id": 1 },
+          { "equip_slot": "Head", "item_id": 2 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-slot-item",
+          "slot": "Head",
+          "subject": "Head",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "duplicate-cp-recipe",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          { "equip_slot": "Head", "recipe_id": 1, "cp_cost": 10, "sort_order": 0 },
+          { "equip_slot": "Head", "recipe_id": 1, "cp_cost": 10, "sort_order": 0 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-cp-recipe",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "duplicate-ability-identities",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 0, "ability_id": 5 },
+          { "bar": "primary", "slot_position": 0, "ability_id": 5 },
+          { "bar": "primary", "slot_position": 0, "ability_id": 6 },
+          { "bar": "secondary", "slot_position": 1, "ability_id": 5 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-ability",
+          "subject": "primary\u00000\u00005",
+          "amount": 2
+        },
+        {
+          "severity": "reject",
+          "code": "duplicate-ability-slot",
+          "subject": "primary\u00000",
+          "amount": 3
+        },
+        {
+          "severity": "reject",
+          "code": "duplicate-ability-id",
+          "subject": "primary\u00005",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "multiple-augments",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA", "is_augment": true },
+          { "equip_slot": "Head", "power_name": "FireB", "is_augment": true }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "multiple-augments",
+          "slot": "Head",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "augment-on-belt",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "FireA", "is_augment": true }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "augment-on-belt",
+          "slot": "Belt"
+        },
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Belt",
+          "amount": 100
+        }
+      ]
+    },
+    {
+      "name": "placeholder-item-id-zero-budget",
+      "input": {
+        "slot_items": [
+          { "equip_slot": "Head", "item_id": 0, "is_crafted": true }
+        ],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 1,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "name": "placeholder-item-id-zero-budget-augment",
+      "input": {
+        "slot_items": [
+          { "equip_slot": "Head", "item_id": 0, "is_masterwork": true }
+        ],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA", "is_augment": true }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 100
+        }
+      ]
+    },
+    {
+      "name": "cp-overage-crafted",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "is_crafted": true }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 130,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 10
+        }
+      ]
+    },
+    {
+      "name": "cp-budget-masterwork-flat",
+      "input": {
+        "slot_items": [
+          { "equip_slot": "Chest", "is_crafted": true, "is_masterwork": true }
+        ],
+        "cp_recipes": [
+          {
+            "equip_slot": "Chest",
+            "recipe_id": 1,
+            "cp_cost": 150,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "name": "negative-cp-identity-and-magnitude",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1000,
+            "sort_order": 0
+          },
+          {
+            "equip_slot": "Head",
+            "recipe_id": 2,
+            "cp_cost": 1000,
+            "sort_order": 1
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 1000
+        },
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 900
+        }
+      ]
+    },
+    {
+      "name": "negative-cp-never-credits-budget",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA", "is_augment": true }
+        ],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -50,
+            "sort_order": 0
+          },
+          {
+            "equip_slot": "Head",
+            "recipe_id": 2,
+            "cp_cost": 100,
+            "sort_order": 1
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 50
+        },
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 100
+        }
+      ]
+    },
+    {
+      "name": "ability-slot-range-identities",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 9, "ability_id": 1 },
+          { "bar": "sidebar", "slot_position": 12, "ability_id": 2 },
+          { "bar": "secondary", "slot_position": 6, "ability_id": 3 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "primary\u00009\u00001"
+        },
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "sidebar\u000012\u00002"
+        },
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "secondary\u00006\u00003"
+        }
+      ]
+    },
+    {
+      "name": "unknown-bar",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "bogus", "slot_position": 0, "ability_id": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "unknown-bar",
+          "subject": "bogus"
+        }
+      ]
+    },
+    {
+      "name": "unknown-slot-rarity-multiset",
+      "input": {
+        "target_rarity": "Mythic",
+        "slot_items": [
+          { "equip_slot": "Head", "slot_rarity": "Bogus" },
+          { "equip_slot": "Tail" }
+        ],
+        "mods": [{ "equip_slot": "Tail", "power_name": "FireA" }],
+        "cp_recipes": [
+          { "equip_slot": "Tail", "recipe_id": 1, "cp_cost": 10 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "unknown-rarity",
+          "subject": "Mythic"
+        },
+        {
+          "severity": "reject",
+          "code": "unknown-rarity",
+          "slot": "Head",
+          "subject": "Bogus"
+        },
+        {
+          "severity": "reject",
+          "code": "unknown-slot",
+          "slot": "Tail"
+        },
+        {
+          "severity": "reject",
+          "code": "unknown-slot",
+          "slot": "Tail"
+        },
+        {
+          "severity": "reject",
+          "code": "unknown-slot",
+          "slot": "Tail"
+        }
+      ]
+    },
+    {
+      "name": "belt-skill-mods-and-extra-slots",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "FireA" },
+          { "equip_slot": "Belt", "power_name": "IceA" },
+          { "equip_slot": "Belt", "power_name": "FireB" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "belt-skill-mod",
+          "slot": "Belt",
+          "subject": "FireA"
+        },
+        {
+          "severity": "reject",
+          "code": "belt-skill-mod",
+          "slot": "Belt",
+          "subject": "IceA"
+        },
+        {
+          "severity": "reject",
+          "code": "belt-skill-mod",
+          "slot": "Belt",
+          "subject": "FireB"
+        },
+        {
+          "severity": "warn",
+          "code": "belt-extra-generic-slots",
+          "slot": "Belt",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "name": "skill-cap-exceeded",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Legendary" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireB" },
+          { "equip_slot": "Head", "power_name": "FireC" },
+          { "equip_slot": "Head", "power_name": "FireD" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "skill-cap-exceeded",
+          "slot": "Head",
+          "subject": "Fire",
+          "amount": 4
+        }
+      ]
+    },
+    {
+      "name": "too-many-skills",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Legendary" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "IceA" },
+          { "equip_slot": "Head", "power_name": "LightA" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "too-many-skills",
+          "slot": "Head",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "name": "unknown-power-and-generic",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "Mystery" },
+          { "equip_slot": "Head", "power_name": "GenericA" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "unknown-power-skill",
+          "slot": "Head",
+          "subject": "Mystery"
+        }
+      ]
+    },
+    {
+      "name": "slot-rarity-capped",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Epic" }]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "slot-rarity-capped",
+          "slot": "Belt",
+          "subject": "Epic"
+        }
+      ]
+    },
+    {
+      "name": "multiple-infusions",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 10,
+            "effect_type": "shamanic_infusion",
+            "sort_order": 0
+          },
+          {
+            "equip_slot": "Head",
+            "recipe_id": 2,
+            "cp_cost": 10,
+            "effect_type": "shamanic_infusion",
+            "sort_order": 1
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "multiple-infusions",
+          "slot": "Head",
+          "subject": "shamanic_infusion",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "tolerance-unknown-bar-preserved",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "bogus", "slot_position": 0, "ability_id": 1 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "bogus", "slot_position": 0, "ability_id": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "unknown-bar",
+          "subject": "bogus"
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-unknown-bar-multiset",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "bogus", "slot_position": 0, "ability_id": 1 },
+          { "bar": "bogus", "slot_position": 1, "ability_id": 2 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "bogus", "slot_position": 0, "ability_id": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "unknown-bar",
+          "subject": "bogus"
+        },
+        {
+          "severity": "reject",
+          "code": "unknown-bar",
+          "subject": "bogus"
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "unknown-bar",
+          "subject": "bogus"
+        }
+      ]
+    },
+    {
+      "name": "tolerance-cp-overage-worsen",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 130,
+            "sort_order": 0
+          }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head", "is_crafted": true }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 130,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 30
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 30
+        }
+      ]
+    },
+    {
+      "name": "tolerance-cp-overage-repair",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "is_crafted": true }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 140,
+            "sort_order": 0
+          }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head", "is_crafted": true }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 150,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 20
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-negative-cp-worsen",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1000,
+            "sort_order": 0
+          }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 1000
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 1000
+        }
+      ]
+    },
+    {
+      "name": "tolerance-negative-cp-new-row",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1,
+            "sort_order": 0
+          },
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1000,
+            "sort_order": 1
+          }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": -1,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:0",
+          "amount": 1
+        },
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:1",
+          "amount": 1000
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "negative-cp-cost",
+          "slot": "Head",
+          "subject": "1:1",
+          "amount": 1000
+        }
+      ]
+    },
+    {
+      "name": "tolerance-ability-identity",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 10, "ability_id": 1 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 9, "ability_id": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "primary\u000010\u00001"
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "primary\u000010\u00001"
+        }
+      ]
+    },
+    {
+      "name": "tolerance-ability-preserved",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 9, "ability_id": 1 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "abilities": [
+          { "bar": "primary", "slot_position": 9, "ability_id": 1 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "ability-slot-range",
+          "subject": "primary\u00009\u00001"
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-duplicate-amount-worsen",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-mod",
+          "slot": "Head",
+          "subject": "FireA:0",
+          "amount": 3
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "duplicate-mod",
+          "slot": "Head",
+          "subject": "FireA:0",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "name": "tolerance-duplicate-amount-preserved",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-mod",
+          "slot": "Head",
+          "subject": "FireA:0",
+          "amount": 2
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-duplicate-amount-repair",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Head" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" },
+          { "equip_slot": "Head", "power_name": "FireA" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-mod",
+          "slot": "Head",
+          "subject": "FireA:0",
+          "amount": 2
+        }
+      ],
+      "expected_new": []
+    }
+  ]
+}
