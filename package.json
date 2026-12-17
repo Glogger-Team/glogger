@@ -36,7 +36,7 @@
     "@vue/devtools-api": "^8.2.1",
     "pinia": "^4.1.0",
     "vue": "^3.5.47",
-    "vue-data-ui": "^3.29.9",
+    "vue-data-ui": "^3.29.10",
     "vuedraggable": "^4.1.0"
   },
   "devDependencies": {
