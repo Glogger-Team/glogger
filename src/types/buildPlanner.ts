@@ -210,7 +210,7 @@ export type ModConfig = [main: number, aux: number, generic: number];
  *  for either skill on the item, at every rarity. Generic mods (including
  *  endurance) are unconstrained filler and can take any slot a skill mod doesn't,
  *  which is why crafted items routinely come out as e.g. 3 shield + 2 generic or
- *  2 shield + 3 generic. So rarity only decides how many slots there are; the
+ *  2 shield + 2 generic. So rarity only decides how many slots there are; the
  *  distribution rules are this cap, at most two combat skills per item, and
  *  `aux <= main` (main is by definition the skill with more mods). */
 export const MAX_MODS_PER_SKILL = 3;
@@ -260,14 +260,22 @@ export interface SlotConstraints {
  * @param rarity - item rarity ID
  * @param skillCounts - map of combat skill name → count of mods from that skill
  * @param genericCount - count of generic/endurance mods
+ * @param slotId - optional planner slot id; slot-specific capacity (Belt = 1)
+ *   overrides the rarity's generic slot count when present
  */
 export function computeSlotConstraints(
   rarity: string,
   skillCounts: Map<string, number>,
   genericCount: number,
+  slotId?: string,
 ): SlotConstraints {
-  const configs = RARITY_CONFIGS[rarity] ?? [];
-  const totalMods = getRarityDef(rarity).totalMods;
+  const baseTotalMods = getRarityDef(rarity).totalMods;
+  const totalMods =
+    slotId !== undefined ? getSlotModCapacity(slotId, rarity) : baseTotalMods;
+  const configs =
+    totalMods === baseTotalMods
+      ? (RARITY_CONFIGS[rarity] ?? [])
+      : buildRarityConfigs(totalMods);
   const usedSlots =
     [...skillCounts.values()].reduce((a, b) => a + b, 0) + genericCount;
   const emptySlots = totalMods - usedSlots;
@@ -499,6 +507,41 @@ export const ARMOR_SET_SLOTS = ["Head", "Chest", "Legs", "Hands", "Feet"];
 /** Get max mods for a specific rarity */
 export function getMaxModsForRarity(rarity: string): number {
   return getRarityDef(rarity).totalMods;
+}
+
+/** Base mod capacity for a slot at a rarity. Belts are the exception: they
+ *  cap at Uncommon and carry exactly one mod slot there (Common carries zero),
+ *  while every other slot keeps the rarity's `totalMods` (Uncommon stays 3). */
+export function getSlotModCapacity(slotId: string, rarity: string): number {
+  const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === slotId);
+  if (slotDef?.noMods) return 0;
+  if (slotId === "Belt") return rarity === "Common" ? 0 : 1;
+  return getMaxModsForRarity(rarity);
+}
+
+/** Whether a TSys power's CDN slot list permits the planner slot. Belt uses
+ *  the game's Waist-slot filter (backend maps CDN "Waist" to planner "Belt";
+ *  accept either spelling for cached/mapped power payloads). */
+export function powerFitsSlot(
+  slotId: string,
+  slots: readonly string[] | null | undefined,
+): boolean {
+  if (slotId === "Belt") {
+    return (slots ?? []).some((s) => s === "Waist" || s === "Belt");
+  }
+  return true;
+}
+
+/** Skill values that behave as generic filler for slot constraints and UI
+ *  filters — including CDN's "Unknown" placeholder used by belt-specific
+ *  powers (the Waist slot filter is the eligibility authority). */
+export function isGenericModSkill(skill: string | null | undefined): boolean {
+  return (
+    !skill ||
+    skill === "AnySkill" ||
+    skill === "Endurance" ||
+    skill === "Unknown"
+  );
 }
 
 /** Get a display name for a TSys power */

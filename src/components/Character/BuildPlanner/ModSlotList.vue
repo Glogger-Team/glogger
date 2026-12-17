@@ -65,8 +65,13 @@
                 Remaining
               </div>
               <div class="text-[10px] text-text-dim leading-relaxed">
+                <template v-if="isBelt">
+                  Can add a Waist-slot mod (generic or belt-specific).
+                </template>
                 <template
-                  v-if="constraints.canAddSkillMod && constraints.canAddGeneric"
+                  v-else-if="
+                    constraints.canAddSkillMod && constraints.canAddGeneric
+                  "
                 >
                   Can add skill-specific or generic mods.
                 </template>
@@ -80,7 +85,10 @@
             </div>
 
             <!-- Valid configurations -->
-            <div class="border-t border-border-default/50 pt-1.5">
+            <div
+              v-if="!isBelt"
+              class="border-t border-border-default/50 pt-1.5"
+            >
               <div
                 class="text-[10px] text-text-muted uppercase tracking-wider mb-1"
               >
@@ -118,7 +126,7 @@
       </div>
       <!-- Over-limit warning -->
       <div v-if="overLimit" class="text-[10px] text-red-400 mt-1 px-1">
-        Too many skill-specific mods. Check the slot rules for this rarity.
+        Too many mods. Check the slot rules for this rarity.
       </div>
     </div>
     <div v-else class="text-xs text-text-dim py-2 text-center">
@@ -202,6 +210,8 @@ import {
   getSlotCraftingPoints,
   getRarityDef,
   computeSlotConstraints,
+  isGenericModSkill,
+  powerFitsSlot,
 } from "../../../types/buildPlanner";
 import ModSlotBar from "./ModSlotBar.vue";
 import CpProgressBar from "./CpProgressBar.vue";
@@ -292,16 +302,12 @@ function getModSkill(powerName: string): string | null {
   return store.resolveModSkill(powerName) ?? null;
 }
 
-function isGenericSkill(skill: string | null): boolean {
-  return !skill || skill === "AnySkill" || skill === "Endurance";
-}
-
 /** Count mods per combat skill (excluding generic/endurance) */
 const skillModCounts = computed(() => {
   const counts = new Map<string, number>();
   for (const m of assignedRegularMods.value) {
     const skill = getModSkill(m.power_name);
-    if (isGenericSkill(skill)) continue;
+    if (isGenericModSkill(skill)) continue;
     counts.set(skill!, (counts.get(skill!) ?? 0) + 1);
   }
   return counts;
@@ -310,7 +316,7 @@ const skillModCounts = computed(() => {
 const genericCount = computed(
   () =>
     assignedRegularMods.value.filter((m) =>
-      isGenericSkill(getModSkill(m.power_name)),
+      isGenericModSkill(getModSkill(m.power_name)),
     ).length,
 );
 
@@ -322,6 +328,7 @@ const constraints = computed(() => {
     rarity,
     skillModCounts.value,
     genericCount.value,
+    store.selectedSlot,
   );
 });
 
@@ -333,7 +340,7 @@ const overLimit = computed(
 
 /** Compute a descriptive label for empty slots based on current constraints */
 const emptySlotLabel = computed(() => {
-  if (isBelt.value) return "Generic only (no skill mods on belts)";
+  if (isBelt.value) return "Waist-slot mod";
 
   const c = constraints.value;
   if (c.emptySlots === 0) return "Full";
@@ -371,10 +378,7 @@ const emptySlotLabel = computed(() => {
 /** Check if adding a mod with the given skill is allowed by the constraint solver */
 function canAddModWithSkill(modSkill: string | null): boolean {
   if (assignedRegularMods.value.length >= maxMods.value) return false;
-  // Belt rule awaits live-game verification (see character-buildplanner.md):
-  // honor the current planner model — generic (including Endurance) only.
-  if (isBelt.value) return isGenericSkill(modSkill);
-  if (isGenericSkill(modSkill)) return constraints.value.canAddGeneric;
+  if (isGenericModSkill(modSkill)) return constraints.value.canAddGeneric;
   // Existing skill — check if that specific skill can grow
   if (skillModCounts.value.has(modSkill!))
     return constraints.value.growableSkills.has(modSkill!);
@@ -448,7 +452,8 @@ function removeAugment() {
 
 function onDropToSlot(powerKey: string, isAugment: boolean) {
   const power = store.slotPowers.find((p) => p.key === powerKey);
-  if (!power) return;
+  if (!power || !store.selectedSlot) return;
+  if (!powerFitsSlot(store.selectedSlot, power.slots)) return;
 
   const powerName = power.internal_name ?? power.key;
   // Any kind counts: removing the augment before an add the intent layer would

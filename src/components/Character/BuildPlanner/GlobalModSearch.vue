@@ -90,7 +90,7 @@ import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
 import { writeErrorOwnsCall } from "../../../composables/buildPlannerIntents";
-import { EQUIPMENT_SLOTS } from "../../../types/buildPlanner";
+import { EQUIPMENT_SLOTS, powerFitsSlot } from "../../../types/buildPlanner";
 
 /** Subset of the backend TsysBrowserEntry we render here. */
 interface TsysEntry {
@@ -155,6 +155,7 @@ function slotTargets(slots: string[]): SlotTarget[] {
   for (const s of slots) {
     const id = CDN_TO_BUILD_SLOT[s];
     if (!id || seen.has(id) || !SLOT_LABELS[id]) continue;
+    if (!powerFitsSlot(id, [s])) continue;
     seen.add(id);
     out.push({ id, label: SLOT_LABELS[id] });
   }
@@ -166,7 +167,9 @@ function displayName(e: TsysEntry): string {
 }
 
 function skillGroup(e: TsysEntry): string {
-  return e.skill && e.skill !== "AnySkill" ? e.skill : "Generic";
+  return e.skill && e.skill !== "AnySkill" && e.skill !== "Unknown"
+    ? e.skill
+    : "Generic";
 }
 
 // Tier keys look like "id_N"; the highest N is the max-level version of the mod,

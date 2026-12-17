@@ -11,7 +11,22 @@
     "GenericB": null,
     "GenericC": null,
     "GenericD": null,
-    "GenericE": null
+    "GenericE": null,
+    "WaistGenericA": null,
+    "WaistGenericB": null,
+    "WaistGenericC": null,
+    "WaistGenericD": null,
+    "WaistFire": "Fire",
+    "WaistUnknown": "Unknown"
+  },
+  "power_slots": {
+    "FireA": ["Head"],
+    "WaistGenericA": ["Waist"],
+    "WaistGenericB": ["Waist"],
+    "WaistGenericC": ["Waist"],
+    "WaistGenericD": ["Waist"],
+    "WaistFire": ["Waist"],
+    "WaistUnknown": ["Waist"]
   },
   "power_tiers": {
     "FireA": ["id_1", "id_2"],
@@ -388,39 +403,120 @@
       ]
     },
     {
-      "name": "belt-skill-mods-and-extra-slots",
+      "name": "belt-common-zero-mods",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Common" }]
+      },
+      "expected": []
+    },
+    {
+      "name": "belt-common-one-waist-mod-over-capacity",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Common" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "WaistGenericA" }]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Belt",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "name": "belt-uncommon-one-waist-mod",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "WaistGenericA" }]
+      },
+      "expected": []
+    },
+    {
+      "name": "belt-waist-skill-mod-allowed",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "WaistFire" }]
+      },
+      "expected": []
+    },
+    {
+      "name": "belt-waist-unknown-skill-mod-allowed",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "WaistUnknown" }]
+      },
+      "expected": []
+    },
+    {
+      "name": "belt-two-waist-mods-capacity",
       "input": {
         "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
         "mods": [
-          { "equip_slot": "Belt", "power_name": "FireA" },
-          { "equip_slot": "Belt", "power_name": "IceA" },
-          { "equip_slot": "Belt", "power_name": "FireB" }
+          { "equip_slot": "Belt", "power_name": "WaistGenericA" },
+          { "equip_slot": "Belt", "power_name": "WaistGenericB" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Belt",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "name": "belt-non-waist-mod-rejects",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "FireA" }]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "belt-non-waist-mod",
+          "slot": "Belt",
+          "subject": "FireA"
+        }
+      ]
+    },
+    {
+      "name": "belt-augment-rejects",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "WaistGenericA", "is_augment": true }
         ]
       },
       "expected": [
         {
           "severity": "reject",
-          "code": "belt-skill-mod",
-          "slot": "Belt",
-          "subject": "FireA"
+          "code": "augment-on-belt",
+          "slot": "Belt"
         },
         {
           "severity": "reject",
-          "code": "belt-skill-mod",
+          "code": "cp-over-budget",
           "slot": "Belt",
-          "subject": "IceA"
-        },
+          "amount": 100
+        }
+      ]
+    },
+    {
+      "name": "belt-cp-recipe-rejects",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 10, "sort_order": 0 }
+        ]
+      },
+      "expected": [
         {
           "severity": "reject",
-          "code": "belt-skill-mod",
+          "code": "cp-over-budget",
           "slot": "Belt",
-          "subject": "FireB"
-        },
-        {
-          "severity": "warn",
-          "code": "belt-extra-generic-slots",
-          "slot": "Belt",
-          "amount": 3
+          "amount": 10
         }
       ]
     },
@@ -705,19 +801,13 @@
       "input": {
         "target_rarity": "Legendary",
         "mods": [
-          { "equip_slot": "Belt", "power_name": "GenericA" },
-          { "equip_slot": "Belt", "power_name": "GenericB" },
-          { "equip_slot": "Belt", "power_name": "GenericC" },
-          { "equip_slot": "Belt", "power_name": "GenericD" }
+          { "equip_slot": "Belt", "power_name": "WaistGenericA" },
+          { "equip_slot": "Belt", "power_name": "WaistGenericB" },
+          { "equip_slot": "Belt", "power_name": "WaistGenericC" },
+          { "equip_slot": "Belt", "power_name": "WaistGenericD" }
         ]
       },
       "expected": [
-        {
-          "severity": "warn",
-          "code": "belt-extra-generic-slots",
-          "slot": "Belt",
-          "amount": 4
-        },
         {
           "severity": "warn",
           "code": "mod-capacity-exceeded",

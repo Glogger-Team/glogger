@@ -50,7 +50,9 @@ import {
 } from "./buildPlannerIntents.ts";
 import {
   getSlotCraftingPoints,
+  getSlotModCapacity,
   getSlotRecipeCpUsed,
+  powerFitsSlot,
   type EquippedCandidate,
   type SavePresetFullInput,
   type SlotTsysPower,
@@ -546,6 +548,177 @@ describe("remaining pure builder coverage", () => {
         4,
       ),
       { reason: "no-room" },
+    );
+  });
+
+  it("enforces Belt 1-slot capacity and Waist eligibility in mod intents", () => {
+    const char = "Alice@Dreva";
+    const beltSlotItem = {
+      preset_id: 1,
+      equip_slot: "Belt",
+      item_id: 1,
+      item_name: "Belt",
+      slot_level: 90,
+      slot_rarity: "Uncommon",
+      is_crafted: false,
+      is_masterwork: false,
+      slot_skill_primary: null,
+      slot_skill_secondary: null,
+    };
+    const state = aggregate();
+    state.slot_items.push({ ...beltSlotItem });
+    const waist = {
+      internal_name: "WaistGenericBelt",
+      key: "wg",
+      skill: null,
+      slots: ["Waist"],
+    } as never;
+    const waistSkill = {
+      internal_name: "WaistFireBelt",
+      key: "wf",
+      skill: "Fire",
+      slots: ["Belt"],
+    } as never;
+    const nonWaist = {
+      internal_name: "HeadBelt",
+      key: "hb",
+      skill: "Fire",
+      slots: ["Head"],
+    } as never;
+    const lookup = (name: string) =>
+      name === "WaistFireBelt" || name === "HeadBelt"
+        ? "Fire"
+        : name.startsWith("Waist")
+          ? null
+          : undefined;
+
+    // Belt capacity is 1 even when the caller passes the global rarity cap (3).
+    const added = addModIntent(
+      state,
+      char,
+      "Belt",
+      waist,
+      false,
+      undefined,
+      3,
+      "Uncommon",
+      [],
+      { skillForPower: lookup },
+    );
+    assert.ok(added);
+    assert.equal(added!.mods.filter((m) => m.equip_slot === "Belt").length, 1);
+    assert.ok(
+      addModIntent(
+        state,
+        char,
+        "Belt",
+        waistSkill,
+        false,
+        undefined,
+        3,
+        "Uncommon",
+        [],
+        { skillForPower: lookup },
+      ),
+    );
+    assert.equal(
+      addModIntent(
+        state,
+        char,
+        "Belt",
+        nonWaist,
+        false,
+        undefined,
+        3,
+        "Uncommon",
+        [],
+        { skillForPower: lookup },
+      ),
+      null,
+    );
+    assert.equal(
+      addModIntent(
+        state,
+        char,
+        "Belt",
+        waist,
+        true,
+        undefined,
+        3,
+        "Uncommon",
+        [],
+        { skillForPower: lookup },
+      ),
+      null,
+    );
+    assert.deepEqual(
+      catalogModIntent(state, char, "Belt", nonWaist, [], "Uncommon", 3, {
+        skillForPower: lookup,
+      }),
+      { reason: "not-eligible" },
+    );
+    assert.ok(
+      "input" in
+        catalogModIntent(state, char, "Belt", waistSkill, [], "Uncommon", 3, {
+          skillForPower: lookup,
+        }),
+    );
+
+    // One Waist mod fills the Uncommon Belt.
+    state.mods.push({
+      id: 99,
+      preset_id: 1,
+      equip_slot: "Belt",
+      power_name: "WaistGenericBelt",
+      tier: null,
+      is_augment: false,
+      sort_order: 0,
+    });
+    assert.equal(
+      addModIntent(
+        state,
+        char,
+        "Belt",
+        waistSkill,
+        false,
+        undefined,
+        3,
+        "Uncommon",
+        [],
+        { skillForPower: lookup },
+      ),
+      null,
+    );
+    assert.deepEqual(
+      catalogModIntent(state, char, "Belt", waistSkill, [], "Uncommon", 3, {
+        skillForPower: lookup,
+      }),
+      { reason: "full" },
+    );
+
+    // Common Belt has zero mod capacity.
+    const common = aggregate();
+    common.slot_items.push({ ...beltSlotItem, slot_rarity: "Common" });
+    assert.equal(
+      addModIntent(
+        common,
+        char,
+        "Belt",
+        waist,
+        false,
+        undefined,
+        3,
+        "Common",
+        [],
+        { skillForPower: lookup },
+      ),
+      null,
+    );
+    assert.deepEqual(
+      catalogModIntent(common, char, "Belt", waist, [], "Common", 3, {
+        skillForPower: lookup,
+      }),
+      { reason: "full" },
     );
   });
 
@@ -1323,8 +1496,17 @@ describe("remaining pure builder coverage", () => {
       ),
     );
 
-    const belt = aggregate();
-    belt.slot_items.push({
+    // Slot-specific capacity helper: Belt Common 0 / Uncommon 1, while other
+    // slots keep the global rarity distribution (Uncommon stays 3).
+    assert.equal(getSlotModCapacity("Belt", "Common"), 0);
+    assert.equal(getSlotModCapacity("Belt", "Uncommon"), 1);
+    assert.equal(getSlotModCapacity("Head", "Uncommon"), 3);
+    assert.equal(powerFitsSlot("Belt", ["Waist"]), true);
+    assert.equal(powerFitsSlot("Belt", ["Belt"]), true);
+    assert.equal(powerFitsSlot("Belt", ["Head"]), false);
+    assert.equal(powerFitsSlot("Head", ["Head"]), true);
+
+    const beltSlotItem = {
       preset_id: 1,
       equip_slot: "Belt",
       item_id: 1,
@@ -1335,25 +1517,129 @@ describe("remaining pure builder coverage", () => {
       is_masterwork: false,
       slot_skill_primary: null,
       slot_skill_secondary: null,
-    });
-    belt.mods = [1, 2, 3].map((n) => ({
-      id: 20 + n,
+    };
+    const beltSlots = (name: string) =>
+      name.startsWith("Waist") ? ["Waist"] : ["Head"];
+    const beltSkills = (name: string) =>
+      name === "WaistFireBelt" || name === "HeadBelt"
+        ? "Fire"
+        : name === "WaistUnknownBelt"
+          ? "Unknown"
+          : null;
+    const beltContext = {
+      skillForPower: beltSkills,
+      slotsForPower: beltSlots,
+    };
+    const belt = aggregate();
+    belt.slot_items.push({ ...beltSlotItem });
+    assert.equal(
+      validatePresetInput(fullIntent(belt, "Alice@Dreva"), beltContext).filter(
+        (i) => i.severity === "reject",
+      ).length,
+      0,
+    );
+    belt.mods.push({
+      id: 21,
       preset_id: 1,
       equip_slot: "Belt",
-      power_name: `B${n}`,
+      power_name: "WaistGenericBelt",
       tier: null,
       is_augment: false,
-      sort_order: n,
-    }));
-    const beltIssues = validatePresetInput(fullIntent(belt, "Alice@Dreva"), {
-      skillForPower: () => null,
+      sort_order: 0,
     });
+    assert.equal(
+      validatePresetInput(fullIntent(belt, "Alice@Dreva"), beltContext).filter(
+        (i) => i.severity !== "warn",
+      ).length,
+      0,
+    );
+    belt.mods.push({
+      id: 22,
+      preset_id: 1,
+      equip_slot: "Belt",
+      power_name: "WaistGeneric2Belt",
+      tier: null,
+      is_augment: false,
+      sort_order: 1,
+    });
+    const twoMods = validatePresetInput(
+      fullIntent(belt, "Alice@Dreva"),
+      beltContext,
+    );
     assert.ok(
-      beltIssues.some(
-        (i) => i.code === "belt-extra-generic-slots" && i.severity === "warn",
+      twoMods.some(
+        (i) =>
+          i.code === "mod-capacity-exceeded" &&
+          i.severity === "warn" &&
+          i.slot === "Belt" &&
+          i.amount === 2,
       ),
     );
-    assert.equal(beltIssues.filter((i) => i.severity === "reject").length, 0);
+    assert.ok(twoMods.every((i) => i.code === "mod-capacity-exceeded"));
+    assert.equal(twoMods.filter((i) => i.severity === "reject").length, 0);
+
+    // Waist slot membership is the authority: Waist skill-specific and
+    // Unknown-skill powers pass; non-Waist powers reject by slot, not skill.
+    for (const [power, expectedReject] of [
+      ["WaistFireBelt", false],
+      ["WaistUnknownBelt", false],
+      ["HeadBelt", true],
+    ] as const) {
+      const state = aggregate();
+      state.slot_items.push({ ...beltSlotItem });
+      state.mods = [
+        {
+          id: 23,
+          preset_id: 1,
+          equip_slot: "Belt",
+          power_name: power,
+          tier: null,
+          is_augment: false,
+          sort_order: 0,
+        },
+      ];
+      const issues = validatePresetInput(
+        fullIntent(state, "Alice@Dreva"),
+        beltContext,
+      );
+      assert.equal(
+        issues.some((i) => i.code === "belt-non-waist-mod"),
+        expectedReject,
+        power,
+      );
+      assert.equal(
+        issues.filter((i) => i.severity === "reject").length,
+        expectedReject ? 1 : 0,
+      );
+    }
+
+    // Common Belt has zero mod capacity.
+    const commonBelt = aggregate();
+    commonBelt.slot_items.push({ ...beltSlotItem, slot_rarity: "Common" });
+    commonBelt.mods = [
+      {
+        id: 24,
+        preset_id: 1,
+        equip_slot: "Belt",
+        power_name: "WaistGenericBelt",
+        tier: null,
+        is_augment: false,
+        sort_order: 0,
+      },
+    ];
+    const commonIssues = validatePresetInput(
+      fullIntent(commonBelt, "Alice@Dreva"),
+      beltContext,
+    );
+    assert.ok(
+      commonIssues.some(
+        (i) =>
+          i.code === "mod-capacity-exceeded" &&
+          i.severity === "warn" &&
+          i.amount === 1,
+      ),
+    );
+
     belt.mods.push({
       id: 30,
       preset_id: 1,
@@ -1364,27 +1650,9 @@ describe("remaining pure builder coverage", () => {
       sort_order: 4,
     });
     assert.ok(
-      validatePresetInput(fullIntent(belt, "Alice@Dreva"), {
-        skillForPower: () => null,
-      }).some((i) => i.code === "augment-on-belt"),
-    );
-    const skillBelt = aggregate();
-    skillBelt.slot_items.push({ ...belt.slot_items[2] });
-    skillBelt.mods = [
-      {
-        id: 40,
-        preset_id: 1,
-        equip_slot: "Belt",
-        power_name: "FireBelt",
-        tier: null,
-        is_augment: false,
-        sort_order: 0,
-      },
-    ];
-    assert.ok(
-      validatePresetInput(fullIntent(skillBelt, "Alice@Dreva"), {
-        skillForPower: () => "Fire",
-      }).some((i) => i.code === "belt-skill-mod"),
+      validatePresetInput(fullIntent(belt, "Alice@Dreva"), beltContext).some(
+        (i) => i.code === "augment-on-belt",
+      ),
     );
 
     const augmentState = aggregate();
@@ -2284,6 +2552,7 @@ interface ParityCase {
 
 interface ParityFixture {
   powers: Record<string, string | null>;
+  power_slots?: Record<string, string[]>;
   power_tiers?: Record<string, string[]>;
   cases: ParityCase[];
 }
@@ -2399,7 +2668,7 @@ describe("shared Rust/TS validator parity", () => {
           effects: [],
           icon_id: null,
         })),
-        slots: [],
+        slots: fixture.power_slots?.[name] ?? [],
       }),
     );
     const context = {
