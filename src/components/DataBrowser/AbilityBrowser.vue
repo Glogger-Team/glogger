@@ -68,21 +68,44 @@
           </label>
 
           <div
-            v-if="selectedSkillFilter === 'All' && !query"
+            v-if="skillListError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ skillListError }}
+          </div>
+
+          <div
+            v-if="listError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ listError }}
+          </div>
+
+          <div
+            v-else-if="
+              !skillListError && selectedSkillFilter === 'All' && !query
+            "
             class="text-text-dim text-xs italic py-1"
           >
             Select a skill or start typing to search abilities
           </div>
 
           <div
-            v-else-if="filteredFamilies.length === 0 && !loading && query"
+            v-else-if="
+              !skillListError &&
+              filteredFamilies.length === 0 &&
+              !loading &&
+              query
+            "
             class="text-text-dim text-xs italic py-1"
           >
             No abilities found for "{{ query }}"
           </div>
 
           <div
-            v-else-if="allFamilies.length === 0 && !loading"
+            v-else-if="!skillListError && allFamilies.length === 0 && !loading"
             class="text-text-dim text-xs italic py-1"
           >
             No abilities for {{ selectedSkillFilter }}
@@ -90,7 +113,7 @@
 
           <ul
             ref="listRef"
-            v-else
+            v-else-if="!skillListError || filteredFamilies.length > 0"
             class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated"
           >
             <li
@@ -425,6 +448,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import {
   useDataBrowserSearch,
   checkSkillFilter,
@@ -464,14 +488,18 @@ const relatedTsysError = ref("");
 let relatedTsysGen = 0;
 /** Guards the families list installs (skill loads + All-mode search)
  *  that share `allFamilies`/`tauriSearchResults` and the loading flag.
- *  The skill-counts list has its OWN generation: it must not be
+ *  The skill-counts list has its OWN request guard: it must not be
  *  invalidated by search keystrokes, or its install is lost forever
  *  (nothing re-fires loadSkillList). */
-let listGen = 0;
-let skillListGen = 0;
+const familyRequest = useLatestRequest();
+const skillListRequest = useLatestRequest();
+const listError = familyRequest.error;
+const skillListError = skillListRequest.error;
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
-const loading = ref(false);
+const loading = computed(
+  () => familyRequest.loading.value || skillListRequest.loading.value,
+);
 const showMonsterAbilities = ref(false);
 
 const expandedTierId = ref<number | null>(null);
@@ -515,51 +543,55 @@ watch(
 );
 
 async function loadSkillList() {
-  const gen = ++skillListGen;
-  loading.value = true;
-  try {
-    const counts = await store.getSkillsWithAbilityCounts(
-      showMonsterAbilities.value,
-    );
-    if (gen === skillListGen) {
-      skillsWithCounts.value = counts
-        .filter(([, count]) => count > 0)
-        .map(([name, count]) => ({ name, count }));
-    }
-  } finally {
-    if (gen === skillListGen) loading.value = false;
-  }
+  await skillListRequest.run(
+    async (request) => {
+      const counts = await store.getSkillsWithAbilityCounts(
+        showMonsterAbilities.value,
+      );
+      request.install(
+        skillsWithCounts,
+        counts
+          .filter(([, count]) => count > 0)
+          .map(([name, count]) => ({ name, count })),
+      );
+    },
+    {
+      logLabel: "Failed to load ability skill list:",
+      errorPrefix: "Failed to load ability skill list",
+    },
+  );
 }
 
 async function loadFamiliesForSkill(skillName: string) {
-  const gen = ++listGen;
-  loading.value = true;
-  try {
-    const families = await store.getAbilityFamiliesForSkill(
-      skillName,
-      showMonsterAbilities.value,
-    );
-    if (gen === listGen) allFamilies.value = families;
-  } catch (e) {
-    console.warn("Failed to load ability families:", e);
-    if (gen === listGen) allFamilies.value = [];
-  } finally {
-    if (gen === listGen) loading.value = false;
-  }
+  await familyRequest.run(
+    async (request) => {
+      const families = await store.getAbilityFamiliesForSkill(
+        skillName,
+        showMonsterAbilities.value,
+      );
+      request.install(allFamilies, families);
+    },
+    {
+      logLabel: "Failed to load ability families:",
+      errorPrefix: "Failed to load ability families",
+      onError: () => {
+        allFamilies.value = [];
+      },
+    },
+  );
 }
 
 watch(selectedSkillFilter, async (skillName) => {
   if (skillName === "All") {
     allFamilies.value = [];
     // Supersede any in-flight skill load before switching modes.
-    listGen++;
+    familyRequest.invalidate();
     if (searchTimer) clearTimeout(searchTimer);
     // If there's a query active, trigger Tauri search
     if (query.value.trim()) {
       searchFamilies(query.value.trim());
     } else {
       tauriSearchResults.value = [];
-      loading.value = false;
     }
     return;
   }
@@ -579,7 +611,7 @@ watch(showMonsterAbilities, async () => {
   } else if (query.value.trim()) {
     searchFamilies(query.value.trim());
   } else {
-    listGen++;
+    familyRequest.invalidate();
     allFamilies.value = [];
   }
 });
@@ -602,37 +634,38 @@ watch(query, (val) => {
   if (selectedSkillFilter.value !== "All") return; // client-side handles it
   if (searchTimer) clearTimeout(searchTimer);
   if (!val.trim()) {
-    listGen++;
-    loading.value = false;
+    familyRequest.invalidate();
     tauriSearchResults.value = [];
     return;
   }
   // Invalidate any in-flight search now, not when the timer fires.
-  listGen++;
+  familyRequest.invalidate({ clearLoading: false });
   searchTimer = setTimeout(() => searchFamilies(val.trim()), 250);
 });
 
 async function searchFamilies(q: string) {
-  const gen = ++listGen;
-  loading.value = true;
-  try {
-    const skill =
-      selectedSkillFilter.value !== "All"
-        ? selectedSkillFilter.value
-        : undefined;
-    const found = await store.searchAbilityFamilies(
-      q,
-      skill,
-      50,
-      showMonsterAbilities.value,
-    );
-    if (gen === listGen) tauriSearchResults.value = found;
-  } catch (e) {
-    console.warn("Ability family search failed:", e);
-    if (gen === listGen) tauriSearchResults.value = [];
-  } finally {
-    if (gen === listGen) loading.value = false;
-  }
+  await familyRequest.run(
+    async (request) => {
+      const skill =
+        selectedSkillFilter.value !== "All"
+          ? selectedSkillFilter.value
+          : undefined;
+      const found = await store.searchAbilityFamilies(
+        q,
+        skill,
+        50,
+        showMonsterAbilities.value,
+      );
+      request.install(tauriSearchResults, found);
+    },
+    {
+      logLabel: "Ability family search failed:",
+      errorPrefix: "Search failed",
+      onError: () => {
+        tauriSearchResults.value = [];
+      },
+    },
+  );
 }
 
 const filteredFamilies = computed(() => {

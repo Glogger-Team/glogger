@@ -38,7 +38,15 @@
             >
           </div>
 
-          <div v-if="!query" class="text-text-dim text-xs italic py-1">
+          <div
+            v-if="searchError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ searchError }}
+          </div>
+
+          <div v-else-if="!query" class="text-text-dim text-xs italic py-1">
             Start typing to search effects
           </div>
 
@@ -285,6 +293,7 @@ import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import type { EffectInfo } from "../../types/gameData";
 
 const store = useGameDataStore();
@@ -304,37 +313,42 @@ const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 const iconSrc = ref<string | null>(null);
 const iconLoading = ref(false);
-const searching = ref(false);
+const {
+  loading: searching,
+  error: searchError,
+  run: runSearch,
+  invalidate: invalidateSearch,
+} = useLatestRequest();
 
 let iconGen = 0;
-let searchGen = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(query, (val) => {
   if (debounceTimer) clearTimeout(debounceTimer);
   if (!val.trim()) {
-    searchGen++;
-    searching.value = false;
+    invalidateSearch();
     results.value = [];
     return;
   }
   // Invalidate any in-flight search now, not when the timer fires.
-  searchGen++;
+  invalidateSearch({ clearLoading: false });
   debounceTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 
 async function doSearch(q: string) {
-  const gen = ++searchGen;
-  searching.value = true;
-  try {
-    const found = await store.searchEffects(q, 50);
-    if (gen === searchGen) results.value = found;
-  } catch (e) {
-    console.warn("Effect search failed:", e);
-    if (gen === searchGen) results.value = [];
-  } finally {
-    if (gen === searchGen) searching.value = false;
-  }
+  await runSearch(
+    async (request) => {
+      const found = await store.searchEffects(q, 50);
+      request.install(results, found);
+    },
+    {
+      logLabel: "Effect search failed:",
+      errorPrefix: "Search failed",
+      onError: () => {
+        results.value = [];
+      },
+    },
+  );
 }
 
 watch(results, () => {

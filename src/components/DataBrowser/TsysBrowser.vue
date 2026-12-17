@@ -28,7 +28,7 @@
               placeholder="Search treasure mods…"
               autofocus
             />
-            <span v-if="searching" class="text-accent-gold text-sm animate-spin"
+            <span v-if="loading" class="text-accent-gold text-sm animate-spin"
               >⟳</span
             >
             <span
@@ -51,21 +51,39 @@
           </select>
 
           <div
-            v-if="!query && !skillFilter"
+            v-if="baselineError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ baselineError }}
+          </div>
+
+          <div
+            v-if="searchError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ searchError }}
+          </div>
+
+          <div
+            v-else-if="!baselineError && !query && !skillFilter"
             class="text-text-dim text-xs italic py-1"
           >
             Start typing or pick a skill to browse treasure mods
           </div>
 
           <div
-            v-else-if="filteredResults.length === 0 && !searching"
+            v-else-if="
+              !baselineError && filteredResults.length === 0 && !loading
+            "
             class="text-text-dim text-xs italic py-1"
           >
             No treasure mods found
           </div>
 
           <ul
-            v-else
+            v-else-if="!baselineError || filteredResults.length > 0"
             ref="listRef"
             class="list-none m-0 p-0 overflow-y-auto flex-1 border border-surface-elevated"
           >
@@ -342,6 +360,7 @@ import { ref, watch, computed, onMounted } from "vue";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useKeyboard } from "../../composables/useKeyboard";
+import { useLatestRequest } from "../../composables/useLatestRequest";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
 import AbilityInline from "../Shared/Ability/AbilityInline.vue";
@@ -361,13 +380,23 @@ const allEntries = ref<TsysBrowserEntry[]>([]);
 const selected = ref<TsysBrowserEntry | null>(null);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
-const searching = ref(false);
+const {
+  loading: searchLoading,
+  error: searchError,
+  run: runSearch,
+  invalidate: invalidateSearch,
+} = useLatestRequest();
+const {
+  loading: baselineLoading,
+  error: baselineError,
+  run: runBaseline,
+} = useLatestRequest();
+const loading = computed(() => searchLoading.value || baselineLoading.value);
 const skillFilter = ref("");
 const relatedAbilities = ref<AbilityTsysXref[]>([]);
 const relatedAbilitiesLoading = ref(false);
 const relatedAbilitiesError = ref("");
 let relatedAbilitiesGen = 0;
-let searchGen = 0;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -415,48 +444,51 @@ watch(
 );
 
 async function loadAll() {
-  // Capture WITHOUT bumping: loadAll must never invalidate a live
-  // search. The cache install is always safe; results install only
-  // under an empty query at resume (a loadAll landing after a search
-  // would otherwise bury the query's results under the full list).
-  const gen = searchGen;
-  searching.value = true;
-  try {
-    const all = await store.getAllTsys();
-    allEntries.value = all;
-    if (!query.value.trim()) results.value = all;
-  } catch (e) {
-    console.warn("Failed to load all treasure entries:", e);
-  } finally {
-    if (gen === searchGen) searching.value = false;
-  }
+  // Own controller: loadAll must never invalidate a live search, share
+  // its loading/error ownership, or clear a failed search's error. The
+  // cache install is always safe; results install only under an empty
+  // query at resume (a loadAll landing after a search would otherwise
+  // bury the query's results under the full list).
+  await runBaseline(
+    async (request) => {
+      const all = await store.getAllTsys();
+      // A superseded baseline response must not overwrite the newer snapshot.
+      if (!request.install(allEntries, all)) return;
+      if (!query.value.trim()) request.install(results, all);
+    },
+    {
+      logLabel: "Failed to load all treasure entries:",
+      errorPrefix: "Failed to load treasure mods",
+    },
+  );
 }
 
 watch(query, (val) => {
   if (debounceTimer) clearTimeout(debounceTimer);
   if (!val.trim()) {
-    searchGen++;
-    searching.value = false;
+    invalidateSearch();
     results.value = allEntries.value;
     return;
   }
   // Invalidate any in-flight search now, not when the timer fires.
-  searchGen++;
+  invalidateSearch({ clearLoading: false });
   debounceTimer = setTimeout(() => doSearch(val.trim()), 250);
 });
 
 async function doSearch(q: string) {
-  const gen = ++searchGen;
-  searching.value = true;
-  try {
-    const found = await store.searchTsys(q, 200);
-    if (gen === searchGen) results.value = found;
-  } catch (e) {
-    console.warn("Tsys search failed:", e);
-    if (gen === searchGen) results.value = [];
-  } finally {
-    if (gen === searchGen) searching.value = false;
-  }
+  await runSearch(
+    async (request) => {
+      const found = await store.searchTsys(q, 200);
+      request.install(results, found);
+    },
+    {
+      logLabel: "Tsys search failed:",
+      errorPrefix: "Search failed",
+      onError: () => {
+        results.value = [];
+      },
+    },
+  );
 }
 
 watch(filteredResults, () => {
