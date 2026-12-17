@@ -46,7 +46,7 @@ Three systems consume CP from an item's budget:
 2. **Shamanic Infusion** (100 CP) -- adds fixed effects like +Armor, +Sprint Speed. Uses `AddItemTSysPower()` recipe effects. Max 1 per item.
 3. **Crafting Enhancements** (5-20 CP) -- adds armor, pockets, or elemental damage via Tailoring/Blacksmithing recipes. Uses `CraftingEnhanceItem*()` recipe effects. Can stack multiple of the same recipe as long as CP remains. Filtered by slot body part.
 
-All three consumers are gated at entry, re-checked at intent run time (`addModIntent`, `addCpRecipeIntent`), and enforced by the backend aggregate validator. A slot with no base item (including a placeholder row with `item_id` 0, created when per-slot item skills are edited before selecting an item), a Belt, or a Racial slot has a 0 CP budget; over-budget, negative-cost, and multiple-shamanic-infusion writes are rejected.
+All three consumers are gated at entry, re-checked at intent run time (`addModIntent`, `addCpRecipeIntent`), and enforced by the backend aggregate validator. A slot with no base item (including a placeholder row with `item_id` 0, created when per-slot item skills are edited before selecting an item), a Belt, or a Racial slot has a 0 CP budget; over-budget, negative-cost, and multiple-shamanic-infusion writes are rejected. Legacy negative-cost rows are tracked only as `negative-cp-cost` reject issues and excluded from every used/remaining CP sum (`slotCpUsed`, `getSlotCpUsed`, TS/Rust validators), so they cannot credit budget.
 
 ### Equipment Slots
 

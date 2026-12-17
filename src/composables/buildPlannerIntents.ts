@@ -28,6 +28,7 @@ import {
   RARITY_DEFS,
   computeSlotConstraints,
   getSlotCraftingPoints,
+  getSlotRecipeCpUsed,
 } from "../types/buildPlanner.ts";
 
 /** The backend projection an action starts from. */
@@ -214,13 +215,13 @@ function slotCpUsed(
   mods: BuildPresetMod[] = state.mods,
   recipes: BuildPresetCpRecipe[] = state.cp_recipes,
 ): number {
-  let used = 0;
-  if (mods.some((m) => m.equip_slot === slotId && m.is_augment))
-    used += AUGMENT_CP_COST;
-  for (const r of recipes) {
-    if (r.equip_slot === slotId) used += r.cp_cost;
-  }
-  return used;
+  const used = getSlotRecipeCpUsed(recipes, slotId);
+  return (
+    used +
+    (mods.some((m) => m.equip_slot === slotId && m.is_augment)
+      ? AUGMENT_CP_COST
+      : 0)
+  );
 }
 
 /**
@@ -533,10 +534,12 @@ export function validatePresetInput(
         sortOrder: recipe.sort_order,
         count: 1,
       });
-    cpUsedBySlot.set(
-      recipe.equip_slot,
-      (cpUsedBySlot.get(recipe.equip_slot) ?? 0) + recipe.cp_cost,
-    );
+    if (recipe.cp_cost > 0) {
+      cpUsedBySlot.set(
+        recipe.equip_slot,
+        (cpUsedBySlot.get(recipe.equip_slot) ?? 0) + recipe.cp_cost,
+      );
+    }
     if (recipe.effect_type === "shamanic_infusion") {
       infusionsBySlot.set(
         recipe.equip_slot,
@@ -762,10 +765,7 @@ export function addModIntent(
   }
   if (isAugment) {
     const used =
-      AUGMENT_CP_COST +
-      state.cp_recipes
-        .filter((r) => r.equip_slot === slotId)
-        .reduce((sum, r) => sum + r.cp_cost, 0);
+      AUGMENT_CP_COST + getSlotRecipeCpUsed(state.cp_recipes, slotId);
     if (used > slotCpBudget(state, slotId)) return null;
   }
   // Augment replace: drop any existing augment in this slot at run time.

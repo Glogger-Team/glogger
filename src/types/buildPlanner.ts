@@ -28,6 +28,7 @@ export type {
 import type { TsysTierSummary } from "./cdn.specta";
 export type { TsysTierSummary };
 import type {
+  BuildPresetCpRecipe,
   BuildPresetSlotItem,
   EquippedCandidate,
   EquippedSlotCandidates,
@@ -450,6 +451,21 @@ export function getSlotCraftingPoints(
     return 0;
   if (slotItem.is_masterwork) return 160;
   return slotItem.is_crafted ? 120 : 100;
+}
+
+/** CP spent by a slot's recipes. Legacy negative-cost rows are tracked only as
+ *  reject issues and never credit budget. */
+export function getSlotRecipeCpUsed(
+  recipes: Pick<BuildPresetCpRecipe, "equip_slot" | "cp_cost">[],
+  slotId: string,
+): number {
+  let used = 0;
+  for (const recipe of recipes) {
+    if (recipe.equip_slot === slotId && recipe.cp_cost > 0) {
+      used += recipe.cp_cost;
+    }
+  }
+  return used;
 }
 
 /** Armor type keywords used to detect material type */

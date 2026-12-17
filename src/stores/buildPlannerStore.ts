@@ -24,6 +24,7 @@ import {
   AUGMENT_CP_COST,
   getRarityDef,
   getArmorTypeFromKeywords,
+  getSlotRecipeCpUsed,
 } from "../types/buildPlanner";
 import {
   addModIntent,
@@ -426,12 +427,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Total CP used on a specific slot (augment + cp recipes) */
   function getSlotCpUsed(slotId: string): number {
-    let used = 0;
-    if (slotHasAugment.value[slotId]) used += AUGMENT_CP_COST;
-    used += slotCpRecipes.value
-      .filter((r) => r.equip_slot === slotId)
-      .reduce((sum, r) => sum + r.cp_cost, 0);
-    return used;
+    return (
+      getSlotRecipeCpUsed(slotCpRecipes.value, slotId) +
+      (slotHasAugment.value[slotId] ? AUGMENT_CP_COST : 0)
+    );
   }
 
   /** Max mods for a specific slot based on its rarity (per-slot) */

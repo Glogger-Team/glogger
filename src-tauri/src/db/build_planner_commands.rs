@@ -667,7 +667,9 @@ fn validate_preset_rows<'a>(
         *cp_group_counts
             .entry((slot, recipe.recipe_id, recipe.sort_order))
             .or_insert(0) += 1;
-        *cp_used_by_slot.entry(slot).or_insert(0) += recipe.cp_cost as i64;
+        if recipe.cp_cost > 0 {
+            *cp_used_by_slot.entry(slot).or_insert(0) += recipe.cp_cost as i64;
+        }
         if recipe.effect_type == "shamanic_infusion" {
             *infusions_by_slot.entry(slot).or_insert(0) += 1;
         }
@@ -2922,6 +2924,56 @@ mod preset_validation_tests {
             .err()
             .expect("a different negative CP row must fail");
         assert!(err.contains("negative cost -1000"));
+    }
+
+    #[test]
+    fn negative_cp_rows_do_not_credit_slot_budget() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 1, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 1, 'R1', -50, 'crafting_enhancement', 'k', 0)",
+            [],
+        )
+        .unwrap();
+
+        let mut with_augment = save_input();
+        with_augment.mods = vec![mod_row("Head", "FireA", true)];
+        with_augment.cp_recipes = vec![
+            cp_row("Head", 1, -50, "crafting_enhancement", 0),
+            cp_row("Head", 2, 50, "crafting_enhancement", 1),
+        ];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &with_augment, &data)
+            .err()
+            .expect("negative legacy row must not credit augment CP budget");
+        assert!(err.contains("150 CP over its 100 CP budget"));
+
+        let mut recipes_only = save_input();
+        recipes_only.cp_recipes = vec![
+            cp_row("Head", 1, -50, "crafting_enhancement", 0),
+            cp_row("Head", 2, 100, "shamanic_infusion", 1),
+            cp_row("Head", 3, 50, "crafting_enhancement", 2),
+        ];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &recipes_only, &data)
+            .err()
+            .expect("negative legacy row must not credit recipe CP budget");
+        assert!(err.contains("150 CP over its 100 CP budget"));
     }
 
     #[test]
