@@ -230,16 +230,24 @@ const store = useDeathStore();
 const expandedDeathId = ref<number | null>(null);
 const expandedSources = ref<DeathDamageSource[]>([]);
 const loadingSources = ref(false);
+let expandRequest = 0;
 
 async function toggleExpand(deathId: number) {
+  const request = ++expandRequest;
   if (expandedDeathId.value === deathId) {
     expandedDeathId.value = null;
     expandedSources.value = [];
+    loadingSources.value = false;
     return;
   }
   expandedDeathId.value = deathId;
+  expandedSources.value = [];
   loadingSources.value = true;
-  expandedSources.value = await store.loadDamageSources(deathId);
+  const sources = await store.loadDamageSources(deathId);
+  // Ignore a superseded request (row collapsed or another death expanded)
+  // so a late response cannot land on the current expansion.
+  if (request !== expandRequest || expandedDeathId.value !== deathId) return;
+  expandedSources.value = sources;
   loadingSources.value = false;
 }
 

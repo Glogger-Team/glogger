@@ -166,9 +166,12 @@ async function loadLeaderboards() {
 
     // Self-milks only ever appear as excluded-Combat chat lines, so the archived
     // Chat-*.log history has to be imported before the counter can show
-    // anything. Shared with the Character → Stats card: one scan per session,
-    // never both. Not gated on a zero count — a milk that lands before the first
-    // scan must not block the rest of the archive.
+    // anything. Shared with the Character → Stats card via a bounded
+    // per-identity LRU (at most 64 settled identities, 2 attempts each): a
+    // remembered identity scans once (one retry after failure), and an identity
+    // evicted from the LRU starts a fresh attempt epoch when revisited. Not
+    // gated on a zero count — a milk that lands before the first scan must not
+    // block the rest of the archive.
     if (char) {
       await ensureAbilityHistory(char, server);
       // The backfill records milked/milked_by rows silently (no

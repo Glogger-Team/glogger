@@ -37,9 +37,10 @@ export interface DeathDamageSource {
 export const useDeathStore = defineStore("deaths", () => {
   const deaths = ref<CharacterDeath[]>([]);
   const loaded = ref(false);
-  /** Bumped on every invalidation (character switch, missing identity) so an
-   * in-flight load drops its stale result instead of overwriting the new
-   * character's rows. Same shape as characterStore.allCharacterItemsGeneration. */
+  /** Bumped on every invalidation (character switch, missing identity) so
+   * in-flight loads drop stale results: loadDeaths returns without touching
+   * the new character's rows, and loadDamageSources skips cache insertion and
+   * returns []. Same shape as characterStore.allCharacterItemsGeneration. */
   const deathsGeneration = ref(0);
   /** Cache of damage sources per death ID, loaded on demand. */
   const damageSourcesCache = ref<Record<number, DeathDamageSource[]>>({});
@@ -162,11 +163,11 @@ export const useDeathStore = defineStore("deaths", () => {
         "get_death_damage_sources",
         { deathId },
       );
-      // Drop the result if the identity changed while the fetch was out so
-      // the cleared cache cannot be repopulated for the previous character.
-      if (generation === deathsGeneration.value) {
-        cacheDamageSources(deathId, sources);
-      }
+      // Drop stale results: invalidated mid-flight, or the active identity
+      // moved on while the fetch was out. Returning [] keeps the previous
+      // character's damage sources out of callers that render the list.
+      if (generation !== deathsGeneration.value) return [];
+      cacheDamageSources(deathId, sources);
       return sources;
     } catch (e) {
       console.error("[deaths] Failed to load damage sources:", e);

@@ -113,7 +113,8 @@ describe("ability history backfill identity cache", () => {
     );
   });
 
-  it("preserves the one-retry semantics and attempt cap for a failing identity", async () => {
+  it("preserves the one-retry-then-success semantics for a failing identity", async () => {
+    // preservation lock: a failure retries once and success stops rescans.
     let invokeCount = 0;
     let shouldFail = true;
     installFakeInvoke(async (cmd) => {
@@ -136,6 +137,32 @@ describe("ability history backfill identity cache", () => {
 
     await ensureAbilityHistory("RetryChar", "RetryServer");
     assert.equal(invokeCount, 2, "a completed identity must not rescan");
+  });
+
+  it("caps a persistently failing identity at two attempts", async () => {
+    // mutant-killing: relaxing the attempt cap lets a third trigger rescan a
+    // persistently failing identity.
+    let invokeCount = 0;
+    installFakeInvoke(async (cmd) => {
+      assert.equal(cmd, "backfill_ability_history");
+      invokeCount++;
+      throw new Error("archive unavailable");
+    });
+    lastError.value = null;
+
+    await ensureAbilityHistory("FailTwice", "FailServer");
+    await ensureAbilityHistory("FailTwice", "FailServer");
+    assert.equal(invokeCount, 2);
+    assert.match(String(lastError.value), /archive unavailable/);
+    assert.equal(scanning.value, false);
+
+    await ensureAbilityHistory("FailTwice", "FailServer");
+    assert.equal(
+      invokeCount,
+      2,
+      "a persistently failing identity must stop after MAX_ATTEMPTS",
+    );
+    assert.match(String(lastError.value), /archive unavailable/);
   });
 
   it("evicts the least-recently-used identity once the bound is full", async () => {
@@ -209,7 +236,9 @@ describe("death damage-source cache", () => {
     assert.equal(invokeCount, 2);
   });
 
-  it("does not repopulate the cache from an in-flight load after reset", async () => {
+  it("does not repopulate the cache or return rows from an in-flight load after reset", async () => {
+    // mutant-killing: skipping the generation guard on return (cache-only
+    // check) lets the previous character's rows reach the caller.
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     let invokeCount = 0;
     installFakeInvoke(async (cmd, args) => {
@@ -226,11 +255,12 @@ describe("death damage-source cache", () => {
     store.resetForCharacter();
     release();
     const rows = await pending;
-    assert.equal(rows.length, 1);
+    assert.deepEqual(rows, []);
     assert.deepEqual(store.damageSourcesCache, {});
 
-    await store.loadDamageSources(9);
+    const fresh = await store.loadDamageSources(9);
     assert.equal(invokeCount, 2);
+    assert.equal(fresh.length, 1);
   });
 
   it("evicts the least-recently-used death once the cache is full", async () => {

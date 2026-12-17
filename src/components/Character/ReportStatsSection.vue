@@ -231,11 +231,13 @@ async function loadPoopingStats(char: string, server: string) {
   }
 }
 
-/// Import the archived Chat-*.log history for the Dungcrafting group, once per
-/// app session (the shared composable enforces the "once"). Cow-type characters
-/// only — a character without the Dungcrafting skill has no poops to find.
-/// Deliberately *not* gated on the count being zero: a live poop that lands
-/// before the first scan must not stop the rest of the archive from importing.
+/// Import the archived Chat-*.log history for the Dungcrafting group through
+/// the shared bounded per-identity LRU (one scan per remembered identity, one
+/// retry after failure, at most 64 settled identities; an evicted identity
+/// starts a fresh epoch when revisited). Cow-type characters only — a character
+/// without the Dungcrafting skill has no poops to find. Deliberately *not*
+/// gated on the count being zero: a live poop that lands before the first scan
+/// must not stop the rest of the archive from importing.
 async function ensurePoopHistory(char: string, server: string) {
   if (poopStats.value?.skill_level === null) return;
   await ensureAbilityHistory(char, server);
