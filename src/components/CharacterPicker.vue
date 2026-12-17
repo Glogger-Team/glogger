@@ -267,7 +267,7 @@ async function retryPickerAction() {
     }
     if (result.committed) {
       if (!(await loadCharacters())) {
-        console.error("Failed to refresh character list after retry");
+        listWarning.value = "Could not refresh the character list.";
       }
     }
     if (operation === "delete" && result.committed) {
@@ -364,7 +364,7 @@ async function addCharacter() {
       showAdd.value = false;
     }
     if (result.committed && !(await loadCharacters())) {
-      console.error("Failed to refresh character list after add");
+      listWarning.value = "Could not refresh the character list.";
     }
     if (result.tailCompleted) open.value = false;
   } finally {

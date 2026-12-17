@@ -886,36 +886,42 @@ export const useStartupStore = defineStore("startup", () => {
     const operation: IdentityTransitionOperation = "delete";
     const deletedWasActive = request.deletedWasActive === true;
     const previousIdentity = request.previousIdentity ?? currentIdentity();
-    const target: ExpectedIdentity = deletedWasActive
-      ? { character: null, server: null }
-      : previousIdentity;
+    const activeNow = currentIdentity();
+    // A committed delete retry must not re-delete when the active identity has
+    // already moved on (login reload/newer snapshot). Cleanup of the deleted
+    // character is moot; reload/verify settings and run the tail instead.
+    const cleanupMoot =
+      request.committed === true &&
+      (activeNow.character !== request.character ||
+        activeNow.server !== request.server);
+    const target: ExpectedIdentity = cleanupMoot
+      ? activeNow
+      : deletedWasActive
+        ? { character: null, server: null }
+        : previousIdentity;
     const generation = beginTransition(operation, target);
     if (generation === null) return busyTransitionResult();
     const retryBase: IdentityRetryRequest = { ...request, operation };
+    const retry: IdentityRetryRequest = { ...retryBase, committed: true };
     let committed = false;
     let tailStarted = false;
     let tailCompleted = false;
     try {
-      let backend: BackendSettings;
-      try {
-        backend = await invoke<BackendSettings>("delete_character", {
-          characterName: request.character,
-          serverName: request.server,
-        });
-      } catch (e) {
-        const message = errorMessage(e);
-        if (!isTransitionCurrent(generation))
-          return supersededTransitionResult();
-        if (isSettingsFollowFailure(message)) {
-          committed = true;
-          await handleFollowFailure(
+      if (cleanupMoot) {
+        committed = true;
+        try {
+          await settingsStore.reloadFromBackend();
+        } catch (e) {
+          const message = errorMessage(e);
+          if (!isTransitionCurrent(generation))
+            return supersededTransitionResult();
+          recordTransitionWarning(
             generation,
-            message,
-            target,
-            "Delete",
+            "retryable-failure",
             operation,
-            { ...retryBase, committed: true },
-            false,
+            target,
+            `Delete committed in the database, but settings re-read failed: ${message} Re-run the operation to retry.`,
+            retry,
           );
           return finalizeTransition(generation, {
             ok: false,
@@ -925,35 +931,69 @@ export const useStartupStore = defineStore("startup", () => {
             message,
           });
         }
-        recordTransitionWarning(
-          generation,
-          "retryable-failure",
-          operation,
-          target,
-          `Delete failed: ${message}`,
-          retryBase,
-        );
-        return finalizeTransition(generation, {
-          ok: false,
-          committed: false,
-          tailStarted: false,
-          tailCompleted: false,
-          message,
-        });
+        if (!isTransitionCurrent(generation))
+          return supersededTransitionResult();
+      } else {
+        let backend: BackendSettings;
+        try {
+          backend = await invoke<BackendSettings>("delete_character", {
+            characterName: request.character,
+            serverName: request.server,
+          });
+        } catch (e) {
+          const message = errorMessage(e);
+          if (!isTransitionCurrent(generation))
+            return supersededTransitionResult();
+          if (isSettingsFollowFailure(message)) {
+            committed = true;
+            await handleFollowFailure(
+              generation,
+              message,
+              target,
+              "Delete",
+              operation,
+              retry,
+              false,
+            );
+            return finalizeTransition(generation, {
+              ok: false,
+              committed: true,
+              tailStarted: false,
+              tailCompleted: false,
+              message,
+            });
+          }
+          recordTransitionWarning(
+            generation,
+            "retryable-failure",
+            operation,
+            target,
+            `Delete failed: ${message}`,
+            retryBase,
+          );
+          return finalizeTransition(generation, {
+            ok: false,
+            committed: false,
+            tailStarted: false,
+            tailCompleted: false,
+            message,
+          });
+        }
+        if (!isTransitionCurrent(generation))
+          return supersededTransitionResult();
+        committed = true;
+        if (!settingsStore.installFromBackend(backend) && deletedWasActive) {
+          await handleRefusedInstall(
+            generation,
+            target,
+            "Delete",
+            operation,
+            retry,
+          );
+        }
+        if (!isTransitionCurrent(generation))
+          return supersededTransitionResult();
       }
-      if (!isTransitionCurrent(generation)) return supersededTransitionResult();
-      committed = true;
-      const retry: IdentityRetryRequest = { ...retryBase, committed: true };
-      if (!settingsStore.installFromBackend(backend) && deletedWasActive) {
-        await handleRefusedInstall(
-          generation,
-          target,
-          "Delete",
-          operation,
-          retry,
-        );
-      }
-      if (!isTransitionCurrent(generation)) return supersededTransitionResult();
       tailStarted = true;
       invalidateAllCharacterCaches();
       try {
