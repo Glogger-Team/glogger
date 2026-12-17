@@ -655,6 +655,7 @@ import {
 } from "../../stores/marketStore";
 import {
   shouldReconcileSettingsSideEffects,
+  shouldSyncSettingsInputsAfterSave,
   useSettingsStore,
 } from "../../stores/settingsStore";
 import { useGameDataStore } from "../../stores/gameDataStore";
@@ -1118,8 +1119,11 @@ async function updateMode(select: HTMLSelectElement) {
   if (!shouldReconcileSettingsSideEffects(result)) return;
   // On a non-superseded failure, restore the select (a failed superseding
   // write may have installed an accepted superseded mode) and reload so the
-  // rows match whichever persisted mode is now installed.
-  if (!result.ok) select.value = settingsStore.settings.marketPriceMode;
+  // rows match whichever persisted mode is now installed. Success keeps the
+  // user's select value.
+  if (shouldSyncSettingsInputsAfterSave(result)) {
+    select.value = settingsStore.settings.marketPriceMode;
+  }
   await marketStore.loadAll();
 }
 

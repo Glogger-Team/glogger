@@ -493,6 +493,16 @@ export function shouldReconcileSettingsSideEffects(
   return result.ok || !result.superseded;
 }
 
+/** Whether local input refs should be resynced from installed settings after a
+ *  save. Success keeps in-progress edits to other fields; a non-superseded
+ *  failure may have installed an accepted superseded snapshot and must refill
+ *  the inputs; superseded calls defer to the newer write. */
+export function shouldSyncSettingsInputsAfterSave(
+  result: SettingsSaveResult,
+): boolean {
+  return !result.ok && !result.superseded;
+}
+
 interface PendingSettingsWrite {
   promise: Promise<void>;
   outcome: { settings: AppSettings | null };

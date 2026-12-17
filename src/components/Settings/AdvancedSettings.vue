@@ -183,6 +183,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   shouldReconcileSettingsSideEffects,
+  shouldSyncSettingsInputsAfterSave,
   useSettingsStore,
 } from "../../stores/settingsStore";
 import { useCharacterStore } from "../../stores/characterStore";
@@ -247,14 +248,17 @@ const reportWatchInterval = ref(
   settingsStore.settings.reportWatchIntervalSeconds,
 );
 
-/** Reconcile local inputs and the running report watcher with the installed
- *  backend settings. Call on success and on non-superseded failure: a failed
- *  superseding write may install an accepted superseded snapshot, so the
- *  watcher must match whichever settings are now current. */
-function reconcileReportWatcher() {
+/** Reconcile the running report watcher with the installed backend settings,
+ *  and resync local inputs only when asked (failure path). Success keeps
+ *  in-progress edits to the other field; a failed superseding write may install
+ *  an accepted superseded snapshot, so both the watcher and inputs must match
+ *  the installed settings. */
+function reconcileReportWatcher(syncInputs: boolean) {
   const installed = settingsStore.settings;
-  autoWatchReports.value = installed.autoWatchReports;
-  reportWatchInterval.value = installed.reportWatchIntervalSeconds;
+  if (syncInputs) {
+    autoWatchReports.value = installed.autoWatchReports;
+    reportWatchInterval.value = installed.reportWatchIntervalSeconds;
+  }
   characterStore.stopReportWatching();
   if (installed.autoWatchReports) {
     characterStore.startReportWatching();
@@ -270,7 +274,8 @@ async function saveReportWatchSettings() {
     autoWatchReports: autoWatchReports.value,
     reportWatchIntervalSeconds: interval,
   });
-  if (shouldReconcileSettingsSideEffects(result)) reconcileReportWatcher();
+  if (!shouldReconcileSettingsSideEffects(result)) return;
+  reconcileReportWatcher(shouldSyncSettingsInputsAfterSave(result));
 }
 
 // ── Chat-Log Replay ──────────────────────────────────────────────────────────

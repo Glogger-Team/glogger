@@ -14,6 +14,7 @@ import {
   autoPurgeToggleSettings,
   revertAutoPurgeSettings,
   shouldReconcileSettingsSideEffects,
+  shouldSyncSettingsInputsAfterSave,
   useSettingsStore,
   type BackendSettings,
 } from "../stores/settingsStore.ts";
@@ -746,6 +747,29 @@ describe("settings per-key write pipeline", () => {
     );
     assert.equal(
       shouldReconcileSettingsSideEffects({ ok: false, superseded: true }),
+      false,
+    );
+  });
+
+  it("keeps unsaved inputs on success and syncs them only after real failure", async () => {
+    const { store } = await setup(makeBackend());
+    assert.equal(
+      shouldSyncSettingsInputsAfterSave({
+        ok: true,
+        settings: store.settings,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldSyncSettingsInputsAfterSave({
+        ok: false,
+        superseded: false,
+        error: "disk full",
+      }),
+      true,
+    );
+    assert.equal(
+      shouldSyncSettingsInputsAfterSave({ ok: false, superseded: true }),
       false,
     );
   });
