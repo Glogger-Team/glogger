@@ -15,8 +15,9 @@
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
 # markdown on **/*.md + its checker; frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
-# review-patterns on src-tauri/src/**/*.rs + its script (whole-tree rules);
-# sql-prepare on src-tauri/src/**/*.rs + its script; tests+clippy on
+# review-patterns on src-tauri/src/**/*.rs, src/**/*.{ts,vue} + both gate
+# scripts (whole-tree rules); sql-prepare on src-tauri/src/**/*.rs + its
+# script; tests+clippy on
 # src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
 # script; version-sync on manifests + sync script + release workflow;
 # prettier format rides the frontend scope, rustfmt rides the rust scope.
@@ -121,7 +122,10 @@ jobs:
               - 'docs/architecture/ux-standards.md'
             review:
               - 'src-tauri/src/**/*.rs'
+              - 'src/**/*.ts'
+              - 'src/**/*.vue'
               - 'scripts/check-review-patterns.py'
+              - 'scripts/check-review-patterns-ast.mjs'
             watchers:
               - 'src/**/*.vue'
               - 'src/**/*.ts'
@@ -625,9 +629,10 @@ jobs:
           mise install
 
       - name: Install frontend dependencies
-        # Shared by the type-check/build, helper-test and grids steps (all run
-        # on node); skipped only when no scope needs it.
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.grids == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        # Shared by the type-check/build, helper-test, grids and
+        # review-patterns steps (the AST helper imports vendored typescript
+        # from node_modules); skipped only when no scope needs it.
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.grids == 'true' || needs.changes.outputs.review == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         run: npm ci
       - name: Frontend type-check and build
         # CI-only `mise run lint:build` slice (full vite bundle — too slow
@@ -742,7 +747,7 @@ jobs:
           if [ "$REVIEW_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
             echo "review scope: ran"
           else
-            echo "review scope: skipped (no src-tauri/src/** or gate script changed)"
+            echo "review scope: skipped (no src-tauri/src/**, src/**/*.ts, src/**/*.vue or gate scripts changed)"
           fi
 
       - name: Watcher-forms gate (single-getter-array watch)

@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Gate: mechanically-checkable defect shapes from frozen-review/CodeRabbit rounds."""
 
+import atexit
+import contextlib
+import io
+import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -201,11 +207,14 @@ FINDING_TEST_PATH = (
     "review-patterns: machine-local absolute path {literal} ({path}:{lineno})"
     " — use a test_data fixture or a synthetic TestUser path"
 )
-# Frontend silence shapes (TS/Vue): an invoke() promise whose terminal
-# .catch only logs (or does nothing) — the failure never reaches the user.
-# Repeatedly found by review rounds (PR #509 B9/F3 class). Receivers that
-# surface centrally (updateViewPrefs/updateSettings banner inside those
-# methods) and handlers that assign visible error state are not this shape.
+# Frontend silence shapes (TS/Vue): console-only promise `.catch` handlers and
+# console-only/empty `try/catch` blocks are found by a TypeScript compiler-API
+# AST helper (scripts/check-review-patterns-ast.mjs). The AST anchors the real
+# invoke() command inside function-type generic arguments (retiring the lazy
+# generic-span regex failure, PR #509 delta low) and sees try/catch blocks
+# (PR #509 adversarial low). Pre-existing graceful-degradation catches are
+# allowlisted in the helper with categories and occurrence counts; new catches
+# must surface the failure (banner/toast/error state).
 FINDING_CONSOLE_ONLY_INVOKE_CATCH = (
     "review-patterns: console-only catch in {path}:{lineno}"
     " — surface the failure (banner/toast/error state) instead of logging only"
@@ -219,179 +228,118 @@ FINDING_IDENTITY_ASSIGNMENT = (
     " mutating activeCharacterName/activeServerName"
 )
 IDENTITY_ASSIGN_RE = re.compile(r"\.(activeCharacterName|activeServerName)\s*=(?![=>])")
-_CONSOLE_CALL_RE = re.compile(r"\bconsole\.\w+\s*\(")
+_AST_HELPER = Path(__file__).resolve().parent / "check-review-patterns-ast.mjs"
 
 
-def _matching_paren(text: str, open_idx: int) -> int | None:
-    depth = 0
-    quote: str | None = None
-    escaped = False
-    i = open_idx
-    while i < len(text):
-        ch = text[i]
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == quote:
-                quote = None
-        elif ch in "\"'`":
-            quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return None
+class _AstSilenceClient:
+    """One persistent Node/TypeScript-AST process per gate run."""
 
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen[str] | None = None
 
-def _handler_is_console_only(handler: str) -> bool:
-    arrow = handler.find("=>")
-    if arrow == -1:
-        return False
-    body = handler[arrow + 2 :].strip()
-    if body.startswith("{") and body.endswith("}"):
-        body = body[1:-1].strip()
-    while True:
-        m = _CONSOLE_CALL_RE.search(body)
-        if not m:
-            break
-        open_idx = body.index("(", m.start())
-        end = _matching_paren(body, open_idx)
-        if end is None:
-            return False
-        body = body[: m.start()] + " " + body[end + 1 :]
-    # Cache/promise resets are retry plumbing, not user-visible surfacing:
-    # a handler that only logs + resets its load promise still swallows.
-    for _ in range(3):
-        stripped = re.sub(r"[\w$]*(?:Promise|Cache)[\w$]*\s*=\s*[^;]+;", " ", body)
-        if stripped == body:
-            break
-        body = stripped
-    return re.sub(r"[\s;{}]+", "", body) == ""
-
-
-_INVOKE_ANCHOR_RE = re.compile(
-    r"\s*(?:(?:await|void|return)\s+|const\s+[\w$]+\s*=\s*|[\w$]+\s*=\s+"
-    r"|if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|\}\s*else\s+if\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*"
-    r"|\}\s*else\s*\{\s*|else\s*\{\s*"
-    r"|while\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*|for\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*)*"
-    r"(?:invoke\s*(?:<[\s\S]*?>)?\s*\(\s*[\"']([^\"']+)[\"']|(?:[\w$]+\.)*reloadFromBackend\s*\()"
-)
-
-
-def _ts_statements(text: str) -> list[tuple[int, int]]:
-    """(start, end) spans split at semicolons at paren depth 0 (string-aware),
-    so `.then((n) => { a; b; }).catch(...)` stays one statement. Generic
-    type arguments (`updateViewPrefs<{a: string; b: number}>(…)`) also
-    shield their semicolons: a `<` directly abutting an identifier/`>`/`]`
-    opens angle depth (prettier never spaces before a generic `<`, and
-    spaced comparisons like `a < b` never enter), closed by matching `>`."""
-    spans: list[tuple[int, int]] = []
-    depth = 0
-    angle = 0
-    quote: str | None = None
-    escaped = False
-    start = 0
-    for i, ch in enumerate(text):
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == quote:
-                quote = None
-        elif ch in "\"'`":
-            quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-        elif ch == "<" and i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_$>]"):
-            angle += 1
-        elif ch == ">" and angle > 0 and (i == 0 or text[i - 1] != "="):
-            # `=>` inside a generic argument (function type) must not
-            # decrement: the arrow's `>` is not a generic close.
-            angle -= 1
-        elif ch == ";" and depth == 0 and angle == 0:
-            spans.append((start, i))
-            start = i + 1
-    spans.append((start, len(text)))
-    return spans
-
-
-# Any earlier promise enclosure owns a console-only catch's failure: a
-# direct invoke (or a store-method .then chain) before the exempted call is
-# the real subject. The .then in the exempted call's own updater ARGUMENT is
-# after the match and therefore never inspected.
-_ENCLOSING_FAILURE_RE = re.compile(r"\binvoke\s*(?:<[\s\S]*?>)?\s*\(|\.then\s*\(")
-
-
-def console_only_invoke_catch_findings(text: str, label: str) -> list[str]:
-    findings: list[str] = []
-    for seg_start, seg_end in _ts_statements(text):
-        seg = text[seg_start:seg_end]
-        for m in re.finditer(r"\.catch\s*\(", seg):
-            receiver = seg[: m.start()]
-            # Banner-inside methods surface failures themselves (central
-            # saveError banner set before rethrow in updateViewPrefs;
-            # updateSettings returns false and never rethrows, so it is
-            # moot there): exempt their receivers ONLY when the exempted
-            # call is not enclosed by an earlier invoke() in the chain
-            # (that invoke's failure is then the catch's real subject)
-            # AND no .then() work is chained after the exempted call's
-            # closing paren. A .then( inside the call's own arguments
-            # (an updater callback) does not disqualify.
-            banner_match = re.search(
-                r"(?:updateViewPrefs|updateSettings)\s*(?:<[\s\S]*?>)?\s*\(", receiver
+    def _start(self) -> subprocess.Popen[str]:
+        node = shutil.which("node")
+        if node is None:
+            print(
+                "review-patterns: node not found on PATH (AST silence gate needs"
+                " Node + vendored typescript; run via mise)",
+                file=sys.stderr,
             )
-            if banner_match:
-                call_close = _matching_paren(receiver, banner_match.end() - 1)
-                if (
-                    call_close is not None
-                    and not _ENCLOSING_FAILURE_RE.search(
-                        receiver[: banner_match.start()]
-                    )
-                    and ".then(" not in receiver[call_close + 1 :]
-                ):
-                    continue
-            # Best-effort display enrichment resolvers: the caller presets
-            # the fallback value (raw reference) before invoking, so a
-            # failed resolve degrades to the correct display by design.
-            # Unlike banner methods, the enrichment .then() IS the
-            # intended work product itself, so no suffix disqualifier —
-            # but an enclosing invoke() before the resolve still owns
-            # the catch's failure subject.
-            resolve_match = re.search(r"\.resolveItem\s*\(", receiver)
-            if resolve_match and not _ENCLOSING_FAILURE_RE.search(
-                receiver[: resolve_match.start()]
-            ):
-                continue
-            # Diagnostic logging invokes are fire-and-forget by design (the
-            # log() helper itself never catches): exempt only when the
-            # ANCHORED command itself is log_startup AND no .then() work
-            # is chained after it (a trailing .then's failure is the
-            # catch's real subject, not the log write's).
-            anchor = _INVOKE_ANCHOR_RE.match(receiver)
-            if (
-                anchor
-                and anchor.group(1) == "log_startup"
-                and ".then(" not in receiver[anchor.end() :]
-            ):
-                continue
-            open_idx = seg.index("(", m.start())
-            close_idx = _matching_paren(seg, open_idx)
-            if close_idx is None:
-                continue
-            if _handler_is_console_only(seg[open_idx + 1 : close_idx]):
-                dot = seg_start + m.start()
-                lineno = text.count("\n", 0, dot) + 1
-                findings.append(
-                    FINDING_CONSOLE_ONLY_INVOKE_CATCH.format(path=label, lineno=lineno)
-                )
+            raise SystemExit(2)
+        if not _AST_HELPER.is_file():
+            print(
+                f"review-patterns: missing AST helper {_AST_HELPER}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        try:
+            self._proc = subprocess.Popen(
+                [node, str(_AST_HELPER)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                cwd=_AST_HELPER.parent.parent,
+            )
+        except OSError as exc:
+            print(
+                f"review-patterns: failed to start AST helper: {exc}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        return self._proc
+
+    def findings(self, label: str, text: str) -> list[dict]:
+        proc = self._proc if self._proc is not None else self._start()
+        if proc.stdin is None or proc.stdout is None:
+            print(
+                "review-patterns: AST helper pipes unavailable",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        try:
+            proc.stdin.write(json.dumps({"label": label, "text": text}) + "\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+        except (BrokenPipeError, OSError) as exc:
+            print(
+                f"review-patterns: AST helper I/O failed for {label}: {exc}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        if not line:
+            stderr = ""
+            if proc.stderr is not None:
+                try:
+                    stderr = proc.stderr.read()
+                except OSError:
+                    stderr = ""
+            print(
+                "review-patterns: AST helper exited before responding for"
+                f" {label}: {stderr.strip()}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        try:
+            response = json.loads(line)
+        except json.JSONDecodeError as exc:
+            print(
+                f"review-patterns: AST helper returned invalid JSON for {label}: {exc}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        if "error" in response:
+            print(
+                f"review-patterns: AST helper failed for {label}: {response['error']}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        return response["findings"]
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+
+
+_AST_CLIENT = _AstSilenceClient()
+atexit.register(_AST_CLIENT.close)
+
+
+def console_only_catch_findings(text: str, label: str) -> list[str]:
+    findings: list[str] = []
+    for item in _AST_CLIENT.findings(label, text):
+        findings.append(
+            FINDING_CONSOLE_ONLY_INVOKE_CATCH.format(path=label, lineno=item["line"])
+        )
     return findings
 
 
@@ -866,7 +814,7 @@ def findings_for_tree(root: Path) -> list[str]:
         for path in sorted([*fe_root.rglob("*.ts"), *fe_root.rglob("*.vue")]):
             text = path.read_text(encoding="utf-8")
             rel = path.relative_to(root).as_posix()
-            findings += console_only_invoke_catch_findings(text, rel)
+            findings += console_only_catch_findings(text, rel)
             if rel != "src/stores/settingsStore.ts":
                 findings += identity_assignment_findings(text, rel)
     return findings
@@ -1342,14 +1290,14 @@ fn claim_receipt(
     # Frontend silence shapes: pure-function probes + tree probe.
     check(
         "console-only invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'await invoke("x").catch((e) => console.error("x", e));', "t.ts"
         )
         != [],
     )
     check(
         "bannered invoke catch silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'await invoke("x").catch((e) => { saveError.value = String(e); });',
             "t.ts",
         )
@@ -1357,7 +1305,7 @@ fn claim_receipt(
     )
     check(
         "updateViewPrefs receiver catch silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "settingsStore.updateViewPrefs(k, v).catch((e) => console.error(e));",
             "t.ts",
         )
@@ -1365,19 +1313,18 @@ fn claim_receipt(
     )
     check(
         "empty invoke catch fires",
-        console_only_invoke_catch_findings('void invoke("x").catch(() => {});', "t.ts")
-        != [],
+        console_only_catch_findings('void invoke("x").catch(() => {});', "t.ts") != [],
     )
     check(
         "log_startup catch silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("log_startup", { message }).catch(() => {});', "t.ts"
         )
         == [],
     )
     check(
         "if-prefixed invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'if (charName && serverName) { invoke("x").catch((e) => console.error(e)); }',
             "t.ts",
         )
@@ -1385,7 +1332,7 @@ fn claim_receipt(
     )
     check(
         "chained log_startup does not exempt real invoke",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("x").then(() => invoke("log_startup", {})).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1393,7 +1340,7 @@ fn claim_receipt(
     )
     check(
         "banner method with trailing then fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'settingsStore.updateViewPrefs("k", v).then(() => realWork()).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1401,7 +1348,7 @@ fn claim_receipt(
     )
     check(
         "arrow-in-generic receiver silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'settingsStore.updateViewPrefs<{f: (x: string) => void; g: number}>("k", {}).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1409,7 +1356,7 @@ fn claim_receipt(
     )
     check(
         "enclosing invoke disqualifies banner exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1417,7 +1364,7 @@ fn claim_receipt(
     )
     check(
         "enclosing store-method then disqualifies banner exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'store.load().then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1425,7 +1372,7 @@ fn claim_receipt(
     )
     check(
         "enclosing store-method then disqualifies resolve exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "store.load().then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));",
             "t.ts",
         )
@@ -1433,7 +1380,7 @@ fn claim_receipt(
     )
     check(
         "semicolon-generic enclosing invoke disqualifies banner exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke<{a: string; b: number}>("x").then(() => settingsStore.updateViewPrefs("k", v)).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1441,7 +1388,7 @@ fn claim_receipt(
     )
     check(
         "semicolon-generic enclosing invoke disqualifies resolve exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke<{a: string; b: number}>("x").then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1449,7 +1396,7 @@ fn claim_receipt(
     )
     check(
         "semicolon-generic anchored invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke<{a: string; b: number}>("x").catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1457,7 +1404,7 @@ fn claim_receipt(
     )
     check(
         "banner updater containing then silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'settingsStore.updateViewPrefs("k", (s) => { p.then(() => {}); return s; }).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1465,7 +1412,7 @@ fn claim_receipt(
     )
     check(
         "enclosing invoke disqualifies resolve exemption",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("x").then(() => gameData.resolveItem(ref)).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1473,7 +1420,7 @@ fn claim_receipt(
     )
     check(
         "resolveItem enrichment chain silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "gameData.resolveItem(ref).then((i) => use(i)).catch((e) => console.error(e));",
             "t.ts",
         )
@@ -1481,7 +1428,7 @@ fn claim_receipt(
     )
     check(
         "else-braced invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'if (a) { b(); } else { invoke("x").catch((e) => console.error(e)); }',
             "t.ts",
         )
@@ -1489,7 +1436,7 @@ fn claim_receipt(
     )
     check(
         "classic-for invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'for (let i = 0; i < 3; i++) { invoke("x").catch((e) => console.error(e)); }',
             "t.ts",
         )
@@ -1497,14 +1444,14 @@ fn claim_receipt(
     )
     check(
         "plain-assignment invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'p = invoke("x").catch((e) => console.error(e));', "t.ts"
         )
         != [],
     )
     check(
         "log_startup with chained then fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("log_startup", {}).then(() => realWork()).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1512,7 +1459,7 @@ fn claim_receipt(
     )
     check(
         "else-if prefixed invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'if (a) { b(); } else if (c) { invoke("x").catch((e) => console.error(e)); }',
             "t.ts",
         )
@@ -1520,7 +1467,7 @@ fn claim_receipt(
     )
     check(
         "cache-reset-only invoke catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke("x").catch((e) => { console.error(e); skillsLoadPromise = null; });',
             "t.ts",
         )
@@ -1528,7 +1475,7 @@ fn claim_receipt(
     )
     check(
         "reloadFromBackend console-only catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "await settingsStore.reloadFromBackend().catch((e) => console.warn(e));",
             "t.ts",
         )
@@ -1536,7 +1483,7 @@ fn claim_receipt(
     )
     check(
         "reloadFromBackend abort-pattern silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "const ok = await settingsStore.reloadFromBackend().then(() => true, (e) => { console.warn(e); return false; });",
             "t.ts",
         )
@@ -1544,7 +1491,7 @@ fn claim_receipt(
     )
     check(
         "generic invoke then-chain catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'invoke<number>("x").then((n) => { val = n; }).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1552,7 +1499,7 @@ fn claim_receipt(
     )
     check(
         "store-method receiver catch silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "await settingsStore.updateViewPrefs(k, v).catch((e) => console.error(e));",
             "t.ts",
         )
@@ -1560,7 +1507,7 @@ fn claim_receipt(
     )
     check(
         "generic-literal updateViewPrefs receiver silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'settingsStore.updateViewPrefs<{ a: string; b: number }>("k", {}).catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1568,7 +1515,7 @@ fn claim_receipt(
     )
     check(
         "store-method console-only catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'store.getAbilitiesForSkill("x").catch((e) => console.warn(e));',
             "t.ts",
         )
@@ -1576,14 +1523,14 @@ fn claim_receipt(
     )
     check(
         "resolveItem enrichment catch silent",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             "gameData.resolveItem(ref).catch(() => {});", "t.ts"
         )
         == [],
     )
     check(
         "variable receiver catch fires",
-        console_only_invoke_catch_findings(
+        console_only_catch_findings(
             'const p = invoke("x");\np.catch((e) => console.error(e));',
             "t.ts",
         )
@@ -1635,6 +1582,381 @@ fn claim_receipt(
         len(fe_red_hits) == 2,
     )
     check("tree probe silent on bannered catch sibling", fe_clean_hits == [])
+    # Retired silence-gate failure modes (#509 delta low + adversarial low):
+    # the old lazy-generic regex captured a literal inside a function-type
+    # generic as the command, and try/catch console-only blocks were invisible.
+    check(
+        "lazy-generic anchor fires on real invoke command",
+        console_only_catch_findings(
+            'invoke<{ f: () => ("log_startup") }>("x").catch((e) => console.error(e));',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "lazy-generic anchor keeps real log_startup silent",
+        console_only_catch_findings(
+            'invoke<{ f: () => ("log_startup") }>("log_startup").catch(() => {});',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "console-only try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "surfaced try/catch silent",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { saveError.value = String(e); } }',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "empty try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch { } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "Vue script try/catch console-only fires",
+        console_only_catch_findings(
+            "<template><div><!-- try { } catch { } --></div></template>\n"
+            '<script setup lang="ts">\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    check(
+        "Vue plain script block fires",
+        console_only_catch_findings(
+            '<script lang="ts">\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    for label, end_tag in (
+        ("Vue script whitespace/case end tag fires", "</SCRIPT >"),
+        ("Vue script attribute end tag fires", '</script foo="bar">'),
+    ):
+        check(
+            label,
+            console_only_catch_findings(
+                "<template><div><!-- try { } catch { } --></div></template>\n"
+                '<script setup lang="ts">\n'
+                'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+                f"{end_tag}\n",
+                "src/SilenceProbe.vue",
+            )
+            != [],
+        )
+    check(
+        "Vue script string end-tag lookalike does not truncate mask",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'const end = "</script-x>";\n'
+            'const dotted = "</script.foo>";\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    check(
+        "Vue template comment script lookalike does not mask real block",
+        console_only_catch_findings(
+            "<template><!-- example <script> --><div /></template>\n"
+            '<script setup lang="ts">\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    check(
+        "Vue template fake script block produces no finding",
+        console_only_catch_findings(
+            "<template><pre><script>try {} catch {}</script></pre></template>\n"
+            '<script setup lang="ts">\n'
+            "const x = 1;\n"
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        == [],
+    )
+    check(
+        "allowlisted catch silent",
+        console_only_catch_findings(
+            "function checkForUpdate() { try { check(); } catch { } }",
+            "src/stores/updateStore.ts",
+        )
+        == [],
+    )
+    check(
+        "new catch in allowlisted file still fires",
+        console_only_catch_findings(
+            'function newSave() { try { save(); } catch (e) { console.error("Save failed:", e); } }',
+            "src/stores/updateStore.ts",
+        )
+        != [],
+    )
+    check(
+        "early-return try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); return; } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "early-return promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { console.error(e); return; });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "throwing try/catch silent",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { throw e; } }',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "return console call try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return console.error(e); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return console call promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { return console.error(e); });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return undefined catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return undefined; } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return void 0 promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { return void 0; });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return value catch silent",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return saveError.value; } }',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "try/catch console + log_startup fires",
+        console_only_catch_findings(
+            'async function resolveProject() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "try/catch only log_startup fires",
+        console_only_catch_findings(
+            'async function logFailure() { try { run(); } catch (e) { invoke("log_startup", { message: String(e) }).catch(() => {}); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "ProjectsTab resolveProject log_startup catch allowlisted silent",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function resolveProject() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }\n'
+            "</script>\n",
+            "src/components/Crafting/ProjectsTab.vue",
+        )
+        == [],
+    )
+    check(
+        "new log_startup catch in ProjectsTab fires",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function otherCraftAction() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }\n'
+            "</script>\n",
+            "src/components/Crafting/ProjectsTab.vue",
+        )
+        != [],
+    )
+    check(
+        "log_startup wrapper try/catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "arrow log_startup wrapper try/catch fires",
+        console_only_catch_findings(
+            'const log = (message: string) => invoke("log_startup", { message });\n'
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "void log_startup try/catch fires",
+        console_only_catch_findings(
+            'async function logFailure() { try { run(); } catch (e) { void invoke("log_startup", { message: String(e) }); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "void log wrapper catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function logFailure() { try { run(); } catch (e) { void log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "unrelated log() call not treated as diagnostic",
+        console_only_catch_findings(
+            "function log(message: string) { saveError.value = message; }\n"
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "startupStore existing logging catches allowlisted silent",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            'function startBackfills() { invoke("run_startup_backfills").catch((e) => { console.warn("Startup backfills failed to start:", e); log(`Startup backfills failed to start: ${e}`); }); }\n'
+            'async function initialize() { try { await listen("startup-detail", noop); } catch (e) { console.error("Failed to register startup listeners:", e); log(`Startup listener registration failed: ${e}`); } }\n'
+            "async function runStartupTasksBody() { void run().catch((e) => log(`Auto-watch init failed: ${String(e)}`)); }\n",
+            "src/stores/startupStore.ts",
+        )
+        == [],
+    )
+    check(
+        "new startupStore logging catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function newStartupAction() { try { await run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/startupStore.ts",
+        )
+        != [],
+    )
+    check(
+        "direct console handler fires",
+        console_only_catch_findings('await invoke("x").catch(console.error);', "t.ts")
+        != [],
+    )
+    check(
+        "direct console handler warning fires",
+        console_only_catch_findings(
+            'store.getAbilitiesForSkill("x").catch(console.warn);', "t.ts"
+        )
+        != [],
+    )
+    check(
+        "direct console handler on exempt receiver silent",
+        console_only_catch_findings(
+            'settingsStore.updateViewPrefs("k", v).catch(console.error);',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "legacy early-return catch allowlisted silent",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function onSkillChange() { try { await store.updatePreset({}); } catch (e) { console.error("[buildPlanner] Skill change save failed:", e); return; } }\n'
+            "</script>\n",
+            "src/components/Character/BuildPlanner/AbilityBarSummary.vue",
+        )
+        == [],
+    )
+    check(
+        "new early-return catch in allowlisted file fires",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'async function otherAction() { try { await store.updatePreset({}); } catch (e) { console.error("[buildPlanner] Skill change save failed:", e); return; } }\n'
+            "</script>\n",
+            "src/components/Character/BuildPlanner/AbilityBarSummary.vue",
+        )
+        != [],
+    )
+    with (
+        tempfile.TemporaryDirectory() as red_dir,
+        tempfile.TemporaryDirectory() as green_dir,
+    ):
+        red_text = (
+            'invoke<{ f: () => ("log_startup") }>("x").catch((e) => console.error(e));\n'
+            'invoke("y").catch(console.error);\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); return; } }\n'
+        )
+        green_text = (
+            'invoke<{ f: () => ("log_startup") }>("log_startup").catch(() => {});\n'
+            'invoke("y").catch((e) => { saveError.value = String(e); });\n'
+            'async function save() { try { await invoke("save"); } catch (e) { saveError.value = String(e); } }\n'
+        )
+        for root, body in (
+            (Path(red_dir), red_text),
+            (Path(green_dir), green_text),
+        ):
+            fe_source = root / "src"
+            fe_source.mkdir(parents=True)
+            (fe_source / "silenceProbe.ts").write_text(body, encoding="utf-8")
+        red_hits = findings_for_tree(Path(red_dir))
+        green_hits = findings_for_tree(Path(green_dir))
+    check(
+        "tree probe fires on lazy-generic + direct console + early-return try/catch consoles",
+        len(red_hits) == 3,
+    )
+    check("tree probe silent on retired-mode green sibling", green_hits == [])
+    malformed_stderr = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(malformed_stderr):
+            console_only_catch_findings(
+                '<script setup lang="ts">\nconst x = 1;\n',
+                "src/Malformed.vue",
+            )
+    except SystemExit as exc:
+        malformed_failed_closed = (
+            exc.code == 2 and "AST helper failed" in malformed_stderr.getvalue()
+        )
+    else:
+        malformed_failed_closed = False
+    check("malformed Vue SFC fails closed", malformed_failed_closed)
     return 1 if failures else 0
 
 
