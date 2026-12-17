@@ -359,11 +359,11 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `scripts/check-review-patterns-ast.mjs`, `scripts/check-review-patterns.py`. **Effort: Small | Impact: Low**
 - [ ] Review-gate workflow parity parser hardening — strip unquoted trailing YAML comments before unquoting; require the review predicate as an independent OR branch (reject narrowed `&&` conditions); handle flow-style sequences and brace-expanded globs explicitly or emit a clear unsupported-syntax error.
   - **Suspects:** `scripts/check-review-patterns.py`, `.github/workflows/lint.yml`. **Effort: Small | Impact: Low**
-- [ ] Startup transitions: committed delete/rename retry result-reporting edges — preserve committed state when a committed-delete retry fails with a non-follow error (currently reports committed:false/Delete failed); report `tailStarted:false` on the rename converge-warning early return before the tail runs.
+- [x] FIXED + PR #534 — Startup transitions: committed delete/rename retry result-reporting edges — preserve committed state when a committed-delete retry fails with a non-follow error (currently reports committed:false/Delete failed); report `tailStarted:false` on the rename converge-warning early return before the tail runs.
   - **Suspects:** `src/stores/startupStore.ts` (`runDeleteTransition`, `runRenameTransition`). **Effort: Small | Impact: Low**
-- [ ] `useViewPrefs` authoritative re-seed after terminal save failure — `settledGeneration` lags behind `generation` (stays unequal) after retries exhaust/setSaveError, suppressing re-seeds on later accepted installs until a later update succeeds; gate only genuinely pending updates or mark aborted/settled on terminal failure.
+- [x] FIXED + PR #534 — `useViewPrefs` authoritative re-seed after terminal save failure — `settledGeneration` lags behind `generation` (stays unequal) after retries exhaust/setSaveError, suppressing re-seeds on later accepted installs until a later update succeeds; gate only genuinely pending updates or mark aborted/settled on terminal failure.
   - **Suspects:** `src/composables/useViewPrefs.ts`, `src/composables/useViewPrefs.test.ts`. **Effort: Small | Impact: Low**
-- [ ] Clear per-character widget error state on character/NPC switch — clear stale inline errors when active character/server changes in NpcVendorSection (also watch `props.npc.key`), VendorCouncilWidget, and WordsOfPowerWidget; consider the RecipeItemsWidget pattern.
+- [x] FIXED + PR #534 — Clear per-character widget error state on character/NPC switch — clear stale inline errors when active character/server changes in NpcVendorSection (also watch `props.npc.key`), VendorCouncilWidget, and WordsOfPowerWidget; consider the RecipeItemsWidget pattern.
   - **Suspects:** `src/components/Character/NpcDetailSections/NpcVendorSection.vue`, `src/components/Dashboard/widgets/VendorCouncilWidget.vue`, `src/components/Dashboard/widgets/WordsOfPowerWidget.vue`. **Effort: Small | Impact: Low**
 - [ ] Build-planner synthetic-skip latch reload race — slotItems watcher returns early while `loadingFull` is true, so a slot-item edit applied during a same-preset reload can drop the synthetic-satisfied latch; compare/latch using write-apply/load-completion or include loadingFull transitions.
   - **Suspects:** `src/composables/useGearImportFlow.ts`, `src/composables/buildPlannerIntents.test.ts`, `docs/features/screens/character/character-buildplanner.md`. **Effort: Small | Impact: Low**
@@ -375,3 +375,11 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/components/Character/BuildPlanner/GlobalModSearch.vue`, `src/stores/buildPlannerStore.ts`. **Effort: Small | Impact: Low**
 - [ ] Build-planner nextWriteError superseded-discard test gap — add assertion for `{status:"discarded", reason:"superseded"}` so a mutant narrowing the discard guard to reloading cannot clear an existing writeError.
   - **Suspects:** `src/composables/buildPlannerIntents.test.ts`. **Effort: Trivial | Impact: Low**
+- [ ] WordsOfPowerWidget: reset `exportStatus` import errors on identity switch and guard late async add/remove rejections against captured identity
+  - **Suspects:** `src/components/Dashboard/widgets/WordsOfPowerWidget.vue` (~232, 400, 411, 494-497). **Effort: Small | Impact: Low**
+- [ ] NpcVendorSection: guard late `saveEdit` failure against captured character/server/npc key so old failure cannot repopulate new identity error
+  - **Suspects:** `src/components/Character/NpcDetailSections/NpcVendorSection.vue` (~268, 297-323). **Effort: Small | Impact: Low**
+- [ ] VendorCouncilWidget: guard late `saveVendorGold` failure against captured character/server before setting saveError
+  - **Suspects:** `src/components/Dashboard/widgets/VendorCouncilWidget.vue` (~712, 743-759). **Effort: Small | Impact: Low**
+- [ ] useViewPrefs: re-seed after terminal save failure when an authoritative install landed during the pending save window
+  - **Suspects:** `src/composables/useViewPrefs.ts` (~50, 91). **Effort: Small | Impact: Low**

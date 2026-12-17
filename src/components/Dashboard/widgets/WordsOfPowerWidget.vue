@@ -183,7 +183,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../../../stores/settingsStore";
@@ -222,6 +222,16 @@ const newPowerName = ref("");
 const copiedWord = ref("");
 const exportStatus = ref("");
 const actionError = ref("");
+
+watch(
+  [
+    () => settings.settings.activeCharacterName,
+    () => settings.settings.activeServerName,
+  ],
+  () => {
+    actionError.value = "";
+  },
+);
 const now = ref(Date.now());
 const collapsedGroups = ref(new Set<string>());
 

@@ -703,6 +703,16 @@ const quickEditKey = ref<string | null>(null);
 const quickEditValue = ref(0);
 const saveError = ref<string | null>(null);
 
+watch(
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
+  () => {
+    saveError.value = null;
+  },
+);
+
 function startQuickEdit(v: VendorEntry) {
   quickEditKey.value = v.npcKey;
   quickEditValue.value = v.goldMax ?? 0;

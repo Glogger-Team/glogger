@@ -71,11 +71,13 @@ function makeBackend(
 
 function createFakeTauri(initial: BackendSettings) {
   let current = structuredClone(initial);
+  let failSaves = false;
 
   async function invoke(cmd: string, args?: Record<string, unknown>) {
     if (cmd === "load_settings") return structuredClone(current);
     if (cmd === "get_settings_file_path") return "/tmp/settings.json";
     if (cmd === "save_settings_patch") {
+      if (failSaves) throw new Error("disk full");
       const patch = args?.patch as Record<string, unknown>;
       if (args?.expectedRevision !== current.revision) {
         throw JSON.stringify({
@@ -116,6 +118,9 @@ function createFakeTauri(initial: BackendSettings) {
     },
     setBackend(next: BackendSettings) {
       current = structuredClone(next);
+    },
+    setFailSaves(next: boolean) {
+      failSaves = next;
     },
   };
 }
@@ -218,5 +223,38 @@ describe("useViewPrefs shared ref re-seed", () => {
     const saved = tauri.current.view_preferences[key];
     assert.ok(saved && typeof saved === "object" && "collapsed" in saved);
     assert.equal(saved.collapsed, true);
+  });
+
+  it("re-seeds after a terminal save failure stops retrying", async (t: MockTimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-terminal-failure-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    tauri.setFailSaves(true);
+    update({ collapsed: true });
+    // Debounce, then both retries, then the terminal failure settles.
+    for (const delay of [550, 500, 1000]) {
+      t.mock.timers.tick(delay);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+
+    // No save is pending anymore, so a later authoritative install re-seeds.
+    tauri.setBackend(
+      makeBackend({
+        revision: 2,
+        view_preferences: { [key]: { collapsed: false } },
+      }),
+    );
+    assert.equal(await store.initialize(true), true);
+    await nextTick();
+    assert.equal(prefs.value.collapsed, false);
   });
 });

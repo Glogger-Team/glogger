@@ -903,7 +903,8 @@ export const useStartupStore = defineStore("startup", () => {
     if (generation === null) return busyTransitionResult();
     const retryBase: IdentityRetryRequest = { ...request, operation };
     const retry: IdentityRetryRequest = { ...retryBase, committed: true };
-    let committed = false;
+    // A committed retry stays committed even if its cleanup attempt fails.
+    let committed = request.committed === true;
     let tailStarted = false;
     let tailCompleted = false;
     try {
@@ -968,12 +969,14 @@ export const useStartupStore = defineStore("startup", () => {
             "retryable-failure",
             operation,
             target,
-            `Delete failed: ${message}`,
-            retryBase,
+            committed
+              ? `Deleted in the database, but follow-up failed: ${message}`
+              : `Delete failed: ${message}`,
+            { ...retryBase, committed },
           );
           return finalizeTransition(generation, {
             ok: false,
-            committed: false,
+            committed,
             tailStarted: false,
             tailCompleted: false,
             message,
@@ -1234,7 +1237,7 @@ export const useStartupStore = defineStore("startup", () => {
           return finalizeTransition(generation, {
             ok: false,
             committed: true,
-            tailStarted: true,
+            tailStarted: false,
             tailCompleted: false,
             message: identityTransition.value.warning.message,
           });

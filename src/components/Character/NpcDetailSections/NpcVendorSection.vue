@@ -158,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { NpcInfo } from "../../../types/gameData";
 import type { GameStateVendor } from "../../../types/gameState";
@@ -257,6 +257,17 @@ const editGoldAvailable = ref(0);
 const editGoldMax = ref(0);
 const editResetDays = ref(0);
 const editResetHours = ref(0);
+
+watch(
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+    () => props.npc.key,
+  ],
+  () => {
+    saveError.value = null;
+  },
+);
 
 function startEditing() {
   saveError.value = null;
