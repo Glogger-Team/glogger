@@ -50,6 +50,7 @@ import {
   equippedGearApplyOutcome,
   intentRejectionMessage,
   nextWriteError,
+  nextWriteErrorAfterSelection,
   resolveIdentityOutcome,
   validatePresetInput,
   writeFailureMessage,
@@ -138,8 +139,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const presetLoadError = ref(false);
   /** True while an aggregate read is in flight; UI edits are disabled. */
   const loadingFull = ref(false);
-  /** Most recent write failure for the active build; cleared by a successful
-   * write, preset/character switch, or explicit dismiss. */
+  /** Most recent write failure for the active build (or a null-preset list
+   * refresh failure); build errors clear on write/preset/character switch or
+   * dismiss, list errors on a successful list refresh/character switch/dismiss. */
   const writeError = ref<WriteErrorState | null>(null);
   function clearWriteError() {
     writeError.value = null;
@@ -350,6 +352,24 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         message: writeFailureMessage(action, detail),
       },
     );
+  }
+
+  /** Record a preset-list refresh failure on the shared planner error banner;
+   * the null preset id keeps it character-scoped and clearable by the next
+   * successful list load without clearing a build write failure. */
+  function recordPresetListFailure(detail: string): void {
+    const characterId = getCharacterId();
+    writeError.value = nextWriteError(writeError.value, {
+      outcome: {
+        status: "failed",
+        message: writeFailureMessage("refresh preset list", detail),
+      },
+      presetId: null,
+      characterId,
+      seq: ++writeSeq,
+      activePresetId: activePreset.value?.id ?? null,
+      activeCharacterId: getCharacterId(),
+    });
   }
 
   function blockedWriteOutcome(action: string): WriteOutcome {
@@ -758,8 +778,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       });
     } catch (e) {
       // A failed reload must not discard the last good list, even when it is
-      // the newest request (LOW).
-      console.warn("[buildPlanner] Failed to refresh preset list:", e);
+      // the newest request (LOW). Surface the failure without letting a stale
+      // load/identity poison a newer request.
+      if (
+        generationAtStart !== generation ||
+        presetsSeqAtStart !== presetsSeq ||
+        characterId !== getCharacterId()
+      )
+        return;
+      recordPresetListFailure(describeWriteError(e));
       return;
     }
     if (
@@ -769,6 +796,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     )
       return;
     presets.value = result;
+    // A successful refresh clears only its own list-level banner; build write
+    // failures stay until a committed write or identity switch clears them.
+    if (writeError.value?.presetId === null) writeError.value = null;
   }
 
   /**
@@ -967,9 +997,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function selectPreset(preset: BuildPreset) {
     const generationAtStart = generation;
-    // A switch (or reload) drops any stale write-error banner from the
-    // previous view; in-flight writes from the old identity cannot re-arm it.
-    writeError.value = null;
+    // A switch (or reload) drops any stale build write-error from the previous
+    // view; in-flight writes from the old identity cannot re-arm it. A
+    // character-scoped list refresh failure (presetId null) survives selection
+    // so auto-select after a failed list reload does not silence it.
+    writeError.value = nextWriteErrorAfterSelection(writeError.value);
     // A write applying mid-read bumps readSeq; this read's snapshot may then
     // predate that write, so its result must not overwrite the fresher state.
     const readSeqAtStart = readSeq;

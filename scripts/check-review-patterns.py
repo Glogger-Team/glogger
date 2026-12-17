@@ -851,15 +851,197 @@ _REVIEW_GATE_PATHS = (
 _YAML_KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+):(?:\s*(.*))?$")
 
 
+class _YamlUnsupportedSyntax(ValueError):
+    """Workflow syntax outside the small YAML subset the parity checker reads."""
+
+
 def _yaml_indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
+def _yaml_strip_comment(raw: str) -> str:
+    """Strip an unquoted trailing YAML comment while preserving quoted `#`s.
+
+    A `#` starts a comment only at line start or after whitespace; quoted
+    scalars may contain literal `#` characters."""
+    quote: str | None = None
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote == "'":
+            if ch == "'":
+                if i + 1 < len(raw) and raw[i + 1] == "'":
+                    i += 2
+                    continue
+                quote = None
+        elif quote == '"':
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or raw[i - 1].isspace()):
+            return raw[:i].rstrip()
+        i += 1
+    return raw.rstrip()
+
+
 def _yaml_unquote(raw: str) -> str:
-    value = raw.strip()
+    value = _yaml_strip_comment(raw).strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
         return value[1:-1]
     return value
+
+
+def _expand_brace_glob(pattern: str) -> set[str]:
+    """Expand simple `{a,b}` path-filter alternatives; reject nested/unbalanced
+    braces loudly instead of silently missing required review paths."""
+    start = pattern.find("{")
+    if start == -1:
+        if "}" in pattern:
+            raise _YamlUnsupportedSyntax(
+                f"unbalanced closing brace in path filter {pattern!r}"
+            )
+        return {pattern}
+    if "}" in pattern[:start]:
+        raise _YamlUnsupportedSyntax(
+            f"unbalanced closing brace in path filter {pattern!r}"
+        )
+    depth = 0
+    end = -1
+    for index in range(start, len(pattern)):
+        char = pattern[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end == -1:
+        raise _YamlUnsupportedSyntax(
+            f"unbalanced opening brace in path filter {pattern!r}"
+        )
+    inner = pattern[start + 1 : end]
+    if "{" in inner or "}" in inner:
+        raise _YamlUnsupportedSyntax(f"nested braces in path filter {pattern!r}")
+    alternatives = inner.split(",")
+    if len(alternatives) < 2 or any(not alternative for alternative in alternatives):
+        raise _YamlUnsupportedSyntax(
+            f"brace expansion needs comma alternatives in path filter {pattern!r}"
+        )
+    expanded: set[str] = set()
+    prefix = pattern[:start]
+    suffix = pattern[end + 1 :]
+    for alternative in alternatives:
+        expanded |= _expand_brace_glob(prefix + alternative + suffix)
+    return expanded
+
+
+def _yaml_parse_flow_scalar(raw: str) -> object:
+    value = raw.strip()
+    if not value:
+        raise _YamlUnsupportedSyntax("empty flow-style sequence item")
+    if value.startswith("{"):
+        raise _YamlUnsupportedSyntax("flow-style mappings are not supported")
+    if value.startswith("["):
+        return _yaml_parse_flow_sequence(value)
+    return _yaml_unquote(value)
+
+
+def _yaml_parse_flow_sequence(raw: str) -> list[object]:
+    text = _yaml_strip_comment(raw).strip()
+    if not text.startswith("["):
+        raise _YamlUnsupportedSyntax("expected flow-style sequence")
+    items: list[object] = []
+    buf: list[str] = []
+    quote: str | None = None
+    square = 0
+    curly = 0
+    i = 1
+    closed = False
+    while i < len(text):
+        ch = text[i]
+        if quote == "'":
+            buf.append(ch)
+            if ch == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    buf.append("'")
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            buf.append(ch)
+            if ch == "\\" and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "[":
+            square += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "]":
+            if square == 0:
+                if curly != 0:
+                    raise _YamlUnsupportedSyntax(
+                        "unbalanced braces in flow-style sequence"
+                    )
+                item = "".join(buf).strip()
+                if item:
+                    items.append(_yaml_parse_flow_scalar(item))
+                # An empty slot at `]` is valid for `[ ]` and a trailing comma
+                # (`['a', 'b',]`); empty items between commas already raise in
+                # the comma branch below.
+                closed = True
+                i += 1
+                break
+            square -= 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "{":
+            curly += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "}":
+            if curly == 0:
+                raise _YamlUnsupportedSyntax("unbalanced braces in flow-style sequence")
+            curly -= 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "," and square == 0 and curly == 0:
+            item = "".join(buf).strip()
+            if not item:
+                raise _YamlUnsupportedSyntax("empty flow-style sequence item")
+            items.append(_yaml_parse_flow_scalar(item))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    if not closed:
+        raise _YamlUnsupportedSyntax("unterminated flow-style sequence")
+    if quote is not None or square != 0 or curly != 0:
+        raise _YamlUnsupportedSyntax("unterminated flow-style sequence")
+    if text[i:].strip():
+        raise _YamlUnsupportedSyntax("trailing content after flow-style sequence")
+    return items
 
 
 def _yaml_dedent(block: list[str]) -> str:
@@ -900,9 +1082,7 @@ def _yaml_parse_block(
             i += 1
             continue
         key = match.group(1)
-        rest = (match.group(2) or "").rstrip()
-        if rest.startswith("#"):
-            rest = ""
+        rest = _yaml_strip_comment(match.group(2) or "").rstrip()
         if rest in ("|", "|-", "|+", ">", ">-", ">+"):
             j = i + 1
             while j < end:
@@ -928,6 +1108,18 @@ def _yaml_parse_block(
             out[key] = None
             i += 1
             continue
+        if rest.startswith("["):
+            out[key] = _yaml_parse_flow_sequence(rest)
+            i += 1
+            continue
+        if rest.startswith("{"):
+            if rest == "{}":
+                out[key] = {}
+                i += 1
+                continue
+            raise _YamlUnsupportedSyntax(
+                f"flow-style mapping for {key!r} is not supported"
+            )
         out[key] = _yaml_unquote(rest)
         i += 1
     return out, i
@@ -952,7 +1144,19 @@ def _yaml_parse_sequence(
         stripped = line.strip()
         if stripped == "-" or not stripped.startswith("- "):
             break
-        content = stripped[2:]
+        content = _yaml_strip_comment(stripped[2:]).strip()
+        if content.startswith("["):
+            out.append(_yaml_parse_flow_sequence(content))
+            i += 1
+            continue
+        if content.startswith("{"):
+            if content == "{}":
+                out.append({})
+                i += 1
+                continue
+            raise _YamlUnsupportedSyntax(
+                "flow-style mapping sequence item is not supported"
+            )
         if _YAML_KEY_RE.match(content):
             item_indent = indent + 2
             j = i + 1
@@ -985,17 +1189,122 @@ def _yaml_parse(text: str) -> dict[str, object]:
     return value
 
 
+def _split_condition_top_level(expr: str, operator: str) -> list[str]:
+    parts: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    depth = 0
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if quote == "'":
+            buf.append(ch)
+            if ch == "'":
+                if i + 1 < len(expr) and expr[i + 1] == "'":
+                    buf.append("'")
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            buf.append(ch)
+            if ch == "\\" and i + 1 < len(expr):
+                buf.append(expr[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch in "([":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch in ")]":
+            if depth == 0:
+                raise _YamlUnsupportedSyntax(
+                    "unbalanced parentheses in workflow condition"
+                )
+            depth -= 1
+            buf.append(ch)
+            i += 1
+            continue
+        if depth == 0 and expr.startswith(operator, i):
+            parts.append("".join(buf).strip())
+            buf = []
+            i += len(operator)
+            continue
+        buf.append(ch)
+        i += 1
+    if quote is not None or depth != 0:
+        raise _YamlUnsupportedSyntax("unbalanced syntax in workflow condition")
+    parts.append("".join(buf).strip())
+    return parts
+
+
+def _strip_wrapping_parens(branch: str) -> str:
+    value = branch.strip()
+    while value.startswith("(") and value.endswith(")"):
+        depth = 0
+        quote: str | None = None
+        closes_at_end = False
+        for index, ch in enumerate(value):
+            if quote == "'":
+                if ch == "'":
+                    quote = None
+            elif quote == '"':
+                if ch == '"':
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    closes_at_end = index == len(value) - 1
+                    break
+        if not closes_at_end:
+            break
+        value = value[1:-1].strip()
+    return value
+
+
 def _has_review_gate_condition(value: object) -> bool:
+    """Require the review-true predicate as a standalone top-level `||` branch;
+    a narrowed `&&` condition does not count as review coverage."""
     if not isinstance(value, str):
         return False
-    compact = re.sub(r"\s+", "", value)
-    return (
-        "needs.changes.outputs.review=='true'" in compact
-        or 'needs.changes.outputs.review=="true"' in compact
+    expr = _yaml_strip_comment(value).strip()
+    if expr.startswith("${{") and expr.endswith("}}"):
+        expr = expr[3:-2].strip()
+    expr = _strip_wrapping_parens(expr)
+    branches = _split_condition_top_level(expr, "||")
+    predicates = {
+        "needs.changes.outputs.review=='true'",
+        'needs.changes.outputs.review=="true"',
+    }
+    return any(
+        re.sub(r"\s+", "", _strip_wrapping_parens(branch)) in predicates
+        for branch in branches
     )
 
 
 def workflow_parity_findings(workflow_text: str) -> list[str]:
+    try:
+        return _workflow_parity_findings(workflow_text)
+    except _YamlUnsupportedSyntax as exc:
+        return [f"lint.yml: unsupported syntax: {exc}"]
+
+
+def _workflow_parity_findings(workflow_text: str) -> list[str]:
     """Review-gate CI parity: lint.yml's paths-filter, outputs, npm ci
     install condition, review gate step and scope note must cover every
     scope the AST gate scans."""
@@ -1042,9 +1351,13 @@ def workflow_parity_findings(workflow_text: str) -> list[str]:
                 if not isinstance(review_paths, list):
                     findings.append("lint.yml: paths-filter missing review scope")
                 else:
-                    normalized = {
-                        _yaml_unquote(str(path)).strip() for path in review_paths
-                    }
+                    normalized: set[str] = set()
+                    for path in review_paths:
+                        if not isinstance(path, str):
+                            raise _YamlUnsupportedSyntax(
+                                "non-string entry in review path filter"
+                            )
+                        normalized |= _expand_brace_glob(_yaml_unquote(path).strip())
                     for required in _REVIEW_GATE_PATHS:
                         if required not in normalized:
                             findings.append(
@@ -2152,14 +2465,14 @@ fn claim_receipt(
         == [],
     )
     check(
-        "legacy early-return catch allowlisted silent",
+        "legacy early-return catch fires after allowlist removal",
         console_only_catch_findings(
             '<script setup lang="ts">\n'
             'async function onSkillChange() { try { await store.updatePreset({}); } catch (e) { console.error("[buildPlanner] Skill change save failed:", e); return; } }\n'
             "</script>\n",
             "src/components/Character/BuildPlanner/AbilityBarSummary.vue",
         )
-        == [],
+        != [],
     )
     check(
         "new early-return catch in allowlisted file fires",
@@ -2305,6 +2618,115 @@ fn claim_receipt(
             )
         )
         != [],
+    )
+    check(
+        "workflow parity: trailing YAML comments stripped before predicate/path parsing",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "              - 'src/**/*.vue'\n",
+                "              - 'src/**/*.vue' # required review scope\n",
+            ).replace(
+                "        if: needs.changes.outputs.review == 'true'\n",
+                "        if: needs.changes.outputs.review == 'true' # review gate\n",
+            )
+        )
+        == [],
+    )
+    check(
+        "yaml unquote strips unquoted trailing comment but preserves quoted #",
+        _yaml_unquote("'src/**/*.vue' # review scope") == "src/**/*.vue"
+        and _yaml_unquote("'a # b'") == "a # b",
+    )
+    check(
+        "workflow parity mutant-killing: narrowed && review condition rejected",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "        if: github.event_name == 'push' || needs.changes.outputs.review == 'true'\n",
+                "        if: github.event_name == 'push' && needs.changes.outputs.review == 'true'\n",
+            )
+        )
+        != [],
+    )
+    check(
+        "workflow parity mutant-killing: gate step narrowed && review condition rejected",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "        if: needs.changes.outputs.review == 'true'\n",
+                "        if: github.event_name == 'pull_request' && needs.changes.outputs.review == 'true'\n",
+            )
+        )
+        != [],
+    )
+    flow_review_filters = (
+        "            review: ['scripts/check-review-patterns-ast.mjs', "
+        "'scripts/check-review-patterns.py', 'src/**/*.vue', 'src/**/*.ts', "
+        "'src-tauri/src/**/*.rs'] # review scope\n"
+    )
+    check(
+        "workflow parity: flow-style review sequence passes",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "            review:\n"
+                "              - 'scripts/check-review-patterns-ast.mjs'\n"
+                "              - 'scripts/check-review-patterns.py'\n"
+                "              - 'src/**/*.vue'\n"
+                "              - 'src/**/*.ts'\n"
+                "              - 'src-tauri/src/**/*.rs'\n",
+                flow_review_filters,
+            )
+        )
+        == [],
+    )
+    check(
+        "workflow parity: wrapping parens around OR condition accepted",
+        _has_review_gate_condition(
+            "${{ (github.event_name == 'push' || needs.changes.outputs.review == 'true') }}"
+        ),
+    )
+    check(
+        "yaml flow sequence allows trailing comma and empty sequence",
+        _yaml_parse_flow_sequence("['a', 'b',]") == ["a", "b"]
+        and _yaml_parse_flow_sequence("[ ]") == []
+        and _yaml_parse_flow_sequence("[]") == [],
+    )
+    try:
+        _yaml_parse_flow_sequence("['a',, 'b']")
+        flow_empty_between_rejected = False
+    except _YamlUnsupportedSyntax:
+        flow_empty_between_rejected = True
+    check(
+        "yaml flow sequence rejects empty item between commas",
+        flow_empty_between_rejected,
+    )
+    check(
+        "workflow parity: brace-expanded review glob expands to required paths",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "              - 'src/**/*.vue'\n              - 'src/**/*.ts'\n",
+                "              - 'src/**/*.{ts,vue}'\n",
+            )
+        )
+        == [],
+    )
+    unsupported_brace = workflow_parity_findings(
+        synthetic_workflow.replace(
+            "              - 'src/**/*.vue'\n",
+            "              - 'src/**/*.{vue'\n",
+        )
+    )
+    check(
+        "workflow parity: unsupported brace glob reports clear syntax error",
+        any("unsupported syntax" in finding for finding in unsupported_brace),
+    )
+    unsupported_flow = workflow_parity_findings(
+        synthetic_workflow.replace(
+            "            other:\n",
+            "            other: {a: b}\n",
+        )
+    )
+    check(
+        "workflow parity: unsupported flow mapping reports clear syntax error",
+        any("unsupported syntax" in finding for finding in unsupported_flow),
     )
     malformed_stderr = io.StringIO()
     try:
