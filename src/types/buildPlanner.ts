@@ -432,16 +432,20 @@ export function getRarityBorderColor(rarity: string): string {
 export const AUGMENT_CP_COST = 100;
 
 /** Calculate total crafting points budget for a slot based on its properties.
- *  Belts and fixed-effect slots (Racial) get 0 CP regardless of status.
+ *  Belts, fixed-effect slots (Racial), and placeholder slot items with no
+ *  selected base item (item_id 0) get 0 CP regardless of status.
  *  Mastercrafted/foretold legendaries are a flat 160 CP.
  *  Otherwise: crafted = 120, dropped = 100. */
 export function getSlotCraftingPoints(
   slotItem:
-    | Pick<BuildPresetSlotItem, "equip_slot" | "is_crafted" | "is_masterwork">
+    | Pick<
+        BuildPresetSlotItem,
+        "equip_slot" | "item_id" | "is_crafted" | "is_masterwork"
+      >
     | undefined,
 ): number {
   if (!slotItem) return 0;
-  if (slotItem.equip_slot === "Belt") return 0;
+  if (slotItem.equip_slot === "Belt" || slotItem.item_id === 0) return 0;
   if (EQUIPMENT_SLOTS.find((s) => s.id === slotItem.equip_slot)?.noMods)
     return 0;
   if (slotItem.is_masterwork) return 160;

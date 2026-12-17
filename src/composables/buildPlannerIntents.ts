@@ -578,7 +578,7 @@ export function validatePresetInput(
       reject(
         "cp-over-budget",
         `slot ${slot} uses ${used} CP over its ${budget} CP budget`,
-        { slot, amount: used },
+        { slot, amount: used - budget },
       );
     }
   }

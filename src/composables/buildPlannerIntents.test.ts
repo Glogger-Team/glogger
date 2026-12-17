@@ -28,6 +28,7 @@ import {
   validatePresetInput,
   type PresetAggregate,
 } from "./buildPlannerIntents.ts";
+import { getSlotCraftingPoints } from "../types/buildPlanner.ts";
 
 function aggregate(): PresetAggregate {
   return {
@@ -754,7 +755,7 @@ describe("remaining pure builder coverage", () => {
     ];
     assert.ok(
       validatePresetInput(overBudget, generic).some(
-        (i) => i.code === "cp-over-budget" && i.amount === 150,
+        (i) => i.code === "cp-over-budget" && i.amount === 50,
       ),
     );
 
@@ -793,6 +794,98 @@ describe("remaining pure builder coverage", () => {
       newValidationErrors(
         prevIssues,
         validatePresetInput(worsened, generic),
+      ).some((i) => i.code === "cp-over-budget"),
+    );
+  });
+
+  it("treats a placeholder slot item as a 0 CP budget", () => {
+    const placeholder = aggregate();
+    const head = placeholder.slot_items.find((s) => s.equip_slot === "Head")!;
+    head.item_id = 0;
+    assert.equal(getSlotCraftingPoints(head), 0);
+
+    const input = fullIntent(placeholder, "Alice@Dreva");
+    input.cp_recipes = [
+      {
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const cpIssues = validatePresetInput(input, {}).filter(
+      (i) => i.code === "cp-over-budget",
+    );
+    assert.equal(cpIssues.length, 1);
+    assert.equal(cpIssues[0].amount, 1);
+
+    assert.equal(
+      addCpRecipeIntent(placeholder, "Alice@Dreva", "Head", {
+        recipe_id: 2,
+        recipe_name: "R2",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+      }),
+      null,
+    );
+    const augment = { internal_name: "Aug", key: "aug", skill: null } as never;
+    assert.equal(
+      addModIntent(
+        placeholder,
+        "Alice@Dreva",
+        "Head",
+        augment,
+        true,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: () => null },
+      ),
+      null,
+    );
+  });
+
+  it("compares CP over-budget by overage so lowering the budget rejects", () => {
+    const legacy = aggregate();
+    legacy.slot_items.find((s) => s.equip_slot === "Head")!.is_crafted = true;
+    legacy.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R1",
+        cp_cost: 130,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousOver = previous.find((i) => i.code === "cp-over-budget");
+    assert.equal(previousOver?.amount, 10);
+
+    const lowered = aggregate();
+    lowered.cp_recipes = [{ ...legacy.cp_recipes[0] }];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(lowered, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "cp-over-budget"),
+    );
+
+    const cleared = aggregate();
+    cleared.slot_items.find((s) => s.equip_slot === "Head")!.item_id = 0;
+    cleared.cp_recipes = [{ ...legacy.cp_recipes[0] }];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(cleared, "Alice@Dreva"), {}),
       ).some((i) => i.code === "cp-over-budget"),
     );
   });

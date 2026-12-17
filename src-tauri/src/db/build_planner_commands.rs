@@ -275,6 +275,7 @@ fn rarity_index(rarity: &str) -> Option<usize> {
 
 struct SlotItemRow<'a> {
     equip_slot: &'a str,
+    item_id: i64,
     slot_rarity: &'a str,
     is_crafted: bool,
     is_masterwork: bool,
@@ -329,7 +330,7 @@ fn is_generic_skill_name(skill: Option<&str>) -> bool {
 
 fn slot_cp_budget(slot: &str, item: Option<&SlotItemRow<'_>>) -> i32 {
     let Some(item) = item else { return 0 };
-    if slot == "Belt" {
+    if slot == "Belt" || item.item_id == 0 {
         return 0;
     }
     if planner_slot_meta(slot).is_some_and(|meta| meta.no_mods) {
@@ -726,7 +727,7 @@ fn validate_preset_rows<'a>(
                     format!("slot {slot} uses {used} CP over its {budget} CP budget"),
                 )
                 .slot(slot)
-                .amount(used),
+                .amount(used - budget),
             );
         }
     }
@@ -816,6 +817,7 @@ fn validate_save_input(input: &SavePresetFullInput, game_data: &GameData) -> Vec
         .iter()
         .map(|item| SlotItemRow {
             equip_slot: &item.equip_slot,
+            item_id: item.item_id,
             slot_rarity: &item.slot_rarity,
             is_crafted: item.is_crafted,
             is_masterwork: item.is_masterwork,
@@ -867,6 +869,7 @@ fn validate_build_preset_full(full: &BuildPresetFull, game_data: &GameData) -> V
         .iter()
         .map(|item| SlotItemRow {
             equip_slot: &item.equip_slot,
+            item_id: item.item_id,
             slot_rarity: &item.slot_rarity,
             is_crafted: item.is_crafted,
             is_masterwork: item.is_masterwork,
@@ -918,6 +921,7 @@ fn validate_exported_build(build: &ExportedBuild, game_data: &GameData) -> Vec<P
         .iter()
         .map(|item| SlotItemRow {
             equip_slot: &item.equip_slot,
+            item_id: item.item_id,
             slot_rarity: &item.slot_rarity,
             is_crafted: item.is_crafted,
             is_masterwork: item.is_masterwork,
@@ -2496,6 +2500,7 @@ fn apply_remembered_gear_in_conn_with_catalog(
     for (slot, item) in selections {
         let slot_item = SlotItemRow {
             equip_slot: &slot,
+            item_id: item.item_id,
             slot_rarity: &item.slot_rarity,
             is_crafted: item.is_crafted,
             is_masterwork: false,
@@ -2740,6 +2745,87 @@ mod preset_validation_tests {
             "multiple-infusions",
             ValidationSeverity::Reject
         ));
+    }
+
+    #[test]
+    fn placeholder_slot_item_rows_have_zero_cp_budget() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
+        let mut placeholder = slot_item("Head", "Epic", false, false);
+        placeholder.item_id = 0;
+
+        let mut placeholder_recipe = save_input();
+        placeholder_recipe.slot_items = vec![placeholder.clone()];
+        placeholder_recipe.cp_recipes = vec![cp_row("Head", 1, 1, "crafting_enhancement", 0)];
+        let issues = validate_save_input(&placeholder_recipe, &data);
+        let cp_issue = issues
+            .iter()
+            .find(|issue| {
+                issue.code == "cp-over-budget" && issue.severity == ValidationSeverity::Reject
+            })
+            .expect("placeholder slot must have a 0 CP budget for recipes");
+        assert_eq!(cp_issue.amount, Some(1));
+
+        let mut placeholder_augment = save_input();
+        placeholder_augment.slot_items = vec![placeholder];
+        placeholder_augment.mods = vec![mod_row("Head", "FireA", true)];
+        let issues = validate_save_input(&placeholder_augment, &data);
+        let cp_issue = issues
+            .iter()
+            .find(|issue| {
+                issue.code == "cp-over-budget" && issue.severity == ValidationSeverity::Reject
+            })
+            .expect("placeholder slot must have a 0 CP budget for an augment");
+        assert_eq!(cp_issue.amount, Some(100));
+    }
+
+    #[test]
+    fn cp_overage_comparison_rejects_budget_lowering() {
+        let data = game_data_with_powers(&[]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 1, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 1, 'R1', 130, 'crafting_enhancement', 'k', 0)",
+            [],
+        )
+        .unwrap();
+
+        let mut input = save_input();
+        input.slot_items = vec![slot_item("Head", "Epic", true, false)];
+        input.cp_recipes = vec![cp_row("Head", 1, 130, "crafting_enhancement", 0)];
+        save_preset_full_in_conn_with_catalog(&conn, 1, &input, &data)
+            .expect("preserving legacy overage must be tolerated");
+
+        input.slot_items = vec![slot_item("Head", "Epic", false, false)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &input, &data)
+            .err()
+            .expect("lowering the CP budget while keeping spend must fail");
+        assert!(err.contains("130 CP over its 100 CP budget"));
+
+        let mut cleared = save_input();
+        let mut placeholder = slot_item("Head", "Epic", false, false);
+        placeholder.item_id = 0;
+        cleared.slot_items = vec![placeholder];
+        cleared.cp_recipes = vec![cp_row("Head", 1, 130, "crafting_enhancement", 0)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &cleared, &data)
+            .err()
+            .expect("clearing the base item must worsen CP over-budget");
+        assert!(err.contains("130 CP over its 0 CP budget"));
     }
 
     #[test]
