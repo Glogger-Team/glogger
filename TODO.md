@@ -338,10 +338,14 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 ## Follow-ups from #517-#527 review batch
 
-- [ ] Pin useLatestRequest supersession/error semantics with node --test — deferred from PR #520 to keep mise.toml file-disjoint from #519; no test exists today.
+- [x] FIXED + PR #536 — Pin useLatestRequest supersession/error semantics with node --test — deferred from PR #520 to keep mise.toml file-disjoint from #519; no test exists today.
   - **Suspects:** `src/composables/useLatestRequest.ts`, new `src/composables/useLatestRequest.test.ts`, `mise.toml` (`test:frontend-helpers`). **Effort: Small | Impact: Medium**
-- [ ] DataBrowser: migrate remaining detail/icon/related fetch tails to useLatestRequest — PR #520 migrated search/list/select tails; pre-existing ad-hoc generation counters remain.
+- [x] FIXED + PR #536 — DataBrowser: migrate remaining detail/icon/related fetch tails to useLatestRequest — PR #520 migrated search/list/select tails; pre-existing ad-hoc generation counters remain.
   - **Suspects:** `src/components/DataBrowser/ItemSearch.vue` (`itemFetchGen`, `ownershipGen`, `projectNeedsGen`, `projectsMountGen`), `EffectBrowser.vue` (`iconGen`), `TsysBrowser.vue` (`relatedAbilitiesGen`), `AbilityBrowser.vue` (`relatedTsysGen`). **Effort: Small | Impact: Low-Medium**
+- [ ] useLatestRequest test title advertises formatError without exercising it — rename the test or add a formatError assertion (`formatError` is covered in the following test).
+  - **Suspects:** `src/composables/useLatestRequest.test.ts:203` (test title), `src/composables/useLatestRequest.ts` (`formatError`). **Effort: Trivial | Impact: Low**
+- [ ] Pin run-start error clearing in useLatestRequest tests — a new request start clears a prior error; currently untested.
+  - **Suspects:** `src/composables/useLatestRequest.ts` (`run` clears `error` at start), `src/composables/useLatestRequest.test.ts`. **Effort: Trivial | Impact: Low**
 - [ ] Build planner: add Rust↔TS validator parity fixtures/tests — PR #526 landed both mirrors; every review fix batch had to update Rust and TS manually (placeholder item_id CP budget, CP overage, negative-CP row identity/magnitude, ability-row identity, multiset tolerance). Separate suites do not enforce parity.
   - **Suspects:** `src-tauri/src/db/build_planner_commands.rs` (`validate_preset_rows`, `preset_validation_tests`), `src/composables/buildPlannerIntents.ts` (`validatePresetInput`, `newValidationErrors`), `src/types/buildPlanner.ts` (`getSlotCraftingPoints`, issue identities). **Effort: Medium | Impact: Medium**
 - [ ] Silence-gate: finish triage legacy-silent-action AST allowlist — 10 of 12 grandfathered user-action catches (save/update/delete/export) converted to surfaced errors and removed from the allowlist in PR #531; 2 remain, so this entry stays open. Original triage context: 11 pre-existing user-action catches still log only and are grandfathered; convert user-facing failures to surfaced errors and remove entries as they land.
