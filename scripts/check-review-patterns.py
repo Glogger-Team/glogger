@@ -1812,6 +1812,70 @@ fn claim_receipt(
         != [],
     )
     check(
+        "log_startup wrapper try/catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "arrow log_startup wrapper try/catch fires",
+        console_only_catch_findings(
+            'const log = (message: string) => invoke("log_startup", { message });\n'
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "void log_startup try/catch fires",
+        console_only_catch_findings(
+            'async function logFailure() { try { run(); } catch (e) { void invoke("log_startup", { message: String(e) }); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "void log wrapper catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function logFailure() { try { run(); } catch (e) { void log(String(e)); } }\n",
+            "src/stores/probeStore.ts",
+        )
+        != [],
+    )
+    check(
+        "unrelated log() call not treated as diagnostic",
+        console_only_catch_findings(
+            "function log(message: string) { saveError.value = message; }\n"
+            "async function logFailure() { try { run(); } catch (e) { log(String(e)); } }\n",
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "startupStore existing logging catches allowlisted silent",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            'function startBackfills() { invoke("run_startup_backfills").catch((e) => { console.warn("Startup backfills failed to start:", e); log(`Startup backfills failed to start: ${e}`); }); }\n'
+            'async function initialize() { try { await listen("startup-detail", noop); } catch (e) { console.error("Failed to register startup listeners:", e); log(`Startup listener registration failed: ${e}`); } }\n'
+            "async function runStartupTasksBody() { void run().catch((e) => log(`Auto-watch init failed: ${String(e)}`)); }\n",
+            "src/stores/startupStore.ts",
+        )
+        == [],
+    )
+    check(
+        "new startupStore logging catch fires",
+        console_only_catch_findings(
+            'function log(message: string) { invoke("log_startup", { message }); }\n'
+            "async function newStartupAction() { try { await run(); } catch (e) { log(String(e)); } }\n",
+            "src/stores/startupStore.ts",
+        )
+        != [],
+    )
+    check(
         "direct console handler fires",
         console_only_catch_findings('await invoke("x").catch(console.error);', "t.ts")
         != [],

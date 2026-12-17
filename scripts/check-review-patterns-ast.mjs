@@ -161,8 +161,9 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/stores/surveyTrackerStore.ts::try::refreshRecentSessions::[surveyTracker] recent sessions refresh failed:": 1,
     "src/stores/surveyTrackerStore.ts::try::refreshStatus::[surveyTracker] status refresh failed:": 1,
   },
-  // Background pollers, watchers, auto-imports, cache/CDN/update checks and
-  // notification beeps: retried or re-run later, never a user-facing action.
+  // Background pollers, watchers, startup backfill/listener/auto-watch
+  // diagnostics, auto-imports, cache/CDN/update checks and notification beeps:
+  // retried or re-run later, never a user-facing action.
   "background-poll": {
     "src/composables/useAutoSkillbookWatch.ts::try::refreshEphemeral::[auto-watch] Failed to read session set:": 1,
     "src/stores/breweryStore.ts::try::onInventoryImported::Brewery auto-scan failed:": 1,
@@ -177,6 +178,9 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/stores/gameDataStore.ts::try::checkCdnVersion::empty": 1,
     "src/stores/gameDataStore.ts::try::refreshCacheStatus::get_cache_status failed:": 1,
     "src/stores/gourmandStore.ts::try::tryAutoImport::Gourmand auto-import:": 1,
+    "src/stores/startupStore.ts::promise::runStartupTasksBody::log_startup": 1,
+    "src/stores/startupStore.ts::promise::startBackfills::Startup backfills failed to start: | log_startup": 1,
+    "src/stores/startupStore.ts::try::initialize::Failed to register startup listeners: | log_startup": 1,
     "src/stores/updateStore.ts::try::checkForUpdate::empty": 1,
     "src/stores/watchwordAlertStore.ts::try::playNotificationBeep::[watchword-alert] Failed to play notification beep:": 1,
   },
@@ -287,6 +291,18 @@ function unwrapExpression(node) {
   }
 }
 
+function unwrapVoidExpressions(node) {
+  let cur = node;
+  for (;;) {
+    const unwrapped = unwrapExpression(cur);
+    if (ts.isVoidExpression(unwrapped)) {
+      cur = unwrapped.expression;
+      continue;
+    }
+    return unwrapped;
+  }
+}
+
 function isConsoleReceiver(expr) {
   let cur = expr;
   while (
@@ -323,34 +339,92 @@ function isNoOpValue(node) {
   return false;
 }
 
-function isLogStartupExpression(rawExpr) {
-  const expr = unwrapExpression(rawExpr);
+function findLogStartupWrappers(sourceFile) {
+  const wrappers = new Set();
+  const isDirectLogStartupExpression = (raw) => {
+    const expr = unwrapVoidExpressions(raw);
+    return ts.isCallExpression(expr) && isDirectLogStartup(expr);
+  };
+  const isWrapperBody = (body) => {
+    if (ts.isBlock(body)) {
+      const statements = body.statements.filter(
+        (stmt) => !ts.isEmptyStatement(stmt),
+      );
+      return (
+        statements.length > 0 &&
+        statements.every(
+          (stmt) =>
+            ts.isExpressionStatement(stmt) &&
+            isDirectLogStartupExpression(stmt.expression),
+        )
+      );
+    }
+    return isDirectLogStartupExpression(body);
+  };
+  const record = (name, fn) => {
+    if (
+      ts.isIdentifier(name) &&
+      fn.body &&
+      isWrapperBody(fn.body)
+    ) {
+      wrappers.add(name.text);
+    }
+  };
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      record(node.name, node);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer
+    ) {
+      const init = unwrapExpression(node.initializer);
+      if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+        record(node.name, init);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return wrappers;
+}
+
+function isLogStartupExpression(rawExpr, ctx) {
+  const expr = unwrapVoidExpressions(rawExpr);
   if (!ts.isCallExpression(expr)) return false;
   if (isDirectLogStartup(expr)) return true;
+  if (
+    ts.isIdentifier(expr.expression) &&
+    ctx &&
+    ctx.logWrappers.has(expr.expression.text)
+  ) {
+    return true;
+  }
   if (
     ts.isPropertyAccessExpression(expr.expression) &&
     expr.expression.name.text === "catch"
   ) {
-    const recv = unwrapExpression(expr.expression.expression);
+    const recv = unwrapVoidExpressions(expr.expression.expression);
     if (!isDirectLogStartup(recv)) return false;
     const handler = expr.arguments[0];
-    return !!handler && classifyHandler(handler) !== null;
+    return !!handler && classifyHandler(handler, ctx) !== null;
   }
   return false;
 }
 
-function classifyExpression(rawExpr) {
-  const expr = unwrapExpression(rawExpr);
+function classifyExpression(rawExpr, ctx) {
+  const wrapped = unwrapExpression(rawExpr);
+  const expr = unwrapVoidExpressions(wrapped);
   if (isConsoleCall(expr)) {
     return { kind: "console", message: consoleMessage(expr) };
   }
-  if (isLogStartupExpression(expr)) {
+  if (isLogStartupExpression(expr, ctx)) {
     return { kind: "log", message: "log_startup" };
   }
   if (isPromiseOrCacheAssignment(expr)) {
     return { kind: "cache", name: expr.left.text };
   }
-  if (isNoOpValue(expr)) return { kind: "noop" };
+  if (isNoOpValue(wrapped)) return { kind: "noop" };
   return null;
 }
 
@@ -367,7 +441,7 @@ function consoleMessage(call) {
 // (`return undefined;` / `return void 0;`). Return expressions flow through
 // the same console/cache/no-op classification. Returns null when the body
 // surfaces state, throws, or does other work (not a console-only catch).
-function classifyStatements(statements) {
+function classifyStatements(statements, ctx) {
   const messages = [];
   const cacheResets = [];
   for (const stmt of statements) {
@@ -381,7 +455,7 @@ function classifyStatements(statements) {
     } else {
       return null;
     }
-    const classified = classifyExpression(expr);
+    const classified = classifyExpression(expr, ctx);
     if (!classified) return null;
     if (classified.kind === "console" || classified.kind === "log") {
       messages.push(classified.message);
@@ -398,7 +472,7 @@ function classifyStatements(statements) {
   return parts.join(" -> ");
 }
 
-function classifyHandler(rawHandler) {
+function classifyHandler(rawHandler, ctx) {
   const handler = unwrapExpression(rawHandler);
   if (
     ts.isPropertyAccessExpression(handler) &&
@@ -410,9 +484,9 @@ function classifyHandler(rawHandler) {
     return null;
   }
   if (ts.isBlock(handler.body)) {
-    return classifyStatements(handler.body.statements);
+    return classifyStatements(handler.body.statements, ctx);
   }
-  const classified = classifyExpression(handler.body);
+  const classified = classifyExpression(handler.body, ctx);
   if (!classified) return null;
   if (classified.kind === "console" || classified.kind === "log") {
     return classified.message;
@@ -600,6 +674,7 @@ export function analyze(label, text, allowlist = ALLOWLIST) {
   );
   const lineOf = (pos) =>
     sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
+  const ctx = { logWrappers: findLogStartupWrappers(sourceFile) };
   const candidates = [];
 
   const visit = (node) => {
@@ -610,7 +685,7 @@ export function analyze(label, text, allowlist = ALLOWLIST) {
     ) {
       const handler = node.arguments[0];
       if (handler) {
-        const signature = classifyHandler(handler);
+        const signature = classifyHandler(handler, ctx);
         if (signature !== null) {
           const recv = unwrapExpression(node.expression.expression);
           if (!promiseCatchExempt(node, recv, sourceFile)) {
@@ -630,7 +705,7 @@ export function analyze(label, text, allowlist = ALLOWLIST) {
       }
     }
     if (ts.isTryStatement(node) && node.catchClause) {
-      const signature = classifyStatements(node.catchClause.block.statements);
+      const signature = classifyStatements(node.catchClause.block.statements, ctx);
       if (signature !== null) {
         candidates.push({
           line: lineOf(node.catchClause.getStart(sourceFile)),
