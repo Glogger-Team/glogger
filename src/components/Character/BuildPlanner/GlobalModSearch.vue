@@ -89,6 +89,7 @@
 import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
+import { writeErrorOwnsCall } from "../../../composables/buildPlannerIntents";
 import { EQUIPMENT_SLOTS } from "../../../types/buildPlanner";
 
 /** Subset of the backend TsysBrowserEntry we render here. */
@@ -278,14 +279,26 @@ function reasonText(reason?: string): string {
 async function applyMod(mod: DisplayMod, slot: SlotTarget) {
   if (!mod.internalName) return;
   const res = await store.addCatalogModToSlot(slot.id, mod.internalName);
-  applyOk.value = res.ok;
-  applyMessage.value = res.ok
-    ? `Added ${mod.name} to ${slot.label}`
-    : `Couldn't add to ${slot.label}: ${reasonText(res.reason)}`;
-  if (applyMsgTimer) clearTimeout(applyMsgTimer);
-  applyMsgTimer = setTimeout(() => {
+  if (applyMsgTimer) {
+    clearTimeout(applyMsgTimer);
+    applyMsgTimer = null;
+  }
+  if (res.ok) {
+    applyOk.value = true;
+    applyMessage.value = `Added ${mod.name} to ${slot.label}`;
+  } else if (writeErrorOwnsCall(res.recordedErrorSeq, store.writeError)) {
+    // The shared planner banner recorded this call's failure; do not
+    // duplicate or reword its message inline.
     applyMessage.value = "";
-  }, 4000);
+  } else {
+    applyOk.value = false;
+    applyMessage.value = `Couldn't add to ${slot.label}: ${reasonText(res.reason)}`;
+  }
+  if (applyMessage.value) {
+    applyMsgTimer = setTimeout(() => {
+      applyMessage.value = "";
+    }, 4000);
+  }
 }
 
 const groupedResults = computed((): ModGroup[] => {
