@@ -1624,6 +1624,76 @@ describe("write outcome/error surface helpers", () => {
     );
   });
 
+  it("records character-scoped preset-list failures without hiding build write errors", () => {
+    const listFailure = nextWriteError(
+      null,
+      context(
+        {
+          status: "failed",
+          message: "Could not refresh preset list: backend down",
+        },
+        { presetId: null, activePresetId: null },
+      ),
+    );
+    assert.deepEqual(listFailure, {
+      message: "Could not refresh preset list: backend down",
+      presetId: null,
+      characterId: "Alice@Dreva",
+      seq: 2,
+    });
+    // A stale character cannot record a list failure.
+    assert.equal(
+      nextWriteError(
+        null,
+        context(
+          { status: "failed", message: "stale list failure" },
+          {
+            presetId: null,
+            activePresetId: null,
+            activeCharacterId: "Bob@Dreva",
+          },
+        ),
+      ),
+      null,
+    );
+    // A successful list refresh clears only its own null-preset banner.
+    assert.equal(
+      nextWriteError(
+        listFailure,
+        context(
+          { status: "committed" },
+          { presetId: null, activePresetId: null, seq: 3 },
+        ),
+      ),
+      null,
+    );
+    // A build write failure supersedes the list banner and keeps its preset id.
+    const writeFailure = nextWriteError(
+      listFailure,
+      context(
+        { status: "failed", message: "Could not add mod: full" },
+        { seq: 3 },
+      ),
+    );
+    assert.deepEqual(writeFailure, {
+      message: "Could not add mod: full",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 3,
+    });
+    // A stale build write cannot overwrite the list failure.
+    assert.equal(
+      nextWriteError(
+        listFailure,
+        context(
+          { status: "failed", message: "stale write" },
+          { presetId: 2, activePresetId: 3, seq: 3 },
+        ),
+      ),
+      listFailure,
+    );
+  });
+
   it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {
     const current: WriteErrorState = {
       message: "newer failure",

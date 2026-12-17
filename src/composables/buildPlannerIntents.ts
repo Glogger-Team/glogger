@@ -51,17 +51,18 @@ export type WriteOutcome =
   | { status: "failed"; message: string }
   | { status: "discarded"; reason: "superseded" | "reloading" };
 
-/** Store-level record of the most recent write failure for the active build. */
+/** Store-level record of the most recent write failure for the active build,
+ * or a preset-list refresh failure (`presetId: null`) for the active character. */
 export interface WriteErrorState {
   message: string;
-  presetId: number;
+  presetId: number | null;
   characterId: string;
   seq: number;
 }
 
 export interface WriteOutcomeContext {
   outcome: WriteOutcome;
-  presetId: number;
+  presetId: number | null;
   characterId: string;
   seq: number;
   activePresetId: number | null;
@@ -227,7 +228,8 @@ export function nextWriteError(
   context: WriteOutcomeContext,
 ): WriteErrorState | null {
   if (
-    context.presetId !== context.activePresetId ||
+    (context.presetId !== null &&
+      context.presetId !== context.activePresetId) ||
     context.characterId !== context.activeCharacterId
   )
     return current;

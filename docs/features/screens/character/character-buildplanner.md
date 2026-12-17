@@ -194,7 +194,10 @@ discarded (preset/character supersession before the write or queued reload
 drop). Current-preset failures and blocked edits are recorded in a store-level
 `writeError` banner rendered at the top of the planner (dismissible); a
 successful write or preset/character switch clears it, and stale or discarded
-writes never overwrite a newer message. A picker-confirmed gear apply that
+writes never overwrite a newer message. A preset-list refresh failure uses the
+same banner with a null preset id: the last good list stays rendered, and the
+next successful list refresh or preset/character switch clears the message. A
+picker-confirmed gear apply that
 lands after a same-character preset switch still remembers its choices for the
 captured character and reports that the previous build was imported without
 altering the newly active build; a character switch unmounts the planner, so

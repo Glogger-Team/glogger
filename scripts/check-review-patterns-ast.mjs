@@ -59,7 +59,6 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/composables/useBuildCrossRef.ts::try::refreshCrossRef::cache-reset:tsysAbilityCache": 1,
     "src/composables/useBuildModEffects.ts::try::resolve::empty": 2,
     "src/composables/useBuildStats.ts::try::refreshItemAttributes::empty": 1,
-    "src/stores/buildPlannerStore.ts::try::applyEquippedGear::[buildPlanner] Could not save gear choices:": 1,
     "src/stores/buildPlannerStore.ts::try::loadPowerSkillsForMods::[buildPlanner] Could not resolve mod skills:": 1,
     "src/stores/buildPlannerStore.ts::try::resolveSlotItemData::empty": 1,
   },
@@ -202,24 +201,10 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/stores/settingsStore.ts::try::saveSettings::empty": 1,
     "src/stores/settingsStore.ts::try::saveSettingsPatch::empty": 1,
   },
-  // Catch logs only, but the enclosing flow still derives a visible warning
-  // (prefsWarning / renameWarn) after the try/catch from the follow-up state.
-  "post-catch-fallback": {
-    "src/components/CharacterPicker.vue::try::handleFollowFailure::backend settings reload failed:": 1,
-    "src/components/Settings/GeneralSettings.vue::try::doRename::backend settings reload failed:": 1,
-  },
   // Dev-only debug panel actions (src/dev-panel/), not a shipped user flow.
   "dev-panel": {
     "src/dev-panel/tabs/DebugCaptureTab.vue::try::discardCapture::Failed to discard capture:": 1,
     "src/dev-panel/tabs/DebugCaptureTab.vue::try::refreshStatus::Failed to get capture status:": 1,
-  },
-  // PRE-EXISTING user-action catches that log only (save/update/delete/export)
-  // and predate this AST gate; grandfathered so this gate can land without
-  // product edits. New action catches must surface the failure; do not add to
-  // this category.
-  "legacy-silent-action": {
-    "src/components/Character/BuildPlanner/AbilityBarSummary.vue::try::onSkillChange::[buildPlanner] Skill change save failed:": 1,
-    "src/stores/buildPlannerStore.ts::try::loadPresets::[buildPlanner] Failed to refresh preset list:": 1,
   },
 };
 
