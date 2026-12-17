@@ -812,7 +812,7 @@ async function resolveProject() {
     }
   } catch (e) {
     console.error("[crafting] Project resolve failed:", e);
-    if (gen === resolveGeneration) {
+    if (gen === resolveGeneration && store.activeProject?.id === projectId) {
       resolveError.value = `Failed to resolve project: ${e instanceof Error ? e.message : String(e)}`;
     }
     invoke("log_startup", {
