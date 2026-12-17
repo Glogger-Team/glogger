@@ -66,6 +66,7 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
     hasOlderPages,
     dateNav,
     reset,
+    insertFilter: () => ({ jsonScope: "exclude", channel: "Status" }),
   });
 
 async function loadMessages() {

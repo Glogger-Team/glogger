@@ -118,6 +118,13 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
     dateNav,
     reset,
     onInsert: () => loadConversations(),
+    insertFilter: () =>
+      selectedConversation.value
+        ? {
+            jsonScope: "exclude",
+            tellPartner: selectedConversation.value,
+          }
+        : null,
   });
 
 async function loadConversations() {

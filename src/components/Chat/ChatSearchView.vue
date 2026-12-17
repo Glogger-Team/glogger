@@ -142,15 +142,11 @@ import type {
 } from "../../types/database";
 import type { ChatMessagesInsertedPayload } from "../../types/chatEvents";
 import ChatMessageList from "./ChatMessageList.vue";
-import {
-  parseSearchQuery,
-  type ParsedSearchQuery,
-} from "../../utils/parseSearchQuery";
+import { parseSearchQuery } from "../../utils/parseSearchQuery";
 import { useChatDateNav } from "../../composables/useChatDateNav";
 import {
+  countMatchingChatInserts,
   createChatInsertSubscription,
-  foldSearchText,
-  isJsonChannel,
 } from "../../composables/useChatLiveRefresh";
 
 const rawQuery = ref("");
@@ -278,60 +274,6 @@ function resultFilter(): ChatFilter {
   };
 }
 
-/** Conservative check that one inserted message can satisfy a search term:
- *  false only when the term definitely cannot match the message/sender. */
-function messageMayMatchTerm(
-  meta: ChatMessagesInsertedPayload["messages"][number],
-  term: string,
-): boolean {
-  const haystack = foldSearchText(`${meta.message}\u0000${meta.sender ?? ""}`);
-  // Literal (LIKE-fallback) and FTS terms can both tokenize differently from
-  // the raw query (quotes split words, punctuation is dropped); requiring each
-  // alphanumeric run to appear is conservative — it never rejects a possible
-  // backend match. Punctuation-only terms stay conservatively matched.
-  const pieces = term.match(/[\p{L}\p{N}]+/gu);
-  if (!pieces || pieces.length === 0) return true;
-  return pieces.every((piece) => haystack.includes(foldSearchText(piece)));
-}
-
-/** Number of inserted rows that can match the currently visible filter. */
-function countMatchingInserts(
-  payload: ChatMessagesInsertedPayload,
-  filter: ChatFilter,
-  termKinds: ParsedSearchQuery["termKinds"],
-): number {
-  if (payload.messages.length === 0) return payload.count;
-  let matched = 0;
-  for (const meta of payload.messages) {
-    if (filter.startTime && meta.timestamp < filter.startTime) continue;
-    if (filter.endTime && meta.timestamp > filter.endTime) continue;
-    if (filter.channel) {
-      if (
-        !meta.channel ||
-        meta.channel.toLowerCase() !== filter.channel.toLowerCase()
-      )
-        continue;
-    }
-    if (filter.sender) {
-      if (
-        !meta.sender ||
-        meta.sender.toLowerCase() !== filter.sender.toLowerCase()
-      )
-        continue;
-    }
-    if (filter.jsonScope === "only" && !isJsonChannel(meta.channel)) continue;
-    if (filter.jsonScope === "exclude" && isJsonChannel(meta.channel)) continue;
-    if (
-      filter.searchText &&
-      termKinds.length > 0 &&
-      !termKinds.every((term) => messageMayMatchTerm(meta, term.term))
-    )
-      continue;
-    matched += 1;
-  }
-  return matched;
-}
-
 /** Handle one live insert batch, filtering out batches that cannot affect the
  *  visible results/day log before invalidating the snapshot or arming the
  *  pending latch. */
@@ -342,8 +284,7 @@ function handleInsertPayload(payload: ChatMessagesInsertedPayload): void {
   const filter: ChatFilter = dayLogMode.value
     ? { ...dateNav.filterParams() }
     : resultFilter();
-  const termKinds = dayLogMode.value ? [] : parsed.value.termKinds;
-  if (countMatchingInserts(payload, filter, termKinds) === 0) return;
+  if (countMatchingChatInserts(payload, filter) === 0) return;
   // Sample focus while rows are still mounted; a later insert during the
   // rebuild must not overwrite this with false just because rows are gone.
   if (listRef.value?.isFocused()) pendingFocusRestore = true;

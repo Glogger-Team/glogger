@@ -15,6 +15,87 @@ export function foldSearchText(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+/** View-visible filter fields mirrored from `ChatMessageFilter` (day bounds
+ *  are applied separately from `dateNav`). `tellPartner` overrides
+ *  channel/sender like the backend's `build_chat_where`. */
+export interface ChatInsertFilter {
+  channel?: string | null;
+  sender?: string | null;
+  searchText?: string | null;
+  itemName?: string | null;
+  hasItemLinks?: boolean;
+  tellPartner?: string | null;
+  jsonScope?: "only" | "exclude";
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+/** True when an inserted message can satisfy a free-text query. Conservative:
+ *  each alphanumeric run in the query must appear in the message or sender;
+ *  punctuation-only queries stay matched because they cannot be tokenized
+ *  reliably against FTS/LIKE semantics. */
+export function messageMayMatchSearchText(
+  meta: ChatMessagesInsertedPayload["messages"][number],
+  searchText: string,
+): boolean {
+  const pieces = searchText.match(/[\p{L}\p{N}]+/gu);
+  if (!pieces || pieces.length === 0) return true;
+  const haystack = foldSearchText(`${meta.message}\u0000${meta.sender ?? ""}`);
+  return pieces.every((piece) => haystack.includes(foldSearchText(piece)));
+}
+
+/** Count inserted rows that can match a `get_chat_messages` filter. Mirrors
+ *  `build_chat_where` field-by-field; text matching is conservative so a
+ *  genuinely matching row is never dropped. */
+export function countMatchingChatInserts(
+  payload: ChatMessagesInsertedPayload,
+  filter: ChatInsertFilter,
+): number {
+  if (payload.messages.length === 0) return payload.count;
+  let matched = 0;
+  for (const meta of payload.messages) {
+    if (filter.startTime && meta.timestamp < filter.startTime) continue;
+    if (filter.endTime && meta.timestamp > filter.endTime) continue;
+    if (filter.tellPartner) {
+      if (meta.channel !== "Tell") continue;
+      if (
+        !meta.sender ||
+        meta.sender.toLowerCase() !== filter.tellPartner.toLowerCase()
+      )
+        continue;
+    } else {
+      if (
+        filter.channel &&
+        (!meta.channel ||
+          meta.channel.toLowerCase() !== filter.channel.toLowerCase())
+      )
+        continue;
+      if (
+        filter.sender &&
+        (!meta.sender ||
+          meta.sender.toLowerCase() !== filter.sender.toLowerCase())
+      )
+        continue;
+    }
+    if (filter.jsonScope === "only" && !isJsonChannel(meta.channel)) continue;
+    if (filter.jsonScope === "exclude" && isJsonChannel(meta.channel)) continue;
+    if (filter.hasItemLinks === true && meta.itemNames.length === 0) continue;
+    if (filter.hasItemLinks === false && meta.itemNames.length > 0) continue;
+    if (filter.itemName) {
+      const needle = foldSearchText(filter.itemName);
+      if (!meta.itemNames.some((name) => foldSearchText(name).includes(needle)))
+        continue;
+    }
+    if (
+      filter.searchText &&
+      !messageMayMatchSearchText(meta, filter.searchText)
+    )
+      continue;
+    matched += 1;
+  }
+  return matched;
+}
+
 export interface ChatInsertSubscriptionOptions {
   onInsert: (payload: ChatMessagesInsertedPayload) => void;
   /** Called when registration succeeds after at least one failure: an insert
@@ -160,6 +241,10 @@ export function useChatLiveRefresh(options: {
    *  blank spinner / scroll jump) until the replacement page arrives. */
   reset: (keepRows?: boolean) => void;
   onInsert?: () => void;
+  /** View-visible query filter, read on every insert. Active-day bounds are
+   *  applied separately from `dateNav`. Return `null` when the view has no
+   *  active channel/conversation window, so no insert can affect it. */
+  insertFilter?: () => ChatInsertFilter | null;
 }) {
   const pendingCount = ref(0);
   // Per-view instance state: each mounted tab marks its own pending/epoch on
@@ -197,21 +282,18 @@ export function useChatLiveRefresh(options: {
     }
   }
 
-  /** Number of inserted rows that can match the visible day filter. */
+  /** Number of inserted rows that can match the visible query/day filter. */
   function countMatchingInserts(payload: ChatMessagesInsertedPayload): number {
+    const descriptor = options.insertFilter?.();
+    if (descriptor === null) return 0;
+    const filter: ChatInsertFilter = { ...(descriptor ?? {}) };
     const active = options.dateNav.activeDay.value;
-    if (!active || payload.messages.length === 0) return payload.count;
-    const bounds = options.dateNav.boundsForDay(active);
-    let matched = 0;
-    for (const meta of payload.messages) {
-      if (
-        meta.timestamp >= bounds.startTime &&
-        meta.timestamp <= bounds.endTime
-      ) {
-        matched += 1;
-      }
+    if (active) {
+      const bounds = options.dateNav.boundsForDay(active);
+      filter.startTime = filter.startTime ?? bounds.startTime;
+      filter.endTime = filter.endTime ?? bounds.endTime;
     }
-    return matched;
+    return countMatchingChatInserts(payload, filter);
   }
 
   function handleInsert(payload: ChatMessagesInsertedPayload): void {
