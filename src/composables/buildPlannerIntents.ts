@@ -19,10 +19,16 @@ import type {
   SavePresetFullInput,
   SaveSlotItemInput,
   SlotTsysPower,
+  TsysTierSummary,
 } from "../types/buildPlanner.ts";
 import {
+  AUGMENT_CP_COST,
   EQUIPMENT_SLOTS,
+  MAX_MODS_PER_SKILL,
+  RARITY_DEFS,
   computeSlotConstraints,
+  getSlotCraftingPoints,
+  getSlotRecipeCpUsed,
 } from "../types/buildPlanner.ts";
 
 /** The backend projection an action starts from. */
@@ -115,6 +121,583 @@ export function fullIntent(
   };
 }
 
+export type PowerSkillLookup = (powerName: string) => string | null | undefined;
+
+export type PresetValidationSeverity = "reject" | "warn";
+
+export interface PresetValidationIssue {
+  severity: PresetValidationSeverity;
+  code: string;
+  message: string;
+  slot?: string;
+  subject?: string;
+  amount?: number;
+}
+
+export interface PresetValidationContext {
+  skillForPower?: PowerSkillLookup;
+  powers?: SlotTsysPower[];
+}
+
+const PLANNER_SLOT_IDS = new Set(EQUIPMENT_SLOTS.map((s) => s.id));
+const RARITY_IDS = new Set(RARITY_DEFS.map((r) => r.id));
+
+function isGenericSkill(skill: string | null | undefined): boolean {
+  return !skill || skill === "AnySkill" || skill === "Endurance";
+}
+
+function resolveSkillForValidation(
+  powerName: string,
+  context: PresetValidationContext,
+): string | null | undefined {
+  if (context.skillForPower) {
+    const resolved = context.skillForPower(powerName);
+    if (resolved !== undefined) return resolved;
+  }
+  if (context.powers) {
+    const power = context.powers.find(
+      (p) => (p.internal_name ?? p.key) === powerName,
+    );
+    if (power) return power.skill;
+  }
+  return undefined;
+}
+
+function resolveSkillForConstraint(
+  powerName: string,
+  powers: SlotTsysPower[],
+  lookup?: PowerSkillLookup,
+): string | null {
+  if (lookup) {
+    const resolved = lookup(powerName);
+    if (resolved !== undefined) return resolved;
+  }
+  const power = powers.find((p) => (p.internal_name ?? p.key) === powerName);
+  return power ? power.skill : null;
+}
+
+function slotSkillUsage(
+  regular: BuildPresetMod[],
+  powers: SlotTsysPower[],
+  lookup?: PowerSkillLookup,
+): { skillCounts: Map<string, number>; genericCount: number } {
+  const skillCounts = new Map<string, number>();
+  let genericCount = 0;
+  for (const mod of regular) {
+    const skill = resolveSkillForConstraint(mod.power_name, powers, lookup);
+    if (isGenericSkill(skill)) genericCount++;
+    else skillCounts.set(skill!, (skillCounts.get(skill!) ?? 0) + 1);
+  }
+  return { skillCounts, genericCount };
+}
+
+function skillAllowedByConstraints(
+  skill: string | null | undefined,
+  rarity: string,
+  skillCounts: Map<string, number>,
+  genericCount: number,
+): boolean {
+  const constraints = computeSlotConstraints(rarity, skillCounts, genericCount);
+  if (isGenericSkill(skill)) return constraints.canAddGeneric;
+  if (skillCounts.has(skill!)) return constraints.growableSkills.has(skill!);
+  return constraints.canAddNewSkill;
+}
+
+function slotCpBudget(state: PresetAggregate, slotId: string): number {
+  return getSlotCraftingPoints(
+    state.slot_items.find((s) => s.equip_slot === slotId),
+  );
+}
+
+function slotCpUsed(
+  state: PresetAggregate,
+  slotId: string,
+  mods: BuildPresetMod[] = state.mods,
+  recipes: BuildPresetCpRecipe[] = state.cp_recipes,
+): number {
+  const used = getSlotRecipeCpUsed(recipes, slotId);
+  return (
+    used +
+    (mods.some((m) => m.equip_slot === slotId && m.is_augment)
+      ? AUGMENT_CP_COST
+      : 0)
+  );
+}
+
+/**
+ * Pick the default TSys tier for a slot level, mirroring the backend
+ * `select_default_tier_key`: highest `min_level` at or below the target
+ * (tie-break by tier id, descending), else the lowest tier.
+ */
+export function defaultTierIdForLevel(
+  tiers: TsysTierSummary[],
+  targetLevel: number,
+): string | null {
+  if (tiers.length === 0) return null;
+  const atOrBelow = tiers
+    .filter((t) => t.min_level <= targetLevel)
+    .sort(
+      (a, b) =>
+        b.min_level - a.min_level ||
+        (a.tier_id < b.tier_id ? 1 : a.tier_id > b.tier_id ? -1 : 0),
+    );
+  if (atOrBelow.length > 0) return atOrBelow[0].tier_id;
+  const lowest = [...tiers].sort(
+    (a, b) =>
+      a.min_level - b.min_level ||
+      (a.tier_id < b.tier_id ? -1 : a.tier_id > b.tier_id ? 1 : 0),
+  );
+  return lowest[0]?.tier_id ?? null;
+}
+
+/**
+ * Aggregate mirror of the backend write-boundary validator. Rejects provably
+ * invalid writes and warns on game-legit/legacy oddities (Belt several generic
+ * slots, flagged-picker over-capacity shapes, unresolved legacy powers).
+ */
+export function validatePresetInput(
+  input: SavePresetFullInput,
+  context: PresetValidationContext = {},
+): PresetValidationIssue[] {
+  const issues: PresetValidationIssue[] = [];
+  const reject = (
+    code: string,
+    message: string,
+    extra: Partial<PresetValidationIssue> = {},
+  ) => {
+    issues.push({ ...extra, severity: "reject", code, message });
+  };
+  const warn = (
+    code: string,
+    message: string,
+    extra: Partial<PresetValidationIssue> = {},
+  ) => {
+    issues.push({ ...extra, severity: "warn", code, message });
+  };
+
+  if (!RARITY_IDS.has(input.target_rarity)) {
+    reject("unknown-rarity", `unknown target rarity '${input.target_rarity}'`, {
+      subject: input.target_rarity,
+    });
+  }
+
+  const slotItemsBySlot = new Map<string, SaveSlotItemInput>();
+  const slotItemCounts = new Map<string, number>();
+  for (const item of input.slot_items) {
+    const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === item.equip_slot);
+    if (!slotDef) {
+      reject("unknown-slot", `unknown equipment slot '${item.equip_slot}'`, {
+        slot: item.equip_slot,
+      });
+      continue;
+    }
+    slotItemCounts.set(
+      item.equip_slot,
+      (slotItemCounts.get(item.equip_slot) ?? 0) + 1,
+    );
+    slotItemsBySlot.set(item.equip_slot, item);
+    if (!RARITY_IDS.has(item.slot_rarity)) {
+      reject(
+        "unknown-rarity",
+        `unknown rarity '${item.slot_rarity}' for slot ${item.equip_slot}`,
+        { slot: item.equip_slot, subject: item.slot_rarity },
+      );
+    } else if (slotDef.maxRarityIndex != null) {
+      const index = RARITY_DEFS.findIndex((r) => r.id === item.slot_rarity);
+      if (index > slotDef.maxRarityIndex) {
+        warn(
+          "slot-rarity-capped",
+          `slot ${item.equip_slot} rarity '${item.slot_rarity}' exceeds the planner cap`,
+          { slot: item.equip_slot, subject: item.slot_rarity },
+        );
+      }
+    }
+  }
+  for (const [slot, count] of slotItemCounts) {
+    if (count > 1) {
+      reject(
+        "duplicate-slot-item",
+        `duplicate slot item row for slot ${slot} (${count} rows)`,
+        { slot, subject: slot, amount: count },
+      );
+    }
+  }
+
+  const modGroupCounts = new Map<
+    string,
+    { slot: string; power: string; isAugment: boolean; count: number }
+  >();
+  const slotMods = new Map<string, BuildPresetModInput[]>();
+  const unknownSkillWarned = new Set<string>();
+
+  for (const mod of input.mods) {
+    const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === mod.equip_slot);
+    if (!slotDef) {
+      reject(
+        "unknown-slot",
+        `unknown equipment slot '${mod.equip_slot}' on mod ${mod.power_name}`,
+        { slot: mod.equip_slot },
+      );
+      continue;
+    }
+    if (slotDef.noMods) {
+      reject(
+        "no-mods-slot",
+        `slot ${mod.equip_slot} is fixed-effect and takes no mods`,
+        { slot: mod.equip_slot, subject: mod.power_name },
+      );
+      continue;
+    }
+    const key = `${mod.equip_slot}\u0000${mod.power_name}\u0000${mod.is_augment ? 1 : 0}`;
+    const group = modGroupCounts.get(key);
+    if (group) group.count++;
+    else
+      modGroupCounts.set(key, {
+        slot: mod.equip_slot,
+        power: mod.power_name,
+        isAugment: mod.is_augment,
+        count: 1,
+      });
+    const rows = slotMods.get(mod.equip_slot);
+    if (rows) rows.push(mod);
+    else slotMods.set(mod.equip_slot, [mod]);
+  }
+
+  for (const group of modGroupCounts.values()) {
+    if (group.count > 1) {
+      reject(
+        "duplicate-mod",
+        `duplicate ${group.isAugment ? "augment" : "mod"} '${group.power}' in slot ${group.slot} (${group.count} rows)`,
+        {
+          slot: group.slot,
+          subject: `${group.power}:${group.isAugment ? 1 : 0}`,
+          amount: group.count,
+        },
+      );
+    }
+  }
+
+  for (const [slot, rows] of slotMods) {
+    const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === slot)!;
+    const item = slotItemsBySlot.get(slot);
+    const rarity =
+      item?.slot_rarity ??
+      slotDef.defaultRarity ??
+      input.target_rarity ??
+      "Epic";
+
+    const augmentCount = rows.filter((m) => m.is_augment).length;
+    if (augmentCount > 1) {
+      reject(
+        "multiple-augments",
+        `slot ${slot} has ${augmentCount} augments (max 1)`,
+        { slot, amount: augmentCount },
+      );
+    }
+    if (slot === "Belt" && augmentCount > 0) {
+      reject("augment-on-belt", "belts cannot carry an augment", { slot });
+    }
+
+    const byPower = new Map<string, { regular: boolean; augment: boolean }>();
+    for (const mod of rows) {
+      const entry = byPower.get(mod.power_name) ?? {
+        regular: false,
+        augment: false,
+      };
+      if (mod.is_augment) entry.augment = true;
+      else entry.regular = true;
+      byPower.set(mod.power_name, entry);
+    }
+    for (const [power, flags] of byPower) {
+      if (flags.regular && flags.augment) {
+        warn(
+          "same-power-augment",
+          `slot ${slot} has '${power}' as both a regular mod and an augment`,
+          { slot, subject: power },
+        );
+      }
+    }
+
+    const regular = rows.filter((m) => !m.is_augment);
+    if (slot === "Belt" && regular.length > 1) {
+      warn(
+        "belt-extra-generic-slots",
+        `slot Belt has ${regular.length} regular mods; belt 1-vs-3 slot rule awaits live-game verification`,
+        { slot, amount: regular.length },
+      );
+    }
+    const totalMods = RARITY_DEFS.find((r) => r.id === rarity)?.totalMods;
+    if (totalMods !== undefined && regular.length > totalMods) {
+      warn(
+        "mod-capacity-exceeded",
+        `slot ${slot} has ${regular.length} regular mods for ${rarity} (capacity ${totalMods})`,
+        { slot, amount: regular.length },
+      );
+    }
+
+    const skillCounts = new Map<string, number>();
+    for (const mod of regular) {
+      const skill = resolveSkillForValidation(mod.power_name, context);
+      if (skill === undefined) {
+        const warnKey = `${slot}\u0000${mod.power_name}`;
+        if (!unknownSkillWarned.has(warnKey)) {
+          unknownSkillWarned.add(warnKey);
+          warn(
+            "unknown-power-skill",
+            `slot ${slot} mod '${mod.power_name}' is not in the CDN power catalog`,
+            { slot, subject: mod.power_name },
+          );
+        }
+        continue;
+      }
+      if (isGenericSkill(skill)) continue;
+      if (slot === "Belt") {
+        reject(
+          "belt-skill-mod",
+          `belt cannot carry skill-specific mod '${mod.power_name}' (${skill})`,
+          { slot, subject: mod.power_name },
+        );
+      }
+      skillCounts.set(skill!, (skillCounts.get(skill!) ?? 0) + 1);
+    }
+    if (skillCounts.size > 2) {
+      reject(
+        "too-many-skills",
+        `slot ${slot} has mods from ${skillCounts.size} combat skills (max 2)`,
+        { slot, amount: skillCounts.size },
+      );
+    }
+    for (const [skill, count] of skillCounts) {
+      if (count > MAX_MODS_PER_SKILL) {
+        reject(
+          "skill-cap-exceeded",
+          `slot ${slot} has ${count} '${skill}' mods (max ${MAX_MODS_PER_SKILL})`,
+          { slot, subject: skill, amount: count },
+        );
+      }
+    }
+
+    if (context.powers) {
+      for (const mod of rows) {
+        if (mod.tier == null) continue;
+        const power = context.powers.find(
+          (p) => (p.internal_name ?? p.key) === mod.power_name,
+        );
+        if (
+          power &&
+          power.available_tiers.length > 0 &&
+          !power.available_tiers.some((t) => t.tier_id === `id_${mod.tier}`)
+        ) {
+          warn(
+            "unknown-tier",
+            `slot ${slot} mod '${mod.power_name}' references unknown tier ${mod.tier}`,
+            { slot, subject: `${mod.power_name}:${mod.tier}` },
+          );
+        }
+      }
+    }
+  }
+
+  const cpGroupCounts = new Map<
+    string,
+    { slot: string; recipeId: number; sortOrder: number; count: number }
+  >();
+  const cpUsedBySlot = new Map<string, number>();
+  const infusionsBySlot = new Map<string, number>();
+  for (const recipe of input.cp_recipes) {
+    if (!PLANNER_SLOT_IDS.has(recipe.equip_slot)) {
+      reject(
+        "unknown-slot",
+        `unknown equipment slot '${recipe.equip_slot}' on CP recipe`,
+        { slot: recipe.equip_slot },
+      );
+      continue;
+    }
+    if (recipe.cp_cost < 0) {
+      reject(
+        "negative-cp-cost",
+        `CP recipe ${recipe.recipe_id} on slot ${recipe.equip_slot} has negative cost ${recipe.cp_cost}`,
+        {
+          slot: recipe.equip_slot,
+          subject: `${recipe.recipe_id}:${recipe.sort_order}`,
+          amount: -recipe.cp_cost,
+        },
+      );
+    }
+    const key = `${recipe.equip_slot}\u0000${recipe.recipe_id}\u0000${recipe.sort_order}`;
+    const group = cpGroupCounts.get(key);
+    if (group) group.count++;
+    else
+      cpGroupCounts.set(key, {
+        slot: recipe.equip_slot,
+        recipeId: recipe.recipe_id,
+        sortOrder: recipe.sort_order,
+        count: 1,
+      });
+    if (recipe.cp_cost > 0) {
+      cpUsedBySlot.set(
+        recipe.equip_slot,
+        (cpUsedBySlot.get(recipe.equip_slot) ?? 0) + recipe.cp_cost,
+      );
+    }
+    if (recipe.effect_type === "shamanic_infusion") {
+      infusionsBySlot.set(
+        recipe.equip_slot,
+        (infusionsBySlot.get(recipe.equip_slot) ?? 0) + 1,
+      );
+    }
+  }
+  for (const group of cpGroupCounts.values()) {
+    if (group.count > 1) {
+      reject(
+        "duplicate-cp-recipe",
+        `duplicate CP recipe ${group.recipeId} at sort order ${group.sortOrder} in slot ${group.slot} (${group.count} rows)`,
+        {
+          slot: group.slot,
+          subject: `${group.recipeId}:${group.sortOrder}`,
+          amount: group.count,
+        },
+      );
+    }
+  }
+  for (const [slot, count] of infusionsBySlot) {
+    if (count > 1) {
+      reject(
+        "multiple-infusions",
+        `slot ${slot} has ${count} shamanic infusions (max 1)`,
+        { slot, subject: "shamanic_infusion", amount: count },
+      );
+    }
+  }
+
+  const slotsWithAugment = new Set<string>();
+  for (const mod of input.mods) {
+    if (mod.is_augment && PLANNER_SLOT_IDS.has(mod.equip_slot))
+      slotsWithAugment.add(mod.equip_slot);
+  }
+  const slotsToBudget = new Set([...cpUsedBySlot.keys(), ...slotsWithAugment]);
+  for (const slot of slotsToBudget) {
+    const used =
+      (cpUsedBySlot.get(slot) ?? 0) +
+      (slotsWithAugment.has(slot) ? AUGMENT_CP_COST : 0);
+    const budget = getSlotCraftingPoints(slotItemsBySlot.get(slot));
+    if (used > budget) {
+      reject(
+        "cp-over-budget",
+        `slot ${slot} uses ${used} CP over its ${budget} CP budget`,
+        { slot, amount: used - budget },
+      );
+    }
+  }
+
+  const abilityGroups = new Map<string, number>();
+  const abilityPositions = new Map<string, number>();
+  const abilityIds = new Map<string, number>();
+  for (const ability of input.abilities) {
+    if (!["primary", "secondary", "sidebar"].includes(ability.bar)) {
+      reject("unknown-bar", `unknown ability bar '${ability.bar}'`, {
+        subject: ability.bar,
+      });
+      continue;
+    }
+    const maxPosition = ability.bar === "sidebar" ? 12 : 6;
+    const exactKey = `${ability.bar}\u0000${ability.slot_position}\u0000${ability.ability_id}`;
+    if (ability.slot_position < 0 || ability.slot_position >= maxPosition) {
+      reject(
+        "ability-slot-range",
+        `ability ${ability.ability_id} position ${ability.slot_position} is out of range on bar '${ability.bar}'`,
+        { subject: exactKey },
+      );
+    }
+    abilityGroups.set(exactKey, (abilityGroups.get(exactKey) ?? 0) + 1);
+    const posKey = `${ability.bar}\u0000${ability.slot_position}`;
+    abilityPositions.set(posKey, (abilityPositions.get(posKey) ?? 0) + 1);
+    const idKey = `${ability.bar}\u0000${ability.ability_id}`;
+    abilityIds.set(idKey, (abilityIds.get(idKey) ?? 0) + 1);
+  }
+  for (const [key, count] of abilityGroups) {
+    if (count > 1) {
+      const [bar, pos, id] = key.split("\u0000");
+      reject(
+        "duplicate-ability",
+        `duplicate ability ${id} at position ${pos} on bar '${bar}' (${count} rows)`,
+        { subject: key, amount: count },
+      );
+    }
+  }
+  for (const [key, count] of abilityPositions) {
+    if (count > 1) {
+      const [bar, pos] = key.split("\u0000");
+      reject(
+        "duplicate-ability-slot",
+        `bar '${bar}' position ${pos} has ${count} abilities`,
+        { subject: key, amount: count },
+      );
+    }
+  }
+  for (const [key, count] of abilityIds) {
+    if (count > 1) {
+      const [bar, id] = key.split("\u0000");
+      reject(
+        "duplicate-ability-id",
+        `ability ${id} appears ${count} times on bar '${bar}'`,
+        { subject: key, amount: count },
+      );
+    }
+  }
+
+  return issues;
+}
+
+function consumePreexisting(
+  current: PresetValidationIssue,
+  remaining: PresetValidationIssue[],
+): boolean {
+  const matchesIdentity = (prior: PresetValidationIssue) =>
+    prior.severity === "reject" &&
+    prior.code === current.code &&
+    prior.slot === current.slot &&
+    prior.subject === current.subject;
+
+  if (current.amount === undefined) {
+    const index = remaining.findIndex(
+      (prior) => matchesIdentity(prior) && prior.amount === undefined,
+    );
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+    return true;
+  }
+
+  let bestIndex = -1;
+  let bestAmount = Infinity;
+  for (let index = 0; index < remaining.length; index++) {
+    const prior = remaining[index];
+    if (!matchesIdentity(prior)) continue;
+    if (prior.amount === undefined || prior.amount < current.amount) continue;
+    if (prior.amount < bestAmount) {
+      bestAmount = prior.amount;
+      bestIndex = index;
+    }
+  }
+  if (bestIndex < 0) return false;
+  remaining.splice(bestIndex, 1);
+  return true;
+}
+
+/** Reject-level issues in `current` not already present (or worsening) in `previous`. */
+export function newValidationErrors(
+  previous: PresetValidationIssue[],
+  current: PresetValidationIssue[],
+): PresetValidationIssue[] {
+  const remaining = previous.filter((issue) => issue.severity === "reject");
+  const errors: PresetValidationIssue[] = [];
+  for (const issue of current) {
+    if (issue.severity !== "reject") continue;
+    if (!consumePreexisting(issue, remaining)) errors.push(issue);
+  }
+  return errors;
+}
+
 function nextOrder(mods: BuildPresetMod[], slotId: string): number {
   return (
     Math.max(
@@ -137,6 +720,11 @@ function nextOrder(mods: BuildPresetMod[], slotId: string): number {
  * from the slot browser's loaded list — predecessor clicks came from the
  * same list, so their skills resolve).
  */
+export interface ModIntentOptions {
+  skillForPower?: PowerSkillLookup;
+  slotLevel?: number;
+}
+
 export function addModIntent(
   state: PresetAggregate,
   characterId: string,
@@ -147,7 +735,10 @@ export function addModIntent(
   maxMods: number,
   rarity: string = "Epic",
   powers: SlotTsysPower[] = [],
+  options: ModIntentOptions = {},
 ): SavePresetFullInput | null {
+  const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === slotId);
+  if (slotDef?.noMods) return null;
   const powerName = power.internal_name ?? power.key;
   if (
     state.mods.some(
@@ -155,37 +746,39 @@ export function addModIntent(
     )
   )
     return null;
+  if (slotId === "Belt" && (isAugment || !isGenericSkill(power.skill)))
+    return null;
   const regular = state.mods.filter(
     (m) => m.equip_slot === slotId && !m.is_augment,
   );
   if (!isAugment && regular.length >= maxMods) return null;
   if (!isAugment) {
-    const skillCounts = new Map<string, number>();
-    let genCount = 0;
-    for (const m of regular) {
-      const p = powers.find(
-        (sp) => (sp.internal_name ?? sp.key) === m.power_name,
-      );
-      const s = p?.skill;
-      if (!s || s === "AnySkill" || s === "Endurance") genCount++;
-      else skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
-    }
-    const isGeneric =
-      !power.skill || power.skill === "AnySkill" || power.skill === "Endurance";
-    const constraints = computeSlotConstraints(rarity, skillCounts, genCount);
+    const { skillCounts, genericCount } = slotSkillUsage(
+      regular,
+      powers,
+      options.skillForPower,
+    );
     if (
-      (isGeneric && !constraints.canAddGeneric) ||
-      (!isGeneric &&
-        (skillCounts.has(power.skill!)
-          ? !constraints.growableSkills.has(power.skill!)
-          : !constraints.canAddNewSkill))
+      !skillAllowedByConstraints(power.skill, rarity, skillCounts, genericCount)
     )
       return null;
+  }
+  if (isAugment) {
+    const used =
+      AUGMENT_CP_COST + getSlotRecipeCpUsed(state.cp_recipes, slotId);
+    if (used > slotCpBudget(state, slotId)) return null;
   }
   // Augment replace: drop any existing augment in this slot at run time.
   const baseMods = isAugment
     ? state.mods.filter((m) => !(m.equip_slot === slotId && m.is_augment))
     : state.mods;
+  const effectiveTierId =
+    options.slotLevel !== undefined &&
+    power.available_tiers.length > 0 &&
+    (!tierId || tierId === power.tier_id)
+      ? (defaultTierIdForLevel(power.available_tiers, options.slotLevel) ??
+        tierId)
+      : tierId;
   const mods: BuildPresetMod[] = [
     ...baseMods,
     {
@@ -193,7 +786,9 @@ export function addModIntent(
       preset_id: state.preset.id,
       equip_slot: slotId,
       power_name: powerName,
-      tier: tierId ? parseInt(tierId.replace("id_", ""), 10) : null,
+      tier: effectiveTierId
+        ? parseInt(effectiveTierId.replace("id_", ""), 10)
+        : null,
       is_augment: isAugment,
       sort_order: nextOrder(baseMods, slotId),
     },
@@ -203,6 +798,11 @@ export function addModIntent(
 
 /** Catalog-search add: all duplicate/capacity/skill-rarity checks are pure so
  * the store only fetches eligible powers and commits the returned intent. */
+export interface CatalogModIntentOptions {
+  slotLevel?: number;
+  skillForPower?: PowerSkillLookup;
+}
+
 export function catalogModIntent(
   state: PresetAggregate,
   characterId: string,
@@ -211,7 +811,10 @@ export function catalogModIntent(
   powers: SlotTsysPower[],
   rarity: string,
   maxMods: number,
+  options: CatalogModIntentOptions = {},
 ): { input: SavePresetFullInput } | { reason: string } {
+  const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === slotId);
+  if (slotDef?.noMods) return { reason: "no-room" };
   const powerName = power.internal_name ?? power.key;
   if (
     state.mods.some(
@@ -223,29 +826,24 @@ export function catalogModIntent(
     (m) => m.equip_slot === slotId && !m.is_augment,
   );
   if (regular.length >= maxMods) return { reason: "full" };
+  if (slotId === "Belt" && !isGenericSkill(power.skill))
+    return { reason: "no-room" };
 
-  const skillCounts = new Map<string, number>();
-  let genCount = 0;
-  for (const m of regular) {
-    const p = powers.find(
-      (sp) => (sp.internal_name ?? sp.key) === m.power_name,
-    );
-    const s = p?.skill;
-    if (!s || s === "AnySkill" || s === "Endurance") genCount++;
-    else skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
-  }
-  const isGeneric =
-    !power.skill || power.skill === "AnySkill" || power.skill === "Endurance";
-  const constraints = computeSlotConstraints(rarity, skillCounts, genCount);
+  const { skillCounts, genericCount } = slotSkillUsage(
+    regular,
+    powers,
+    options.skillForPower,
+  );
   if (
-    (isGeneric && !constraints.canAddGeneric) ||
-    (!isGeneric &&
-      (skillCounts.has(power.skill!)
-        ? !constraints.growableSkills.has(power.skill!)
-        : !constraints.canAddNewSkill))
+    !skillAllowedByConstraints(power.skill, rarity, skillCounts, genericCount)
   )
     return { reason: "no-room" };
 
+  const effectiveTierId =
+    options.slotLevel !== undefined && power.available_tiers.length > 0
+      ? (defaultTierIdForLevel(power.available_tiers, options.slotLevel) ??
+        power.tier_id)
+      : power.tier_id;
   const mods: BuildPresetMod[] = [
     ...state.mods,
     {
@@ -253,8 +851,8 @@ export function catalogModIntent(
       preset_id: state.preset.id,
       equip_slot: slotId,
       power_name: powerName,
-      tier: power.tier_id
-        ? parseInt(power.tier_id.replace("id_", ""), 10)
+      tier: effectiveTierId
+        ? parseInt(effectiveTierId.replace("id_", ""), 10)
         : null,
       is_augment: false,
       sort_order: nextOrder(state.mods, slotId),
@@ -512,10 +1110,23 @@ export function addCpRecipeIntent(
     effect_type: string;
     effect_key: string;
   },
-): SavePresetFullInput {
+): SavePresetFullInput | null {
+  const slotDef = EQUIPMENT_SLOTS.find((s) => s.id === equipSlot);
+  if (slotDef?.noMods || equipSlot === "Belt") return null;
+  if (recipe.cp_cost < 0) return null;
   const slotRecipes = state.cp_recipes.filter(
     (r) => r.equip_slot === equipSlot,
   );
+  if (
+    recipe.effect_type === "shamanic_infusion" &&
+    slotRecipes.some((r) => r.effect_type === "shamanic_infusion")
+  )
+    return null;
+  if (
+    slotCpUsed(state, equipSlot) + recipe.cp_cost >
+    slotCpBudget(state, equipSlot)
+  )
+    return null;
   const recipes: BuildPresetCpRecipe[] = [
     ...state.cp_recipes,
     {
@@ -610,6 +1221,9 @@ export function applyEquippedGearIntent(
   return fullIntent(state, characterId, {
     slot_items: [...keptItems, ...newItems],
     mods: [...keptMods, ...newMods],
+    cp_recipes: state.cp_recipes
+      .filter((r) => !targetSlots.has(r.equip_slot))
+      .map(cpRecipeInput),
   });
 }
 

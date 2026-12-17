@@ -36,7 +36,7 @@ The planner uses a **constraint solver** (`computeSlotConstraints` in `buildPlan
 - **Mastercrafted/Foretold** items follow legendary distribution with 160 CP.
 - **Crafting points**: Crafted items have 120 CP, dropped items have 100 CP, mastercrafted/foretold legendaries have 160 CP.
 - **Armor types**: Armor pieces have a material type (Cloth, Leather, Metal, Organic). Equipping 3+ pieces of the same type grants a set bonus.
-- **Belts**: Can only be Common (0 mods) or Uncommon (1 generic-only mod). No CP budget, no augments, no skill-specific mods.
+- **Belts (live-game rule unverified)**: the current planner code model treats Belt as Common (0 mods) or Uncommon (3 mod slots per `RARITY_DEFS`/`base_mod_count`), accepting generic mods (including Endurance) only, with no CP budget, no augments, and no skill-specific mods. Other docs/wiki mention "1 generic-only mod" for Uncommon; the aggregate validator honors the current 3-slot generic model as a compatibility posture and rejects skill-specific/augment rows. Confirm the live-game rule before tightening this to 1 slot.
 
 ### Crafting Point Budget
 
@@ -46,13 +46,15 @@ Three systems consume CP from an item's budget:
 2. **Shamanic Infusion** (100 CP) -- adds fixed effects like +Armor, +Sprint Speed. Uses `AddItemTSysPower()` recipe effects. Max 1 per item.
 3. **Crafting Enhancements** (5-20 CP) -- adds armor, pockets, or elemental damage via Tailoring/Blacksmithing recipes. Uses `CraftingEnhanceItem*()` recipe effects. Can stack multiple of the same recipe as long as CP remains. Filtered by slot body part.
 
+All three consumers are gated at entry, re-checked at intent run time (`addModIntent`, `addCpRecipeIntent`), and enforced by the backend aggregate validator. A slot with no base item (including a placeholder row with `item_id` 0, created when per-slot item skills are edited before selecting an item), a Belt, or a Racial slot has a 0 CP budget; over-budget, negative-cost, and multiple-shamanic-infusion writes are rejected. Legacy negative-cost rows are tracked only as `negative-cp-cost` reject issues and excluded from every used/remaining CP sum (`slotCpUsed`, `getSlotCpUsed`, TS/Rust validators), so they cannot credit budget.
+
 ### Equipment Slots
 
 - **Head, Chest, Legs, Hands, Feet** -- armor slots (participate in armor set bonuses)
 - **Main Hand** -- weapon (Sword, Staff, Hammer, etc.)
 - **Off Hand** -- shield, orb, bow, claw, etc.
 - **Ring, Necklace** -- jewelry
-- **Belt** -- 1 generic mod max (Uncommon), no CP, no augments, mapped to CDN's "Waist" slot
+- **Belt** -- Uncommon 3-slot generic-only model currently enforced (live-game 1-vs-3 rule unverified), no CP, no augments, mapped to CDN's "Waist" slot
 
 ### Ability System
 
@@ -91,12 +93,12 @@ Three-panel PaneLayout with resizable/collapsible panes:
 
 | Layer | File | Purpose |
 |-------|------|---------|
-| Backend | `src-tauri/src/db/build_planner_commands.rs` | Persistence: presets, mods, slot items, abilities, CP recipes |
+| Backend | `src-tauri/src/db/build_planner_commands.rs` | Persistence: presets, mods, slot items, abilities, CP recipes; aggregate constraint validator shared by save/import/apply |
 | Backend | `src-tauri/src/cdn_commands.rs` | CDN queries: combat skills, TSys powers, power info, CP recipes for slot, item search with effect resolution, batch TSys↔ability lookup |
 | Backend | `src-tauri/src/game_data/mod.rs` | GameData struct with precomputed TSys↔Ability index, constraint solver data |
 | Backend | `src-tauri/src/db/migrations.rs` | v5: build tables, v6: slot items, v7: abilities, v8-v9: per-slot props, v21: CP recipes |
 | Store | `src/stores/buildPlannerStore.ts` | Pinia store: backend projection, CRUD orchestration, aggregate writes through one serialized `save_preset_full` queue |
-| Composable | `src/composables/buildPlannerIntents.ts` | Pure intent builders: derive the complete desired preset state; no IPC or local mutation |
+| Composable | `src/composables/buildPlannerIntents.ts` | Pure intent builders: derive the complete desired preset state; no IPC or local mutation; shared TS validator mirror (`validatePresetInput`) and runtime gates |
 | Types | `src/types/buildPlanner.ts` | Interfaces, constants, rarity configs (`RARITY_CONFIGS`), constraint solver (`computeSlotConstraints`), helper functions |
 | Composable | `src/composables/useBuildCrossRef.ts` | Mod↔ability cross-referencing via precomputed backend index (single batch call) |
 | Composable | `src/composables/useBuildStats.ts` | Shared item attribute aggregation, CP budget totals |
@@ -155,8 +157,8 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 | `build_preset_mods` | v5 | Assigned treasure mods per slot (power_name, tier, is_augment) |
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
-| `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Same recipe can appear multiple times (stackable) |
-| `build_remembered_gear` | v108, v109 | Last confirmed slot→item choice per character (type id + name + rarity + sorted mod signature; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
+| `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
+| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + sorted mod signature; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
 
 ### Data Flow
 
@@ -173,14 +175,16 @@ BuildPlanner components (Vue)
 Tauri commands -> SQLite (6 tables; 5 preset tables cascade, remembered gear cleaned explicitly)
 ```
 
-Every edit builds a complete `SavePresetFullInput` from the current aggregate and
-calls `save_preset_full` (one write per edit; a composite gesture such as a
-skill change may issue more than one edit). The backend replaces all child
-tables and the base fields in one `BEGIN IMMEDIATE` transaction and returns
-the resulting aggregate; the store assigns children only from that response.
-`get_build_preset_full`
-is the read path, and `apply_remembered_gear` stays a specialised create-flow
-operation because it reports per-slot skips.
+Every edit builds a complete `SavePresetFullInput` from the current aggregate;
+the store runs its TS validator mirror and calls `save_preset_full` (one write
+per edit; a composite gesture such as a skill change may issue more than one
+edit). The backend validates the aggregate **before** touching rows, replaces
+all child tables and the base fields in one `BEGIN IMMEDIATE` transaction, and
+returns the resulting aggregate; the store assigns children only from that
+response. `import_build_preset` and `apply_remembered_gear` use the same
+backend validator on their write paths. `get_build_preset_full` is the read
+path, and `apply_remembered_gear` stays a specialised create-flow operation
+because it reports per-slot skips.
 
 ---
 
@@ -210,6 +214,9 @@ operation because it reports per-slot skips.
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — a best guess otherwise,
   and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
+  Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
+  (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
+  rules is reported with skip reason `invalid-state` and left untouched.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
@@ -240,7 +247,7 @@ When a slot is selected, the center panel shows:
 **Right column** -- "What's available" (tabbed):
 
 - **Mods tab**: Skill filter dropdown (defaults to build skills + generic + endurance), text search, "My abilities" filter (uses precomputed TSys↔Ability index to show only ability-related mods), compact mode toggle. Click a mod row to add as regular mod; "+ Aug" button to add as augment (replaces existing). Each mod shows: icon, skill badge, display name, effects, equip slot chips, tier selector, ability boost labels
-- **Craft Points tab**: Available CP recipes for this slot (shamanic infusions filtered by slot compatibility; crafting enhancements filtered by slot body part via recipe name matching). Recipes disabled when insufficient CP. Same recipe can be added multiple times
+- **Craft Points tab**: Available CP recipes for this slot (shamanic infusions filtered by slot compatibility; crafting enhancements filtered by slot body part via recipe name matching). Recipes disabled when insufficient CP. Crafting-enhancement recipes can be added multiple times; shamanic infusion is max 1 per slot
 
 ### Mod Distribution Enforcement
 
@@ -252,7 +259,16 @@ The planner enforces valid mod configurations using a constraint solver:
 - Empty slot labels update dynamically (e.g., after 3 Ice Magic + 1 Generic on Legendary, remaining slot shows "Knife Fighting only" if only one config remains valid)
 - "Slot Rules" tooltip shows all remaining valid configurations
 
-**Belt special handling**: Belts only accept generic mods (no skill-specific, not even endurance), have no CP budget, no augment slot, and no crafting point section.
+**Belt special handling (live-game rule unverified)**: the planner code's Belt model is Uncommon with 3 generic mod slots (Endurance counts as generic like every other slot), no CP budget, no augment slot, and no crafting point section; skill-specific mods are rejected. The older "1 generic-only mod" doc wording is not verifiable from the current code or fixtures — see the validator policy below.
+
+**Aggregate constraint validation**: one backend validator (`validate_preset_rows`, shared by `save_preset_full`, `import_build_preset`, and `apply_remembered_gear`) is mirrored by the thin TS validator/runtime checks (`validatePresetInput`, `newValidationErrors`, and the intent builders; the store validates before every `save_preset_full` invoke).
+
+- **Reject (provably invalid new writes)**: unknown slot/rarity; duplicate slot items; duplicate mod rows by natural key `(slot, power_name, is_augment)`; duplicate CP rows by `(slot, recipe_id, sort_order)`; duplicate or out-of-range abilities (also unknown bars); mods on fixed-effect Racial slots; more than one augment per slot; augment on Belt; negative CP cost; over-budget CP (augment + recipes vs slot budget); more than one shamanic infusion per slot; more than two combat skills on one slot or more than three mods of one skill, classified by CDN power skill; skill-specific mods on Belt.
+- **Warn (game-legit / legacy oddities allowed)**: regular mod count over the rarity's base capacity (preserves deliberately flagged picker picks whose report shape does not match the planner heuristic), Belt generic mods beyond the old doc's 1-slot wording, unresolved legacy powers absent from the CDN catalog, a power appearing as both a regular mod and an augment, tiers absent from a known power's CDN tier map, and slot rarity above the planner cap (Belt/Racial). The backend logs warnings; they do not block the write.
+- **Legacy tolerance**: `save_preset_full` compares reject issues against the stored preset row set; a write that only repairs or preserves pre-existing reject issues (for example reducing an over-budget legacy CP total) is allowed, while a new or worsened reject is refused. Issue identity includes row-level keys where rows repeat (negative CP rows key by recipe id + sort order with magnitude as amount; out-of-range abilities key by bar + position + ability id), and pre-existing rejects are consumed as a multiset (one stored reject per current reject) so replacing a legacy row or adding further reject occurrences is refused. CP over-budget issues record the overage (`used - budget`), not raw spend, so lowering a slot's budget (toggling crafted off, or clearing the base item) worsens the overage and is rejected even when spend is unchanged. Import has no previous state and rejects any reject-level issue; remembered-gear apply validates only the slot rows it is about to write and skips an invalid candidate with `invalid-state`.
+- **Skill resolution**: mod skill classification uses a power-name→skill lookup from CDN data (backend `GameData`, frontend `powerSkills` cache hydrated via `get_tsys_power_info_batch` plus the selected slot's loaded powers as fallback), not just the selected slot's `slotPowers` list — an existing mod absent from that list no longer defaults to generic. Unresolvable legacy power names warn instead of silently counting as a combat skill.
+- **Tier re-derivation**: catalog adds re-derive the default tier from the current slot level at run time via `defaultTierIdForLevel` (mirroring backend `select_default_tier_key`: highest `min_level` at or below target, else lowest), while an explicit non-default tier choice is preserved. Slot rarity does not change tier selection; CDN tier ranges decide the default.
+- **CP recipe clearing**: picker apply (frontend `applyEquippedGearIntent`) and remembered-gear apply clear the replaced slot's CP recipes so a lower-budget item cannot inherit over-budget recipes.
 
 ### Base Item Selection
 
@@ -310,6 +326,8 @@ Three CP consumers tracked per slot:
 - **Augments** (100 CP, max 1) -- not available on belts
 - **Shamanic Infusion** (100 CP, max 1) -- fixed effects, from recipe `ResultEffects: AddItemTSysPower()`
 - **Crafting Enhancements** (5-20 CP, stackable) -- from recipe `ResultEffects: CraftingEnhanceItem*()`
+
+Budget/type gates run at entry, at intent execution time (queued rapid clicks cannot exceed the budget), in the TS write validator, and in the backend aggregate validator.
 
 Backend `get_cp_recipes_for_slot` parses recipe `ResultEffects` to find applicable recipes. Crafting enhancements filtered by slot body part (recipe name matching: "Pants"→Legs, "Shirt"→Chest, etc.). CP recipes shown in a tab on the right column; assigned recipes displayed as grouped counters with x-multiplier on the left. Belts have 0 CP regardless of crafted/masterwork status.
 

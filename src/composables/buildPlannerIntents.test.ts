@@ -15,7 +15,9 @@ import {
   clearAbilitySlotIntent,
   clearBarIntent,
   clearSlotItemIntent,
+  defaultTierIdForLevel,
   fullIntent,
+  newValidationErrors,
   removeAbilityIntent,
   removeCpRecipeIntent,
   removeModIntent,
@@ -23,8 +25,13 @@ import {
   setSlotItemIntent,
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
+  validatePresetInput,
   type PresetAggregate,
 } from "./buildPlannerIntents.ts";
+import {
+  getSlotCraftingPoints,
+  getSlotRecipeCpUsed,
+} from "../types/buildPlanner.ts";
 
 function aggregate(): PresetAggregate {
   return {
@@ -545,7 +552,7 @@ describe("remaining pure builder coverage", () => {
     );
   });
 
-  it("adds and removes CP recipes with collision-free sort order", () => {
+  it("adds and removes CP recipes with collision-free sort order and budget/type gates", () => {
     const state = aggregate();
     state.cp_recipes = [
       {
@@ -564,10 +571,33 @@ describe("remaining pure builder coverage", () => {
       recipe_id: 11,
       recipe_name: "R2",
       cp_cost: 2,
-      effect_type: "shamanic_infusion",
+      effect_type: "crafting_enhancement",
       effect_key: "b",
     });
-    assert.equal(added.cp_recipes[1].sort_order, 3);
+    assert.ok(added);
+    assert.equal(added!.cp_recipes[1].sort_order, 3);
+    // A second shamanic infusion on one slot is refused.
+    assert.equal(
+      addCpRecipeIntent(state, "Alice@Dreva", "Head", {
+        recipe_id: 12,
+        recipe_name: "R3",
+        cp_cost: 2,
+        effect_type: "shamanic_infusion",
+        effect_key: "c",
+      }),
+      null,
+    );
+    // Over-budget CP adds are refused at run time (Head Epic dropped = 100 CP).
+    assert.equal(
+      addCpRecipeIntent(state, "Alice@Dreva", "Head", {
+        recipe_id: 13,
+        recipe_name: "R4",
+        cp_cost: 100,
+        effect_type: "crafting_enhancement",
+        effect_key: "d",
+      }),
+      null,
+    );
     const removed = removeCpRecipeIntent(
       state,
       "Alice@Dreva",
@@ -663,6 +693,760 @@ describe("remaining pure builder coverage", () => {
         recipe_id: 999,
       }),
       null,
+    );
+  });
+
+  it("shared validator rejects invalid writes, warns on oddities, and tolerates repairs", () => {
+    const generic = { skillForPower: () => null };
+    const baseInput = () => fullIntent(aggregate(), "Alice@Dreva");
+
+    const duplicate = baseInput();
+    duplicate.mods.push({ ...duplicate.mods[0] });
+    const duplicateIssues = validatePresetInput(duplicate, generic);
+    assert.ok(
+      duplicateIssues.some(
+        (i) => i.code === "duplicate-mod" && i.severity === "reject",
+      ),
+    );
+
+    const dupCp = baseInput();
+    dupCp.cp_recipes = [
+      {
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+      {
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    assert.ok(
+      validatePresetInput(dupCp, generic).some(
+        (i) => i.code === "duplicate-cp-recipe",
+      ),
+    );
+
+    const dupAbility = baseInput();
+    dupAbility.abilities.push({ ...dupAbility.abilities[0] });
+    assert.ok(
+      validatePresetInput(dupAbility, generic).some(
+        (i) => i.code === "duplicate-ability",
+      ),
+    );
+
+    const overBudget = baseInput();
+    overBudget.cp_recipes = [
+      {
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "Big",
+        cp_cost: 150,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    assert.ok(
+      validatePresetInput(overBudget, generic).some(
+        (i) => i.code === "cp-over-budget" && i.amount === 50,
+      ),
+    );
+
+    // Flagged-picker style over-capacity shape on Epic is a warning, not a reject.
+    const overCapacity = baseInput();
+    overCapacity.mods = [1, 2, 3, 4, 5].map((n) => ({
+      equip_slot: "Chest",
+      power_name: `G${n}`,
+      tier: null,
+      is_augment: false,
+      sort_order: n,
+    }));
+    const overCapacityIssues = validatePresetInput(overCapacity, generic);
+    assert.ok(
+      overCapacityIssues.some(
+        (i) => i.code === "mod-capacity-exceeded" && i.severity === "warn",
+      ),
+    );
+    assert.equal(
+      overCapacityIssues.filter((i) => i.severity === "reject").length,
+      0,
+    );
+
+    // A pre-existing rejection can be repaired (amount decreases) but not worsened.
+    const prevIssues = validatePresetInput(overBudget, generic);
+    const repaired = baseInput();
+    repaired.cp_recipes = [{ ...overBudget.cp_recipes[0], cp_cost: 140 }];
+    assert.equal(
+      newValidationErrors(prevIssues, validatePresetInput(repaired, generic))
+        .length,
+      0,
+    );
+    const worsened = baseInput();
+    worsened.cp_recipes = [{ ...overBudget.cp_recipes[0], cp_cost: 160 }];
+    assert.ok(
+      newValidationErrors(
+        prevIssues,
+        validatePresetInput(worsened, generic),
+      ).some((i) => i.code === "cp-over-budget"),
+    );
+  });
+
+  it("treats a placeholder slot item as a 0 CP budget", () => {
+    const placeholder = aggregate();
+    const head = placeholder.slot_items.find((s) => s.equip_slot === "Head")!;
+    head.item_id = 0;
+    assert.equal(getSlotCraftingPoints(head), 0);
+
+    const input = fullIntent(placeholder, "Alice@Dreva");
+    input.cp_recipes = [
+      {
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const cpIssues = validatePresetInput(input, {}).filter(
+      (i) => i.code === "cp-over-budget",
+    );
+    assert.equal(cpIssues.length, 1);
+    assert.equal(cpIssues[0].amount, 1);
+
+    assert.equal(
+      addCpRecipeIntent(placeholder, "Alice@Dreva", "Head", {
+        recipe_id: 2,
+        recipe_name: "R2",
+        cp_cost: 1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+      }),
+      null,
+    );
+    const augment = { internal_name: "Aug", key: "aug", skill: null } as never;
+    assert.equal(
+      addModIntent(
+        placeholder,
+        "Alice@Dreva",
+        "Head",
+        augment,
+        true,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: () => null },
+      ),
+      null,
+    );
+  });
+
+  it("compares CP over-budget by overage so lowering the budget rejects", () => {
+    const legacy = aggregate();
+    legacy.slot_items.find((s) => s.equip_slot === "Head")!.is_crafted = true;
+    legacy.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R1",
+        cp_cost: 130,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousOver = previous.find((i) => i.code === "cp-over-budget");
+    assert.equal(previousOver?.amount, 10);
+
+    const lowered = aggregate();
+    lowered.cp_recipes = [{ ...legacy.cp_recipes[0] }];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(lowered, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "cp-over-budget"),
+    );
+
+    const cleared = aggregate();
+    cleared.slot_items.find((s) => s.equip_slot === "Head")!.item_id = 0;
+    cleared.cp_recipes = [{ ...legacy.cp_recipes[0] }];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(cleared, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "cp-over-budget"),
+    );
+  });
+
+  it("identifies negative CP rows and magnitude in legacy tolerance", () => {
+    const legacy = aggregate();
+    legacy.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg",
+        cp_cost: -1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousNeg = previous.find((i) => i.code === "negative-cp-cost");
+    assert.equal(previousNeg?.subject, "1:0");
+    assert.equal(previousNeg?.amount, 1);
+
+    const worsened = aggregate();
+    worsened.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg",
+        cp_cost: -1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "Pos",
+        cp_cost: 1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+        sort_order: 1,
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(worsened, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "negative-cp-cost" && i.amount === 1000),
+    );
+
+    const newRow = aggregate();
+    newRow.cp_recipes = [
+      { ...legacy.cp_recipes[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg2",
+        cp_cost: -1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+        sort_order: 1,
+      },
+      {
+        id: 3,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "Pos",
+        cp_cost: 1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k3",
+        sort_order: 2,
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(newRow, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "negative-cp-cost" && i.subject === "1:1"),
+    );
+  });
+
+  it("does not credit negative CP rows toward slot budget", () => {
+    const legacy = aggregate();
+    legacy.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg",
+        cp_cost: -50,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    assert.equal(getSlotRecipeCpUsed(legacy.cp_recipes, "Head"), 0);
+
+    assert.equal(
+      addCpRecipeIntent(legacy, "Alice@Dreva", "Head", {
+        recipe_id: 2,
+        recipe_name: "Big",
+        cp_cost: 150,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+      }),
+      null,
+    );
+
+    const overspent = aggregate();
+    overspent.cp_recipes = [
+      { ...legacy.cp_recipes[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "A",
+        cp_cost: 100,
+        effect_type: "crafting_enhancement",
+        effect_key: "a",
+        sort_order: 1,
+      },
+      {
+        id: 3,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 3,
+        recipe_name: "B",
+        cp_cost: 50,
+        effect_type: "crafting_enhancement",
+        effect_key: "b",
+        sort_order: 2,
+      },
+    ];
+    const errors = newValidationErrors(
+      previous,
+      validatePresetInput(fullIntent(overspent, "Alice@Dreva"), {}),
+    );
+    assert.ok(
+      errors.some((i) => i.code === "cp-over-budget" && i.amount === 50),
+    );
+
+    const withSpend = aggregate();
+    withSpend.cp_recipes = [
+      { ...legacy.cp_recipes[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "A",
+        cp_cost: 40,
+        effect_type: "crafting_enhancement",
+        effect_key: "a",
+        sort_order: 1,
+      },
+    ];
+    assert.equal(
+      addModIntent(
+        withSpend,
+        "Alice@Dreva",
+        "Head",
+        { internal_name: "Aug", key: "aug", skill: null } as never,
+        true,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: () => null },
+      ),
+      null,
+    );
+  });
+
+  it("identifies ability rows in out-of-range legacy tolerance", () => {
+    const legacy = aggregate();
+    legacy.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 9,
+        ability_id: 1,
+        ability_name: "Legacy",
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousRange = previous.find((i) => i.code === "ability-slot-range");
+    assert.equal(previousRange?.subject, "primary\u00009\u00001");
+
+    const preserved = validatePresetInput(
+      fullIntent(legacy, "Alice@Dreva"),
+      {},
+    );
+    assert.equal(newValidationErrors(previous, preserved).length, 0);
+
+    const moved = aggregate();
+    moved.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 10,
+        ability_id: 1,
+        ability_name: "Legacy",
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(moved, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "ability-slot-range"),
+    );
+
+    const changedId = aggregate();
+    changedId.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 9,
+        ability_id: 2,
+        ability_name: "Other",
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(changedId, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "ability-slot-range"),
+    );
+  });
+
+  it("consumes one previous reject per current occurrence", () => {
+    const legacy = aggregate();
+    legacy.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "bogus",
+        slot_position: 0,
+        ability_id: 1,
+        ability_name: "Legacy",
+      } as never,
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    assert.equal(previous.filter((i) => i.code === "unknown-bar").length, 1);
+    assert.equal(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {}),
+      ).length,
+      0,
+    );
+
+    const twoRows = aggregate();
+    twoRows.abilities = [
+      { ...legacy.abilities[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        bar: "bogus",
+        slot_position: 1,
+        ability_id: 2,
+        ability_name: "Extra",
+      } as never,
+    ];
+    const errors = newValidationErrors(
+      previous,
+      validatePresetInput(fullIntent(twoRows, "Alice@Dreva"), {}),
+    );
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "unknown-bar");
+  });
+
+  it("resolves skills from the CDN lookup and enforces Belt/CP gates", () => {
+    const state = aggregate();
+    state.mods = [1, 2, 3].map((n) => ({
+      id: 10 + n,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: `Fire${n}`,
+      tier: 3,
+      is_augment: false,
+      sort_order: n - 1,
+    }));
+    const lookup = (name: string) =>
+      name.startsWith("Fire") ? "Fire" : undefined;
+    const fire4 = {
+      internal_name: "Fire4",
+      key: "fire4",
+      skill: "Fire",
+    } as never;
+    assert.equal(
+      addModIntent(
+        state,
+        "Alice@Dreva",
+        "Chest",
+        fire4,
+        false,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: lookup },
+      ),
+      null,
+    );
+    assert.deepEqual(
+      catalogModIntent(state, "Alice@Dreva", "Chest", fire4, [], "Epic", 4, {
+        skillForPower: lookup,
+      }),
+      { reason: "no-room" },
+    );
+    state.mods.push({
+      id: 19,
+      preset_id: 1,
+      equip_slot: "Chest",
+      power_name: "Fire4",
+      tier: 3,
+      is_augment: false,
+      sort_order: 3,
+    });
+    const issues = validatePresetInput(fullIntent(state, "Alice@Dreva"), {
+      skillForPower: lookup,
+    });
+    assert.ok(
+      issues.some(
+        (i) => i.code === "skill-cap-exceeded" && i.subject === "Fire",
+      ),
+    );
+    assert.ok(
+      validatePresetInput(fullIntent(aggregate(), "Alice@Dreva"), {}).some(
+        (i) => i.code === "unknown-power-skill" && i.severity === "warn",
+      ),
+    );
+
+    const belt = aggregate();
+    belt.slot_items.push({
+      preset_id: 1,
+      equip_slot: "Belt",
+      item_id: 1,
+      item_name: "Belt",
+      slot_level: 90,
+      slot_rarity: "Uncommon",
+      is_crafted: false,
+      is_masterwork: false,
+      slot_skill_primary: null,
+      slot_skill_secondary: null,
+    });
+    belt.mods = [1, 2, 3].map((n) => ({
+      id: 20 + n,
+      preset_id: 1,
+      equip_slot: "Belt",
+      power_name: `B${n}`,
+      tier: null,
+      is_augment: false,
+      sort_order: n,
+    }));
+    const beltIssues = validatePresetInput(fullIntent(belt, "Alice@Dreva"), {
+      skillForPower: () => null,
+    });
+    assert.ok(
+      beltIssues.some(
+        (i) => i.code === "belt-extra-generic-slots" && i.severity === "warn",
+      ),
+    );
+    assert.equal(beltIssues.filter((i) => i.severity === "reject").length, 0);
+    belt.mods.push({
+      id: 30,
+      preset_id: 1,
+      equip_slot: "Belt",
+      power_name: "Aug",
+      tier: null,
+      is_augment: true,
+      sort_order: 4,
+    });
+    assert.ok(
+      validatePresetInput(fullIntent(belt, "Alice@Dreva"), {
+        skillForPower: () => null,
+      }).some((i) => i.code === "augment-on-belt"),
+    );
+    const skillBelt = aggregate();
+    skillBelt.slot_items.push({ ...belt.slot_items[2] });
+    skillBelt.mods = [
+      {
+        id: 40,
+        preset_id: 1,
+        equip_slot: "Belt",
+        power_name: "FireBelt",
+        tier: null,
+        is_augment: false,
+        sort_order: 0,
+      },
+    ];
+    assert.ok(
+      validatePresetInput(fullIntent(skillBelt, "Alice@Dreva"), {
+        skillForPower: () => "Fire",
+      }).some((i) => i.code === "belt-skill-mod"),
+    );
+
+    const augmentState = aggregate();
+    augmentState.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 10,
+        recipe_name: "R",
+        cp_cost: 10,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const aug = { internal_name: "Aug", key: "aug", skill: null } as never;
+    assert.equal(
+      addModIntent(
+        augmentState,
+        "Alice@Dreva",
+        "Head",
+        aug,
+        true,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: () => null },
+      ),
+      null,
+    );
+    assert.ok(
+      addModIntent(
+        aggregate(),
+        "Alice@Dreva",
+        "Head",
+        aug,
+        true,
+        undefined,
+        4,
+        "Epic",
+        [],
+        { skillForPower: () => null },
+      ),
+    );
+  });
+
+  it("re-derives catalog tiers at run time and clears picker CP recipes", () => {
+    const tiers = [
+      {
+        tier_id: "id_1",
+        min_level: 1,
+        max_level: 10,
+        min_rarity: null,
+        skill_level_prereq: null,
+        effects: [],
+        icon_id: null,
+      },
+      {
+        tier_id: "id_2",
+        min_level: 20,
+        max_level: 30,
+        min_rarity: null,
+        skill_level_prereq: null,
+        effects: [],
+        icon_id: null,
+      },
+    ];
+    assert.equal(defaultTierIdForLevel(tiers as never, 5), "id_1");
+    assert.equal(defaultTierIdForLevel(tiers as never, 25), "id_2");
+    assert.equal(defaultTierIdForLevel(tiers as never, 0), "id_1");
+    const power = {
+      internal_name: "T",
+      key: "t",
+      skill: null,
+      tier_id: "id_1",
+      available_tiers: tiers,
+    } as never;
+    const high = catalogModIntent(
+      aggregate(),
+      "Alice@Dreva",
+      "Head",
+      power,
+      [],
+      "Epic",
+      4,
+      { slotLevel: 25, skillForPower: () => null },
+    );
+    if ("reason" in high) throw new Error(high.reason);
+    assert.equal(high.input.mods.find((m) => m.equip_slot === "Head")?.tier, 2);
+    const low = catalogModIntent(
+      aggregate(),
+      "Alice@Dreva",
+      "Head",
+      power,
+      [],
+      "Epic",
+      4,
+      { slotLevel: 5, skillForPower: () => null },
+    );
+    if ("reason" in low) throw new Error(low.reason);
+    assert.equal(low.input.mods.find((m) => m.equip_slot === "Head")?.tier, 1);
+
+    const state = aggregate();
+    state.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 10,
+        recipe_name: "HeadR",
+        cp_cost: 10,
+        effect_type: "crafting_enhancement",
+        effect_key: "h",
+        sort_order: 0,
+      },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Chest",
+        recipe_id: 11,
+        recipe_name: "ChestR",
+        cp_cost: 10,
+        effect_type: "crafting_enhancement",
+        effect_key: "c",
+        sort_order: 0,
+      },
+    ];
+    const applied = applyEquippedGearIntent(state, "Alice@Dreva", [
+      {
+        equip_slot: "Head",
+        item: {
+          item_id: 42,
+          item_name: "NewHelm",
+          slot_level: 60,
+          slot_rarity: "Rare",
+          is_crafted: false,
+          is_worn: false,
+          is_attuned: false,
+          mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
+          augment_uncertain: true,
+        },
+      },
+    ]);
+    assert.deepEqual(
+      applied.cp_recipes.map((r) => r.equip_slot),
+      ["Chest"],
     );
   });
 

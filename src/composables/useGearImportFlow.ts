@@ -20,6 +20,7 @@ const REASON_LABELS: Record<RememberedGearSkipReason, string> = {
   "no-candidate": "not in report",
   "ambiguous-type": "multiple copies",
   "augment-uncertain": "augment unclear",
+  "invalid-state": "invalid mods — review manually",
   "apply-failed": "apply failed — recheck",
   unknown: "unrecognized reason — review manually",
 };
