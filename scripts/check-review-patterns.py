@@ -841,6 +841,262 @@ def findings_for(body: str) -> list[str]:
     return findings
 
 
+_REVIEW_GATE_PATHS = (
+    "src-tauri/src/**/*.rs",
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "scripts/check-review-patterns.py",
+    "scripts/check-review-patterns-ast.mjs",
+)
+_YAML_KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+):(?:\s*(.*))?$")
+
+
+def _yaml_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _yaml_unquote(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def _yaml_dedent(block: list[str]) -> str:
+    nonblank = [line for line in block if line.strip()]
+    if not nonblank:
+        return ""
+    margin = min(_yaml_indent(line) for line in nonblank)
+    return "\n".join(line[margin:] if line.strip() else "" for line in block)
+
+
+def _yaml_ignored(line: str) -> bool:
+    stripped = line.strip()
+    return not stripped or stripped.startswith("#")
+
+
+def _yaml_parse_block(
+    lines: list[str], start: int, end: int, indent: int
+) -> tuple[dict[str, object], int]:
+    """Minimal indentation parser for the mapping subset lint.yml uses."""
+    out: dict[str, object] = {}
+    i = start
+    while i < end:
+        line = lines[i]
+        if _yaml_ignored(line):
+            i += 1
+            continue
+        current = _yaml_indent(line)
+        if current < indent:
+            break
+        if current > indent:
+            i += 1
+            continue
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            break
+        match = _YAML_KEY_RE.match(stripped)
+        if match is None:
+            i += 1
+            continue
+        key = match.group(1)
+        rest = (match.group(2) or "").rstrip()
+        if rest.startswith("#"):
+            rest = ""
+        if rest in ("|", "|-", "|+", ">", ">-", ">+"):
+            j = i + 1
+            while j < end:
+                nxt = lines[j]
+                if nxt.strip() and _yaml_indent(nxt) <= indent:
+                    break
+                j += 1
+            out[key] = _yaml_dedent(lines[i + 1 : j])
+            i = j
+            continue
+        if not rest:
+            j = i + 1
+            while j < end and _yaml_ignored(lines[j]):
+                j += 1
+            if j < end and _yaml_indent(lines[j]) > indent:
+                child_indent = _yaml_indent(lines[j])
+                if lines[j].strip().startswith("-"):
+                    value, i = _yaml_parse_sequence(lines, j, end, child_indent)
+                else:
+                    value, i = _yaml_parse_block(lines, j, end, child_indent)
+                out[key] = value
+                continue
+            out[key] = None
+            i += 1
+            continue
+        out[key] = _yaml_unquote(rest)
+        i += 1
+    return out, i
+
+
+def _yaml_parse_sequence(
+    lines: list[str], start: int, end: int, indent: int
+) -> tuple[list[object], int]:
+    out: list[object] = []
+    i = start
+    while i < end:
+        line = lines[i]
+        if _yaml_ignored(line):
+            i += 1
+            continue
+        current = _yaml_indent(line)
+        if current < indent:
+            break
+        if current > indent:
+            i += 1
+            continue
+        stripped = line.strip()
+        if stripped == "-" or not stripped.startswith("- "):
+            break
+        content = stripped[2:]
+        if _YAML_KEY_RE.match(content):
+            item_indent = indent + 2
+            j = i + 1
+            while j < end:
+                if _yaml_ignored(lines[j]):
+                    j += 1
+                    continue
+                if _yaml_indent(lines[j]) <= indent:
+                    break
+                j += 1
+            virtual = [" " * item_indent + content] + lines[i + 1 : j]
+            value, _ = _yaml_parse_block(virtual, 0, len(virtual), item_indent)
+            out.append(value)
+            i = j
+            continue
+        out.append(_yaml_unquote(content))
+        i += 1
+    return out, i
+
+
+def _yaml_parse(text: str) -> dict[str, object]:
+    lines = text.splitlines()
+    start = 0
+    while start < len(lines) and _yaml_ignored(lines[start]):
+        start += 1
+    if start >= len(lines):
+        return {}
+    root_indent = _yaml_indent(lines[start])
+    value, _ = _yaml_parse_block(lines, start, len(lines), root_indent)
+    return value
+
+
+def _has_review_gate_condition(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    compact = re.sub(r"\s+", "", value)
+    return (
+        "needs.changes.outputs.review=='true'" in compact
+        or 'needs.changes.outputs.review=="true"' in compact
+    )
+
+
+def workflow_parity_findings(workflow_text: str) -> list[str]:
+    """Review-gate CI parity: lint.yml's paths-filter, outputs, npm ci
+    install condition, review gate step and scope note must cover every
+    scope the AST gate scans."""
+    findings: list[str] = []
+    workflow = _yaml_parse(workflow_text)
+    jobs = workflow.get("jobs")
+    if not isinstance(jobs, dict):
+        return ["lint.yml: missing jobs mapping"]
+    changes = jobs.get("changes")
+    if not isinstance(changes, dict):
+        findings.append("lint.yml: missing changes job")
+    else:
+        outputs = changes.get("outputs")
+        review_output = outputs.get("review") if isinstance(outputs, dict) else None
+        if (
+            not isinstance(review_output, str)
+            or "steps.filter.outputs.review" not in review_output
+        ):
+            findings.append("lint.yml: changes outputs missing review")
+        steps = changes.get("steps")
+        filter_step: dict[str, object] | None = None
+        if isinstance(steps, list):
+            for step in steps:
+                if not isinstance(step, dict):
+                    continue
+                uses = step.get("uses")
+                if step.get("id") == "filter" or (
+                    isinstance(uses, str) and "dorny/paths-filter" in uses
+                ):
+                    filter_step = step
+                    break
+        if filter_step is None:
+            findings.append("lint.yml: missing paths-filter step")
+        else:
+            with_block = filter_step.get("with")
+            filters_text = (
+                with_block.get("filters") if isinstance(with_block, dict) else None
+            )
+            if not isinstance(filters_text, str):
+                findings.append("lint.yml: paths-filter missing filters block")
+            else:
+                filters = _yaml_parse(filters_text)
+                review_paths = filters.get("review")
+                if not isinstance(review_paths, list):
+                    findings.append("lint.yml: paths-filter missing review scope")
+                else:
+                    normalized = {
+                        _yaml_unquote(str(path)).strip() for path in review_paths
+                    }
+                    for required in _REVIEW_GATE_PATHS:
+                        if required not in normalized:
+                            findings.append(
+                                f"lint.yml: review filter missing {required}"
+                            )
+    frontend = jobs.get("frontend")
+    if not isinstance(frontend, dict):
+        findings.append("lint.yml: missing frontend job")
+        return findings
+    steps = frontend.get("steps")
+    if not isinstance(steps, list):
+        findings.append("lint.yml: frontend steps missing")
+        return findings
+    install_seen = False
+    gate_seen = False
+    note_seen = False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        run = step.get("run")
+        name = step.get("name")
+        if isinstance(run, str) and re.match(r"^\s*npm ci(?:\s|$)", run):
+            install_seen = True
+            if not _has_review_gate_condition(step.get("if")):
+                findings.append("lint.yml: npm ci condition missing review scope")
+        if isinstance(run, str) and "lint:review" in run:
+            gate_seen = True
+            if not _has_review_gate_condition(step.get("if")):
+                findings.append(
+                    "lint.yml: review-patterns gate missing review scope condition"
+                )
+        if isinstance(name, str) and "Review scope note" in name:
+            note_seen = True
+            env = step.get("env")
+            env_values = (
+                " ".join(str(value) for value in env.values())
+                if isinstance(env, dict)
+                else ""
+            )
+            if "needs.changes.outputs.review" not in env_values:
+                findings.append(
+                    "lint.yml: review scope note missing review scope wiring"
+                )
+    if not install_seen:
+        findings.append("lint.yml: frontend npm ci step missing")
+    if not gate_seen:
+        findings.append("lint.yml: frontend review-patterns gate step missing")
+    if not note_seen:
+        findings.append("lint.yml: frontend review scope note missing")
+    return findings
+
+
 def self_test() -> int:
     """Adversarial fixtures for the function-scope rules (the twin-claim +
     tagger lessons — gates ship with their own probes, version-sync precedent)."""
@@ -1943,6 +2199,113 @@ fn claim_receipt(
         len(red_hits) == 3,
     )
     check("tree probe silent on retired-mode green sibling", green_hits == [])
+    workflow_path = (
+        Path(__file__).resolve().parent.parent / ".github" / "workflows" / "lint.yml"
+    )
+    live_workflow = workflow_path.read_text(encoding="utf-8")
+    live_parity = workflow_parity_findings(live_workflow)
+    check("workflow parity: live lint.yml covers review gate", live_parity == [])
+    for finding in live_parity:
+        print(f"  parity finding: {finding}")
+    synthetic_workflow = (
+        "name: Synthetic\n"
+        "on:\n"
+        "  pull_request:\n"
+        "jobs:\n"
+        "  frontend:\n"
+        "    needs: [changes]\n"
+        "    steps:\n"
+        "      - name: Install frontend dependencies\n"
+        "        run: npm ci\n"
+        "        if: github.event_name == 'push' || needs.changes.outputs.review == 'true'\n"
+        "      - name: Review-patterns gate\n"
+        "        if: needs.changes.outputs.review == 'true'\n"
+        "        run: mise run lint:review\n"
+        "      - name: Review scope note\n"
+        "        if: always()\n"
+        "        env:\n"
+        "          REVIEW_SCOPE: ${{ needs.changes.outputs.review }}\n"
+        "        run: echo review\n"
+        "  changes:\n"
+        "    steps:\n"
+        "      - name: Path filter\n"
+        "        uses: dorny/paths-filter@0000000000000000000000000000000000000000\n"
+        "        with:\n"
+        "          filters: |\n"
+        "            other:\n"
+        "              - 'src/**'\n"
+        "            review:\n"
+        "              - 'scripts/check-review-patterns-ast.mjs'\n"
+        "              - 'scripts/check-review-patterns.py'\n"
+        "              - 'src/**/*.vue'\n"
+        "              - 'src/**/*.ts'\n"
+        "              - 'src-tauri/src/**/*.rs'\n"
+        "    outputs:\n"
+        "      other: ${{ steps.filter.outputs.other }}\n"
+        "      review: ${{ steps.filter.outputs.review }}\n"
+    )
+    check(
+        "workflow parity: synthetic reordered workflow passes",
+        workflow_parity_findings(synthetic_workflow) == [],
+    )
+    check(
+        "workflow parity: whitespace-tolerant condition",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "needs.changes.outputs.review == 'true'",
+                "needs.changes.outputs.review=='true'",
+            )
+        )
+        == [],
+    )
+    check(
+        "workflow parity mutant-killing: missing review filter path fails",
+        workflow_parity_findings(
+            synthetic_workflow.replace("              - 'src/**/*.vue'\n", "")
+        )
+        != [],
+    )
+    check(
+        "workflow parity mutant-killing: npm ci missing review scope fails",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "        if: github.event_name == 'push' || needs.changes.outputs.review == 'true'\n",
+                "        if: github.event_name == 'push'\n",
+            )
+        )
+        != [],
+    )
+    check(
+        "workflow parity mutant-killing: missing review output fails",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "      review: ${{ steps.filter.outputs.review }}\n", ""
+            )
+        )
+        != [],
+    )
+    check(
+        "workflow parity mutant-killing: gate step missing review scope fails",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "      - name: Review-patterns gate\n"
+                "        if: needs.changes.outputs.review == 'true'\n",
+                "      - name: Review-patterns gate\n"
+                "        if: github.event_name == 'push'\n",
+            )
+        )
+        != [],
+    )
+    check(
+        "workflow parity mutant-killing: scope note missing review wiring fails",
+        workflow_parity_findings(
+            synthetic_workflow.replace(
+                "          REVIEW_SCOPE: ${{ needs.changes.outputs.review }}\n",
+                "          REVIEW_SCOPE: none\n",
+            )
+        )
+        != [],
+    )
     malformed_stderr = io.StringIO()
     try:
         with contextlib.redirect_stderr(malformed_stderr):
