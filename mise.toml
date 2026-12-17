@@ -4,7 +4,7 @@ zizmor = "latest"
 ruff = "latest"
 pinact = "latest"
 # Ad-hoc use, not gated: arbitre replaces actionlint wherever actionlint
-# would be called (actionlint's cache-poisoning rule can't ignore accepted drift).
+# would be called; accepted release-cache drift is ignored in .github/arbitre.yaml.
 # Explicit github backend: bare `arbitre` registry entry needs mise newer than 2026.12.10 (CI floor).
 # 3.0.0 is first release under jdx/arbitre; pre-rename 2.7.2 attestations name the former repo and fail verification.
 "github:jdx/arbitre" = "3.0.0"

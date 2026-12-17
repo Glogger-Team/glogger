@@ -116,7 +116,7 @@ jobs:
             echo "smoke-building $TAG as v$VERSION from $REF_VALUE"
             exit 0
           fi
-          if ! printf '%s' "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$TAG"; then
             echo "ERROR: tag $TAG is not v<semver> — cut releases with 'npm run release vX.Y.Z'"; exit 1
           fi
           VERSION="${TAG#v}"
@@ -436,12 +436,12 @@ jobs:
           for i in $(seq 1 10); do
             rm -rf all-artifacts && mkdir -p all-artifacts
           if gh release download "$TAG" --repo "$REPO" --dir all-artifacts >/dev/null 2>&1 \
-            && [ "$(ls all-artifacts/*setup.exe 2>/dev/null | wc -l)" -ge 1 ] \
-            && [ "$(ls all-artifacts/*.app.tar.gz 2>/dev/null | grep -v '\.sig$' | wc -l)" -ge 1 ] \
-            && [ "$(ls all-artifacts/*.AppImage 2>/dev/null | grep -v '\.sig$' | wc -l)" -ge 1 ] \
-            && [ "$(ls all-artifacts/*setup.exe.sig 2>/dev/null | wc -l)" -ge 1 ] \
-            && [ "$(ls all-artifacts/*.app.tar.gz.sig 2>/dev/null | wc -l)" -ge 1 ] \
-            && [ "$(ls all-artifacts/*.AppImage.sig 2>/dev/null | wc -l)" -ge 1 ]; then
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*setup.exe' | wc -l)" -ge 1 ] \
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*.app.tar.gz' | wc -l)" -ge 1 ] \
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*.AppImage' | wc -l)" -ge 1 ] \
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*setup.exe.sig' | wc -l)" -ge 1 ] \
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*.app.tar.gz.sig' | wc -l)" -ge 1 ] \
+            && [ "$(find all-artifacts -maxdepth 1 -type f -name '*.AppImage.sig' | wc -l)" -ge 1 ]; then
               echo "All platform assets present."
               FOUND=1
               break
@@ -465,12 +465,16 @@ jobs:
           ls -la all-artifacts/
           mkdir -p channel
 
-          WIN_ASSET=$(ls all-artifacts/*setup.exe | grep -v '\.sig$' | head -1 | xargs basename)
-          MAC_ASSET=$(ls all-artifacts/*.app.tar.gz | grep -v '\.sig$' | head -1 | xargs basename)
-          LINUX_ASSET=$(ls all-artifacts/*.AppImage | grep -v '\.sig$' | head -1 | xargs basename)
-          [ "$(ls all-artifacts/*setup.exe | grep -v '\.sig$' | wc -l)" = 1 ] || { echo "ERROR: expected exactly one *setup.exe"; ls all-artifacts/; exit 1; }
-          [ "$(ls all-artifacts/*.app.tar.gz | grep -v '\.sig$' | wc -l)" = 1 ] || { echo "ERROR: expected exactly one *.app.tar.gz"; ls all-artifacts/; exit 1; }
-          [ "$(ls all-artifacts/*.AppImage | grep -v '\.sig$' | wc -l)" = 1 ] || { echo "ERROR: expected exactly one *.AppImage"; ls all-artifacts/; exit 1; }
+          shopt -s nullglob
+          WIN_ASSETS=(all-artifacts/*setup.exe)
+          MAC_ASSETS=(all-artifacts/*.app.tar.gz)
+          LINUX_ASSETS=(all-artifacts/*.AppImage)
+          [ "${#WIN_ASSETS[@]}" = 1 ] || { echo "ERROR: expected exactly one *setup.exe"; ls all-artifacts/; exit 1; }
+          [ "${#MAC_ASSETS[@]}" = 1 ] || { echo "ERROR: expected exactly one *.app.tar.gz"; ls all-artifacts/; exit 1; }
+          [ "${#LINUX_ASSETS[@]}" = 1 ] || { echo "ERROR: expected exactly one *.AppImage"; ls all-artifacts/; exit 1; }
+          WIN_ASSET="${WIN_ASSETS[0]##*/}"
+          MAC_ASSET="${MAC_ASSETS[0]##*/}"
+          LINUX_ASSET="${LINUX_ASSETS[0]##*/}"
           MISSING=0
           for f in "all-artifacts/$WIN_ASSET.sig" "all-artifacts/$MAC_ASSET.sig" "all-artifacts/$LINUX_ASSET.sig"; do
             [ -f "$f" ] || { echo "ERROR: missing signature $f"; MISSING=1; }

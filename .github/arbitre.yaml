@@ -1,0 +1,11 @@
+# arbitre configuration: https://arbitre.jdx.dev/config
+# Accepted findings match by file + rule, so they survive line shifts.
+ignores:
+  - rule: cache-poisoning
+    file: .github/workflows/release.yml
+    reason: >-
+      Release caches stay on deliberately (linux build is ~30 min without
+      them): the npm cache key derives from the frozen lockfile (`npm ci`) and
+      rust-cache only saves on tag pushes (`save-if`), with no pull_request
+      trigger that could let an untrusted run poison either cache. Mirrors the
+      accepted drift in .github/zizmor.yml.
