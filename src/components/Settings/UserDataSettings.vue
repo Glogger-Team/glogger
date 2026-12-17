@@ -335,13 +335,17 @@ const autoPurgeEnabled = ref(settingsStore.settings.autoPurgeEnabled || false);
 const autoPurgeDays = ref(settingsStore.settings.autoPurgeDays || 90);
 
 async function handleAutoPurgeToggle() {
+  const localDays =
+    autoPurgeDays.value && autoPurgeDays.value > 0 ? autoPurgeDays.value : 90;
   const result = await settingsStore.updateSettings(
     autoPurgeEnabled.value && !settingsStore.settings.autoPurgeDays
-      ? { autoPurgeEnabled: autoPurgeEnabled.value, autoPurgeDays: 90 }
+      ? { autoPurgeEnabled: autoPurgeEnabled.value, autoPurgeDays: localDays }
       : { autoPurgeEnabled: autoPurgeEnabled.value },
   );
   if (result.ok) {
-    autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
+    if (!autoPurgeDays.value || autoPurgeDays.value <= 0) {
+      autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
+    }
   } else if (!result.superseded) {
     autoPurgeEnabled.value = settingsStore.settings.autoPurgeEnabled;
     autoPurgeDays.value = settingsStore.settings.autoPurgeDays;

@@ -86,7 +86,7 @@ All DB access goes through Tauri commands. Frontend never touches SQLite directl
 **Use for**: User-configurable app behavior — file paths, toggles, retention policies, display preferences.
 
 - Settings are stored in a JSON file managed by `SettingsManager` on the Rust side.
-- The `settingsStore` provides frontend access via `load_settings` / `save_settings` Tauri commands.
+- The `settingsStore` provides frontend access via `load_settings` and `save_settings_patch` (partial snake_case patch writes guarded by an `expected_revision` CAS check); the full-snapshot `save_settings` command is retained for backend/full-snapshot callers.
 - Rust uses snake_case field names; the store converts to/from camelCase for frontend use.
 - The `viewPreferences` field within settings stores per-screen UI prefs (see below).
 - See [`settings-file.md`](settings-file.md) for the full settings architecture.
@@ -102,6 +102,7 @@ All DB access goes through Tauri commands. Frontend never touches SQLite directl
 - Shared across components using the same key — multiple components can read/write the same prefs.
 
 Example usage patterns from the codebase:
+
 - Toggle state: `useViewPrefs("vaultDatabase", { showTotals: false })` in [`VaultDatabaseTab.vue`](../../src/components/Inventory/VaultDatabaseTab.vue)
 - Sort/filter: `useViewPrefs('survey-session-list', { filterZone: null, sortBy: 'date', sortDir: 'desc' })` in [`SurveyTrackerView.vue`](../../src/components/Surveying/SurveyTrackerView.vue)
 - Expand/collapse: `useViewPrefs('gst-launcher', { expanded: true })` in [`GstLauncher.vue`](../../src/components/Surveying/GstLauncher.vue)
@@ -142,6 +143,7 @@ All stores use the Pinia composition API. The standard structure:
 5. **Return**: Explicit return of public API — state refs, computed properties, and action functions.
 
 Reference examples:
+
 - Simple DB-backed store: [`deathStore.ts`](../../src/stores/deathStore.ts) — loads from DB, handles live events, caches on demand.
 - Settings store: [`settingsStore.ts`](../../src/stores/settingsStore.ts) — bidirectional sync with backend settings file.
 - Complex live state: [`gameStateStore.ts`](../../src/stores/gameStateStore.ts) — multiple entity types, event listeners, session tracking.
