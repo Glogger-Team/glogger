@@ -379,13 +379,13 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/components/Character/BuildPlanner/GlobalModSearch.vue`, `src/stores/buildPlannerStore.ts`. **Effort: Small | Impact: Low**
 - [x] FIXED + PR #535 — Build-planner nextWriteError superseded-discard test gap — add assertion for `{status:"discarded", reason:"superseded"}` so a mutant narrowing the discard guard to reloading cannot clear an existing writeError.
   - **Suspects:** `src/composables/buildPlannerIntents.test.ts`. **Effort: Trivial | Impact: Low**
-- [ ] WordsOfPowerWidget: reset `exportStatus` import errors on identity switch and guard late async add/remove rejections against captured identity
+- [x] FIXED + PR #543 — WordsOfPowerWidget: reset `exportStatus` import errors on identity switch and guard late async add/remove rejections against captured identity
   - **Suspects:** `src/components/Dashboard/widgets/WordsOfPowerWidget.vue` (~232, 400, 411, 494-497). **Effort: Small | Impact: Low**
-- [ ] NpcVendorSection: guard late `saveEdit` failure against captured character/server/npc key so old failure cannot repopulate new identity error
+- [x] FIXED + PR #543 — NpcVendorSection: guard late `saveEdit` failure against captured character/server/npc key so old failure cannot repopulate new identity error
   - **Suspects:** `src/components/Character/NpcDetailSections/NpcVendorSection.vue` (~268, 297-323). **Effort: Small | Impact: Low**
-- [ ] VendorCouncilWidget: guard late `saveVendorGold` failure against captured character/server before setting saveError
+- [x] FIXED + PR #543 — VendorCouncilWidget: guard late `saveVendorGold` failure against captured character/server before setting saveError
   - **Suspects:** `src/components/Dashboard/widgets/VendorCouncilWidget.vue` (~712, 743-759). **Effort: Small | Impact: Low**
-- [ ] useViewPrefs: re-seed after terminal save failure when an authoritative install landed during the pending save window
+- [x] FIXED + PR #543 — useViewPrefs: re-seed after terminal save failure when an authoritative install landed during the pending save window
   - **Suspects:** `src/composables/useViewPrefs.ts` (~50, 91). **Effort: Small | Impact: Low**
 - [ ] Build-planner list-refresh clear-condition comment/docs — correct the writeError clear-condition wording: a null-preset list failure is preserved across selection but cleared by a successful list refresh, character switch, dismiss, a newer successful write, or active-delete resets.
   - **Suspects:** `src/composables/buildPlannerIntents.ts` (`nextWriteErrorAfterSelection` comment, `:255`), `docs/features/screens/character/character-buildplanner.md` (`:199`). **Effort: Trivial | Impact: Low**
