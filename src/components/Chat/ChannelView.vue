@@ -82,6 +82,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ChatMessage,
   ChatFilter,
+  ChatPage,
   ChannelStat,
 } from "../../types/database";
 import ChatMessageList from "./ChatMessageList.vue";
@@ -171,10 +172,7 @@ async function loadMessages() {
       sortOrder: sortOrder.value,
     };
 
-    const newMessages = await invoke<ChatMessage[]>(
-      "get_chat_messages",
-      filter,
-    );
+    const page = await invoke<ChatPage>("get_chat_page", filter);
 
     if (!reqGuard.isCurrent(generation)) return;
     // An insert invalidates the fetched window's indices: never commit rows or
@@ -187,15 +185,15 @@ async function loadMessages() {
       return;
     }
     if (offset.value === 0) {
-      messages.value = newMessages;
+      messages.value = page.rows;
     } else {
-      messages.value = [...messages.value, ...newMessages];
+      messages.value = [...messages.value, ...page.rows];
     }
 
-    hasMore.value = newMessages.length === LIMIT;
-    offset.value += newMessages.length;
-    // An empty page proves there is no second page, even at exact LIMIT totals.
-    if (wasAppend && newMessages.length > 0) hasOlderPages.value = true;
+    hasMore.value = page.hasMore;
+    offset.value += page.rows.length;
+    // Appending real rows proves an older page exists for live-refresh append.
+    if (wasAppend && page.rows.length > 0) hasOlderPages.value = true;
     // A post-insert flight has refreshed the window: appends may resume.
     if (epoch === insertEpoch.value) insertPendingGate.value = false;
   } catch (e) {
