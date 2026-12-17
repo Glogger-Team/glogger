@@ -11,7 +11,7 @@
 # Always-run set: commit-msg self-test, author-discipline gates
 # (unconditional `authoring` job), lint-parity drift guard (unconditional
 # in the yaml job), game-interaction constraints. Per-slice scopes: ruff
-# on scripts/**; yamllint/zizmor/pinact on .github/** plus pre-commit config;
+# on scripts/**; yamllint/zizmor/pinact/arbitre on .github/** plus pre-commit config;
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
 # markdown on **/*.md + its checker; frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
@@ -218,15 +218,11 @@ jobs:
 
       - name: Install mise and tools
         if: needs.changes.outputs.ruff == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
-        # No third-party action (org allowlist): official installer script.
-        # `mise install` / `mise run` trust the active config automatically,
-        # so no explicit `mise trust` step.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
+        # preserves the installer script's uncached behavior.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Ruff check and format
         if: needs.changes.outputs.ruff == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
@@ -261,13 +257,11 @@ jobs:
           persist-credentials: false
 
       - name: Install mise and tools
-        # No third-party action (org allowlist): official installer script.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
+        # preserves the installer script's uncached behavior.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Commit-msg self-test
         # Same `mise run lint:commit` slice the pre-commit hook runs.
@@ -289,13 +283,11 @@ jobs:
           fetch-depth: 0
 
       - name: Install mise and tools
-        # No third-party action (org allowlist): official installer script.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
+        # preserves the installer script's uncached behavior.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Author-discipline gates
         # Same slices the pre-commit hook runs via `mise run lint:fast`, but
@@ -341,14 +333,11 @@ jobs:
 
       - name: Install mise and tools
         if: needs.changes.outputs.version_sync == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
-        # No third-party action (org allowlist): official installer script.
-        # `mise install` / `mise run` trust the active config automatically.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
+        # preserves the installer script's uncached behavior.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Version-sync guard + self-test
         if: needs.changes.outputs.version_sync == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
@@ -388,17 +377,13 @@ jobs:
           persist-credentials: false
 
       - name: Install mise and tools
-        # No third-party action and no toolchain-install step (org
-        # allowlist): official installer script; ubuntu-latest ships stable
-        # Rust, and cargo-audit never compiles, so runner Rust is
-        # sufficient (release.yml keeps pinned dtolnay for the
-        # cross-platform builds that need it).
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # No toolchain-install step: ubuntu-latest ships stable Rust, and
+        # cargo-audit never compiles, so runner Rust is sufficient
+        # (release.yml keeps pinned dtolnay for the cross-platform builds
+        # that need it).
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Install cargo-audit
         # Floor, not a freeze: no watcher here, so a freeze would rot silently.
@@ -450,15 +435,11 @@ jobs:
           echo "actions=$ACTIONS_SCOPE"
 
       - name: Install mise and tools
-        # No third-party action and no setup-python step (org allowlist):
-        # official installer script; mise provides python + yamllint +
-        # zizmor + pinact from mise.toml, same as local.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # No setup-python step: mise provides python + yamllint + zizmor +
+        # pinact + arbitre + shellcheck from mise.toml, same as local.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: yamllint (.github)
         # `lint:yaml` slice part 1 (same `yamllint .github/` the pre-commit
@@ -479,6 +460,14 @@ jobs:
           set -euo pipefail
           mise exec -- zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/
           mise exec -- pinact run --check
+
+      - name: arbitre (workflows + Dependabot)
+        # `lint:arbitre` slice (same `mise run lint:arbitre` the pre-commit
+        # hook runs via `mise run lint:fast`): scans .github/workflows,
+        # Dependabot config and composite actions; accepted release-cache
+        # drift lives in .github/arbitre.yaml. Gated on `actions`.
+        if: needs.changes.outputs.actions == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run lint:arbitre
 
       - name: Lint-parity drift guard
         # Same `mise run lint:parity` slice the pre-commit hook runs (via
@@ -536,14 +525,10 @@ jobs:
 
       - name: Install mise and tools
         if: needs.changes.outputs.markdown == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
-        # No third-party action (org allowlist): official installer script;
         # mise provides node + python + markdownlint-cli2 from mise.toml.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Markdown lint (changed hand-maintained docs)
         if: needs.changes.outputs.markdown == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
@@ -619,14 +604,10 @@ jobs:
           cache: npm
 
       - name: Install mise
-        # No third-party action (org allowlist): official installer script;
         # setup-node keeps the npm cache (mise-managed node can't restore it).
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Install frontend dependencies
         # Shared by the type-check/build, helper-test, grids and
@@ -926,13 +907,11 @@ jobs:
           key: apt-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ hashFiles('.github/workflows/lint.yml') }}
 
       - name: Install mise
-        # No third-party action (org allowlist): official installer script.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://mise.run | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          mise install
+        # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
+        # preserves the installer script's uncached behavior.
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
 
       - name: Rust tests
         # Same `mise run lint:test` slice (`lint:full` full gate; CI runs
