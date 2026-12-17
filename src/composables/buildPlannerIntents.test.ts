@@ -20,10 +20,14 @@ import {
   describeWriteError,
   equippedGearApplyOutcome,
   fullIntent,
+  gearFingerprint,
   intentRejectionMessage,
   isCommittedOutcome,
   newValidationErrors,
   nextWriteError,
+  noticeBelongsToConfirmedBuild,
+  outstandingRememberedSkips,
+  rememberedCandidateIndex,
   resolveIdentityOutcome,
   supersedeFailedOutcome,
   removeAbilityIntent,
@@ -42,6 +46,7 @@ import {
 import {
   getSlotCraftingPoints,
   getSlotRecipeCpUsed,
+  type EquippedCandidate,
 } from "../types/buildPlanner.ts";
 
 function aggregate(): PresetAggregate {
@@ -1645,6 +1650,15 @@ describe("write outcome/error surface helpers", () => {
       ),
       current,
     );
+    // Landed-but-discarded response belongs to a superseded identity: never
+    // overwrite or clear the active build's error surface.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "landed-discarded" }, { seq: 9 }),
+      ),
+      current,
+    );
     // An older write finishing later must not overwrite a newer message.
     assert.equal(
       nextWriteError(
@@ -1719,6 +1733,9 @@ describe("write outcome/error surface helpers", () => {
       isCommittedOutcome({ status: "discarded", reason: "reloading" }),
       false,
     );
+    // mutant-killing: a landed write whose response was discarded must not be
+    // treated as committed for dependent UI actions.
+    assert.equal(isCommittedOutcome({ status: "landed-discarded" }), false);
     // mutant-killing: stale failures normalize to discarded; others pass through.
     assert.deepEqual(
       supersedeFailedOutcome({ status: "failed", message: "stale" }),
@@ -1731,6 +1748,9 @@ describe("write outcome/error surface helpers", () => {
       supersedeFailedOutcome({ status: "discarded", reason: "reloading" }),
       { status: "discarded", reason: "reloading" },
     );
+    assert.deepEqual(supersedeFailedOutcome({ status: "landed-discarded" }), {
+      status: "landed-discarded",
+    });
     // mutant-killing: character identity drift must return a superseded
     // outcome (not the original failed outcome) so dependent callers stop.
     assert.deepEqual(
@@ -1770,18 +1790,161 @@ describe("write outcome/error surface helpers", () => {
     assert.deepEqual(equippedGearApplyOutcome(0), {
       applied: 0,
       rememberError: null,
+      supersededAfterCommit: false,
     });
     assert.deepEqual(equippedGearApplyOutcome(2), {
       applied: 2,
       rememberError: null,
+      supersededAfterCommit: false,
     });
     assert.deepEqual(equippedGearApplyOutcome(2, new Error("remember down")), {
       applied: 2,
       rememberError: "remember down",
+      supersededAfterCommit: false,
     });
     assert.deepEqual(equippedGearApplyOutcome(1, "remember rejected"), {
       applied: 1,
       rememberError: "remember rejected",
+      supersededAfterCommit: false,
     });
+    // mutant-killing: landed-but-discarded must remain distinguishable after
+    // the remember step succeeds or fails.
+    assert.deepEqual(equippedGearApplyOutcome(3, null, true), {
+      applied: 3,
+      rememberError: null,
+      supersededAfterCommit: true,
+    });
+    assert.deepEqual(equippedGearApplyOutcome(2, "remember down", true), {
+      applied: 2,
+      rememberError: "remember down",
+      supersededAfterCommit: true,
+    });
+  });
+
+  it("matches remembered gear by fingerprint before item_id", () => {
+    const candidate = (
+      overrides: Partial<EquippedCandidate> = {},
+    ): EquippedCandidate => ({
+      item_id: 42,
+      item_name: "Item 42",
+      slot_level: 90,
+      slot_rarity: "Epic",
+      is_crafted: false,
+      is_worn: false,
+      is_attuned: false,
+      mods: [],
+      augment_uncertain: false,
+      ...overrides,
+    });
+    const plain = candidate();
+    const modded = candidate({
+      mods: [{ power_name: "FirePower", tier: 4, is_augment: false }],
+    });
+    // mutant-killing: exact backend format, sorted mod signature, null tier
+    // and augment flag formatting.
+    assert.equal(gearFingerprint(plain), "42|Item 42|Epic|");
+    assert.equal(gearFingerprint(modded), "42|Item 42|Epic|FirePower:4:0");
+    assert.equal(
+      gearFingerprint(
+        candidate({
+          item_name: null,
+          slot_rarity: "Rare",
+          mods: [
+            { power_name: "Zeta", tier: null, is_augment: true },
+            { power_name: "Alpha", tier: 2, is_augment: false },
+          ],
+        }),
+      ),
+      "42||Rare|Alpha:2:0,Zeta::1",
+    );
+    const candidates = [plain, modded];
+    // mutant-killing: fingerprint disambiguates copies sharing an item_id.
+    assert.equal(
+      rememberedCandidateIndex(candidates, {
+        item_id: 42,
+        fingerprint: gearFingerprint(modded),
+      }),
+      1,
+    );
+    // mutant-killing: a present-but-missing fingerprint must NOT fall back to
+    // item_id matching.
+    assert.equal(
+      rememberedCandidateIndex(candidates, {
+        item_id: 42,
+        fingerprint: "42|Item 42|Epic|Other:1:0",
+      }),
+      -1,
+    );
+    // Legacy empty fingerprint falls back to item_id only when unambiguous.
+    assert.equal(
+      rememberedCandidateIndex(candidates, { item_id: 42, fingerprint: "" }),
+      -1,
+    );
+    assert.equal(
+      rememberedCandidateIndex([plain], { item_id: 42, fingerprint: "" }),
+      0,
+    );
+    // Duplicate identical copies collide by fingerprint and stay ambiguous.
+    assert.equal(
+      rememberedCandidateIndex([plain, candidate()], {
+        item_id: 42,
+        fingerprint: gearFingerprint(plain),
+      }),
+      -1,
+    );
+    assert.equal(rememberedCandidateIndex(candidates, undefined), -1);
+  });
+
+  it("requires a notice to belong to the confirmed build before clearing", () => {
+    // mutant-killing: confirming a write on build 2 while build 1's notice
+    // is merely suppressed, then switching back to build 1 before the save
+    // lands, must not clear build 1's notice.
+    assert.equal(noticeBelongsToConfirmedBuild(1, 1, 2, 1), false);
+    // Same build confirmed, notice active for it: clear allowed.
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, 2), true);
+    // Notice changed during the write: never clear the newer notice.
+    assert.equal(noticeBelongsToConfirmedBuild(3, 2, 2, 2), false);
+    // No notice / no confirmed preset / inactive build: never clear.
+    assert.equal(noticeBelongsToConfirmedBuild(null, null, 2, 2), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, undefined, 2), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, null), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, 3), false);
+  });
+
+  it("resolves concrete slot skips and the synthetic apply-failed skip", () => {
+    const skipped = [
+      { slotId: "Head", reason: "no-candidate" },
+      { slotId: "", reason: "apply-failed" },
+      { slotId: "Chest", reason: "ambiguous-type" },
+    ];
+    assert.deepEqual(outstandingRememberedSkips(skipped, [], false), skipped);
+    // mutant-killing: filling a concrete slot removes only that slot's skip;
+    // zero-item placeholders do not satisfy it.
+    assert.deepEqual(
+      outstandingRememberedSkips(
+        skipped,
+        [{ equip_slot: "Head", item_id: 7 }],
+        false,
+      ),
+      [skipped[1], skipped[2]],
+    );
+    assert.equal(
+      outstandingRememberedSkips(
+        [{ slotId: "Head", reason: "no-candidate" }],
+        [{ equip_slot: "Head", item_id: 0 }],
+        false,
+      ).length,
+      1,
+    );
+    // mutant-killing: a slot edit satisfies the synthetic skip and latches it.
+    assert.deepEqual(
+      outstandingRememberedSkips(
+        skipped,
+        [{ equip_slot: "Head", item_id: 7 }],
+        true,
+      ),
+      [skipped[2]],
+    );
+    assert.deepEqual(outstandingRememberedSkips([skipped[1]], [], true), []);
   });
 });

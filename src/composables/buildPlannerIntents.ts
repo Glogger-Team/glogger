@@ -15,7 +15,9 @@ import type {
   BuildPresetMod,
   BuildPresetModInput,
   BuildPresetSlotItem,
+  EquippedCandidate,
   EquippedSelection,
+  RememberedGearChoice,
   SavePresetFullInput,
   SaveSlotItemInput,
   SlotTsysPower,
@@ -43,6 +45,9 @@ export interface PresetAggregate {
 /** Outcome of one serialized aggregate write attempt. */
 export type WriteOutcome =
   | { status: "committed" }
+  /** The backend write landed, but a preset/character switch discarded the
+   * response before it could be applied to the active projection. */
+  | { status: "landed-discarded" }
   | { status: "failed"; message: string }
   | { status: "discarded"; reason: "superseded" | "reloading" };
 
@@ -69,7 +74,7 @@ export function describeWriteError(error: unknown): string {
   return String(error);
 }
 
-/** True only when a serialized write actually landed. */
+/** True only when a serialized write landed and updated the active projection. */
 export function isCommittedOutcome(outcome: WriteOutcome): boolean {
   return outcome.status === "committed";
 }
@@ -103,18 +108,84 @@ export interface EquippedGearApplyOutcome {
   applied: number;
   /** Remember-step failure detail when the slots applied but were not remembered. */
   rememberError: string | null;
+  /** The write landed for its captured preset, but a switch discarded the UI response. */
+  supersededAfterCommit: boolean;
 }
 
 /** Pure seam for the live-apply result: keep applied count separate from remember errors. */
 export function equippedGearApplyOutcome(
   applied: number,
   rememberError: unknown = null,
+  supersededAfterCommit = false,
 ): EquippedGearApplyOutcome {
   return {
     applied,
     rememberError:
       rememberError === null ? null : describeWriteError(rememberError),
+    supersededAfterCommit,
   };
+}
+
+/** Stable identity for an owned gear copy, mirroring backend `gear_fingerprint`:
+ * item id + name + rarity + sorted mod signature. Legacy remembered rows carry
+ * an empty fingerprint and fall back to item_id matching. */
+export function gearFingerprint(item: EquippedCandidate): string {
+  const mods = item.mods
+    .map(
+      (m) =>
+        `${m.power_name}:${m.tier === null || m.tier === undefined ? "" : String(m.tier)}:${m.is_augment ? 1 : 0}`,
+    )
+    .sort();
+  return `${item.item_id}|${item.item_name ?? ""}|${item.slot_rarity}|${mods.join(",")}`;
+}
+
+/** Picker preselection: match a remembered fingerprint to exactly one candidate;
+ * legacy empty-fingerprint rows fall back to an unambiguous item_id match.
+ * Returns -1 when no usable remembered match exists. */
+export function rememberedCandidateIndex(
+  candidates: readonly EquippedCandidate[],
+  remembered: RememberedGearChoice | undefined,
+): number {
+  if (!remembered) return -1;
+  const matches = candidates.filter((c) =>
+    remembered.fingerprint !== ""
+      ? gearFingerprint(c) === remembered.fingerprint
+      : c.item_id === remembered.item_id,
+  );
+  return matches.length === 1 ? candidates.indexOf(matches[0]) : -1;
+}
+
+/** Outstanding remembered-gear skips for a build: a concrete slot skip clears
+ * once the slot has an item; the synthetic apply-failed skip (`slotId: ""`)
+ * clears once the build's slot items were edited after the notice was shown. */
+export function outstandingRememberedSkips<T extends { slotId: string }>(
+  skipped: readonly T[],
+  slotItems: readonly { equip_slot: string; item_id: number }[],
+  syntheticSatisfied: boolean,
+): T[] {
+  return skipped.filter((s) => {
+    if (s.slotId === "") return !syntheticSatisfied;
+    return !slotItems.some(
+      (si) => si.equip_slot === s.slotId && si.item_id !== 0,
+    );
+  });
+}
+
+/** A successful picker confirm may clear a notice only when that notice still
+ * belongs to the build the confirm captured and that build is still active. */
+export function noticeBelongsToConfirmedBuild(
+  currentNoticePresetId: number | null,
+  noticePresetAtStart: number | null,
+  confirmedPresetId: number | undefined,
+  activePresetId: number | null,
+): boolean {
+  return (
+    currentNoticePresetId !== null &&
+    currentNoticePresetId === noticePresetAtStart &&
+    confirmedPresetId !== undefined &&
+    currentNoticePresetId === confirmedPresetId &&
+    activePresetId === confirmedPresetId
+  );
 }
 
 export function writeFailureMessage(action: string, detail?: string): string {
@@ -160,7 +231,11 @@ export function nextWriteError(
     context.characterId !== context.activeCharacterId
   )
     return current;
-  if (context.outcome.status === "discarded") return current;
+  if (
+    context.outcome.status === "discarded" ||
+    context.outcome.status === "landed-discarded"
+  )
+    return current;
   if (current && current.seq > context.seq) return current;
   if (context.outcome.status === "failed") {
     return {

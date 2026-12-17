@@ -264,6 +264,7 @@ async function onSkillChange(barId: BarId, val: string) {
     if (!store.writeError) setActionError(clearOutcome.message);
     return;
   }
+  if (clearOutcome.status === "landed-discarded") return;
   if (clearOutcome.status === "discarded") {
     if (clearOutcome.reason === "superseded") return;
     setActionError(

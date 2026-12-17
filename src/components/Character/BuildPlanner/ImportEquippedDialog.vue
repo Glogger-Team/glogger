@@ -92,6 +92,7 @@
 import { ref, computed, watch, nextTick } from "vue";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
 import { useClosingLatch } from "../../../composables/useClosingLatch";
+import { rememberedCandidateIndex } from "../../../composables/buildPlannerIntents";
 import {
   EQUIPMENT_SLOTS,
   getRarityTextColor,
@@ -100,13 +101,14 @@ import type {
   EquippedSlotCandidates,
   EquippedCandidate,
   EquippedSelection,
+  RememberedGearChoice,
 } from "../../../types/buildPlanner";
 import StyledSelect from "../../Shared/StyledSelect.vue";
 
 const props = defineProps<{
   show: boolean;
   slots: EquippedSlotCandidates[];
-  remembered?: Record<string, number>;
+  remembered?: Record<string, RememberedGearChoice>;
 }>();
 
 const emit = defineEmits<{
@@ -141,23 +143,20 @@ const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
 let previouslyFocused: HTMLElement | null = null;
 const dialogRef = ref<HTMLElement | null>(null);
 
-// Prefer the last confirmed item per slot; fall back to the best guess
-// (index 0, ordered worn/attuned/level-first by the backend). Also re-run by
-// the latch heal so a collapsed open-watcher cannot leave stale indices.
+// Prefer the last confirmed item per slot, matched by fingerprint (legacy
+// empty-fingerprint rows fall back to an unambiguous item_id match); fall back
+// to the best guess (index 0, ordered worn/attuned/level-first by the backend).
+// Also re-run by the latch heal so a collapsed open-watcher cannot leave stale
+// indices.
 function seedSelection() {
   const next: Record<string, number> = {};
   for (const s of props.slots) {
-    const rememberedId = props.remembered?.[s.equip_slot];
-    const matches =
-      rememberedId === undefined
-        ? []
-        : s.candidates.filter((c) => c.item_id === rememberedId);
+    const rememberedIndex = rememberedCandidateIndex(
+      s.candidates,
+      props.remembered?.[s.equip_slot],
+    );
     const index =
-      matches.length === 1
-        ? s.candidates.indexOf(matches[0])
-        : s.candidates.length > 0
-          ? 0
-          : -1;
+      rememberedIndex >= 0 ? rememberedIndex : s.candidates.length > 0 ? 0 : -1;
     next[s.equip_slot] =
       index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
   }

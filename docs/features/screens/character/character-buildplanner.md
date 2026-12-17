@@ -147,7 +147,7 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 | `EffectLine.vue` | Color-coded effect (green positive, red negative), raw string or structured |
 | `TierSelector.vue` | Segmented control (<=5 tiers) or StyledSelect dropdown (>5 tiers) |
 | `GlobalModSearch.vue` | Cross-slot search of all assigned mods |
-| `useGearImportFlow.ts` | `src/composables/`: prompt/picker state machine for remembered-gear review and manual imports |
+| `useGearImportFlow.ts` | `src/composables/`: prompt/picker state machine for remembered-gear review and manual imports (unmount-guarded async continuations) |
 
 ### Database Tables
 
@@ -187,12 +187,18 @@ path, and `apply_remembered_gear` stays a specialised create-flow operation
 because it reports per-slot skips.
 
 Each serialized write returns an explicit outcome — committed, failed
-(validation rejection, runtime intent rejection, or backend error), or
-non-error discarded (preset/character supersession or queued reload drop).
-Current-preset failures and blocked edits are recorded in a store-level
+(validation rejection, runtime intent rejection, or backend error),
+landed-but-discarded (the backend write landed, but a preset/character switch
+discarded its response before touching the active projection), or non-error
+discarded (preset/character supersession before the write or queued reload
+drop). Current-preset failures and blocked edits are recorded in a store-level
 `writeError` banner rendered at the top of the planner (dismissible); a
 successful write or preset/character switch clears it, and stale or discarded
-writes never overwrite a newer message.
+writes never overwrite a newer message. A picker-confirmed gear apply that
+lands after a same-character preset switch still remembers its choices for the
+captured character and reports that the previous build was imported without
+altering the newly active build; a character switch unmounts the planner, so
+that local status message is not shown there.
 
 ---
 
@@ -220,8 +226,10 @@ writes never overwrite a newer message.
   the user confirms. Confirmed slot→item choices are remembered per character with a fingerprint
   (item id + name + rarity + sorted mod signature) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
-  pre-selects an unambiguous, unflagged remembered match on later opens — a best guess otherwise,
-  and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
+  pre-selects an unambiguous, unflagged remembered match on later opens — matched by
+  fingerprint, with a legacy empty-fingerprint row falling back to an unambiguous item_id
+  match; a best guess otherwise, and flagged picks stay unselected); reselecting a cleared or
+  edited preset never restores gear automatically.
   Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
   (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
   rules is reported with skip reason `invalid-state` and left untouched. If the live gear
@@ -233,7 +241,12 @@ writes never overwrite a newer message.
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
   report is reported the same way and the notice says the picker is unavailable if the retry cannot
   open it. Cancel closes the picker without applying anything. Slots with neither a candidate nor a
-  remembered pick are left untouched and are not listed.
+  remembered pick are left untouched and are not listed. The notice is session-scoped to its build:
+  a concrete slot skip clears once that slot has an item, the synthetic apply-failed skip clears
+  once the build's slot items are edited, and once every skip is satisfied the session ends
+  permanently so clearing a slot later cannot resurrect the notice. Switching builds suppresses an
+  outstanding notice without dismissing it; the picker-unavailable label stays session-scoped until
+  a later picker load succeeds or the session ends.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.
