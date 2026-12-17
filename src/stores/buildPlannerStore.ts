@@ -140,8 +140,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** True while an aggregate read is in flight; UI edits are disabled. */
   const loadingFull = ref(false);
   /** Most recent write failure for the active build (or a null-preset list
-   * refresh failure); build errors clear on write/preset/character switch or
-   * dismiss, list errors on a successful list refresh/character switch/dismiss. */
+   * refresh failure). Build errors clear on a successful write, preset or
+   * character switch, active-preset delete, or dismiss; list errors are
+   * preserved across preset selection and clear on a successful list refresh,
+   * a newer successful write, character switch, dismiss, or active-preset
+   * delete reset. */
   const writeError = ref<WriteErrorState | null>(null);
   function clearWriteError() {
     writeError.value = null;

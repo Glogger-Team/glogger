@@ -376,6 +376,8 @@ fn validate_preset_rows<'a>(
             continue;
         };
         *slot_item_counts.entry(slot).or_insert(0) += 1;
+        // First row wins; the TS validator mirror matches this precedence for
+        // legacy-tolerated duplicate rows with differing crafted/rarity fields.
         slot_items_by_slot.entry(slot).or_insert(item);
         let Some(index) = rarity_index(item.slot_rarity) else {
             issues.push(
@@ -2672,6 +2674,27 @@ mod preset_validation_tests {
         data
     }
 
+    fn add_power_tiers(data: &mut GameData, name: &str, tier_ids: &[String]) {
+        let Some(key) = data.tsys_internal_name_index.get(name).cloned() else {
+            return;
+        };
+        let Some(info) = data.tsys.client_info.get_mut(&key) else {
+            return;
+        };
+        for tier_id in tier_ids {
+            info.tiers.insert(
+                tier_id.clone(),
+                crate::game_data::TsysTierInfo {
+                    effect_descs: vec![],
+                    min_level: None,
+                    max_level: None,
+                    min_rarity: None,
+                    skill_level_prereq: None,
+                },
+            );
+        }
+    }
+
     fn slot_item(
         slot: &str,
         rarity: &str,
@@ -2790,6 +2813,36 @@ mod preset_validation_tests {
             "multiple-infusions",
             ValidationSeverity::Reject
         ));
+    }
+
+    #[test]
+    fn duplicate_slot_items_use_first_row_for_budget_and_rarity() {
+        let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
+        let mut input = save_input();
+        input.slot_items = vec![
+            slot_item("Head", "Common", false, false),
+            slot_item("Head", "Legendary", true, false),
+        ];
+        input.mods = vec![mod_row("Head", "FireA", false)];
+        input.cp_recipes = vec![cp_row("Head", 1, 110, "crafting_enhancement", 0)];
+        let issues = validate_save_input(&input, &data);
+        assert!(has_issue(
+            &issues,
+            "duplicate-slot-item",
+            ValidationSeverity::Reject
+        ));
+        let capacity = issues
+            .iter()
+            .find(|issue| issue.code == "mod-capacity-exceeded")
+            .expect("first duplicate row rarity must drive mod capacity");
+        assert_eq!(capacity.severity, ValidationSeverity::Warn);
+        assert_eq!(capacity.amount, Some(1));
+        let over_budget = issues
+            .iter()
+            .find(|issue| issue.code == "cp-over-budget")
+            .expect("first duplicate row crafted flag must drive CP budget");
+        assert_eq!(over_budget.severity, ValidationSeverity::Reject);
+        assert_eq!(over_budget.amount, Some(10));
     }
 
     #[test]
@@ -3426,6 +3479,8 @@ mod preset_validation_tests {
     #[derive(Deserialize)]
     struct ParityFixture {
         powers: BTreeMap<String, Option<String>>,
+        #[serde(default)]
+        power_tiers: BTreeMap<String, Vec<String>>,
         cases: Vec<ParityCase>,
     }
 
@@ -3624,7 +3679,10 @@ mod preset_validation_tests {
             .iter()
             .map(|(name, skill)| (name.as_str(), skill.as_deref()))
             .collect();
-        let data = game_data_with_powers(&powers);
+        let mut data = game_data_with_powers(&powers);
+        for (name, tier_ids) in &fixture.power_tiers {
+            add_power_tiers(&mut data, name, tier_ids);
+        }
 
         for case in &fixture.cases {
             let input = parity_input(&case.input);

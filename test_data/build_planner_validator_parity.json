@@ -7,7 +7,15 @@
     "FireE": "Fire",
     "IceA": "Ice",
     "LightA": "Light",
-    "GenericA": null
+    "GenericA": null,
+    "GenericB": null,
+    "GenericC": null,
+    "GenericD": null,
+    "GenericE": null
+  },
+  "power_tiers": {
+    "FireA": ["id_1", "id_2"],
+    "FireB": ["id_1"]
   },
   "cases": [
     {
@@ -485,6 +493,173 @@
           "code": "slot-rarity-capped",
           "slot": "Belt",
           "subject": "Epic"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-slot-item-first-row-precedence",
+      "input": {
+        "slot_items": [
+          {
+            "equip_slot": "Head",
+            "item_id": 1,
+            "slot_rarity": "Common",
+            "is_crafted": false
+          },
+          {
+            "equip_slot": "Head",
+            "item_id": 2,
+            "slot_rarity": "Legendary",
+            "is_crafted": true
+          }
+        ],
+        "mods": [{ "equip_slot": "Head", "power_name": "GenericA" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 110,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-slot-item",
+          "slot": "Head",
+          "subject": "Head",
+          "amount": 2
+        },
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Head",
+          "amount": 1
+        },
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 10
+        }
+      ]
+    },
+    {
+      "name": "mod-capacity-exceeded",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Epic" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "GenericA" },
+          { "equip_slot": "Head", "power_name": "GenericB" },
+          { "equip_slot": "Head", "power_name": "GenericC" },
+          { "equip_slot": "Head", "power_name": "GenericD" },
+          { "equip_slot": "Head", "power_name": "GenericE" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Head",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "name": "same-power-augment",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Epic" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA" },
+          {
+            "equip_slot": "Head",
+            "power_name": "FireA",
+            "is_augment": true
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "same-power-augment",
+          "slot": "Head",
+          "subject": "FireA"
+        }
+      ]
+    },
+    {
+      "name": "no-mods-slot-racial",
+      "input": {
+        "slot_items": [
+          { "equip_slot": "Racial", "slot_rarity": "Common" }
+        ],
+        "mods": [{ "equip_slot": "Racial", "power_name": "FireA" }]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "no-mods-slot",
+          "slot": "Racial",
+          "subject": "FireA"
+        }
+      ]
+    },
+    {
+      "name": "unknown-tier",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Epic" }],
+        "mods": [
+          { "equip_slot": "Head", "power_name": "FireA", "tier": 9 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "unknown-tier",
+          "slot": "Head",
+          "subject": "FireA:9"
+        }
+      ]
+    },
+    {
+      "name": "slot-rarity-fallback-target",
+      "input": {
+        "target_rarity": "Common",
+        "mods": [{ "equip_slot": "Head", "power_name": "GenericA" }]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Head",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "name": "slot-rarity-fallback-belt-default",
+      "input": {
+        "target_rarity": "Legendary",
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "GenericA" },
+          { "equip_slot": "Belt", "power_name": "GenericB" },
+          { "equip_slot": "Belt", "power_name": "GenericC" },
+          { "equip_slot": "Belt", "power_name": "GenericD" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "belt-extra-generic-slots",
+          "slot": "Belt",
+          "amount": 4
+        },
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Belt",
+          "amount": 4
         }
       ]
     },

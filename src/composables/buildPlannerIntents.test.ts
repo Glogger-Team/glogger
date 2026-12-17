@@ -52,6 +52,7 @@ import {
   getSlotRecipeCpUsed,
   type EquippedCandidate,
   type SavePresetFullInput,
+  type SlotTsysPower,
 } from "../types/buildPlanner.ts";
 
 function aggregate(): PresetAggregate {
@@ -820,6 +821,69 @@ describe("remaining pure builder coverage", () => {
         validatePresetInput(worsened, generic),
       ).some((i) => i.code === "cp-over-budget"),
     );
+  });
+
+  it("uses the first duplicate slot row for budget and rarity precedence", () => {
+    const input = fullIntent(aggregate(), "Alice@Dreva");
+    input.slot_items = [
+      {
+        equip_slot: "Head",
+        item_id: 1,
+        item_name: "Head item",
+        slot_level: 90,
+        slot_rarity: "Common",
+        is_crafted: false,
+        is_masterwork: false,
+        slot_skill_primary: null,
+        slot_skill_secondary: null,
+      },
+      {
+        equip_slot: "Head",
+        item_id: 2,
+        item_name: "Head item",
+        slot_level: 90,
+        slot_rarity: "Legendary",
+        is_crafted: true,
+        is_masterwork: false,
+        slot_skill_primary: null,
+        slot_skill_secondary: null,
+      },
+    ];
+    input.mods = [
+      {
+        equip_slot: "Head",
+        power_name: "Generic",
+        tier: null,
+        is_augment: false,
+        sort_order: 0,
+      },
+    ];
+    input.cp_recipes = [
+      {
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "R",
+        cp_cost: 110,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const issues = validatePresetInput(input, { skillForPower: () => null });
+    assert.ok(
+      issues.some(
+        (i) =>
+          i.code === "duplicate-slot-item" &&
+          i.severity === "reject" &&
+          i.amount === 2,
+      ),
+    );
+    const capacity = issues.find((i) => i.code === "mod-capacity-exceeded");
+    assert.equal(capacity?.severity, "warn");
+    assert.equal(capacity?.amount, 1);
+    const overBudget = issues.find((i) => i.code === "cp-over-budget");
+    assert.equal(overBudget?.severity, "reject");
+    assert.equal(overBudget?.amount, 10);
   });
 
   it("treats a placeholder slot item as a 0 CP budget", () => {
@@ -2016,8 +2080,9 @@ describe("write outcome/error surface helpers", () => {
       ],
       augment_uncertain: false,
     };
-    // mutant-killing: default UTF-16 Array.sort() would put the astral mod
-    // first; Rust sorts by UTF-8 bytes / Unicode code point.
+    // mutant-killing: default UTF-16 Array.sort() places Alpha before the
+    // astral surrogate pair (astral mod second, ahead of U+E000/U+FF01);
+    // Rust sorts by UTF-8 bytes / Unicode code point (astral mod last).
     assert.equal(
       gearFingerprint(candidate),
       "42|Item 42|Epic|Alpha:3:0,\u{E000}Private:1:0,\u{FF01}Bmp::0,\u{1F600}Astral:2:1",
@@ -2199,6 +2264,7 @@ interface ParityCase {
 
 interface ParityFixture {
   powers: Record<string, string | null>;
+  power_tiers?: Record<string, string[]>;
   cases: ParityCase[];
 }
 
@@ -2291,11 +2357,37 @@ describe("shared Rust/TS validator parity", () => {
       ),
     ) as ParityFixture;
     assert.ok(fixture.cases.length > 0);
+    const powers: SlotTsysPower[] = Object.entries(fixture.powers).map(
+      ([name, skill]) => ({
+        key: name,
+        internal_name: name,
+        skill,
+        prefix: null,
+        suffix: null,
+        tier_id: null,
+        effects: [],
+        raw_effects: [],
+        min_rarity: null,
+        skill_level_prereq: null,
+        icon_id: null,
+        available_tiers: (fixture.power_tiers?.[name] ?? []).map((tier_id) => ({
+          tier_id,
+          min_level: 1,
+          max_level: 90,
+          min_rarity: null,
+          skill_level_prereq: null,
+          effects: [],
+          icon_id: null,
+        })),
+        slots: [],
+      }),
+    );
     const context = {
       skillForPower: (name: string): string | null | undefined =>
         Object.prototype.hasOwnProperty.call(fixture.powers, name)
           ? fixture.powers[name]
           : undefined,
+      powers,
     };
 
     for (const testCase of fixture.cases) {

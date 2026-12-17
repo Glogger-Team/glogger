@@ -288,8 +288,10 @@ export function nextWriteError(
 }
 
 /** Preset selection clears a build write failure from the previous view, but
- * must not wipe a character-scoped preset-list refresh failure (`presetId:
- * null`), which only a successful list refresh or character switch clears. */
+ * preserves a character-scoped preset-list refresh failure (`presetId: null`).
+ * A list failure survives selection and clears on a successful list refresh,
+ * a newer successful write, character switch, dismiss, or active-preset delete
+ * reset. */
 export function nextWriteErrorAfterSelection(
   current: WriteErrorState | null,
 ): WriteErrorState | null {
@@ -551,7 +553,11 @@ export function validatePresetInput(
       item.equip_slot,
       (slotItemCounts.get(item.equip_slot) ?? 0) + 1,
     );
-    slotItemsBySlot.set(item.equip_slot, item);
+    // First row wins, mirroring the backend validator's `or_insert`. Legacy
+    // tolerated duplicate rows can differ in crafted/rarity fields.
+    if (!slotItemsBySlot.has(item.equip_slot)) {
+      slotItemsBySlot.set(item.equip_slot, item);
+    }
     if (!RARITY_IDS.has(item.slot_rarity)) {
       reject(
         "unknown-rarity",
