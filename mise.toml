@@ -3,8 +3,9 @@
 zizmor = "latest"
 ruff = "latest"
 pinact = "latest"
-# Ad-hoc use, not gated: arbitre replaces actionlint wherever actionlint
-# would be called; accepted release-cache drift is ignored in .github/arbitre.yaml.
+# Gated via `mise run lint:arbitre` (lint:fast + CI yaml job): arbitre
+# replaces actionlint wherever actionlint would be called; accepted
+# release-cache drift is ignored in .github/arbitre.yaml.
 # Explicit github backend: bare `arbitre` registry entry needs mise newer than 2026.12.10 (CI floor).
 # 3.0.0 is first release under jdx/arbitre; pre-rename 2.7.2 attestations name the former repo and fail verification.
 "github:jdx/arbitre" = "3.0.0"
@@ -46,6 +47,10 @@ run = [
   "zizmor -o --config \"{{config_root}}/.github/zizmor.yml\" --min-severity medium \"{{config_root}}/.github/workflows/\"",
   "pinact run --check",
 ]
+[tasks."lint:arbitre"]
+description = "arbitre workflow/action/Dependabot lint with shellcheck integration (commit-fast slice)"
+run = ["arbitre"]
+
 [tasks."lint:workflow"]
 description = "Workflow expression identifiers + LF policy (.github/workflows, commit-fast slice)"
 run = ["python scripts/check-workflow-expressions.py", "python scripts/check-workflow-expressions.py --self-test"]
@@ -143,7 +148,7 @@ run = ["python scripts/check-glogger-constraints.py"]
 
 [tasks."lint:fast"]
 description = "Commit stage: seconds-scale checks, no build/test; pinact performs GitHub API lookups"
-depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
+depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:arbitre", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]
 description = "Push-weight gates (pre-push hook entrypoint; manual stage A runs lint:full, CI adds lint:build)"

@@ -11,7 +11,7 @@
 # Always-run set: commit-msg self-test, author-discipline gates
 # (unconditional `authoring` job), lint-parity drift guard (unconditional
 # in the yaml job), game-interaction constraints. Per-slice scopes: ruff
-# on scripts/**; yamllint/zizmor/pinact on .github/** plus pre-commit config;
+# on scripts/**; yamllint/zizmor/pinact/arbitre on .github/** plus pre-commit config;
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
 # markdown on **/*.md + its checker; frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
@@ -436,7 +436,7 @@ jobs:
 
       - name: Install mise and tools
         # No setup-python step: mise provides python + yamllint + zizmor +
-        # pinact from mise.toml, same as local.
+        # pinact + arbitre + shellcheck from mise.toml, same as local.
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false
@@ -460,6 +460,14 @@ jobs:
           set -euo pipefail
           mise exec -- zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/
           mise exec -- pinact run --check
+
+      - name: arbitre (workflows + Dependabot)
+        # `lint:arbitre` slice (same `mise run lint:arbitre` the pre-commit
+        # hook runs via `mise run lint:fast`): scans .github/workflows,
+        # Dependabot config and composite actions; accepted release-cache
+        # drift lives in .github/arbitre.yaml. Gated on `actions`.
+        if: needs.changes.outputs.actions == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run lint:arbitre
 
       - name: Lint-parity drift guard
         # Same `mise run lint:parity` slice the pre-commit hook runs (via
