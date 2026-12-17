@@ -60,6 +60,7 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/composables/useBuildModEffects.ts::try::resolve::empty": 2,
     "src/composables/useBuildStats.ts::try::refreshItemAttributes::empty": 1,
     "src/stores/buildPlannerStore.ts::try::applyEquippedGear::[buildPlanner] Could not save gear choices:": 1,
+    "src/stores/buildPlannerStore.ts::try::loadPowerSkillsForMods::[buildPlanner] Could not resolve mod skills:": 1,
     "src/stores/buildPlannerStore.ts::try::resolveSlotItemData::empty": 1,
   },
   // Icon/tooltip/inline-reference fetches where the designed fallback is a
@@ -199,6 +200,7 @@ const ALLOWLIST_BY_CATEGORY = {
     "src/composables/useChatLiveRefresh.ts::try::handleInsert::empty": 1,
     "src/composables/useTravelConfig.ts::try::loadTravelConfig::empty": 2,
     "src/stores/settingsStore.ts::try::saveSettings::empty": 1,
+    "src/stores/settingsStore.ts::try::saveSettingsPatch::empty": 1,
   },
   // Catch logs only, but the enclosing flow still derives a visible warning
   // (prefsWarning / renameWarn) after the try/catch from the follow-up state.
