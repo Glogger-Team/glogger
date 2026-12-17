@@ -576,6 +576,63 @@ impl SettingsManager {
         Ok(settings)
     }
 
+    /// Read-modify-write one or more named keys under the write lock. The
+    /// closure-free API mirrors `update_with` but takes a partial snake_case
+    /// JSON object so the frontend never sends (or overwrites) unrelated keys:
+    /// unknown keys and an explicit `revision` patch are rejected, types are
+    /// validated by deserializing the merged object, and a no-op patch returns
+    /// the current snapshot without bumping the revision. A stale base is
+    /// rejected before any file/memory write with the structured rejection.
+    pub fn update_patch(
+        &self,
+        patch: JsonValue,
+        expected_revision: u64,
+    ) -> Result<AppSettings, String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| format!("Settings write lock poisoned: {e}"))?;
+        let original = self.settings.read().unwrap().clone();
+        if expected_revision != original.revision {
+            return Err(stale_revision_error(&original));
+        }
+        let patch_object = patch
+            .as_object()
+            .ok_or_else(|| "Settings patch must be a JSON object".to_string())?;
+        let mut merged = serde_json::to_value(&original)
+            .map_err(|e| format!("Failed to serialize settings: {e}"))?;
+        let baseline = merged.clone();
+        let target = merged
+            .as_object_mut()
+            .ok_or_else(|| "Settings snapshot is not a JSON object".to_string())?;
+        for (key, value) in patch_object {
+            if key.as_str() == "revision" {
+                return Err(
+                    "Settings revision is managed by expected_revision; do not patch it"
+                        .to_string(),
+                );
+            }
+            if !target.contains_key(key.as_str()) {
+                return Err(format!("Unknown settings key: {key}"));
+            }
+            target.insert(key.clone(), value.clone());
+        }
+        if merged == baseline {
+            return Ok(original);
+        }
+        let mut next: AppSettings =
+            serde_json::from_value(merged).map_err(|e| format!("Invalid settings patch: {e}"))?;
+        next.revision = original
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| "Settings revision overflow; cannot save".to_string())?;
+        let contents = serde_json::to_string_pretty(&next)
+            .map_err(|e| format!("Failed to serialize settings: {e}"))?;
+        self.write_settings_atomic(&contents)?;
+        *self.settings.write().unwrap() = next.clone();
+        Ok(next)
+    }
+
     /// Get the path to the settings file
     pub fn settings_file_path(&self) -> &PathBuf {
         &self.settings_path
@@ -715,6 +772,16 @@ pub fn save_settings(
     expected_revision: u64,
 ) -> Result<AppSettings, String> {
     settings_manager.update(settings, expected_revision)
+}
+
+/// Save a partial, per-key settings patch (called from frontend)
+#[tauri::command]
+pub fn save_settings_patch(
+    settings_manager: tauri::State<'_, Arc<SettingsManager>>,
+    patch: JsonValue,
+    expected_revision: u64,
+) -> Result<AppSettings, String> {
+    settings_manager.update_patch(patch, expected_revision)
 }
 
 /// Get the list of known Project Gorgon servers
@@ -894,6 +961,127 @@ mod tests {
     }
 
     #[test]
+    fn patch_writes_only_named_keys_and_preserves_others() {
+        let (dir, manager) = temp_manager("patch");
+        manager
+            .update_with(None, |settings| {
+                settings.setup_completed = true;
+                settings.auto_purge_days = 42;
+                true
+            })
+            .unwrap();
+        let before = manager.get();
+        assert_eq!(before.revision, 1);
+
+        let patched = manager
+            .update_patch(
+                serde_json::json!({
+                    "auto_tail_chat": true,
+                    "db_path": "/tmp/glogger.db",
+                }),
+                before.revision,
+            )
+            .unwrap();
+        assert_eq!(patched.revision, 2);
+        assert!(patched.auto_tail_chat);
+        assert!(patched.setup_completed);
+        assert_eq!(patched.auto_purge_days, 42);
+        assert_eq!(patched.db_path.as_deref(), Some("/tmp/glogger.db"));
+        let on_disk: AppSettings =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(on_disk.revision, 2);
+        assert!(on_disk.auto_tail_chat);
+        assert_eq!(on_disk.db_path.as_deref(), Some("/tmp/glogger.db"));
+
+        // Nullable fields can be cleared back to null by a patch.
+        let cleared = manager
+            .update_patch(serde_json::json!({ "db_path": null }), patched.revision)
+            .unwrap();
+        assert_eq!(cleared.revision, 3);
+        assert_eq!(cleared.db_path, None);
+        assert!(cleared.auto_tail_chat);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn patch_stale_revision_is_rejected_with_current_snapshot() {
+        let (dir, manager) = temp_manager("patch-stale");
+        assert_eq!(manager.get().revision, 0);
+
+        let error = manager
+            .update_patch(serde_json::json!({ "setup_completed": true }), 9)
+            .unwrap_err();
+        let rejection: SettingsWriteRejection = serde_json::from_str(&error).unwrap();
+        match rejection {
+            SettingsWriteRejection::StaleRevision { current } => {
+                assert_eq!(current.revision, 0);
+                assert!(!current.setup_completed);
+            }
+        }
+        assert!(!manager.get().setup_completed);
+        assert!(!dir.join("settings.json").exists());
+
+        let written = manager
+            .update_patch(serde_json::json!({ "setup_completed": true }), 0)
+            .unwrap();
+        assert_eq!(written.revision, 1);
+        assert!(manager.get().setup_completed);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn patch_rejects_invalid_shapes_without_writing() {
+        let (dir, manager) = temp_manager("patch-invalid");
+
+        let unknown = manager
+            .update_patch(serde_json::json!({ "not_a_setting": true }), 0)
+            .unwrap_err();
+        assert!(unknown.contains("Unknown settings key: not_a_setting"));
+
+        let revision = manager
+            .update_patch(serde_json::json!({ "revision": 99 }), 0)
+            .unwrap_err();
+        assert!(revision.contains("expected_revision"));
+
+        let non_object = manager.update_patch(serde_json::json!([1]), 0).unwrap_err();
+        assert!(non_object.contains("must be a JSON object"));
+
+        let wrong_type = manager
+            .update_patch(serde_json::json!({ "auto_purge_days": "nope" }), 0)
+            .unwrap_err();
+        assert!(wrong_type.contains("Invalid settings patch"));
+
+        assert_eq!(manager.get().revision, 0);
+        assert!(!dir.join("settings.json").exists());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn patch_noop_does_not_bump_revision_or_write() {
+        let (dir, manager) = temp_manager("patch-noop");
+        let current = manager.get();
+        let returned = manager
+            .update_patch(serde_json::json!({}), current.revision)
+            .unwrap();
+        assert_eq!(returned.revision, current.revision);
+        assert!(!dir.join("settings.json").exists());
+
+        let updated = manager
+            .update_patch(
+                serde_json::json!({ "setup_completed": true }),
+                current.revision,
+            )
+            .unwrap();
+        assert_eq!(updated.revision, 1);
+        let noop = manager
+            .update_patch(serde_json::json!({ "setup_completed": true }), 1)
+            .unwrap();
+        assert_eq!(noop.revision, 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn update_with_abort_returns_untouched_snapshot() {
         let (_dir, manager) = temp_manager("abort");
         let before = manager.get();
@@ -937,6 +1125,31 @@ mod tests {
         let final_settings = manager.get();
         assert_eq!(final_settings.revision, 1);
         assert!(final_settings.auto_tail_chat || final_settings.auto_tail_player_log);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn concurrent_patch_writers_serialize_one_wins_one_gets_fresh() {
+        let (dir, manager) = temp_manager("patch-concurrent");
+        let left = manager.clone();
+        let right = manager.clone();
+        let a = std::thread::spawn(move || {
+            left.update_patch(serde_json::json!({ "setup_completed": true }), 0)
+        });
+        let b = std::thread::spawn(move || {
+            right.update_patch(serde_json::json!({ "auto_tail_chat": true }), 0)
+        });
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        let rejection: SettingsWriteRejection =
+            serde_json::from_str(results.iter().find_map(|r| r.as_ref().err()).unwrap()).unwrap();
+        assert!(matches!(
+            rejection,
+            SettingsWriteRejection::StaleRevision { .. }
+        ));
+        let final_settings = manager.get();
+        assert_eq!(final_settings.revision, 1);
+        assert!(final_settings.setup_completed || final_settings.auto_tail_chat);
         std::fs::remove_dir_all(dir).ok();
     }
 

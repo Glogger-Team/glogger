@@ -236,7 +236,7 @@ use gst_manager::{gst_check_status, gst_download, gst_launch};
 use replay::replay_chat_log;
 use settings::{
     SettingsManager, get_default_game_data_path_command, get_default_player_log_path_command,
-    get_server_list, get_settings_file_path, load_settings, save_settings,
+    get_server_list, get_settings_file_path, load_settings, save_settings, save_settings_patch,
 };
 use setup_commands::{
     complete_setup, delete_character, get_user_characters, import_all_inventory_for_server,
@@ -980,6 +980,7 @@ pub fn run() {
             // Settings
             load_settings,
             save_settings,
+            save_settings_patch,
             get_settings_file_path,
             get_default_player_log_path_command,
             get_default_game_data_path_command,
