@@ -44,11 +44,15 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   addCpRecipeIntent,
+  blockedWriteDetail,
   describeWriteError,
+  equippedGearApplyOutcome,
   intentRejectionMessage,
   nextWriteError,
+  supersedeFailedOutcome,
   validatePresetInput,
   writeFailureMessage,
+  type EquippedGearApplyOutcome,
   type PresetAggregate,
   type WriteErrorState,
   type WriteOutcome,
@@ -103,12 +107,6 @@ interface CommitFullOptions {
   action: string;
   /** Override the message used when the intent builder returns null. */
   rejectionMessage?: () => string | undefined;
-}
-
-export interface EquippedGearApplyOutcome {
-  applied: number;
-  /** Remember-step failure detail when the slots applied but were not remembered. */
-  rememberError: string | null;
 }
 
 export const useBuildPlannerStore = defineStore("buildPlanner", () => {
@@ -319,18 +317,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     seq: number,
     presetId: number,
     generationAtStart: number,
+    characterAtStart: string,
     outcome: WriteOutcome,
   ): WriteOutcome {
-    if (!isCurrent(generationAtStart, presetId)) {
-      return outcome.status === "failed"
-        ? { status: "discarded", reason: "superseded" }
-        : outcome;
-    }
+    if (!isCurrent(generationAtStart, presetId))
+      return supersedeFailedOutcome(outcome);
     const activeCharacterId = getCharacterId();
     writeError.value = nextWriteError(writeError.value, {
       outcome,
       presetId,
-      characterId: activeCharacterId,
+      characterId: characterAtStart,
       seq,
       activePresetId: activePreset.value?.id ?? null,
       activeCharacterId,
@@ -342,22 +338,27 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetId = activePreset.value?.id;
     if (presetId === undefined)
       return { status: "discarded", reason: "superseded" };
-    return recordCommitOutcome(++writeSeq, presetId, generation, {
-      status: "failed",
-      message: writeFailureMessage(action, detail),
-    });
+    const characterAtStart = getCharacterId();
+    return recordCommitOutcome(
+      ++writeSeq,
+      presetId,
+      generation,
+      characterAtStart,
+      {
+        status: "failed",
+        message: writeFailureMessage(action, detail),
+      },
+    );
   }
 
   function blockedWriteOutcome(action: string): WriteOutcome {
     const presetId = activePreset.value?.id;
     if (presetId === undefined)
       return { status: "discarded", reason: "superseded" };
-    const detail = presetLoadError.value
-      ? "the build failed to load — retry the load"
-      : loadingFull.value
-        ? "the build is still loading — try again"
-        : "the build is not editable right now";
-    return recordWriteFailure(action, detail);
+    return recordWriteFailure(
+      action,
+      blockedWriteDetail(Boolean(presetLoadError.value), loadingFull.value),
+    );
   }
 
   async function commitFull(
@@ -367,6 +368,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     options: CommitFullOptions,
   ): Promise<WriteOutcome> {
     const seq = ++writeSeq;
+    const characterAtStart = getCharacterId();
     pendingWrites++;
     saving.value = true;
     const run = async (): Promise<WriteOutcome> => {
@@ -399,10 +401,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
               "the change is not allowed in the current build state",
             );
           console.warn("[buildPlanner] Rejected preset write:", message);
-          return recordCommitOutcome(seq, presetId, generationAtStart, {
-            status: "failed",
-            message,
-          });
+          return recordCommitOutcome(
+            seq,
+            presetId,
+            generationAtStart,
+            characterAtStart,
+            {
+              status: "failed",
+              message,
+            },
+          );
         }
         const validationContext = { skillForPower: resolveModSkill };
         const blocking = newValidationErrors(
@@ -415,10 +423,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         if (blocking.length > 0) {
           const detail = blocking.map((issue) => issue.message).join("; ");
           console.warn("[buildPlanner] Rejected invalid preset write:", detail);
-          return recordCommitOutcome(seq, presetId, generationAtStart, {
-            status: "failed",
-            message: writeFailureMessage(options.action, detail),
-          });
+          return recordCommitOutcome(
+            seq,
+            presetId,
+            generationAtStart,
+            characterAtStart,
+            {
+              status: "failed",
+              message: writeFailureMessage(options.action, detail),
+            },
+          );
         }
         const full = await invoke<BuildPresetFull>("save_preset_full", {
           presetId,
@@ -434,9 +448,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         )
           return { status: "discarded", reason: "superseded" };
         applyFull(full);
-        return recordCommitOutcome(seq, presetId, generationAtStart, {
-          status: "committed",
-        });
+        return recordCommitOutcome(
+          seq,
+          presetId,
+          generationAtStart,
+          characterAtStart,
+          {
+            status: "committed",
+          },
+        );
       } catch (e) {
         const stillCurrent =
           isCurrent(generationAtStart, presetId) &&
@@ -449,10 +469,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           return { status: "discarded", reason: "superseded" };
         }
         console.error("[buildPlanner] Failed to save preset:", e);
-        return recordCommitOutcome(seq, presetId, generationAtStart, {
-          status: "failed",
-          message: writeFailureMessage(options.action, describeWriteError(e)),
-        });
+        return recordCommitOutcome(
+          seq,
+          presetId,
+          generationAtStart,
+          characterAtStart,
+          {
+            status: "failed",
+            message: writeFailureMessage(options.action, describeWriteError(e)),
+          },
+        );
       } finally {
         pendingWrites--;
         saving.value = pendingWrites > 0;
@@ -1025,8 +1051,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
   }
 
-  async function updatePreset(updates: Partial<BuildPreset>) {
-    if (!activePreset.value) return;
+  async function updatePreset(
+    updates: Partial<BuildPreset>,
+  ): Promise<WriteOutcome> {
+    if (!activePreset.value)
+      return { status: "discarded", reason: "superseded" };
     // Entry-blocked (loading / failed read) throws like a save failure so
     // callers don't proceed as if the change landed (e.g. clearing a bar
     // after a skill change that was dropped at the gate).
@@ -1067,13 +1096,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
     if (outcome.status === "committed") {
       await loadPresets();
-      return;
+      return outcome;
     }
     if (outcome.status === "discarded") {
-      // A switch discard is not an error. A same-preset reload discard means
-      // the write never ran: keep throwing so dependent callers (ability-bar
-      // clear) don't proceed as if the change landed.
-      if (outcome.reason === "superseded") return;
+      // A switch discard is not an error. Return it so dependent callers
+      // (ability-bar clear) can gate on a landed commit; a same-preset reload
+      // discard means the write never ran, so keep throwing.
+      if (outcome.reason === "superseded") return outcome;
       throw new Error("Build is still loading");
     }
     // Still on this build: the save failed (commitFull recorded the detail),
@@ -1580,10 +1609,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     expectedIdentity?: { presetId: number; characterId: string },
   ): Promise<EquippedGearApplyOutcome> {
     if (!activePreset.value || selections.length === 0)
-      return { applied: 0, rememberError: null };
+      return equippedGearApplyOutcome(0);
     if (!writable()) {
       blockedWriteOutcome("apply equipment");
-      return { applied: 0, rememberError: null };
+      return equippedGearApplyOutcome(0);
     }
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
@@ -1595,7 +1624,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       (expectedIdentity.presetId !== presetId ||
         expectedIdentity.characterId !== characterAtStart)
     )
-      return { applied: 0, rememberError: null };
+      return equippedGearApplyOutcome(0);
 
     const outcome = await commitFull(
       () => applyEquippedGearIntent(aggregate(), characterAtStart, selections),
@@ -1603,20 +1632,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       generationAtStart,
       { action: "apply equipment" },
     );
-    if (outcome.status !== "committed")
-      return { applied: 0, rememberError: null };
+    if (outcome.status !== "committed") return equippedGearApplyOutcome(0);
     // Remembering is best-effort: the aggregate itself was already written.
     // Bound to the captured character, not the current one: a switch during
     // the remember invoke must not silently un-remember a confirmed pick.
     // The failure is returned to the picker so the success message is honest.
-    let rememberError: string | null = null;
     try {
       await rememberEquippedGear(selections, characterAtStart);
     } catch (e) {
       console.warn("[buildPlanner] Could not save gear choices:", e);
-      rememberError = describeWriteError(e);
+      return equippedGearApplyOutcome(selections.length, e);
     }
-    return { applied: selections.length, rememberError };
+    return equippedGearApplyOutcome(selections.length);
   }
 
   /** Clear the base item for a specific slot */

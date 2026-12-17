@@ -10,6 +10,7 @@ import {
   addCpRecipeIntent,
   addModIntent,
   applyEquippedGearIntent,
+  blockedWriteDetail,
   catalogModIntent,
   changeModTierIntent,
   clearAbilitySlotIntent,
@@ -17,10 +18,13 @@ import {
   clearSlotItemIntent,
   defaultTierIdForLevel,
   describeWriteError,
+  equippedGearApplyOutcome,
   fullIntent,
   intentRejectionMessage,
+  isCommittedOutcome,
   newValidationErrors,
   nextWriteError,
+  supersedeFailedOutcome,
   removeAbilityIntent,
   removeCpRecipeIntent,
   removeModIntent,
@@ -1581,6 +1585,10 @@ describe("write outcome/error surface helpers", () => {
       "Could not add mod: it is already applied there",
     );
     assert.equal(
+      intentRejectionMessage("add mod", "full"),
+      "Could not add mod: that slot is full",
+    );
+    assert.equal(
       intentRejectionMessage("add mod", "no-room"),
       "Could not add mod: there is no room for that skill or type at this rarity",
     );
@@ -1649,5 +1657,111 @@ describe("write outcome/error surface helpers", () => {
       nextWriteError(current, context({ status: "committed" }, { seq: 4 })),
       current,
     );
+  });
+
+  it("replaces an older failure with a newer one and guards character identity", () => {
+    const current: WriteErrorState = {
+      message: "older failure",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 5,
+    };
+    // mutant-killing: removing the seq guard direction lets stale errors win.
+    assert.deepEqual(
+      nextWriteError(
+        current,
+        context({ status: "failed", message: "newer failure" }, { seq: 6 }),
+      ),
+      {
+        message: "newer failure",
+        presetId: 1,
+        characterId: "Alice@Dreva",
+        seq: 6,
+      },
+    );
+    // mutant-killing: the character guard must fire when the target character
+    // differs from the currently active one, even for the same preset id.
+    assert.equal(
+      nextWriteError(
+        current,
+        context(
+          { status: "failed", message: "other character failure" },
+          { activeCharacterId: "Bob@Dreva", seq: 9 },
+        ),
+      ),
+      current,
+    );
+    assert.equal(
+      nextWriteError(
+        null,
+        context(
+          { status: "failed", message: "other character failure" },
+          { activeCharacterId: "Bob@Dreva" },
+        ),
+      ),
+      null,
+    );
+  });
+
+  it("classifies committed/superseded/discarded outcomes", () => {
+    // mutant-killing: only committed may unlock dependent bar clearing.
+    assert.equal(isCommittedOutcome({ status: "committed" }), true);
+    assert.equal(
+      isCommittedOutcome({ status: "failed", message: "nope" }),
+      false,
+    );
+    assert.equal(
+      isCommittedOutcome({ status: "discarded", reason: "superseded" }),
+      false,
+    );
+    assert.equal(
+      isCommittedOutcome({ status: "discarded", reason: "reloading" }),
+      false,
+    );
+    // mutant-killing: stale failures normalize to discarded; others pass through.
+    assert.deepEqual(
+      supersedeFailedOutcome({ status: "failed", message: "stale" }),
+      { status: "discarded", reason: "superseded" },
+    );
+    assert.deepEqual(supersedeFailedOutcome({ status: "committed" }), {
+      status: "committed",
+    });
+    assert.deepEqual(
+      supersedeFailedOutcome({ status: "discarded", reason: "reloading" }),
+      { status: "discarded", reason: "reloading" },
+    );
+  });
+
+  it("builds blocked-write details and gear-apply remember outcomes", () => {
+    // mutant-killing: each blocked entry arm must produce its distinct message.
+    assert.equal(
+      blockedWriteDetail(true, true),
+      "the build failed to load — retry the load",
+    );
+    assert.equal(
+      blockedWriteDetail(false, true),
+      "the build is still loading — try again",
+    );
+    assert.equal(
+      blockedWriteDetail(false, false),
+      "the build is not editable right now",
+    );
+    // mutant-killing: applied count survives remember failures; branch maps error.
+    assert.deepEqual(equippedGearApplyOutcome(0), {
+      applied: 0,
+      rememberError: null,
+    });
+    assert.deepEqual(equippedGearApplyOutcome(2), {
+      applied: 2,
+      rememberError: null,
+    });
+    assert.deepEqual(equippedGearApplyOutcome(2, new Error("remember down")), {
+      applied: 2,
+      rememberError: "remember down",
+    });
+    assert.deepEqual(equippedGearApplyOutcome(1, "remember rejected"), {
+      applied: 1,
+      rememberError: "remember rejected",
+    });
   });
 });

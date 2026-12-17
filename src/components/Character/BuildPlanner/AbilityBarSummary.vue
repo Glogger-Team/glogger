@@ -179,7 +179,11 @@ import AbilityEffectiveStats from "./AbilityEffectiveStats.vue";
 import AbilityPickerDialog from "./AbilityPickerDialog.vue";
 import { useAbilityBuildStats } from "../../../composables/useAbilityBuildStats";
 import { useTransientMessage } from "../../../composables/useTransientMessage";
-import { describeWriteError } from "../../../composables/buildPlannerIntents";
+import {
+  describeWriteError,
+  isCommittedOutcome,
+  type WriteOutcome,
+} from "../../../composables/buildPlannerIntents";
 
 type BarId = "primary" | "secondary" | "sidebar";
 
@@ -226,8 +230,9 @@ async function onSkillChange(barId: BarId, val: string) {
   const key = barId === "primary" ? "skill_primary" : "skill_secondary";
   const presetIdAtStart = store.activePreset?.id;
   clearActionError();
+  let updateOutcome: WriteOutcome;
   try {
-    await store.updatePreset({ [key]: val || null });
+    updateOutcome = await store.updatePreset({ [key]: val || null });
   } catch (e) {
     // Real save failures are recorded in the shared writeError banner; a
     // reload discard throws without a store error, so keep a local message
@@ -236,22 +241,27 @@ async function onSkillChange(barId: BarId, val: string) {
       setActionError(`Skill change failed: ${describeWriteError(e)}`);
     return;
   }
-  // A switch during the save discards it without throwing; clearing now
-  // would wipe the newly active preset's bar instead.
+  // A superseded write returns a non-committed outcome without throwing;
+  // never clear the bar against a skill update that did not land. A switch
+  // during the save also leaves a different preset active.
+  if (!isCommittedOutcome(updateOutcome)) return;
   if (store.activePreset?.id !== presetIdAtStart) return;
-  const outcome = await store.clearBar(barId);
-  if (outcome.status === "failed") {
-    if (!store.writeError) setActionError(outcome.message);
+  // Reload powers/icons for the landed skill update before clearing the bar,
+  // so a later clear failure still leaves the selected slot reconciled.
+  await store.onBuildParamsChanged();
+  resolveAbilityIcons();
+  const clearOutcome = await store.clearBar(barId);
+  if (clearOutcome.status === "failed") {
+    if (!store.writeError) setActionError(clearOutcome.message);
     return;
   }
-  if (outcome.status === "discarded") {
-    if (outcome.reason === "superseded") return;
+  if (clearOutcome.status === "discarded") {
+    if (clearOutcome.reason === "superseded") return;
     setActionError(
       "Skill updated, but the ability bar could not be cleared while the build was reloading — clear it manually.",
     );
     return;
   }
-  await store.onBuildParamsChanged();
   resolveAbilityIcons();
 }
 
