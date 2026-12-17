@@ -171,6 +171,23 @@ export function outstandingRememberedSkips<T extends { slotId: string }>(
   });
 }
 
+/** A successful picker confirm may clear a notice only when that notice still
+ * belongs to the build the confirm captured and that build is still active. */
+export function noticeBelongsToConfirmedBuild(
+  currentNoticePresetId: number | null,
+  noticePresetAtStart: number | null,
+  confirmedPresetId: number | undefined,
+  activePresetId: number | null,
+): boolean {
+  return (
+    currentNoticePresetId !== null &&
+    currentNoticePresetId === noticePresetAtStart &&
+    confirmedPresetId !== undefined &&
+    currentNoticePresetId === confirmedPresetId &&
+    activePresetId === confirmedPresetId
+  );
+}
+
 export function writeFailureMessage(action: string, detail?: string): string {
   const text = detail?.trim();
   return text ? `Could not ${action}: ${text}` : `Could not ${action}.`;

@@ -5,7 +5,10 @@ import {
   type RememberedGearSkip,
   type RememberedGearSkipReason,
 } from "../stores/buildPlannerStore";
-import { outstandingRememberedSkips } from "./buildPlannerIntents";
+import {
+  noticeBelongsToConfirmedBuild,
+  outstandingRememberedSkips,
+} from "./buildPlannerIntents";
 import { EQUIPMENT_SLOTS } from "../types/buildPlanner";
 import type {
   EquippedSelection,
@@ -369,10 +372,16 @@ export function useGearImportFlow() {
           message.value = `Imported ${slots}${target}.`;
         }
         // Only clear the notice this confirm started with, for the build it
-        // belongs to; a switch or retry during the write must not be wiped.
+        // belongs to; a switch or retry during the write must not be wiped,
+        // and a notice for another build must survive a Y write that lands
+        // after switching back to X.
         if (
-          noticePresetId.value === noticePresetAtStart &&
-          noticePresetAtStart === store.activePreset?.id
+          noticeBelongsToConfirmedBuild(
+            noticePresetId.value,
+            noticePresetAtStart,
+            presetAtStart,
+            store.activePreset?.id ?? null,
+          )
         )
           clearNotice();
       }

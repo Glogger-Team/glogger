@@ -25,6 +25,7 @@ import {
   isCommittedOutcome,
   newValidationErrors,
   nextWriteError,
+  noticeBelongsToConfirmedBuild,
   outstandingRememberedSkips,
   rememberedCandidateIndex,
   resolveIdentityOutcome,
@@ -1892,6 +1893,22 @@ describe("write outcome/error surface helpers", () => {
       -1,
     );
     assert.equal(rememberedCandidateIndex(candidates, undefined), -1);
+  });
+
+  it("requires a notice to belong to the confirmed build before clearing", () => {
+    // mutant-killing: confirming a write on build 2 while build 1's notice
+    // is merely suppressed, then switching back to build 1 before the save
+    // lands, must not clear build 1's notice.
+    assert.equal(noticeBelongsToConfirmedBuild(1, 1, 2, 1), false);
+    // Same build confirmed, notice active for it: clear allowed.
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, 2), true);
+    // Notice changed during the write: never clear the newer notice.
+    assert.equal(noticeBelongsToConfirmedBuild(3, 2, 2, 2), false);
+    // No notice / no confirmed preset / inactive build: never clear.
+    assert.equal(noticeBelongsToConfirmedBuild(null, null, 2, 2), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, undefined, 2), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, null), false);
+    assert.equal(noticeBelongsToConfirmedBuild(2, 2, 2, 3), false);
   });
 
   it("resolves concrete slot skips and the synthetic apply-failed skip", () => {
