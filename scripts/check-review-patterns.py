@@ -2048,14 +2048,14 @@ fn claim_receipt(
         != [],
     )
     check(
-        "ProjectsTab resolveProject log_startup catch allowlisted silent",
+        "ProjectsTab resolveProject log_startup catch fires after legacy allowlist removal",
         console_only_catch_findings(
             '<script setup lang="ts">\n'
             'async function resolveProject() { try { await store.run(); } catch (e) { console.error("[crafting] Project resolve failed:", e); invoke("log_startup", { message: String(e) }).catch(() => {}); } }\n'
             "</script>\n",
             "src/components/Crafting/ProjectsTab.vue",
         )
-        == [],
+        != [],
     )
     check(
         "new log_startup catch in ProjectsTab fires",

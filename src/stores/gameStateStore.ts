@@ -2,6 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useToast } from "../composables/useToast";
 import { useSettingsStore } from "./settingsStore";
 import { useCharacterStore } from "./characterStore";
 import { useCombatStore } from "./combatStore";
@@ -1036,6 +1037,9 @@ export const useGameStateStore = defineStore("gameState", () => {
       await invoke("set_tracked_skills", { characterName, serverName, skills });
     } catch (e) {
       console.error("[gameStateStore] Failed to save tracked skills:", e);
+      useToast().error(
+        `Failed to save tracked skills: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 

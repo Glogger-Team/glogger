@@ -87,6 +87,15 @@
       </select>
     </div>
 
+    <!-- Action error -->
+    <p
+      v-if="saveError"
+      class="px-1 text-[11px] text-value-negative"
+      role="alert"
+    >
+      {{ saveError }}
+    </p>
+
     <!-- Loading state for aggregate (available tab) -->
     <div
       v-if="activeTab === 'available' && viewMode === 'all' && aggregateLoading"
@@ -692,6 +701,7 @@ function toggleFavorite(npcKey: string) {
 
 const quickEditKey = ref<string | null>(null);
 const quickEditValue = ref(0);
+const saveError = ref<string | null>(null);
 
 function startQuickEdit(v: VendorEntry) {
   quickEditKey.value = v.npcKey;
@@ -723,6 +733,7 @@ async function saveVendorGold(
   const characterName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (!characterName || !serverName) return;
+  saveError.value = null;
   try {
     await invoke("set_manual_vendor_gold", {
       characterName,
@@ -735,6 +746,7 @@ async function saveVendorGold(
     await gameState.refreshDomain("vendor");
   } catch (e) {
     console.error("[VendorCouncilWidget] Failed to save vendor gold:", e);
+    saveError.value = `Failed to save vendor gold: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 

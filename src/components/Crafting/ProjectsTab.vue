@@ -14,29 +14,39 @@
     </template>
 
     <!-- Center: materials panel -->
-    <ProjectMaterialsPanel
-      :active-project="store.activeProject"
-      :active-group-name="store.activeGroupName"
-      :group-project-names="groupProjectNames"
-      :group-entries="groupEntries"
-      :stock-targets="stockTargets"
-      :materials="projectMaterials"
-      :intermediates="projectIntermediates"
-      :expanded-item-ids="expandedItemIds"
-      :intermediate-stock="intermediateStockMap"
-      :material-needs="materialNeeds"
-      :resolving="resolvingAll"
-      :checking-availability="checkingAvailability"
-      :pricing-mode="pricingMode"
-      :customer-provides="localCustomerProvides"
-      :pricing-calculation="pricingCalculation"
-      :consume-buffer-pct="store.consumeBufferPct"
-      @resolve="onResolve"
-      @toggle-intermediate="toggleIntermediateGlobal"
-      @set-all-intermediates="setAllIntermediates"
-      @update-customer-provides="onCustomerProvidesChange"
-      @update-buffer="onBufferChange"
-    />
+    <div class="flex h-full min-h-0 flex-col">
+      <p
+        v-if="resolveError"
+        class="shrink-0 border-b border-border-default bg-surface-card px-4 py-1.5 text-xs text-value-negative"
+        role="alert"
+      >
+        {{ resolveError }}
+      </p>
+      <ProjectMaterialsPanel
+        class="min-h-0 flex-1"
+        :active-project="store.activeProject"
+        :active-group-name="store.activeGroupName"
+        :group-project-names="groupProjectNames"
+        :group-entries="groupEntries"
+        :stock-targets="stockTargets"
+        :materials="projectMaterials"
+        :intermediates="projectIntermediates"
+        :expanded-item-ids="expandedItemIds"
+        :intermediate-stock="intermediateStockMap"
+        :material-needs="materialNeeds"
+        :resolving="resolvingAll"
+        :checking-availability="checkingAvailability"
+        :pricing-mode="pricingMode"
+        :customer-provides="localCustomerProvides"
+        :pricing-calculation="pricingCalculation"
+        :consume-buffer-pct="store.consumeBufferPct"
+        @resolve="onResolve"
+        @toggle-intermediate="toggleIntermediateGlobal"
+        @set-all-intermediates="setAllIntermediates"
+        @update-customer-provides="onCustomerProvidesChange"
+        @update-buffer="onBufferChange"
+      />
+    </div>
 
     <template v-if="!store.activeGroupName" #right>
       <ProjectRecipePanel
@@ -136,6 +146,7 @@ const projectMaterials = ref(new Map<string, FlattenedMaterial>());
 const projectIntermediates = ref<IntermediateCraft[]>([]);
 const checkingAvailability = ref(false);
 const materialNeeds = ref<MaterialNeed[]>([]);
+const resolveError = ref<string | null>(null);
 
 const intermediateStockMap = ref(new Map<number, number>());
 const stockTargets = ref(
@@ -229,6 +240,7 @@ watch(
       projectIntermediates.value = [];
       materialNeeds.value = [];
       materialPrices.value = new Map();
+      resolveError.value = null;
     }
   },
   { immediate: true },
@@ -535,6 +547,7 @@ let resolveGeneration = 0;
 
 async function resolveGroup(groupName: string) {
   const gen = ++resolveGeneration;
+  resolveError.value = null;
 
   resolvingAll.value = true;
   projectMaterials.value = new Map();
@@ -675,6 +688,7 @@ async function resolveProject() {
   if (!store.activeProject) return;
   const projectId = store.activeProject.id;
   const gen = ++resolveGeneration;
+  resolveError.value = null;
 
   resolvingAll.value = true;
   projectMaterials.value = new Map();
@@ -798,6 +812,9 @@ async function resolveProject() {
     }
   } catch (e) {
     console.error("[crafting] Project resolve failed:", e);
+    if (gen === resolveGeneration) {
+      resolveError.value = `Failed to resolve project: ${e instanceof Error ? e.message : String(e)}`;
+    }
     invoke("log_startup", {
       message: `[DIAG] resolveProject FAILED: ${e instanceof Error ? e.message : String(e)}`,
     }).catch(() => {});

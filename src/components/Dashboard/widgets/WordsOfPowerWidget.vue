@@ -111,6 +111,15 @@
       Copied "{{ copiedWord }}" to clipboard
     </div>
 
+    <!-- Action error -->
+    <div
+      v-if="actionError"
+      class="text-xs text-value-negative shrink-0"
+      role="alert"
+    >
+      {{ actionError }}
+    </div>
+
     <!-- Export / Import -->
     <div class="shrink-0 flex gap-3">
       <button
@@ -212,6 +221,7 @@ const newWord = ref("");
 const newPowerName = ref("");
 const copiedWord = ref("");
 const exportStatus = ref("");
+const actionError = ref("");
 const now = ref(Date.now());
 const collapsedGroups = ref(new Set<string>());
 
@@ -362,6 +372,7 @@ async function addManualWord() {
   const server = settings.settings.activeServerName;
   if (!char || !server) return;
 
+  actionError.value = "";
   try {
     await invoke("add_word_of_power", {
       characterName: char,
@@ -376,15 +387,18 @@ async function addManualWord() {
     await loadWords();
   } catch (e) {
     console.error("Failed to add word of power:", e);
+    actionError.value = `Failed to add word of power: ${e}`;
   }
 }
 
 async function removeWord(id: number) {
+  actionError.value = "";
   try {
     await invoke("delete_word_of_power", { id });
     words.value = words.value.filter((w) => w.id !== id);
   } catch (e) {
     console.error("Failed to delete word of power:", e);
+    actionError.value = `Failed to delete word of power: ${e}`;
   }
 }
 
