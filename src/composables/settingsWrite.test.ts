@@ -527,6 +527,86 @@ describe("settings per-key write pipeline", () => {
     assert.equal(store.saveErrors.autoSkillbookBlockedSkills, undefined);
   });
 
+  it("game-data patch failure does not attribute error to a skipped log key", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const logStarted = deferred();
+    const releaseLog = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        logStarted.resolve();
+        await releaseLog.promise;
+        return;
+      }
+      if (index === 1) throw new Error("disk full");
+    });
+    const log = store.updateLogFilePath("/custom/Player.log");
+    await logStarted.promise;
+    const game = store.updateGameDataPath("/new/game");
+    releaseLog.resolve();
+    const [logResult, gameResult] = await Promise.all([log, game]);
+
+    assert.equal(logResult.ok, false);
+    if (!logResult.ok) assert.equal(logResult.superseded, true);
+    assert.equal(gameResult.ok, false);
+    if (!gameResult.ok) {
+      assert.equal(gameResult.superseded, false);
+      if (!gameResult.superseded) assert.equal(gameResult.error, "disk full");
+    }
+    assert.equal(store.settings.gameDataPath, "/old/game");
+    assert.equal(store.settings.logFilePath, "/custom/Player.log");
+    assert.notEqual(store.saveErrors.gameDataPath, undefined);
+    assert.equal(store.saveErrors.logFilePath, undefined);
+
+    const retry = await store.updateGameDataPath("/new/game");
+    assert.equal(retry.ok, true);
+    assert.equal(store.saveErrors.gameDataPath, undefined);
+    assert.equal(store.saveErrors.logFilePath, undefined);
+  });
+
+  it("success clears keyed errors only for keys present in the attempted patch", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const secondLogStarted = deferred();
+    const releaseSecondLog = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) throw new Error("disk full");
+      if (index === 1) {
+        secondLogStarted.resolve();
+        await releaseSecondLog.promise;
+      }
+    });
+    const failedLog = await store.updateLogFilePath("/custom/Player.log");
+    assert.equal(failedLog.ok, false);
+    assert.notEqual(store.saveErrors.logFilePath, undefined);
+
+    const secondLog = store.updateLogFilePath("/custom/Player.log");
+    await secondLogStarted.promise;
+    const game = store.updateGameDataPath("/new/game");
+    releaseSecondLog.resolve();
+    const [secondLogResult, gameResult] = await Promise.all([secondLog, game]);
+
+    assert.equal(secondLogResult.ok, false);
+    if (!secondLogResult.ok) assert.equal(secondLogResult.superseded, true);
+    assert.equal(gameResult.ok, true);
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/custom/Player.log");
+    assert.equal(store.saveErrors.gameDataPath, undefined);
+    assert.notEqual(store.saveErrors.logFilePath, undefined);
+
+    const retryLog = await store.updateLogFilePath("/other/Player.log");
+    assert.equal(retryLog.ok, true);
+    assert.equal(store.saveErrors.logFilePath, undefined);
+  });
+
   it("a failed viewPrefs save clears failed desired state for retry", async () => {
     const { tauri, store } = await setup(
       makeBackend({

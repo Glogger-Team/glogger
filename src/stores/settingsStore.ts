@@ -514,6 +514,38 @@ function backendPatch(
   return patch;
 }
 
+/** Generation/error keys whose own field actually changed between base and next.
+ *  A multi-key mutator may deliberately skip a key after awaiting a predecessor
+ *  (e.g. gameDataPath no longer deriving a custom Player.log path), so only
+ *  fields present in the attempted patch own error attribution. */
+function changedWriteKeys(
+  keys: string[],
+  base: AppSettings,
+  next: AppSettings,
+): string[] {
+  const before = base as unknown as Record<string, unknown>;
+  const after = next as unknown as Record<string, unknown>;
+  const beforeView = base.viewPreferences ?? {};
+  const afterView = next.viewPreferences ?? {};
+  const changed: string[] = [];
+  for (const key of keys) {
+    if (key.startsWith("viewPrefs:")) {
+      const screenKey = key.slice("viewPrefs:".length);
+      if (
+        JSON.stringify(beforeView[screenKey]) !==
+        JSON.stringify(afterView[screenKey])
+      ) {
+        changed.push(key);
+      }
+      continue;
+    }
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      changed.push(key);
+    }
+  }
+  return changed;
+}
+
 /** Sends a partial patch with the captured revision as the expected base. */
 async function saveSettingsPatch(
   patch: Record<string, unknown>,
@@ -759,18 +791,26 @@ export const useSettingsStore = defineStore("settings", () => {
     const pending: PendingSettingsWrite = { promise: pendingPromise, outcome };
     for (const key of uniqueKeys) pendingWrites.set(key, pending);
     let latestSnapshot: AppSettings | null = null;
+    let attemptedKeys: string[] | null = null;
     const newestSnapshot = (): AppSettings =>
       latestSnapshot && latestSnapshot.revision > settings.value.revision
         ? deepCopy(latestSnapshot)
         : installedSettingsSnapshot(settings.value.revision);
+    /** Only keys present in the attempted patch can own success/error state. */
+    const attributed = (active: string[]): string[] =>
+      attemptedKeys === null
+        ? active
+        : active.filter((key) => attemptedKeys?.includes(key));
     const fail = (active: string[], message: string): SettingsSaveResult => {
+      const keys = attributed(active);
+      if (keys.length === 0) return { ok: false, superseded: true };
       // A superseded predecessor may have committed a newer revision that was
       // handed forward instead of installed. On failure install that accepted
       // backend snapshot so the store/baselines match settings.json and
       // failure reverts do not discard the committed change.
       if (latestSnapshot) installIfNewer(latestSnapshot);
       const display = `${errorPrefix}: ${message}`;
-      for (const key of active) setSaveError(key, display);
+      for (const key of keys) setSaveError(key, display);
       console.error(errorPrefix, message);
       return { ok: false, superseded: false, error: message };
     };
@@ -792,6 +832,7 @@ export const useSettingsStore = defineStore("settings", () => {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const active = activeKeysFor(token);
         if (active.length === 0) return { ok: false, superseded: true };
+        attemptedKeys = active;
         const next = mutate(base, new Set(active));
         const patch = backendPatch(base, next);
         if (Object.keys(patch).length === 0) {
@@ -802,6 +843,7 @@ export const useSettingsStore = defineStore("settings", () => {
           // baseline-equal value and must not erase the error being shown.
           return { ok: true, settings: allActive ? settings.value : base };
         }
+        attemptedKeys = changedWriteKeys(active, base, next);
         const result = await saveSettingsPatch(patch, base.revision);
         if (result.ok) {
           latestSnapshot = result.settings;
@@ -815,7 +857,7 @@ export const useSettingsStore = defineStore("settings", () => {
         if (result.ok) {
           const allActive = activeAfter.length === uniqueKeys.length;
           if (allActive) installIfNewer(result.settings);
-          for (const key of activeAfter) clearSaveError(key);
+          for (const key of attributed(activeAfter)) clearSaveError(key);
           return {
             ok: true,
             settings: allActive ? settings.value : result.settings,
