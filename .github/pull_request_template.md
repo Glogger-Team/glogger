@@ -17,4 +17,4 @@ Brief description of what this PR does and why.
 
 Any additional context for reviewers.
 
-<!-- Review stages: Red-team pre-push (written break-it brief, major bar), Closeout post-push final pass (written closeout brief, verifies every fix holds). No bot commands; fixes land as receipt-first batches with B-delta re-checks; see AGENTS.md stage order. -->
+<!-- Review stages: strict A gates -> full B frozen review -> Red-team break-it -> Closeout final pass, all on the same frozen HEAD with no non-doc commits between. Fixes restart at A with a full B; B-delta is only a quick fix check, never readiness. No bot commands; fixes land as receipt-first batches; see AGENTS.md stage order. -->
