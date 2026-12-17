@@ -2,7 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { WatchRule } from "../types/database";
-import { baselineFor, deepCopy } from "../composables/viewPrefsBaseline";
+import { baselineFor, deepCopy } from "../composables/viewPrefsBaseline.ts";
 export interface AppSettings {
   revision: number;
   logFilePath: string;
@@ -438,6 +438,11 @@ export type SettingsSaveResult =
   | { ok: false; superseded: true }
   | { ok: false; superseded: false; error: string };
 
+interface PendingSettingsWrite {
+  promise: Promise<void>;
+  outcome: { settings: AppSettings | null };
+}
+
 /** Keyed write generation/error slot for one viewPreferences screen entry. */
 export function viewPrefsWriteKey(screenKey: string): string {
   return `viewPrefs:${screenKey}`;
@@ -504,6 +509,10 @@ export const useSettingsStore = defineStore("settings", () => {
   const saveErrors = ref<Record<string, string>>({});
   /** Per-key write generation; a newer write for a key supersedes older ones. */
   const writeGenerations = new Map<string, number>();
+  /** Latest in-flight write per key; newer writes serialize behind it. */
+  const pendingWrites = new Map<string, PendingSettingsWrite>();
+  /** Last value-form requested per viewPrefs key (in-flight included). */
+  const lastDesiredViewPrefs = new Map<string, unknown>();
   if (settingsBaselines.size === 0) seedSettingsBaselines(settings.value);
 
   function setSaveError(key: string, message: string) {
@@ -563,6 +572,11 @@ export const useSettingsStore = defineStore("settings", () => {
     settings.value = incoming;
     seedSettingsBaselines(incoming);
     seedViewPrefBaselines(incoming);
+    for (const key of [...lastDesiredViewPrefs.keys()]) {
+      if (!pendingWrites.has(viewPrefsWriteKey(key))) {
+        lastDesiredViewPrefs.delete(key);
+      }
+    }
     applyDerived(incoming);
     isLoaded.value = true;
     return true;
@@ -609,35 +623,47 @@ export const useSettingsStore = defineStore("settings", () => {
   /**
    * Persist a change to ONE viewPreferences key. The mutator is re-executed on
    * the fresh settings after a CAS rejection, so a losing writer's snapshot
-   * cannot overwrite a winner's different key (same-key value-form writes
-   * still settle by revision order). Generation/error ownership is per screen
-   * key, so independent screens never supersede or clear each other.
+   * cannot overwrite a winner's different key. Generation/error ownership is
+   * per screen key, so independent screens never supersede or clear each
+   * other; newer same-key writes serialize behind older ones.
    */
   async function updateViewPrefs<T extends Record<string, unknown>>(
     key: string,
     value: T | ((current: T | undefined) => T),
   ): Promise<SettingsSaveResult> {
-    // Use the persisted baseline captured at load/install, not a copy of the
-    // live store: sibling stores mutate aliased arrays in place right after
-    // load(), so a save-entry copy would already contain their change and the
-    // CAS rebase would see an empty delta and drop it.
-    const snapshot = viewPrefBaselines.has(key)
-      ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
-      : baselineFor<T>(settings.value.viewPreferences, key);
+    // Value-form snapshot: the last requested value for this key while it may
+    // still be in flight, else the persisted baseline captured at load/install.
+    // Not a copy of the live store: sibling stores mutate aliased arrays in
+    // place right after load(), which would make the delta look empty.
+    const valueForm = typeof value !== "function";
+    const snapshot =
+      valueForm && lastDesiredViewPrefs.has(key)
+        ? (deepCopy(lastDesiredViewPrefs.get(key)) as T | undefined)
+        : viewPrefBaselines.has(key)
+          ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
+          : baselineFor<T>(settings.value.viewPreferences, key);
+    const desiredValue = typeof value === "function" ? value : deepCopy(value);
+    const hadLastDesired = lastDesiredViewPrefs.has(key);
+    const previousLastDesired = lastDesiredViewPrefs.get(key);
+    if (typeof desiredValue === "function") {
+      lastDesiredViewPrefs.delete(key);
+    } else {
+      lastDesiredViewPrefs.set(key, deepCopy(desiredValue));
+    }
     const writeKey = viewPrefsWriteKey(key);
-    return persistWithRebase(
+    const result = await persistWithRebase(
       [writeKey],
       (current, active) => {
         if (!active.has(writeKey)) return current;
         const existing = current.viewPreferences[key] as T | undefined;
         const next =
-          typeof value === "function"
-            ? (value as (c: T | undefined) => T)(existing)
+          typeof desiredValue === "function"
+            ? (desiredValue as (c: T | undefined) => T)(existing)
             : // Value form: replay only fields changed since our snapshot, so a
               // concurrent writer's other fields of this same key survive.
               {
                 ...(existing ?? {}),
-                ...deltaFrom(snapshot, value),
+                ...deltaFrom(snapshot, desiredValue),
               };
         return {
           ...current,
@@ -646,15 +672,27 @@ export const useSettingsStore = defineStore("settings", () => {
       },
       "Preferences could not be saved",
     );
+    if (!result.ok && !result.superseded) {
+      if (hadLastDesired) {
+        lastDesiredViewPrefs.set(key, previousLastDesired);
+      } else {
+        lastDesiredViewPrefs.delete(key);
+      }
+    }
+    return result;
   }
 
   /**
-   * Send a partial patch and rebase on fresh settings until writes quiesce
-   * (capped). `keys` are the per-key generation/error ownership units: a newer
-   * write for a key supersedes older writes for that key, and only that key.
-   * The mutator receives the still-current key set so a mixed multi-key write
-   * keeps writing unaffected keys. Never throws; failures record a keyed error
-   * and return the raw reason.
+   * Send partial patches, serialize same-key writes, rebase on CAS
+   * rejections, and reconcile each key's latest desired state. `keys` are the
+   * per-key generation/error ownership units; the mutator receives the
+   * still-current key set so a mixed multi-key write keeps unaffected keys.
+   * A newer generation awaits the previous in-flight write for its keys, uses
+   * that backend snapshot as its base, and corrects it if needed; a superseded
+   * response hands its snapshot forward without installing a stale value over
+   * the newer desired state. Empty patches after that wait still install the
+   * latest accepted snapshot. Never throws; failures record a keyed error and
+   * return the raw reason.
    */
   async function persistWithRebase(
     keys: string[],
@@ -663,7 +701,26 @@ export const useSettingsStore = defineStore("settings", () => {
   ): Promise<SettingsSaveResult> {
     const uniqueKeys = [...new Set(keys)];
     if (uniqueKeys.length === 0) return { ok: true, settings: settings.value };
+    const priorPending = [
+      ...new Set(
+        uniqueKeys
+          .map((key) => pendingWrites.get(key))
+          .filter(
+            (entry): entry is PendingSettingsWrite => entry !== undefined,
+          ),
+      ),
+    ];
     const token = beginWrite(uniqueKeys);
+    const outcome: PendingSettingsWrite["outcome"] = { settings: null };
+    const { promise: pendingPromise, resolve: resolvePending } =
+      Promise.withResolvers<void>();
+    const pending: PendingSettingsWrite = { promise: pendingPromise, outcome };
+    for (const key of uniqueKeys) pendingWrites.set(key, pending);
+    let latestSnapshot: AppSettings | null = null;
+    const newestSnapshot = () =>
+      latestSnapshot && latestSnapshot.revision > settings.value.revision
+        ? latestSnapshot
+        : settings.value;
     const fail = (active: string[], message: string): SettingsSaveResult => {
       const display = `${errorPrefix}: ${message}`;
       for (const key of active) setSaveError(key, display);
@@ -671,35 +728,56 @@ export const useSettingsStore = defineStore("settings", () => {
       return { ok: false, superseded: false, error: message };
     };
     try {
+      if (priorPending.length > 0) {
+        await Promise.all(priorPending.map((entry) => entry.promise));
+        for (const entry of priorPending) {
+          const snapshot = entry.outcome.settings;
+          if (
+            snapshot &&
+            (!latestSnapshot || snapshot.revision > latestSnapshot.revision)
+          ) {
+            latestSnapshot = snapshot;
+          }
+        }
+      }
       const maxAttempts = 5;
-      let base = settings.value;
+      let base = newestSnapshot();
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const active = activeKeysFor(token);
         if (active.length === 0) return { ok: false, superseded: true };
         const next = mutate(base, new Set(active));
         const patch = backendPatch(base, next);
         if (Object.keys(patch).length === 0) {
+          const allActive = active.length === uniqueKeys.length;
+          if (allActive) installIfNewer(base);
           for (const key of active) clearSaveError(key);
-          return { ok: true, settings: settings.value };
+          return { ok: true, settings: allActive ? settings.value : base };
         }
         const result = await saveSettingsPatch(patch, base.revision);
         if (result.ok) {
-          // Always adopt the backend-accepted revision/baseline BEFORE
-          // honouring supersession, or the next generation diffs stale.
-          installIfNewer(result.settings);
-          const remaining = activeKeysFor(token);
-          if (remaining.length === 0) return { ok: false, superseded: true };
-          for (const key of remaining) clearSaveError(key);
-          return { ok: true, settings: settings.value };
+          latestSnapshot = result.settings;
+        } else if (result.stale) {
+          latestSnapshot = result.stale;
         }
-        const stillActive = activeKeysFor(token);
-        if (stillActive.length === 0) return { ok: false, superseded: true };
+        const activeAfter = activeKeysFor(token);
+        if (activeAfter.length === 0) {
+          return { ok: false, superseded: true };
+        }
+        if (result.ok) {
+          const allActive = activeAfter.length === uniqueKeys.length;
+          if (allActive) installIfNewer(result.settings);
+          for (const key of activeAfter) clearSaveError(key);
+          return {
+            ok: true,
+            settings: allActive ? settings.value : result.settings,
+          };
+        }
         if (result.stale && attempt < maxAttempts - 1) {
           base = result.stale;
           continue;
         }
         return fail(
-          stillActive,
+          activeAfter,
           result.stale
             ? `settings still changing after ${maxAttempts - 1} rebases; retry the operation`
             : result.message,
@@ -710,6 +788,12 @@ export const useSettingsStore = defineStore("settings", () => {
       const active = activeKeysFor(token);
       if (active.length === 0) return { ok: false, superseded: true };
       return fail(active, e instanceof Error ? e.message : String(e));
+    } finally {
+      outcome.settings = latestSnapshot;
+      resolvePending();
+      for (const key of uniqueKeys) {
+        if (pendingWrites.get(key) === pending) pendingWrites.delete(key);
+      }
     }
   }
 
@@ -761,24 +845,46 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   /**
+   * Partial callers name explicit keys: every supplied key still begins its
+   * write generation even when the desired value equals the last baseline
+   * (reversing an in-flight write). Whole-map callers (all known keys present)
+   * are reduced to keys that differ from baseline, so an unchanged stale
+   * snapshot never supersedes a co-fired winner's key.
+   */
+  function requestedSettingsKeys(
+    values: Partial<AppSettings>,
+  ): (keyof AppSettings)[] {
+    const provided = (Object.keys(values) as (keyof AppSettings)[]).filter(
+      (key) => key !== "revision",
+    );
+    if (provided.length === 0) return [];
+    const knownKeys = [...settingsBaselines.keys()];
+    const isWholeMap =
+      knownKeys.length > 0 && knownKeys.every((key) => key in values);
+    return isWholeMap ? changedSettingsKeys(values) : provided;
+  }
+
+  /**
    * Patch one or more named settings keys. Every caller must handle the
    * result: `ok` on commit, `superseded` when a newer write owns every key, or
    * `superseded: false` with the raw error (also recorded under each
-   * still-current key). Whole-map callers are reduced to keys that differ from
-   * the last installed baseline, so a co-fired winner's key is never reverted.
+   * still-current key). Partial keys always take ownership; whole-map callers
+   * are reduced to keys that differ from the last installed baseline.
    */
   async function updateSettings(
     newSettings: Partial<AppSettings>,
   ): Promise<SettingsSaveResult> {
     const values = deepCopy(newSettings);
-    const changedKeys = changedSettingsKeys(values);
-    if (changedKeys.length === 0) return { ok: true, settings: settings.value };
-    const keyNames = changedKeys.map((key) => String(key));
+    const requestedKeys = requestedSettingsKeys(values);
+    if (requestedKeys.length === 0) {
+      return { ok: true, settings: settings.value };
+    }
+    const keyNames = requestedKeys.map((key) => String(key));
     return persistWithRebase(
       keyNames,
       (current, active) => {
         const next = { ...current } as Record<string, unknown>;
-        for (const key of changedKeys) {
+        for (const key of requestedKeys) {
           if (active.has(String(key))) {
             next[key] = (values as Record<string, unknown>)[key];
           }

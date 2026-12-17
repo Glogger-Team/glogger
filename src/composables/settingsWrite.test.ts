@@ -1,0 +1,262 @@
+/**
+ * Regression pins for the settings per-key write pipeline: same-key writes
+ * serialize, a newer generation supersedes the older response (without
+ * installing its stale snapshot), and baseline-equal reversals still win.
+ * Run: `node --test src/composables/settingsWrite.test.ts`
+ */
+// @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
+import { describe, it } from "node:test";
+// @ts-ignore: no @types/node on purpose
+import assert from "node:assert/strict";
+import { createPinia, setActivePinia } from "pinia";
+import { watch } from "vue";
+import {
+  useSettingsStore,
+  type BackendSettings,
+} from "../stores/settingsStore.ts";
+
+function makeBackend(
+  overrides: Partial<BackendSettings> = {},
+): BackendSettings {
+  return {
+    revision: 0,
+    log_file_path: "/game/Player.log",
+    game_data_path: "/game",
+    auto_purge_enabled: false,
+    auto_purge_days: 90,
+    auto_tail_chat: false,
+    auto_tail_player_log: false,
+    db_path: null,
+    excluded_chat_channels: [],
+    dev_mode_enabled: false,
+    auto_check_game_data: true,
+    auto_update_game_data: true,
+    watch_rules: [],
+    auto_skillbook_watch_enabled: true,
+    auto_skillbook_sound_enabled: false,
+    auto_skillbook_blocked_skills: [],
+    auto_skillbook_dismissals: [],
+    setup_completed: true,
+    active_character_name: null,
+    active_server_name: null,
+    auto_load_last_character: true,
+    auto_watch_reports: true,
+    report_watch_interval_seconds: 60,
+    exclude_max_enchanted_recipes: true,
+    market_price_mode: "universal",
+    item_valuation_mode: "highest_market_vendor",
+    show_raw_json_in_data_browser: false,
+    show_unobtainable_items: false,
+    timestamp_display_mode: "local",
+    timezone_offset_seconds: null,
+    manual_timezone_override: null,
+    use_24_hour_time: true,
+    ui_font_family: "monospace",
+    ui_font_size: 16,
+    dashboard_widget_opacity: 100,
+    ui_scale: 100,
+    auto_detect_paths_on_startup: false,
+    auto_ingest_player_prev: true,
+    player_log_archive_retention_days: 14,
+    player_log_archive_max_files: 20,
+    player_log_archive_max_mb: 512,
+    farming_autosave_minutes: 5,
+    auto_start_farming_sessions: false,
+    farming_session_cap_minutes: 120,
+    view_preferences: {},
+    ...overrides,
+  };
+}
+
+function deferred<T = void>() {
+  return Promise.withResolvers<T>();
+}
+
+type PatchCall = {
+  patch: Record<string, unknown>;
+  expectedRevision: number;
+};
+
+function createFakeTauri(initial: BackendSettings) {
+  let current = structuredClone(initial);
+  const calls: PatchCall[] = [];
+  let onPatch:
+    ((call: PatchCall, index: number) => Promise<void> | void) | undefined;
+
+  async function invoke(cmd: string, args?: Record<string, unknown>) {
+    if (cmd === "load_settings") return structuredClone(current);
+    if (cmd === "get_settings_file_path") return "/tmp/settings.json";
+    if (cmd === "save_settings_patch") {
+      const call: PatchCall = {
+        patch: args?.patch as Record<string, unknown>,
+        expectedRevision: args?.expectedRevision as number,
+      };
+      const index = calls.length;
+      calls.push(call);
+      if (onPatch) await onPatch(call, index);
+      if (call.expectedRevision !== current.revision) {
+        throw JSON.stringify({
+          kind: "stale_revision",
+          current: structuredClone(current),
+        });
+      }
+      let changed = false;
+      const next = { ...current } as unknown as Record<string, unknown>;
+      for (const [key, value] of Object.entries(call.patch)) {
+        if (JSON.stringify(next[key]) !== JSON.stringify(value)) {
+          next[key] = value;
+          changed = true;
+        }
+      }
+      if (changed) {
+        next.revision = current.revision + 1;
+        current = next as unknown as BackendSettings;
+      }
+      return structuredClone(current);
+    }
+    throw new Error(`unexpected command: ${cmd}`);
+  }
+
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const existingWindow = (scope.window as Record<string, unknown>) ?? {};
+  scope.window = {
+    ...existingWindow,
+    __TAURI_INTERNALS__: { invoke },
+  };
+  scope.document ??= {
+    documentElement: { style: { setProperty() {} } },
+  };
+  return {
+    get current() {
+      return current;
+    },
+    calls,
+    setOnPatch(fn: (call: PatchCall, index: number) => Promise<void> | void) {
+      onPatch = fn;
+    },
+  };
+}
+
+async function setup(initial: BackendSettings) {
+  const tauri = createFakeTauri(initial);
+  setActivePinia(createPinia());
+  const store = useSettingsStore();
+  assert.equal(await store.initialize(), true);
+  return { tauri, store };
+}
+
+describe("settings per-key write pipeline", () => {
+  it("a baseline-equal reversal supersedes an in-flight write and wins", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({ auto_tail_chat: false }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+    });
+    const observed: boolean[] = [];
+    const stop = watch(
+      () => store.settings.autoTailChat,
+      (value) => observed.push(value),
+      { flush: "sync" },
+    );
+    const first = store.updateSettings({ autoTailChat: true });
+    await firstStarted.promise;
+    const second = store.updateSettings({ autoTailChat: false });
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    stop();
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, true);
+    assert.equal(tauri.current.auto_tail_chat, false);
+    assert.equal(store.settings.autoTailChat, false);
+    assert.deepEqual(observed, []);
+    assert.equal(tauri.calls.length, 2);
+    assert.deepEqual(tauri.calls[1].patch, { auto_tail_chat: false });
+    assert.equal(tauri.calls[1].expectedRevision, 1);
+  });
+
+  it("an empty-patch path reversal waits for the in-flight write and restores the baseline", async () => {
+    const basePath = "/game/Player.log";
+    const { tauri, store } = await setup(
+      makeBackend({ log_file_path: basePath }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+    });
+    const first = store.updateLogFilePath("/new/Player.log");
+    await firstStarted.promise;
+    const second = store.updateLogFilePath(basePath);
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, true);
+    assert.equal(tauri.current.log_file_path, basePath);
+    assert.equal(store.settings.logFilePath, basePath);
+    assert.equal(tauri.calls.length, 2);
+    assert.deepEqual(tauri.calls[1].patch, { log_file_path: basePath });
+    assert.equal(tauri.calls[1].expectedRevision, 1);
+  });
+
+  it("a viewPrefs value-form reversal supersedes an in-flight write", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        view_preferences: { screen: { collapsed: false } },
+      }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+    });
+    const first = store.updateViewPrefs("screen", { collapsed: true });
+    await firstStarted.promise;
+    const second = store.updateViewPrefs("screen", { collapsed: false });
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, true);
+    assert.equal(tauri.current.view_preferences.screen.collapsed, false);
+    assert.equal(store.settings.viewPreferences.screen.collapsed, false);
+    assert.equal(tauri.calls.length, 2);
+    assert.equal(tauri.calls[1].expectedRevision, 1);
+  });
+
+  it("a failed viewPrefs save restores the previous desired value for retry", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        view_preferences: { screen: { collapsed: false } },
+      }),
+    );
+    tauri.setOnPatch((_call, index) => {
+      if (index === 0) throw new Error("disk full");
+    });
+    const first = await store.updateViewPrefs("screen", { collapsed: true });
+    assert.equal(first.ok, false);
+    if (!first.ok) assert.equal(first.superseded, false);
+
+    const second = await store.updateViewPrefs("screen", { collapsed: true });
+    assert.equal(second.ok, true);
+    assert.equal(tauri.current.view_preferences.screen.collapsed, true);
+    assert.equal(store.settings.viewPreferences.screen.collapsed, true);
+    assert.equal(store.saveErrors["viewPrefs:screen"], undefined);
+  });
+});
