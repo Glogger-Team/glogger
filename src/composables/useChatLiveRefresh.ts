@@ -12,7 +12,16 @@ export function isJsonChannel(channel: string | null): boolean {
  *  than the SQL comparison keeps false positives possible but never drops a
  *  genuinely matching row. */
 export function foldSearchText(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return (
+    value
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      // JS lowercases Greek capital sigma context-sensitively at word end
+      // (Σ → ς), while SQLite's case folding is not context-sensitive;
+      // collapse both sigmas to σ so folded matching stays a superset.
+      .replace(/\u03c2/g, "\u03c3")
+  );
 }
 
 /** View-visible filter fields mirrored from `ChatMessageFilter` (day bounds
