@@ -1,5 +1,5 @@
 import { ref, watch, type Ref } from "vue";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore, viewPrefsWriteKey } from "../stores/settingsStore";
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
 const _sharedRefs = new Map<
@@ -56,34 +56,26 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   // both timers and its own sequence, so counters cannot burn across updates.
   function saveNow(gen: number, retries: number) {
     if (gen !== generation) return;
-    const bannerSeqAtStart = settingsStore.saveErrorSeq;
     void settingsStore
-      .updateViewPrefs(screenKey, { ...prefs.value }, () => gen === generation)
-      .then(() => {
+      .updateViewPrefs(screenKey, { ...prefs.value })
+      .then((result) => {
         if (gen !== generation) return;
-        settledGeneration = gen;
-        // A later successful save resolves the previously surfaced failure,
-        // unless another writer replaced the banner while this save ran.
-        if (settingsStore.saveErrorSeq === bannerSeqAtStart) {
-          settingsStore.saveError = "";
+        if (result.ok) {
+          settledGeneration = gen;
+          return;
         }
-      })
-      .catch((e) => {
-        if (gen !== generation) return;
+        if (result.superseded) return;
         if (retries < maxRetries) {
-          if (retryTimer) clearTimeout(retryTimer);
+          clearTimeout(retryTimer ?? undefined);
           const next = retries + 1;
           retryTimer = setTimeout(() => {
             retryTimer = null;
             saveNow(gen, next);
           }, 500 * next);
         } else {
-          settingsStore.saveError = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${e instanceof Error ? e.message : String(e)}`;
-          settingsStore.saveErrorSeq += 1;
-          console.error(
-            `Could not save ${screenKey} preferences after ${maxRetries} retries:`,
-            e,
-          );
+          const message = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${result.error}`;
+          settingsStore.setSaveError(viewPrefsWriteKey(screenKey), message);
+          console.error(message);
         }
       });
   }

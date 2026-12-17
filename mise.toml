@@ -191,5 +191,5 @@ run = ["python scripts/new_worktree.py"]
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
 run = [
-  "node --test src/composables/useZoneKeys.test.ts src/composables/useTravelConfig.test.ts src/composables/statehelmPlannerLogic.test.ts src/composables/autoSkillbookScheduler.test.ts src/composables/autoSkillbookAdapter.test.ts src/composables/chatPager.test.ts src/composables/buildPlannerIntents.test.ts src/composables/useClosingLatch.test.ts src/composables/useTransientMessage.test.ts src/composables/viewPrefsBaseline.test.ts",
+    "node --test src/composables/useZoneKeys.test.ts src/composables/useTravelConfig.test.ts src/composables/statehelmPlannerLogic.test.ts src/composables/autoSkillbookScheduler.test.ts src/composables/autoSkillbookAdapter.test.ts src/composables/chatPager.test.ts src/composables/buildPlannerIntents.test.ts src/composables/useClosingLatch.test.ts src/composables/useTransientMessage.test.ts src/composables/viewPrefsBaseline.test.ts src/composables/settingsWrite.test.ts",
 ]

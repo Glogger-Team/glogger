@@ -181,7 +181,11 @@ import { ref, onUnmounted } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  shouldReconcileSettingsSideEffects,
+  shouldSyncSettingsInputsAfterSave,
+  useSettingsStore,
+} from "../../stores/settingsStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 
@@ -196,7 +200,13 @@ const devMode = ref(settingsStore.settings.devModeEnabled);
 const showRawJson = ref(settingsStore.settings.showRawJsonInDataBrowser);
 
 function saveShowRawJson() {
-  settingsStore.updateSettings({ showRawJsonInDataBrowser: showRawJson.value });
+  void settingsStore
+    .updateSettings({ showRawJsonInDataBrowser: showRawJson.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        showRawJson.value = settingsStore.settings.showRawJsonInDataBrowser;
+      }
+    });
 }
 
 // Unobtainable items visibility
@@ -213,13 +223,23 @@ function saveHistoryMax() {
 }
 
 function saveShowUnobtainable() {
-  settingsStore.updateSettings({
-    showUnobtainableItems: showUnobtainable.value,
-  });
+  void settingsStore
+    .updateSettings({ showUnobtainableItems: showUnobtainable.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        showUnobtainable.value = settingsStore.settings.showUnobtainableItems;
+      }
+    });
 }
 
 function saveDevMode() {
-  settingsStore.updateSettings({ devModeEnabled: devMode.value });
+  void settingsStore
+    .updateSettings({ devModeEnabled: devMode.value })
+    .then((result) => {
+      if (!result.ok && !result.superseded) {
+        devMode.value = settingsStore.settings.devModeEnabled;
+      }
+    });
 }
 
 // Report watching
@@ -228,23 +248,34 @@ const reportWatchInterval = ref(
   settingsStore.settings.reportWatchIntervalSeconds,
 );
 
+/** Reconcile the running report watcher with the installed backend settings,
+ *  and resync local inputs only when asked (failure path). Success keeps
+ *  in-progress edits to the other field; a failed superseding write may install
+ *  an accepted superseded snapshot, so both the watcher and inputs must match
+ *  the installed settings. */
+function reconcileReportWatcher(syncInputs: boolean) {
+  const installed = settingsStore.settings;
+  if (syncInputs) {
+    autoWatchReports.value = installed.autoWatchReports;
+    reportWatchInterval.value = installed.reportWatchIntervalSeconds;
+  }
+  characterStore.stopReportWatching();
+  if (installed.autoWatchReports) {
+    characterStore.startReportWatching();
+  }
+}
+
 async function saveReportWatchSettings() {
   const interval = Math.max(5, Math.min(300, reportWatchInterval.value));
   reportWatchInterval.value = interval;
   // Restart only after the new interval is persisted; characterStore reads
   // settings at start time, so an earlier restart would keep the old interval.
-  if (
-    !(await settingsStore.updateSettings({
-      autoWatchReports: autoWatchReports.value,
-      reportWatchIntervalSeconds: interval,
-    }))
-  ) {
-    return;
-  }
-  characterStore.stopReportWatching();
-  if (autoWatchReports.value) {
-    characterStore.startReportWatching();
-  }
+  const result = await settingsStore.updateSettings({
+    autoWatchReports: autoWatchReports.value,
+    reportWatchIntervalSeconds: interval,
+  });
+  if (!shouldReconcileSettingsSideEffects(result)) return;
+  reconcileReportWatcher(shouldSyncSettingsInputsAfterSave(result));
 }
 
 // ── Chat-Log Replay ──────────────────────────────────────────────────────────

@@ -170,13 +170,13 @@ async function finish() {
       return;
     }
 
-    if (
-      !(await settingsStore.updateSettings({
-        autoLoadLastCharacter: autoLoadLast.value,
-      }))
-    ) {
-      error.value =
-        settingsStore.saveError || "Could not save the auto-load preference.";
+    const saved = await settingsStore.updateSettings({
+      autoLoadLastCharacter: autoLoadLast.value,
+    });
+    if (!saved.ok) {
+      error.value = saved.superseded
+        ? "A newer settings change superseded the auto-load preference. Retry."
+        : `Could not save the auto-load preference: ${saved.error}`;
       return;
     }
 

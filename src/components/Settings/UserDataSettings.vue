@@ -274,7 +274,11 @@
 import { ref, onMounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  autoPurgeToggleSettings,
+  revertAutoPurgeSettings,
+  useSettingsStore,
+} from "../../stores/settingsStore";
 import type {
   DatabaseStats,
   PurgeResult,
@@ -334,16 +338,35 @@ async function backupData() {
 const autoPurgeEnabled = ref(settingsStore.settings.autoPurgeEnabled || false);
 const autoPurgeDays = ref(settingsStore.settings.autoPurgeDays || 90);
 
-function handleAutoPurgeToggle() {
-  settingsStore.updateSettings({ autoPurgeEnabled: autoPurgeEnabled.value });
-  if (autoPurgeEnabled.value && !settingsStore.settings.autoPurgeDays) {
-    settingsStore.updateSettings({ autoPurgeDays: 90 });
+async function handleAutoPurgeToggle() {
+  const payload = autoPurgeToggleSettings(
+    autoPurgeEnabled.value,
+    settingsStore.settings.autoPurgeDays,
+    autoPurgeDays.value,
+  );
+  const result = await settingsStore.updateSettings(payload);
+  if (result.ok) {
+    if (!autoPurgeDays.value || autoPurgeDays.value <= 0) {
+      autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
+    }
+  } else if (!result.superseded) {
+    const revert = revertAutoPurgeSettings(payload, settingsStore.settings);
+    if (revert.autoPurgeEnabled !== undefined) {
+      autoPurgeEnabled.value = revert.autoPurgeEnabled;
+    }
+    if (revert.autoPurgeDays !== undefined) {
+      autoPurgeDays.value = revert.autoPurgeDays;
+    }
   }
 }
 
-function handleAutoPurgeDaysChange() {
-  if (autoPurgeDays.value && autoPurgeDays.value > 0) {
-    settingsStore.updateSettings({ autoPurgeDays: autoPurgeDays.value });
+async function handleAutoPurgeDaysChange() {
+  if (!autoPurgeDays.value || autoPurgeDays.value <= 0) return;
+  const result = await settingsStore.updateSettings({
+    autoPurgeDays: autoPurgeDays.value,
+  });
+  if (!result.ok && !result.superseded) {
+    autoPurgeDays.value = settingsStore.settings.autoPurgeDays;
   }
 }
 

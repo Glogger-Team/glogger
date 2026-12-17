@@ -195,25 +195,30 @@ function addChannel() {
   const name = newChannel.value.trim();
   if (name && !localExcludedChannels.value.includes(name)) {
     localExcludedChannels.value.push(name);
-    saveExcludedChannels();
+    void saveExcludedChannels();
   }
   newChannel.value = "";
 }
 
 function removeChannel(index: number) {
   localExcludedChannels.value.splice(index, 1);
-  saveExcludedChannels();
+  void saveExcludedChannels();
 }
 
 function resetChannels() {
   localExcludedChannels.value = [...DEFAULT_EXCLUDED];
-  saveExcludedChannels();
+  void saveExcludedChannels();
 }
 
-function saveExcludedChannels() {
-  settingsStore.updateSettings({
+async function saveExcludedChannels() {
+  const result = await settingsStore.updateSettings({
     excludedChatChannels: [...localExcludedChannels.value],
   });
+  if (!result.ok && !result.superseded) {
+    localExcludedChannels.value = [
+      ...settingsStore.settings.excludedChatChannels,
+    ];
+  }
 }
 
 // Manual parsing
@@ -379,7 +384,16 @@ async function deleteAllChatMessages() {
     let msg = `Deleted ${deleted.toLocaleString()} chat messages. Import positions have been reset.`;
 
     if (alsoDeleteWatchRules.value) {
-      await settingsStore.updateSettings({ watchRules: [] });
+      const saved = await settingsStore.updateSettings({ watchRules: [] });
+      if (!saved.ok) {
+        deleteError.value = saved.superseded
+          ? "Chat messages were deleted, but watch rules changed concurrently and were not cleared."
+          : `Chat messages were deleted, but watch rules could not be cleared: ${saved.error}`;
+        confirmDeleteAll.value = false;
+        alsoDeleteWatchRules.value = false;
+        await loadChatStats();
+        return;
+      }
       msg += " Watch rules have been cleared.";
     }
 

@@ -538,7 +538,8 @@
               <input
                 type="checkbox"
                 :value="name"
-                v-model="selectedBlockedSkills"
+                :checked="selectedBlockedSkills.includes(name)"
+                @change="onBlockedSkillToggle(name, $event)"
               />
               <span class="truncate">{{ name }}</span>
             </label>
@@ -950,7 +951,7 @@ function toggleChannel(ch: string) {
   }
 }
 
-function saveRule() {
+async function saveRule() {
   const existingSource =
     editingId.value !== null
       ? (rules.value.find((r) => r.id === editingId.value)?.source ?? null)
@@ -979,7 +980,8 @@ function saveRule() {
     updated = [...rules.value, rule];
   }
 
-  settingsStore.updateSettings({ watchRules: updated });
+  const saved = await settingsStore.updateSettings({ watchRules: updated });
+  if (!saved.ok) return;
   editing.value = false;
   editingId.value = null;
 
@@ -993,9 +995,10 @@ function confirmDeleteRule(id: number) {
   deleteConfirmId.value = id;
 }
 
-function deleteRule(id: number) {
+async function deleteRule(id: number) {
   const updated = rules.value.filter((r) => r.id !== id);
-  settingsStore.updateSettings({ watchRules: updated });
+  const saved = await settingsStore.updateSettings({ watchRules: updated });
+  if (!saved.ok) return;
   deleteConfirmId.value = null;
 
   // Drop an edit of the deleted rule regardless of which rule is selected:
@@ -1050,9 +1053,25 @@ watch(selectedFutureSkills, (skills) => {
   autoWatch.setFutureSkills([...skills]);
 });
 
-watch(selectedBlockedSkills, (skills) => {
-  void autoWatch.setBlockedSkills([...skills]);
-});
+async function saveBlockedSkills(skills: string[]) {
+  autoError.value = "";
+  try {
+    await autoWatch.setBlockedSkills([...skills]);
+    autoError.value = "";
+  } catch (err) {
+    autoError.value = err instanceof Error ? err.message : String(err);
+    selectedBlockedSkills.value = [...autoWatch.blockedSkills.value];
+  }
+}
+
+function onBlockedSkillToggle(name: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = checked
+    ? [...selectedBlockedSkills.value, name]
+    : selectedBlockedSkills.value.filter((skill) => skill !== name);
+  selectedBlockedSkills.value = next;
+  void saveBlockedSkills(next);
+}
 
 function shortBookName(rule: WatchRule): string {
   return rule.name.replace(/^Skillbook: /, "");
@@ -1093,6 +1112,7 @@ async function onToggleEnabled(e: Event) {
       : "Auto-watch off — manual rules unaffected.";
   } catch (err) {
     autoError.value = err instanceof Error ? err.message : String(err);
+    (e.target as HTMLInputElement).checked = autoWatchEnabled.value;
   } finally {
     autoBusy.value = false;
   }
@@ -1108,6 +1128,7 @@ async function onToggleSound(e: Event) {
       : "Auto sound off — auto alerts stay silent.";
   } catch (err) {
     autoError.value = err instanceof Error ? err.message : String(err);
+    (e.target as HTMLInputElement).checked = autoSoundEnabled.value;
   }
 }
 
