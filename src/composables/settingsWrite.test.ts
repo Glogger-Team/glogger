@@ -338,7 +338,104 @@ describe("settings per-key write pipeline", () => {
     });
   });
 
-  it("a failed viewPrefs save restores the previous desired value for retry", async () => {
+  it("installs the accepted superseding snapshot when the later write fails", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({ log_file_path: "/old/Player.log" }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+        return;
+      }
+      if (index === 1) throw new Error("disk full");
+    });
+    const first = store.updateLogFilePath("/A/Player.log");
+    await firstStarted.promise;
+    const second = store.updateLogFilePath("/B/Player.log");
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, false);
+    if (!secondResult.ok) {
+      assert.equal(secondResult.superseded, false);
+      if (!secondResult.superseded) {
+        assert.equal(secondResult.error, "disk full");
+      }
+    }
+    assert.equal(tauri.current.log_file_path, "/A/Player.log");
+    assert.equal(tauri.calls.length, 2);
+    assert.equal(store.settings.logFilePath, "/A/Player.log");
+    assert.notEqual(store.saveErrors.paths, undefined);
+
+    // The installed baseline is A, so retrying the already-committed value is
+    // a no-op instead of diffing from a stale pre-A snapshot.
+    const retrySame = await store.updateLogFilePath("/A/Player.log");
+    assert.equal(retrySame.ok, true);
+    assert.equal(tauri.calls.length, 2);
+    assert.equal(store.saveErrors.paths, undefined);
+  });
+
+  it("installs the accepted viewPrefs snapshot when the later write fails", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        view_preferences: { screen: { a: false, b: false } },
+      }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+        return;
+      }
+      if (index === 1) throw new Error("disk full");
+    });
+    const first = store.updateViewPrefs("screen", { a: true, b: false });
+    await firstStarted.promise;
+    const second = store.updateViewPrefs("screen", { a: true, b: true });
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, false);
+    if (!secondResult.ok) {
+      assert.equal(secondResult.superseded, false);
+      if (!secondResult.superseded) {
+        assert.equal(secondResult.error, "disk full");
+      }
+    }
+    assert.deepEqual(tauri.current.view_preferences.screen, {
+      a: true,
+      b: false,
+    });
+    assert.deepEqual(store.settings.viewPreferences.screen, {
+      a: true,
+      b: false,
+    });
+    assert.notEqual(store.saveErrors["viewPrefs:screen"], undefined);
+
+    const retry = await store.updateViewPrefs("screen", { a: true, b: true });
+    assert.equal(retry.ok, true);
+    assert.equal(tauri.calls.length, 3);
+    assert.deepEqual(tauri.current.view_preferences.screen, {
+      a: true,
+      b: true,
+    });
+    assert.deepEqual(store.settings.viewPreferences.screen, {
+      a: true,
+      b: true,
+    });
+    assert.equal(store.saveErrors["viewPrefs:screen"], undefined);
+  });
+
+  it("a failed viewPrefs save clears failed desired state for retry", async () => {
     const { tauri, store } = await setup(
       makeBackend({
         view_preferences: { screen: { collapsed: false } },

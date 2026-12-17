@@ -688,8 +688,6 @@ export const useSettingsStore = defineStore("settings", () => {
         ? (deepCopy(viewPrefBaselines.get(key)) as T | undefined)
         : baselineFor<T>(settings.value.viewPreferences, key);
     const desiredValue = typeof value === "function" ? value : deepCopy(value);
-    const hadLastDesired = lastDesiredViewPrefs.has(key);
-    const previousLastDesired = lastDesiredViewPrefs.get(key);
     if (typeof desiredValue === "function") {
       lastDesiredViewPrefs.delete(key);
     } else {
@@ -723,13 +721,6 @@ export const useSettingsStore = defineStore("settings", () => {
       },
       "Preferences could not be saved",
     );
-    if (!result.ok && !result.superseded) {
-      if (hadLastDesired) {
-        lastDesiredViewPrefs.set(key, previousLastDesired);
-      } else {
-        lastDesiredViewPrefs.delete(key);
-      }
-    }
     return result;
   }
 
@@ -773,6 +764,11 @@ export const useSettingsStore = defineStore("settings", () => {
         ? deepCopy(latestSnapshot)
         : installedSettingsSnapshot(settings.value.revision);
     const fail = (active: string[], message: string): SettingsSaveResult => {
+      // A superseded predecessor may have committed a newer revision that was
+      // handed forward instead of installed. On failure install that accepted
+      // backend snapshot so the store/baselines match settings.json and
+      // failure reverts do not discard the committed change.
+      if (latestSnapshot) installIfNewer(latestSnapshot);
       const display = `${errorPrefix}: ${message}`;
       for (const key of active) setSaveError(key, display);
       console.error(errorPrefix, message);
