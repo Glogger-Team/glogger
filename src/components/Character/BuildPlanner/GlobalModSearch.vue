@@ -278,7 +278,6 @@ function reasonText(reason?: string): string {
 
 async function applyMod(mod: DisplayMod, slot: SlotTarget) {
   if (!mod.internalName) return;
-  const errorSeqBefore = store.writeError?.seq ?? -1;
   const res = await store.addCatalogModToSlot(slot.id, mod.internalName);
   if (applyMsgTimer) {
     clearTimeout(applyMsgTimer);
@@ -287,8 +286,8 @@ async function applyMod(mod: DisplayMod, slot: SlotTarget) {
   if (res.ok) {
     applyOk.value = true;
     applyMessage.value = `Added ${mod.name} to ${slot.label}`;
-  } else if (writeErrorOwnsCall(errorSeqBefore, store.writeError)) {
-    // The shared planner banner recorded a failure for this call; do not
+  } else if (writeErrorOwnsCall(res.recordedErrorSeq, store.writeError)) {
+    // The shared planner banner recorded this call's failure; do not
     // duplicate or reword its message inline.
     applyMessage.value = "";
   } else {

@@ -1784,21 +1784,23 @@ describe("write outcome/error surface helpers", () => {
     assert.equal(nextWriteErrorAfterSelection(null), null);
   });
 
-  it("only treats a newly advanced banner sequence as owning the call", () => {
-    const listFailure: WriteErrorState = {
+  it("only treats a banner matching this call's recorded failure as owning it", () => {
+    const failure: WriteErrorState = {
       message: "Could not refresh preset list: backend down",
       presetId: null,
       characterId: "Alice@Dreva",
       seq: 4,
     };
-    // No banner, or a preserved stale banner from before the call, must not
-    // suppress inline feedback for the current click.
-    assert.equal(writeErrorOwnsCall(-1, null), false);
-    assert.equal(writeErrorOwnsCall(4, listFailure), false);
-    assert.equal(writeErrorOwnsCall(5, listFailure), false);
-    // A failure recorded during the call advances the monotonic sequence.
-    assert.equal(writeErrorOwnsCall(3, listFailure), true);
-    assert.equal(writeErrorOwnsCall(-1, { ...listFailure, seq: 1 }), true);
+    // A call that never recorded a banner does not own an unrelated or
+    // preserved banner, even if that banner existed before the click.
+    assert.equal(writeErrorOwnsCall(null, failure), false);
+    assert.equal(writeErrorOwnsCall(null, null), false);
+    // A newer unrelated banner (e.g. list refresh during an in-flight save)
+    // hides this call's older failure, so inline feedback must remain.
+    assert.equal(writeErrorOwnsCall(4, { ...failure, seq: 5 }), false);
+    assert.equal(writeErrorOwnsCall(4, null), false);
+    // Exact seq match means this call's failure is the banner's message.
+    assert.equal(writeErrorOwnsCall(4, failure), true);
   });
 
   it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {

@@ -546,6 +546,61 @@
       ]
     },
     {
+      "name": "duplicate-slot-item-three-rows-first-row-precedence",
+      "input": {
+        "slot_items": [
+          {
+            "equip_slot": "Head",
+            "item_id": 1,
+            "slot_rarity": "Common",
+            "is_crafted": false
+          },
+          {
+            "equip_slot": "Head",
+            "item_id": 2,
+            "slot_rarity": "Legendary",
+            "is_crafted": true
+          },
+          {
+            "equip_slot": "Head",
+            "item_id": 3,
+            "slot_rarity": "Epic",
+            "is_crafted": true
+          }
+        ],
+        "mods": [{ "equip_slot": "Head", "power_name": "GenericA" }],
+        "cp_recipes": [
+          {
+            "equip_slot": "Head",
+            "recipe_id": 1,
+            "cp_cost": 110,
+            "sort_order": 0
+          }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "duplicate-slot-item",
+          "slot": "Head",
+          "subject": "Head",
+          "amount": 3
+        },
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Head",
+          "amount": 1
+        },
+        {
+          "severity": "reject",
+          "code": "cp-over-budget",
+          "slot": "Head",
+          "amount": 10
+        }
+      ]
+    },
+    {
       "name": "mod-capacity-exceeded",
       "input": {
         "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Epic" }],
@@ -621,6 +676,14 @@
           "subject": "FireA:9"
         }
       ]
+    },
+    {
+      "name": "tierless-power-skips-unknown-tier",
+      "input": {
+        "slot_items": [{ "equip_slot": "Head", "slot_rarity": "Epic" }],
+        "mods": [{ "equip_slot": "Head", "power_name": "IceA", "tier": 1 }]
+      },
+      "expected": []
     },
     {
       "name": "slot-rarity-fallback-target",

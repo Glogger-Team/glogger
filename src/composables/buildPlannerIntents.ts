@@ -298,14 +298,18 @@ export function nextWriteErrorAfterSelection(
   return current?.presetId === null ? current : null;
 }
 
-/** True when the shared writeError banner recorded a new failure during the
- * call: its monotonic sequence advanced past the pre-call value. A stale or
- * preserved banner (same sequence) does not own the current inline failure. */
+/** True when the shared writeError banner holds exactly the failure this call
+ * recorded. A non-recording failure, a preserved banner, or a newer unrelated
+ * failure (different sequence) leaves inline feedback to the call itself. */
 export function writeErrorOwnsCall(
-  errorSeqBefore: number,
+  recordedErrorSeq: number | null,
   writeError: WriteErrorState | null,
 ): boolean {
-  return writeError !== null && writeError.seq > errorSeqBefore;
+  return (
+    recordedErrorSeq !== null &&
+    writeError !== null &&
+    writeError.seq === recordedErrorSeq
+  );
 }
 
 export interface FullIntentOverrides {

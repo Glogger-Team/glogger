@@ -109,6 +109,8 @@ interface CommitFullOptions {
   action: string;
   /** Override the message used when the intent builder returns null. */
   rejectionMessage?: () => string | undefined;
+  /** Called with this write's seq when its failure became the writeError banner. */
+  onFailureRecorded?: (seq: number) => void;
 }
 
 export const useBuildPlannerStore = defineStore("buildPlanner", () => {
@@ -340,13 +342,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return outcome;
   }
 
-  function recordWriteFailure(action: string, detail: string): WriteOutcome {
+  function recordWriteFailure(
+    action: string,
+    detail: string,
+    onFailureRecorded?: (seq: number) => void,
+  ): WriteOutcome {
     const presetId = activePreset.value?.id;
     if (presetId === undefined)
       return { status: "discarded", reason: "superseded" };
     const characterAtStart = getCharacterId();
-    return recordCommitOutcome(
-      ++writeSeq,
+    const seq = ++writeSeq;
+    const outcome = recordCommitOutcome(
+      seq,
       presetId,
       generation,
       characterAtStart,
@@ -355,6 +362,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         message: writeFailureMessage(action, detail),
       },
     );
+    if (writeError.value?.seq === seq) onFailureRecorded?.(seq);
+    return outcome;
   }
 
   /** Record a preset-list refresh failure on the shared planner error banner;
@@ -375,13 +384,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     });
   }
 
-  function blockedWriteOutcome(action: string): WriteOutcome {
+  function blockedWriteOutcome(
+    action: string,
+    onFailureRecorded?: (seq: number) => void,
+  ): WriteOutcome {
     const presetId = activePreset.value?.id;
     if (presetId === undefined)
       return { status: "discarded", reason: "superseded" };
     return recordWriteFailure(
       action,
       blockedWriteDetail(Boolean(presetLoadError.value), loadingFull.value),
+      onFailureRecorded,
     );
   }
 
@@ -394,6 +407,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const seq = ++writeSeq;
     const characterAtStart = getCharacterId();
     pendingWrites++;
+    const recordFailure = (message: string): WriteOutcome => {
+      const outcome = recordCommitOutcome(
+        seq,
+        presetId,
+        generationAtStart,
+        characterAtStart,
+        { status: "failed", message },
+      );
+      if (outcome.status === "failed" && writeError.value?.seq === seq)
+        options.onFailureRecorded?.(seq);
+      return outcome;
+    };
     const run = async (): Promise<WriteOutcome> => {
       try {
         if (
@@ -424,16 +449,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
               "the change is not allowed in the current build state",
             );
           console.warn("[buildPlanner] Rejected preset write:", message);
-          return recordCommitOutcome(
-            seq,
-            presetId,
-            generationAtStart,
-            characterAtStart,
-            {
-              status: "failed",
-              message,
-            },
-          );
+          return recordFailure(message);
         }
         const validationContext = { skillForPower: resolveModSkill };
         const blocking = newValidationErrors(
@@ -446,16 +462,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         if (blocking.length > 0) {
           const detail = blocking.map((issue) => issue.message).join("; ");
           console.warn("[buildPlanner] Rejected invalid preset write:", detail);
-          return recordCommitOutcome(
-            seq,
-            presetId,
-            generationAtStart,
-            characterAtStart,
-            {
-              status: "failed",
-              message: writeFailureMessage(options.action, detail),
-            },
-          );
+          return recordFailure(writeFailureMessage(options.action, detail));
         }
         const full = await invoke<BuildPresetFull>("save_preset_full", {
           presetId,
@@ -495,15 +502,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           return { status: "discarded", reason: "superseded" };
         }
         console.error("[buildPlanner] Failed to save preset:", e);
-        return recordCommitOutcome(
-          seq,
-          presetId,
-          generationAtStart,
-          characterAtStart,
-          {
-            status: "failed",
-            message: writeFailureMessage(options.action, describeWriteError(e)),
-          },
+        return recordFailure(
+          writeFailureMessage(options.action, describeWriteError(e)),
         );
       } finally {
         pendingWrites--;
@@ -1361,13 +1361,23 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function addCatalogModToSlot(
     slotId: string,
     internalName: string,
-  ): Promise<{ ok: boolean; reason?: string }> {
-    if (!activePreset.value) return { ok: false, reason: "no-preset" };
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    recordedErrorSeq: number | null;
+  }> {
+    if (!activePreset.value)
+      return { ok: false, reason: "no-preset", recordedErrorSeq: null };
+    let recordedErrorSeq: number | null = null;
+    const recordIfOwned = (seq: number) => {
+      recordedErrorSeq = seq;
+    };
     if (!writable()) {
-      blockedWriteOutcome("add mod");
+      blockedWriteOutcome("add mod", recordIfOwned);
       return {
         ok: false,
         reason: presetLoadError.value ? "load-error" : "load-failed",
+        recordedErrorSeq,
       };
     }
     const presetId = activePreset.value.id;
@@ -1383,19 +1393,20 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         targetLevel: getSlotLevel(slotId),
       });
     } catch {
-      return { ok: false, reason: "load-error" };
+      return { ok: false, reason: "load-error", recordedErrorSeq: null };
     }
     // A switch mid-fetch must not commit this slot's mod to the new build (M3).
     if (
       !isSelectCurrent(selectSeqAtStart, presetId) ||
       !isCurrent(generationAtStart, presetId)
     )
-      return { ok: false, reason: "preset-changed" };
+      return { ok: false, reason: "preset-changed", recordedErrorSeq: null };
 
     const power = powers.find(
       (p) => (p.internal_name ?? p.key) === internalName,
     );
-    if (!power) return { ok: false, reason: "not-eligible" };
+    if (!power)
+      return { ok: false, reason: "not-eligible", recordedErrorSeq: null };
     mergePowerSkills(powers);
 
     const rarity = getSlotRarity(slotId);
@@ -1415,7 +1426,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // projection (e.g. "full" before a queued remove frees the slot): defer
     // the verdict to the run-time re-derivation instead of rejecting here.
     if ("reason" in preview && pendingWrites === 0)
-      return { ok: false, reason: preview.reason };
+      return { ok: false, reason: preview.reason, recordedErrorSeq: null };
     // Re-derive at execution time so a queued earlier write cannot be clobbered.
     let deferredReason: string | undefined;
     const outcome = await commitFull(
@@ -1444,19 +1455,23 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           deferredReason
             ? intentRejectionMessage("add mod", deferredReason)
             : undefined,
+        onFailureRecorded: recordIfOwned,
       },
     );
-    if (outcome.status === "committed") return { ok: true };
-    if (deferredReason) return { ok: false, reason: deferredReason };
+    if (outcome.status === "committed")
+      return { ok: true, recordedErrorSeq: null };
+    if (deferredReason)
+      return { ok: false, reason: deferredReason, recordedErrorSeq };
     if (outcome.status === "landed-discarded")
-      return { ok: false, reason: "preset-changed" };
+      return { ok: false, reason: "preset-changed", recordedErrorSeq: null };
     if (outcome.status === "discarded")
       return {
         ok: false,
         reason:
           outcome.reason === "reloading" ? "load-failed" : "preset-changed",
+        recordedErrorSeq: null,
       };
-    return { ok: false, reason: "save-failed" };
+    return { ok: false, reason: "save-failed", recordedErrorSeq };
   }
 
   /** When skills or level change, reload available powers for selected slot */
