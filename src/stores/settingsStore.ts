@@ -831,6 +831,7 @@ export const useSettingsStore = defineStore("settings", () => {
   ): Promise<SettingsSaveResult> {
     let uniqueKeys = [...new Set(keys)];
     if (uniqueKeys.length === 0) return { ok: true, settings: settings.value };
+    const primaryKeys = [...uniqueKeys];
     const priorPending = [
       ...new Set(
         uniqueKeys
@@ -852,6 +853,10 @@ export const useSettingsStore = defineStore("settings", () => {
       latestSnapshot && latestSnapshot.revision > settings.value.revision
         ? deepCopy(latestSnapshot)
         : installedSettingsSnapshot(settings.value.revision);
+    /** Dependent keys acquired from the base must not keep a call alive after
+     *  every primary key it owns has been superseded by newer writes. */
+    const activePrimaryKeys = () =>
+      activeKeysFor(token).filter((key) => primaryKeys.includes(key));
     /** Only keys present in the attempted patch can own success/error state. */
     const attributed = (active: string[]): string[] =>
       attemptedKeys === null
@@ -895,7 +900,7 @@ export const useSettingsStore = defineStore("settings", () => {
         if (!extraKeysForBase) return candidate;
         let current = candidate;
         for (let wait = 0; wait < 10; wait++) {
-          if (activeKeysFor(token).length === 0) return current;
+          if (activePrimaryKeys().length === 0) return current;
           const required = extraKeysForBase(current).filter(
             (key) => !uniqueKeys.includes(key),
           );
@@ -938,7 +943,9 @@ export const useSettingsStore = defineStore("settings", () => {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         base = await ensureDependentKeys(base);
         const active = activeKeysFor(token);
-        if (active.length === 0) return { ok: false, superseded: true };
+        if (activePrimaryKeys().length === 0) {
+          return { ok: false, superseded: true };
+        }
         attemptedKeys = active;
         const next = mutate(base, new Set(active));
         const patch = backendPatch(base, next);
@@ -958,7 +965,7 @@ export const useSettingsStore = defineStore("settings", () => {
           latestSnapshot = result.stale;
         }
         const activeAfter = activeKeysFor(token);
-        if (activeAfter.length === 0) {
+        if (activeAfter.length === 0 || activePrimaryKeys().length === 0) {
           return { ok: false, superseded: true };
         }
         if (result.ok) {

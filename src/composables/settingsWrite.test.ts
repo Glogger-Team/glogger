@@ -17,6 +17,7 @@ import {
   shouldSyncSettingsInputsAfterSave,
   useSettingsStore,
   type BackendSettings,
+  type SettingsSaveResult,
 } from "../stores/settingsStore.ts";
 
 function makeBackend(
@@ -772,6 +773,66 @@ describe("settings per-key write pipeline", () => {
       shouldSyncSettingsInputsAfterSave({ ok: false, superseded: true }),
       false,
     );
+  });
+
+  it("reports superseded when a newer gameDataPath write supersedes only the primary key", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const newer = deferred<Promise<SettingsSaveResult>>();
+    tauri.setOnPatch((_call, index) => {
+      if (index === 0) {
+        newer.resolve(store.updateGameDataPath("/newer/game"));
+        tauri.applyExternal({});
+      }
+    });
+    const first = await store.updateGameDataPath("/first/game");
+
+    assert.equal(first.ok, false);
+    if (!first.ok) assert.equal(first.superseded, true);
+    const second = await await newer.promise;
+    assert.equal(second.ok, true);
+    assert.equal(tauri.calls.length, 2);
+    assert.equal(tauri.calls[1].expectedRevision, 1);
+    assert.deepEqual(tauri.calls[1].patch, {
+      game_data_path: "/newer/game",
+      log_file_path: "/newer/game/Player.log",
+    });
+    assert.equal(store.settings.gameDataPath, "/newer/game");
+    assert.equal(store.settings.logFilePath, "/newer/game/Player.log");
+  });
+
+  it("reports superseded when a newer gameDataPath write starts during an accepted patch", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const firstStarted = deferred();
+    const releaseFirst = deferred();
+    tauri.setOnPatch(async (_call, index) => {
+      if (index === 0) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+    });
+    const first = store.updateGameDataPath("/first/game");
+    await firstStarted.promise;
+    const second = store.updateGameDataPath("/newer/game");
+    releaseFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    assert.equal(firstResult.ok, false);
+    if (!firstResult.ok) assert.equal(firstResult.superseded, true);
+    assert.equal(secondResult.ok, true);
+    assert.equal(tauri.current.game_data_path, "/newer/game");
+    assert.equal(tauri.current.log_file_path, "/newer/game/Player.log");
+    assert.equal(store.settings.gameDataPath, "/newer/game");
+    assert.equal(store.settings.logFilePath, "/newer/game/Player.log");
   });
 
   it("a failed viewPrefs save clears failed desired state for retry", async () => {
