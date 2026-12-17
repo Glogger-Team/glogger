@@ -186,6 +186,14 @@ backend validator on their write paths. `get_build_preset_full` is the read
 path, and `apply_remembered_gear` stays a specialised create-flow operation
 because it reports per-slot skips.
 
+Each serialized write returns an explicit outcome — committed, failed
+(validation rejection, runtime intent rejection, or backend error), or
+non-error discarded (preset/character supersession or queued reload drop).
+Current-preset failures and blocked edits are recorded in a store-level
+`writeError` banner rendered at the top of the planner (dismissible); a
+successful write or preset/character switch clears it, and stale or discarded
+writes never overwrite a newer message.
+
 ---
 
 ## Feature Details
@@ -216,7 +224,10 @@ because it reports per-slot skips.
   and flagged picks stay unselected); reselecting a cleared or edited preset never restores gear automatically.
   Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
   (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
-  rules is reported with skip reason `invalid-state` and left untouched.
+  rules is reported with skip reason `invalid-state` and left untouched. If the live gear
+  apply succeeds but the separate best-effort remember step fails, the picker keeps the
+  successful apply count and reports "Imported N slots, but could not remember gear choices:
+  …" instead of the plain success message.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
@@ -284,7 +295,7 @@ The planner enforces valid mod configurations using a constraint solver:
 ### Ability Bar Planning
 
 - Three bars: Primary (6 slots), Secondary (6 slots), Sidebar (6-12 configurable slots, default 6)
-- **Skill selector**: Each primary/secondary bar has a `StyledSelect` dropdown in the bar header (full width, shows full skill names). Fake combat skills (`IsFakeCombatSkill: true`) filtered out. Changing the skill clears all abilities on that bar
+- **Skill selector**: Each primary/secondary bar has a `StyledSelect` dropdown in the bar header (full width, shows full skill names). Fake combat skills (`IsFakeCombatSkill: true`) filtered out. Changing the skill clears all abilities on that bar only after the skill update lands; a failed/blocked save or a clear skipped while the build reloads leaves the bar intact and surfaces an error
 - **Per-slot assignment**: Each grid position is a fixed slot. Click any slot (filled or empty) to open the ability picker for that specific position
 - **Filled slots**: Show ability icon with tooltip on hover (EntityTooltipWrapper + AbilityTooltip). Click to open picker and replace
 - **Empty slots**: Dashed outline with "+" icon. Click to open picker and fill

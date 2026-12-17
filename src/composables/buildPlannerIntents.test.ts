@@ -10,14 +10,22 @@ import {
   addCpRecipeIntent,
   addModIntent,
   applyEquippedGearIntent,
+  blockedWriteDetail,
   catalogModIntent,
   changeModTierIntent,
   clearAbilitySlotIntent,
   clearBarIntent,
   clearSlotItemIntent,
   defaultTierIdForLevel,
+  describeWriteError,
+  equippedGearApplyOutcome,
   fullIntent,
+  intentRejectionMessage,
+  isCommittedOutcome,
   newValidationErrors,
+  nextWriteError,
+  resolveIdentityOutcome,
+  supersedeFailedOutcome,
   removeAbilityIntent,
   removeCpRecipeIntent,
   removeModIntent,
@@ -26,7 +34,10 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   validatePresetInput,
+  writeFailureMessage,
   type PresetAggregate,
+  type WriteErrorState,
+  type WriteOutcome,
 } from "./buildPlannerIntents.ts";
 import {
   getSlotCraftingPoints,
@@ -1547,5 +1558,230 @@ describe("remaining pure builder coverage", () => {
       "second",
       "value clone takes the first natural-key match",
     );
+  });
+});
+
+describe("write outcome/error surface helpers", () => {
+  const context = (
+    outcome: WriteOutcome,
+    overrides: Partial<Parameters<typeof nextWriteError>[1]> = {},
+  ) => ({
+    outcome,
+    presetId: 1,
+    characterId: "Alice@Dreva",
+    seq: 2,
+    activePresetId: 1,
+    activeCharacterId: "Alice@Dreva",
+    ...overrides,
+  });
+
+  it("formats failure and rejection messages", () => {
+    assert.equal(writeFailureMessage("add mod"), "Could not add mod.");
+    assert.equal(
+      writeFailureMessage("add mod", " slot is full "),
+      "Could not add mod: slot is full",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod", "duplicate"),
+      "Could not add mod: it is already applied there",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod", "full"),
+      "Could not add mod: that slot is full",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod", "no-room"),
+      "Could not add mod: there is no room for that skill or type at this rarity",
+    );
+    assert.equal(
+      intentRejectionMessage("add mod"),
+      "Could not add mod: the change is not allowed in the current build state",
+    );
+    assert.equal(describeWriteError(new Error("backend down")), "backend down");
+    assert.equal(describeWriteError("raw failure"), "raw failure");
+    assert.equal(describeWriteError(42), "42");
+  });
+
+  it("sets current-preset failures and clears on a committed write", () => {
+    const failure = nextWriteError(
+      null,
+      context({ status: "failed", message: "Could not add mod: full" }),
+    );
+    assert.deepEqual(failure, {
+      message: "Could not add mod: full",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 2,
+    });
+    assert.equal(
+      nextWriteError(failure, context({ status: "committed" })),
+      null,
+    );
+  });
+
+  it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {
+    const current: WriteErrorState = {
+      message: "newer failure",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 5,
+    };
+    // Switch/character supersession: failure belongs to another identity.
+    assert.equal(
+      nextWriteError(
+        current,
+        context(
+          { status: "failed", message: "stale failure" },
+          { activePresetId: 2, seq: 9 },
+        ),
+      ),
+      current,
+    );
+    // Queued reload drop: non-error discard leaves the message alone.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "discarded", reason: "reloading" }, { seq: 9 }),
+      ),
+      current,
+    );
+    // An older write finishing later must not overwrite a newer message.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "failed", message: "older failure" }, { seq: 4 }),
+      ),
+      current,
+    );
+    // Nor may an older commit clear a newer failure.
+    assert.equal(
+      nextWriteError(current, context({ status: "committed" }, { seq: 4 })),
+      current,
+    );
+  });
+
+  it("replaces an older failure with a newer one and guards character identity", () => {
+    const current: WriteErrorState = {
+      message: "older failure",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 5,
+    };
+    // mutant-killing: removing the seq guard direction lets stale errors win.
+    assert.deepEqual(
+      nextWriteError(
+        current,
+        context({ status: "failed", message: "newer failure" }, { seq: 6 }),
+      ),
+      {
+        message: "newer failure",
+        presetId: 1,
+        characterId: "Alice@Dreva",
+        seq: 6,
+      },
+    );
+    // mutant-killing: the character guard must fire when the target character
+    // differs from the currently active one, even for the same preset id.
+    assert.equal(
+      nextWriteError(
+        current,
+        context(
+          { status: "failed", message: "other character failure" },
+          { activeCharacterId: "Bob@Dreva", seq: 9 },
+        ),
+      ),
+      current,
+    );
+    assert.equal(
+      nextWriteError(
+        null,
+        context(
+          { status: "failed", message: "other character failure" },
+          { activeCharacterId: "Bob@Dreva" },
+        ),
+      ),
+      null,
+    );
+  });
+
+  it("classifies committed/superseded/discarded outcomes", () => {
+    // mutant-killing: only committed may unlock dependent bar clearing.
+    assert.equal(isCommittedOutcome({ status: "committed" }), true);
+    assert.equal(
+      isCommittedOutcome({ status: "failed", message: "nope" }),
+      false,
+    );
+    assert.equal(
+      isCommittedOutcome({ status: "discarded", reason: "superseded" }),
+      false,
+    );
+    assert.equal(
+      isCommittedOutcome({ status: "discarded", reason: "reloading" }),
+      false,
+    );
+    // mutant-killing: stale failures normalize to discarded; others pass through.
+    assert.deepEqual(
+      supersedeFailedOutcome({ status: "failed", message: "stale" }),
+      { status: "discarded", reason: "superseded" },
+    );
+    assert.deepEqual(supersedeFailedOutcome({ status: "committed" }), {
+      status: "committed",
+    });
+    assert.deepEqual(
+      supersedeFailedOutcome({ status: "discarded", reason: "reloading" }),
+      { status: "discarded", reason: "reloading" },
+    );
+    // mutant-killing: character identity drift must return a superseded
+    // outcome (not the original failed outcome) so dependent callers stop.
+    assert.deepEqual(
+      resolveIdentityOutcome(
+        { status: "failed", message: "other character" },
+        false,
+      ),
+      { status: "discarded", reason: "superseded" },
+    );
+    assert.deepEqual(
+      resolveIdentityOutcome(
+        { status: "failed", message: "same character" },
+        true,
+      ),
+      { status: "failed", message: "same character" },
+    );
+    assert.deepEqual(resolveIdentityOutcome({ status: "committed" }, false), {
+      status: "committed",
+    });
+  });
+
+  it("builds blocked-write details and gear-apply remember outcomes", () => {
+    // mutant-killing: each blocked entry arm must produce its distinct message.
+    assert.equal(
+      blockedWriteDetail(true, true),
+      "the build failed to load — retry the load",
+    );
+    assert.equal(
+      blockedWriteDetail(false, true),
+      "the build is still loading — try again",
+    );
+    assert.equal(
+      blockedWriteDetail(false, false),
+      "the build is not editable right now",
+    );
+    // mutant-killing: applied count survives remember failures; branch maps error.
+    assert.deepEqual(equippedGearApplyOutcome(0), {
+      applied: 0,
+      rememberError: null,
+    });
+    assert.deepEqual(equippedGearApplyOutcome(2), {
+      applied: 2,
+      rememberError: null,
+    });
+    assert.deepEqual(equippedGearApplyOutcome(2, new Error("remember down")), {
+      applied: 2,
+      rememberError: "remember down",
+    });
+    assert.deepEqual(equippedGearApplyOutcome(1, "remember rejected"), {
+      applied: 1,
+      rememberError: "remember rejected",
+    });
   });
 });

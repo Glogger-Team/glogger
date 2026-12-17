@@ -383,6 +383,11 @@ const { message: actionError, setMessage: setActionError } =
 function reportActionError(action: string, e: unknown) {
   setActionError(`${action} failed: ${e}`);
 }
+function reportUpdateError(action: string, e: unknown) {
+  // updatePreset failures are recorded in the shared writeError banner; show
+  // the row message only when no shared error was recorded (reload discard).
+  if (!store.writeError) reportActionError(action, e);
+}
 function onPresetChange(val: string) {
   // The active-preset watcher suppresses the notice on a switch away (it
   // resurrects on return); re-picking the current build must not drop it (B-L1).
@@ -408,7 +413,7 @@ async function handleRename(name: string) {
   try {
     await store.updatePreset({ name });
   } catch (e) {
-    reportActionError("Rename", e);
+    reportUpdateError("Rename", e);
   }
 }
 
@@ -476,7 +481,7 @@ async function onRarityChange(val: string) {
     await store.updatePreset({ target_rarity: val });
     await store.onBuildParamsChanged();
   } catch (e) {
-    reportActionError("Update rarity", e);
+    reportUpdateError("Update rarity", e);
   }
 }
 
@@ -486,7 +491,7 @@ async function onPrimarySkillChange(val: string) {
     await store.updatePreset({ skill_primary: val || null });
     await store.onBuildParamsChanged();
   } catch (e) {
-    reportActionError("Update skill", e);
+    reportUpdateError("Update skill", e);
   }
 }
 
@@ -496,7 +501,7 @@ async function onSecondarySkillChange(val: string) {
     await store.updatePreset({ skill_secondary: val || null });
     await store.onBuildParamsChanged();
   } catch (e) {
-    reportActionError("Update skill", e);
+    reportUpdateError("Update skill", e);
   }
 }
 
@@ -508,7 +513,7 @@ async function onLevelChange(e: Event) {
       await store.updatePreset({ target_level: val });
       await store.onBuildParamsChanged();
     } catch (e) {
-      reportActionError("Update level", e);
+      reportUpdateError("Update level", e);
     }
   }
 }

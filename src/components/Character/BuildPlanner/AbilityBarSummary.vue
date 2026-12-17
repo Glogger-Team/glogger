@@ -1,5 +1,12 @@
 <template>
   <div class="flex flex-col gap-2">
+    <div
+      v-if="actionError"
+      role="alert"
+      class="text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded px-2 py-1.5 leading-snug"
+    >
+      {{ actionError }}
+    </div>
     <div v-for="bar in bars" :key="bar.id">
       <!-- Bar card -->
       <div
@@ -171,6 +178,12 @@ import AbilityTooltip from "../../Shared/Ability/AbilityTooltip.vue";
 import AbilityEffectiveStats from "./AbilityEffectiveStats.vue";
 import AbilityPickerDialog from "./AbilityPickerDialog.vue";
 import { useAbilityBuildStats } from "../../../composables/useAbilityBuildStats";
+import { useTransientMessage } from "../../../composables/useTransientMessage";
+import {
+  describeWriteError,
+  isCommittedOutcome,
+  type WriteOutcome,
+} from "../../../composables/buildPlannerIntents";
 
 type BarId = "primary" | "secondary" | "sidebar";
 
@@ -180,6 +193,17 @@ const { statsForAbility, prefetch } = useAbilityBuildStats();
 const bars = ABILITY_BARS;
 
 const resolvedAbilities = ref<Record<number, AbilityInfo>>({});
+const {
+  message: actionError,
+  setMessage: setActionError,
+  clear: clearActionError,
+} = useTransientMessage(6000);
+
+// Local action errors belong to the build/character that raised them; a
+// switch must not leave an old failure banner hanging in the new build.
+watch([() => store.activePreset?.id, () => store.characterId], () =>
+  clearActionError(),
+);
 
 // Picker state
 const showPicker = ref(false);
@@ -211,19 +235,42 @@ function skillOptions(barId: string) {
 async function onSkillChange(barId: BarId, val: string) {
   const key = barId === "primary" ? "skill_primary" : "skill_secondary";
   const presetIdAtStart = store.activePreset?.id;
+  clearActionError();
+  let updateOutcome: WriteOutcome;
   try {
-    await store.updatePreset({ [key]: val || null });
+    updateOutcome = await store.updatePreset({ [key]: val || null });
   } catch (e) {
-    // The save failed and was logged by the store; don't clear the bar
-    // against a preset whose skill change never landed.
-    console.error("[buildPlanner] Skill change save failed:", e);
+    // Real save failures are recorded in the shared writeError banner; a
+    // reload discard throws without a store error, so keep a local message
+    // either way. Never clear the bar when the skill change did not land.
+    if (!store.writeError)
+      setActionError(`Skill change failed: ${describeWriteError(e)}`);
     return;
   }
-  // A switch during the save discards it without throwing; clearing now
-  // would wipe the newly active preset's bar instead.
+  // A superseded write returns a non-committed outcome without throwing;
+  // never clear the bar against a skill update that did not land. A switch
+  // during the save also leaves a different preset active.
+  if (!isCommittedOutcome(updateOutcome)) return;
   if (store.activePreset?.id !== presetIdAtStart) return;
-  await store.clearBar(barId);
+  // Reload powers/icons for the landed skill update before clearing the bar,
+  // so a later clear failure still leaves the selected slot reconciled.
   await store.onBuildParamsChanged();
+  resolveAbilityIcons();
+  // The powers reload awaited an IPC round trip; a switch during it must not
+  // let clearBar wipe the newly active build's ability bar.
+  if (store.activePreset?.id !== presetIdAtStart) return;
+  const clearOutcome = await store.clearBar(barId);
+  if (clearOutcome.status === "failed") {
+    if (!store.writeError) setActionError(clearOutcome.message);
+    return;
+  }
+  if (clearOutcome.status === "discarded") {
+    if (clearOutcome.reason === "superseded") return;
+    setActionError(
+      "Skill updated, but the ability bar could not be cleared while the build was reloading — clear it manually.",
+    );
+    return;
+  }
   resolveAbilityIcons();
 }
 
