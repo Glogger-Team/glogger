@@ -450,10 +450,11 @@ async function loadAll() {
   // query at resume (a loadAll landing after a search would otherwise
   // bury the query's results under the full list).
   await runBaseline(
-    async () => {
+    async (request) => {
       const all = await store.getAllTsys();
-      allEntries.value = all;
-      if (!query.value.trim()) results.value = all;
+      // A superseded baseline response must not overwrite the newer snapshot.
+      if (!request.install(allEntries, all)) return;
+      if (!query.value.trim()) request.install(results, all);
     },
     {
       logLabel: "Failed to load all treasure entries:",
