@@ -890,6 +890,193 @@ describe("remaining pure builder coverage", () => {
     );
   });
 
+  it("identifies negative CP rows and magnitude in legacy tolerance", () => {
+    const legacy = aggregate();
+    legacy.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg",
+        cp_cost: -1,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousNeg = previous.find((i) => i.code === "negative-cp-cost");
+    assert.equal(previousNeg?.subject, "1:0");
+    assert.equal(previousNeg?.amount, 1);
+
+    const worsened = aggregate();
+    worsened.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg",
+        cp_cost: -1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k",
+        sort_order: 0,
+      },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "Pos",
+        cp_cost: 1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+        sort_order: 1,
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(worsened, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "negative-cp-cost" && i.amount === 1000),
+    );
+
+    const newRow = aggregate();
+    newRow.cp_recipes = [
+      { ...legacy.cp_recipes[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 1,
+        recipe_name: "Neg2",
+        cp_cost: -1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k2",
+        sort_order: 1,
+      },
+      {
+        id: 3,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 2,
+        recipe_name: "Pos",
+        cp_cost: 1000,
+        effect_type: "crafting_enhancement",
+        effect_key: "k3",
+        sort_order: 2,
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(newRow, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "negative-cp-cost" && i.subject === "1:1"),
+    );
+  });
+
+  it("identifies ability rows in out-of-range legacy tolerance", () => {
+    const legacy = aggregate();
+    legacy.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 9,
+        ability_id: 1,
+        ability_name: "Legacy",
+      },
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    const previousRange = previous.find((i) => i.code === "ability-slot-range");
+    assert.equal(previousRange?.subject, "primary\u00009\u00001");
+
+    const preserved = validatePresetInput(
+      fullIntent(legacy, "Alice@Dreva"),
+      {},
+    );
+    assert.equal(newValidationErrors(previous, preserved).length, 0);
+
+    const moved = aggregate();
+    moved.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 10,
+        ability_id: 1,
+        ability_name: "Legacy",
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(moved, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "ability-slot-range"),
+    );
+
+    const changedId = aggregate();
+    changedId.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "primary",
+        slot_position: 9,
+        ability_id: 2,
+        ability_name: "Other",
+      },
+    ];
+    assert.ok(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(changedId, "Alice@Dreva"), {}),
+      ).some((i) => i.code === "ability-slot-range"),
+    );
+  });
+
+  it("consumes one previous reject per current occurrence", () => {
+    const legacy = aggregate();
+    legacy.abilities = [
+      {
+        id: 1,
+        preset_id: 1,
+        bar: "bogus",
+        slot_position: 0,
+        ability_id: 1,
+        ability_name: "Legacy",
+      } as never,
+    ];
+    const previous = validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {});
+    assert.equal(previous.filter((i) => i.code === "unknown-bar").length, 1);
+    assert.equal(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(legacy, "Alice@Dreva"), {}),
+      ).length,
+      0,
+    );
+
+    const twoRows = aggregate();
+    twoRows.abilities = [
+      { ...legacy.abilities[0] },
+      {
+        id: 2,
+        preset_id: 1,
+        bar: "bogus",
+        slot_position: 1,
+        ability_id: 2,
+        ability_name: "Extra",
+      } as never,
+    ];
+    const errors = newValidationErrors(
+      previous,
+      validatePresetInput(fullIntent(twoRows, "Alice@Dreva"), {}),
+    );
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "unknown-bar");
+  });
+
   it("resolves skills from the CDN lookup and enforces Belt/CP gates", () => {
     const state = aggregate();
     state.mods = [1, 2, 3].map((n) => ({

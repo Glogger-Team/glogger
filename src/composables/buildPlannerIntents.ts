@@ -516,7 +516,11 @@ export function validatePresetInput(
       reject(
         "negative-cp-cost",
         `CP recipe ${recipe.recipe_id} on slot ${recipe.equip_slot} has negative cost ${recipe.cp_cost}`,
-        { slot: recipe.equip_slot, subject: String(recipe.recipe_id) },
+        {
+          slot: recipe.equip_slot,
+          subject: `${recipe.recipe_id}:${recipe.sort_order}`,
+          amount: -recipe.cp_cost,
+        },
       );
     }
     const key = `${recipe.equip_slot}\u0000${recipe.recipe_id}\u0000${recipe.sort_order}`;
@@ -594,14 +598,14 @@ export function validatePresetInput(
       continue;
     }
     const maxPosition = ability.bar === "sidebar" ? 12 : 6;
+    const exactKey = `${ability.bar}\u0000${ability.slot_position}\u0000${ability.ability_id}`;
     if (ability.slot_position < 0 || ability.slot_position >= maxPosition) {
       reject(
         "ability-slot-range",
         `ability ${ability.ability_id} position ${ability.slot_position} is out of range on bar '${ability.bar}'`,
-        { subject: ability.bar },
+        { subject: exactKey },
       );
     }
-    const exactKey = `${ability.bar}\u0000${ability.slot_position}\u0000${ability.ability_id}`;
     abilityGroups.set(exactKey, (abilityGroups.get(exactKey) ?? 0) + 1);
     const posKey = `${ability.bar}\u0000${ability.slot_position}`;
     abilityPositions.set(posKey, (abilityPositions.get(posKey) ?? 0) + 1);
@@ -642,22 +646,39 @@ export function validatePresetInput(
   return issues;
 }
 
-function issueIsPreexisting(
+function consumePreexisting(
   current: PresetValidationIssue,
-  previous: PresetValidationIssue[],
+  remaining: PresetValidationIssue[],
 ): boolean {
-  return previous.some((prior) => {
-    if (
-      prior.severity !== "reject" ||
-      prior.code !== current.code ||
-      prior.slot !== current.slot ||
-      prior.subject !== current.subject
-    )
-      return false;
-    if (current.amount !== undefined && prior.amount !== undefined)
-      return current.amount <= prior.amount;
-    return current.amount === undefined && prior.amount === undefined;
-  });
+  const matchesIdentity = (prior: PresetValidationIssue) =>
+    prior.severity === "reject" &&
+    prior.code === current.code &&
+    prior.slot === current.slot &&
+    prior.subject === current.subject;
+
+  if (current.amount === undefined) {
+    const index = remaining.findIndex(
+      (prior) => matchesIdentity(prior) && prior.amount === undefined,
+    );
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+    return true;
+  }
+
+  let bestIndex = -1;
+  let bestAmount = Infinity;
+  for (let index = 0; index < remaining.length; index++) {
+    const prior = remaining[index];
+    if (!matchesIdentity(prior)) continue;
+    if (prior.amount === undefined || prior.amount < current.amount) continue;
+    if (prior.amount < bestAmount) {
+      bestAmount = prior.amount;
+      bestIndex = index;
+    }
+  }
+  if (bestIndex < 0) return false;
+  remaining.splice(bestIndex, 1);
+  return true;
 }
 
 /** Reject-level issues in `current` not already present (or worsening) in `previous`. */
@@ -665,10 +686,13 @@ export function newValidationErrors(
   previous: PresetValidationIssue[],
   current: PresetValidationIssue[],
 ): PresetValidationIssue[] {
-  return current.filter(
-    (issue) =>
-      issue.severity === "reject" && !issueIsPreexisting(issue, previous),
-  );
+  const remaining = previous.filter((issue) => issue.severity === "reject");
+  const errors: PresetValidationIssue[] = [];
+  for (const issue of current) {
+    if (issue.severity !== "reject") continue;
+    if (!consumePreexisting(issue, remaining)) errors.push(issue);
+  }
+  return errors;
 }
 
 function nextOrder(mods: BuildPresetMod[], slotId: string): number {

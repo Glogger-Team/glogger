@@ -660,7 +660,8 @@ fn validate_preset_rows<'a>(
                     ),
                 )
                 .slot(slot)
-                .subject(recipe.recipe_id.to_string()),
+                .subject(format!("{}:{}", recipe.recipe_id, recipe.sort_order))
+                .amount(-(recipe.cp_cost as i64)),
             );
         }
         *cp_group_counts
@@ -756,7 +757,10 @@ fn validate_preset_rows<'a>(
                         ability.ability_id, ability.slot_position, ability.bar
                     ),
                 )
-                .subject(ability.bar.to_string()),
+                .subject(format!(
+                    "{}\u{0}{}\u{0}{}",
+                    ability.bar, ability.slot_position, ability.ability_id
+                )),
             );
         }
         *ability_groups
@@ -967,21 +971,43 @@ fn validate_exported_build(build: &ExportedBuild, game_data: &GameData) -> Vec<P
     )
 }
 
-fn issue_is_preexisting(current: &PresetIssue, previous: &[PresetIssue]) -> bool {
-    previous.iter().any(|prior| {
-        if prior.severity != ValidationSeverity::Reject
-            || prior.code != current.code
-            || prior.slot != current.slot
-            || prior.subject != current.subject
-        {
+fn consume_preexisting(current: &PresetIssue, remaining: &mut Vec<&PresetIssue>) -> bool {
+    let same_identity = |prior: &&PresetIssue| {
+        prior.severity == ValidationSeverity::Reject
+            && prior.code == current.code
+            && prior.slot == current.slot
+            && prior.subject == current.subject
+    };
+    let Some(current_amount) = current.amount else {
+        let Some(index) = remaining
+            .iter()
+            .position(|prior| same_identity(prior) && prior.amount.is_none())
+        else {
             return false;
+        };
+        remaining.remove(index);
+        return true;
+    };
+    let mut best_index = None;
+    let mut best_amount = i64::MAX;
+    for (index, prior) in remaining.iter().enumerate() {
+        if !same_identity(prior) {
+            continue;
         }
-        match (current.amount, prior.amount) {
-            (Some(current), Some(prior)) => current <= prior,
-            (None, None) => true,
-            _ => false,
+        let Some(prior_amount) = prior.amount else {
+            continue;
+        };
+        if prior_amount < current_amount || prior_amount >= best_amount {
+            continue;
         }
-    })
+        best_amount = prior_amount;
+        best_index = Some(index);
+    }
+    let Some(index) = best_index else {
+        return false;
+    };
+    remaining.remove(index);
+    true
 }
 
 fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Result<(), String> {
@@ -990,12 +1016,19 @@ fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Res
             eprintln!("[build-planner] validation warning: {}", issue.message);
         }
     }
-    let new_rejects: Vec<&PresetIssue> = current
+    let mut remaining: Vec<&PresetIssue> = previous
         .iter()
-        .filter(|issue| {
-            issue.severity == ValidationSeverity::Reject && !issue_is_preexisting(issue, previous)
-        })
+        .filter(|prior| prior.severity == ValidationSeverity::Reject)
         .collect();
+    let mut new_rejects: Vec<&PresetIssue> = Vec::new();
+    for issue in &current {
+        if issue.severity != ValidationSeverity::Reject {
+            continue;
+        }
+        if !consume_preexisting(issue, &mut remaining) {
+            new_rejects.push(issue);
+        }
+    }
     if new_rejects.is_empty() {
         return Ok(());
     }
@@ -2826,6 +2859,156 @@ mod preset_validation_tests {
             .err()
             .expect("clearing the base item must worsen CP over-budget");
         assert!(err.contains("130 CP over its 0 CP budget"));
+    }
+
+    fn ability_row(bar: &str, slot_position: i32, ability_id: i64) -> BuildPresetAbilityInput {
+        BuildPresetAbilityInput {
+            bar: bar.to_string(),
+            slot_position,
+            ability_id,
+            ability_name: Some(format!("Ability {ability_id}")),
+        }
+    }
+
+    #[test]
+    fn negative_cp_tolerance_identifies_row_and_magnitude() {
+        let data = game_data_with_powers(&[]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 1, 'R1', -1, 'crafting_enhancement', 'k', 0)",
+            [],
+        )
+        .unwrap();
+
+        let mut preserved = save_input();
+        preserved.cp_recipes = vec![cp_row("Head", 1, -1, "crafting_enhancement", 0)];
+        save_preset_full_in_conn_with_catalog(&conn, 1, &preserved, &data)
+            .expect("preserving the legacy negative-cost row must be tolerated");
+
+        let mut worsened = save_input();
+        worsened.cp_recipes = vec![
+            cp_row("Head", 1, -1000, "crafting_enhancement", 0),
+            cp_row("Head", 2, 1000, "crafting_enhancement", 1),
+        ];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &worsened, &data)
+            .err()
+            .expect("worsening the legacy negative CP row must fail");
+        assert!(err.contains("negative cost -1000"));
+
+        let mut new_row = save_input();
+        new_row.cp_recipes = vec![
+            cp_row("Head", 1, -1, "crafting_enhancement", 0),
+            cp_row("Head", 1, -1000, "crafting_enhancement", 1),
+            cp_row("Head", 2, 1000, "crafting_enhancement", 2),
+        ];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &new_row, &data)
+            .err()
+            .expect("a different negative CP row must fail");
+        assert!(err.contains("negative cost -1000"));
+    }
+
+    #[test]
+    fn ability_range_tolerance_identifies_ability_row() {
+        let data = game_data_with_powers(&[]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_abilities
+                (preset_id, bar, slot_position, ability_id, ability_name)
+             VALUES (1, 'primary', 9, 1, 'Legacy')",
+            [],
+        )
+        .unwrap();
+
+        let mut preserved = save_input();
+        preserved.abilities = vec![ability_row("primary", 9, 1)];
+        save_preset_full_in_conn_with_catalog(&conn, 1, &preserved, &data)
+            .expect("preserving the legacy out-of-range ability row must be tolerated");
+
+        let mut moved = save_input();
+        moved.abilities = vec![ability_row("primary", 10, 1)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &moved, &data)
+            .err()
+            .expect("moving the legacy out-of-range ability must fail");
+        assert!(err.contains("position 10 is out of range"));
+
+        let mut changed = save_input();
+        changed.abilities = vec![ability_row("primary", 9, 2)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &changed, &data)
+            .err()
+            .expect("changing the legacy out-of-range ability id must fail");
+        assert!(err.contains("ability 2 position 9 is out of range"));
+    }
+
+    #[test]
+    fn legacy_tolerance_consumes_one_previous_reject_per_occurrence() {
+        let data = game_data_with_powers(&[]);
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        conn.execute(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Legacy', 'Fire', NULL, 90, 'Epic', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 7, 'Helm', 90, 'Epic', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_preset_abilities
+                (preset_id, bar, slot_position, ability_id, ability_name)
+             VALUES (1, 'bogus', 0, 1, 'Legacy')",
+            [],
+        )
+        .unwrap();
+
+        let mut preserved = save_input();
+        preserved.abilities = vec![ability_row("bogus", 0, 1)];
+        save_preset_full_in_conn_with_catalog(&conn, 1, &preserved, &data)
+            .expect("preserving the single legacy unknown-bar row must be tolerated");
+
+        let mut two_rows = save_input();
+        two_rows.abilities = vec![ability_row("bogus", 0, 1), ability_row("bogus", 1, 2)];
+        let err = save_preset_full_in_conn_with_catalog(&conn, 1, &two_rows, &data)
+            .err()
+            .expect("adding a second unknown-bar reject occurrence must fail");
+        assert!(err.contains("unknown ability bar 'bogus'"));
     }
 
     #[test]
