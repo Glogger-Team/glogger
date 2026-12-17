@@ -1085,6 +1085,16 @@ export const useStartupStore = defineStore("startup", () => {
     await settingsStore.reloadFromBackend();
     if (!isTransitionCurrent(generation)) return;
     if (!request.renamedWasActive || identityMatches(newTarget)) return;
+    // The backend only moves settings when the active identity still matches
+    // the rename source. If a concurrent login/newer settings install moved
+    // active identity to something else, convergence is moot — never switch
+    // the user back to the renamed character.
+    if (
+      request.previousIdentity &&
+      !identityMatches(request.previousIdentity)
+    ) {
+      return;
+    }
     const retry: IdentityRetryRequest = { ...request, committed: true };
     try {
       const backend = await invoke<BackendSettings>("set_active_character", {

@@ -501,9 +501,10 @@ async function load(showLoading = true) {
     identityKey(loadedIdentity.value) !==
       identityKey({ character: characterName, server: serverName })
   ) {
+    const ownedFocus = !!widgetRoot.value?.contains(document.activeElement);
     clearHiddenState();
     identityChanged = true;
-    pendingFocus = "switch";
+    if (ownedFocus) pendingFocus = "switch";
   }
   const seq = ++loadSeq;
   const writeSeqAtLoad = hiddenWriteSeq;
@@ -592,11 +593,12 @@ watch(
     () => settings.settings.activeServerName,
   ],
   () => {
+    const ownedFocus = !!widgetRoot.value?.contains(document.activeElement);
     clearHiddenState();
     clearTimeout(reloadTimer);
     const character = settings.settings.activeCharacterName;
     const server = settings.settings.activeServerName;
-    if (character && server) pendingFocus = "switch";
+    if (character && server && ownedFocus) pendingFocus = "switch";
     void load(true);
   },
 );

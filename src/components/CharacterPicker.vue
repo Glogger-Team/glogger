@@ -257,6 +257,7 @@ async function retryPickerAction() {
   const operation = transitionWarning.value?.operation ?? null;
   listBusy.value = true;
   listWarning.value = "";
+  let listRefreshOk = true;
   try {
     const result = await startupStore.retryIdentityTransition();
     if (!result) return;
@@ -266,13 +267,14 @@ async function retryPickerAction() {
       showAdd.value = false;
     }
     if (result.committed) {
-      if (!(await loadCharacters())) {
+      listRefreshOk = await loadCharacters();
+      if (!listRefreshOk) {
         listWarning.value = "Could not refresh the character list.";
       }
     }
     if (operation === "delete" && result.committed) {
       deleteTarget.value = null;
-      if (result.tailCompleted) open.value = true;
+      if (result.tailCompleted) open.value = listRefreshOk;
     } else if (result.tailCompleted) {
       open.value = false;
     }
@@ -344,7 +346,7 @@ async function doDelete() {
       listWarning.value =
         "Deleted in the database, but follow-up failed: character list reload did not complete";
     }
-    if (result.tailCompleted) open.value = true;
+    if (result.tailCompleted) open.value = listed;
   } finally {
     listBusy.value = false;
   }
