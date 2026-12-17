@@ -895,27 +895,50 @@ def _yaml_unquote(raw: str) -> str:
     return value
 
 
+def _brace_glob_unescaped_braces(pattern: str) -> list[tuple[int, str]]:
+    """Positions of unescaped `{`/`}` in a path filter, rejecting dangling escapes."""
+    out: list[tuple[int, str]] = []
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "\\":
+            if index + 1 >= len(pattern):
+                raise _YamlUnsupportedSyntax(
+                    f"dangling escape in path filter {pattern!r}"
+                )
+            index += 2
+            continue
+        if char in "{}":
+            out.append((index, char))
+        index += 1
+    return out
+
+
 def _expand_brace_glob(pattern: str) -> set[str]:
     """Expand simple `{a,b}` path-filter alternatives; reject nested/unbalanced
-    braces loudly instead of silently missing required review paths."""
-    start = pattern.find("{")
+    braces loudly instead of silently missing required review paths. Escaped
+    characters are honored: `\\,` is a literal comma, not an alternative
+    separator, so `{ts\\,vue}` fails closed instead of falsely covering `vue`."""
+    braces = _brace_glob_unescaped_braces(pattern)
+    start = next((index for index, char in braces if char == "{"), -1)
     if start == -1:
-        if "}" in pattern:
+        if any(char == "}" for _, char in braces):
             raise _YamlUnsupportedSyntax(
                 f"unbalanced closing brace in path filter {pattern!r}"
             )
         return {pattern}
-    if "}" in pattern[:start]:
+    if any(index < start and char == "}" for index, char in braces):
         raise _YamlUnsupportedSyntax(
             f"unbalanced closing brace in path filter {pattern!r}"
         )
     depth = 0
     end = -1
-    for index in range(start, len(pattern)):
-        char = pattern[index]
+    for index, char in braces:
+        if index < start:
+            continue
         if char == "{":
             depth += 1
-        elif char == "}":
+        else:
             depth -= 1
             if depth == 0:
                 end = index
@@ -925,9 +948,25 @@ def _expand_brace_glob(pattern: str) -> set[str]:
             f"unbalanced opening brace in path filter {pattern!r}"
         )
     inner = pattern[start + 1 : end]
-    if "{" in inner or "}" in inner:
+    if any(char in "{}" for _, char in _brace_glob_unescaped_braces(inner)):
         raise _YamlUnsupportedSyntax(f"nested braces in path filter {pattern!r}")
-    alternatives = inner.split(",")
+    alternatives: list[str] = []
+    buf: list[str] = []
+    index = 0
+    while index < len(inner):
+        char = inner[index]
+        if char == "\\":
+            buf.append(inner[index : index + 2])
+            index += 2
+            continue
+        if char == ",":
+            alternatives.append("".join(buf))
+            buf = []
+            index += 1
+            continue
+        buf.append(char)
+        index += 1
+    alternatives.append("".join(buf))
     if len(alternatives) < 2 or any(not alternative for alternative in alternatives):
         raise _YamlUnsupportedSyntax(
             f"brace expansion needs comma alternatives in path filter {pattern!r}"
@@ -1277,6 +1316,17 @@ def _strip_wrapping_parens(branch: str) -> str:
     return value
 
 
+def _flatten_or_branches(expr: str) -> list[str]:
+    """Top-level `||` branches with nested parenthesized OR groups flattened."""
+    branches = _split_condition_top_level(_strip_wrapping_parens(expr), "||")
+    if len(branches) == 1:
+        return branches
+    flattened: list[str] = []
+    for branch in branches:
+        flattened.extend(_flatten_or_branches(branch))
+    return flattened
+
+
 def _has_review_gate_condition(value: object) -> bool:
     """Require the review-true predicate as a standalone top-level `||` branch;
     a narrowed `&&` condition does not count as review coverage."""
@@ -1285,8 +1335,7 @@ def _has_review_gate_condition(value: object) -> bool:
     expr = _yaml_strip_comment(value).strip()
     if expr.startswith("${{") and expr.endswith("}}"):
         expr = expr[3:-2].strip()
-    expr = _strip_wrapping_parens(expr)
-    branches = _split_condition_top_level(expr, "||")
+    branches = _flatten_or_branches(expr)
     predicates = {
         "needs.changes.outputs.review=='true'",
         'needs.changes.outputs.review=="true"',
@@ -2684,6 +2733,24 @@ fn claim_receipt(
         ),
     )
     check(
+        "workflow parity: nested parenthesized OR groups accepted",
+        _has_review_gate_condition(
+            "(github.event_name == 'push' || needs.changes.outputs.review == 'true') || github.event_name == 'runall'"
+        )
+        and _has_review_gate_condition(
+            "github.event_name == 'runall' || (needs.changes.outputs.review == 'true' || github.event_name == 'push')"
+        ),
+    )
+    check(
+        "workflow parity: narrowed nested parenthesized && groups rejected",
+        not _has_review_gate_condition(
+            "(github.event_name == 'push' && needs.changes.outputs.review == 'true') || github.event_name == 'runall'"
+        )
+        and not _has_review_gate_condition(
+            "github.event_name == 'push' && (needs.changes.outputs.review == 'true' || github.event_name == 'runall')"
+        ),
+    )
+    check(
         "yaml flow sequence allows trailing comma and empty sequence",
         _yaml_parse_flow_sequence("['a', 'b',]") == ["a", "b"]
         and _yaml_parse_flow_sequence("[ ]") == []
@@ -2717,6 +2784,21 @@ fn claim_receipt(
     check(
         "workflow parity: unsupported brace glob reports clear syntax error",
         any("unsupported syntax" in finding for finding in unsupported_brace),
+    )
+    escaped_comma_rejected = False
+    try:
+        escaped_comma_expanded = _expand_brace_glob(r"src/**/*.{ts\,vue}")
+    except _YamlUnsupportedSyntax:
+        escaped_comma_rejected = True
+    else:
+        escaped_comma_rejected = "src/**/*.vue" not in escaped_comma_expanded
+    check(
+        "workflow parity: escaped comma in brace glob does not cover vue",
+        escaped_comma_rejected,
+    )
+    check(
+        "workflow parity: escaped braces stay literal in brace glob",
+        _expand_brace_glob(r"src/\{ts,vue\}") == {r"src/\{ts,vue\}"},
     )
     unsupported_flow = workflow_parity_findings(
         synthetic_workflow.replace(
