@@ -550,7 +550,7 @@ export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(getDefaultSettings());
   const settingsFilePath = ref<string>("");
   const isLoaded = ref(false);
-  /** Keyed save failures (settings key / screen pref key / "paths"), surfaced in the app shell. */
+  /** Keyed save failures (settings key / screen pref key / path field key), surfaced in the app shell. */
   const saveErrors = ref<Record<string, string>>({});
   /** Per-key write generation; a newer write for a key supersedes older ones. */
   const writeGenerations = new Map<string, number>();
@@ -797,7 +797,9 @@ export const useSettingsStore = defineStore("settings", () => {
         if (Object.keys(patch).length === 0) {
           const allActive = active.length === uniqueKeys.length;
           if (allActive) installIfNewer(base);
-          for (const key of active) clearSaveError(key);
+          // No backend write occurred: reconcile the base, but do not clear a
+          // prior keyed failure. Programmatic failure reverts re-issue a
+          // baseline-equal value and must not erase the error being shown.
           return { ok: true, settings: allActive ? settings.value : base };
         }
         const result = await saveSettingsPatch(patch, base.revision);
@@ -853,26 +855,36 @@ export const useSettingsStore = defineStore("settings", () => {
 
   async function updateLogFilePath(path: string): Promise<SettingsSaveResult> {
     return persistWithRebase(
-      ["paths"],
+      ["logFilePath"],
       (current, active) =>
-        active.has("paths") ? { ...current, logFilePath: path } : current,
+        active.has("logFilePath") ? { ...current, logFilePath: path } : current,
       "Settings could not be saved",
     );
   }
 
   async function updateGameDataPath(path: string): Promise<SettingsSaveResult> {
+    const current = settings.value;
+    // A derived Player.log path is owned alongside gameDataPath so a
+    // concurrent Player.log write serializes/supersedes only the field it
+    // actually updates; an unrelated log path leaves the keys independent.
+    const ownsLogPath = Boolean(
+      current.gameDataPath &&
+      current.logFilePath.startsWith(current.gameDataPath),
+    );
     return persistWithRebase(
-      ["paths"],
-      (current, active) => {
-        if (!active.has("paths")) return current;
-        const next = { ...current, gameDataPath: path };
-        // Update log path only if it was derived from the old game data path.
+      ownsLogPath ? ["gameDataPath", "logFilePath"] : ["gameDataPath"],
+      (base, active) => {
+        if (!active.has("gameDataPath")) return base;
+        const next = { ...base, gameDataPath: path };
+        // Update log path only if it was derived from the old game data path
+        // and this write still owns that field.
         if (
-          current.gameDataPath &&
-          next.logFilePath.startsWith(current.gameDataPath)
+          active.has("logFilePath") &&
+          base.gameDataPath &&
+          next.logFilePath.startsWith(base.gameDataPath)
         ) {
           next.logFilePath =
-            path + next.logFilePath.slice(current.gameDataPath.length);
+            path + next.logFilePath.slice(base.gameDataPath.length);
         }
         return next;
       },

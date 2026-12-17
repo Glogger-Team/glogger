@@ -370,14 +370,22 @@ describe("settings per-key write pipeline", () => {
     assert.equal(tauri.current.log_file_path, "/A/Player.log");
     assert.equal(tauri.calls.length, 2);
     assert.equal(store.settings.logFilePath, "/A/Player.log");
-    assert.notEqual(store.saveErrors.paths, undefined);
+    assert.notEqual(store.saveErrors.logFilePath, undefined);
 
     // The installed baseline is A, so retrying the already-committed value is
-    // a no-op instead of diffing from a stale pre-A snapshot.
+    // a no-op instead of diffing from a stale pre-A snapshot; no backend write
+    // occurred, so the prior failure stays visible.
     const retrySame = await store.updateLogFilePath("/A/Player.log");
     assert.equal(retrySame.ok, true);
     assert.equal(tauri.calls.length, 2);
-    assert.equal(store.saveErrors.paths, undefined);
+    assert.notEqual(store.saveErrors.logFilePath, undefined);
+
+    // A real retry that writes a new value clears the keyed error.
+    const retry = await store.updateLogFilePath("/B/Player.log");
+    assert.equal(retry.ok, true);
+    assert.equal(tauri.calls.length, 3);
+    assert.equal(store.settings.logFilePath, "/B/Player.log");
+    assert.equal(store.saveErrors.logFilePath, undefined);
   });
 
   it("installs the accepted viewPrefs snapshot when the later write fails", async () => {
@@ -433,6 +441,90 @@ describe("settings per-key write pipeline", () => {
       b: true,
     });
     assert.equal(store.saveErrors["viewPrefs:screen"], undefined);
+  });
+
+  it("concurrent Player.log save does not supersede a failing game-data save", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    tauri.setOnPatch((_call, index) => {
+      if (index === 0) throw new Error("disk full");
+    });
+    const game = store.updateGameDataPath("/new/game");
+    const log = store.updateLogFilePath("/custom/Player.log");
+    const [gameResult, logResult] = await Promise.all([game, log]);
+
+    assert.equal(gameResult.ok, false);
+    if (!gameResult.ok) {
+      assert.equal(gameResult.superseded, false);
+      if (!gameResult.superseded) {
+        assert.equal(gameResult.error, "disk full");
+      }
+    }
+    assert.equal(logResult.ok, true);
+    assert.equal(store.settings.gameDataPath, "/old/game");
+    assert.equal(store.settings.logFilePath, "/custom/Player.log");
+    assert.deepEqual(
+      {
+        game: store.saveErrors.gameDataPath !== undefined,
+        log: store.saveErrors.logFilePath !== undefined,
+      },
+      { game: true, log: false },
+    );
+  });
+
+  it("a game-data save updates a derived Player.log path inside one patch", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({
+        game_data_path: "/old/game",
+        log_file_path: "/old/game/Player.log",
+      }),
+    );
+    const result = await store.updateGameDataPath("/new/game");
+    assert.equal(result.ok, true);
+    assert.equal(tauri.calls.length, 1);
+    assert.deepEqual(tauri.calls[0].patch, {
+      game_data_path: "/new/game",
+      log_file_path: "/new/game/Player.log",
+    });
+    assert.equal(store.settings.gameDataPath, "/new/game");
+    assert.equal(store.settings.logFilePath, "/new/game/Player.log");
+  });
+
+  it("a baseline-equal blocked-skills reverse keeps the keyed failure error", async () => {
+    const { tauri, store } = await setup(
+      makeBackend({ auto_skillbook_blocked_skills: [] }),
+    );
+    tauri.setOnPatch((_call, index) => {
+      if (index === 0) throw new Error("disk full");
+    });
+    const failed = await store.updateSettings({
+      autoSkillbookBlockedSkills: ["Blocked"],
+    });
+    assert.equal(failed.ok, false);
+    if (!failed.ok) {
+      assert.equal(failed.superseded, false);
+      if (!failed.superseded) assert.equal(failed.error, "disk full");
+    }
+    assert.notEqual(store.saveErrors.autoSkillbookBlockedSkills, undefined);
+
+    // Programmatic failure revert re-issued the baseline-equal list.
+    const reverted = await store.updateSettings({
+      autoSkillbookBlockedSkills: [],
+    });
+    assert.equal(reverted.ok, true);
+    assert.equal(tauri.calls.length, 1);
+    assert.notEqual(store.saveErrors.autoSkillbookBlockedSkills, undefined);
+
+    const retried = await store.updateSettings({
+      autoSkillbookBlockedSkills: ["Blocked"],
+    });
+    assert.equal(retried.ok, true);
+    assert.equal(tauri.calls.length, 2);
+    assert.equal(store.saveErrors.autoSkillbookBlockedSkills, undefined);
   });
 
   it("a failed viewPrefs save clears failed desired state for retry", async () => {
