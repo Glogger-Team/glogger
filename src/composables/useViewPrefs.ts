@@ -1,5 +1,8 @@
 import { ref, watch, type Ref } from "vue";
-import { useSettingsStore, viewPrefsWriteKey } from "../stores/settingsStore";
+import {
+  useSettingsStore,
+  viewPrefsWriteKey,
+} from "../stores/settingsStore.ts";
 
 /** Shared ref cache so multiple components using the same screenKey share reactive state. */
 const _sharedRefs = new Map<
@@ -32,16 +35,21 @@ export function useViewPrefs<T extends Record<string, unknown>>(
   const initial = { ...defaults, ...(stored ?? {}) } as T;
   const prefs = ref(initial) as Ref<T>;
 
-  // App.vue creates "app" prefs before settings load; re-seed once the
-  // authoritative backend settings arrive so currentView is restored.
+  // App.vue creates "app" prefs before settings load, and a forced reload
+  // after catch-up installs a second authoritative snapshot. Re-seed on every
+  // accepted install so already-created shared refs follow it too.
   watch(
-    () => settingsStore.isLoaded,
-    (loaded) => {
-      // A pre-load update is still pending: its generation must win.
-      if (!loaded || settledGeneration !== generation) return;
+    [() => settingsStore.isLoaded, () => settingsStore.installGeneration],
+    () => {
+      if (!settingsStore.isLoaded) return;
+      // A pre-load or in-flight update is still pending: its generation wins.
+      if (settledGeneration !== generation) return;
       const persisted = settingsStore.settings.viewPreferences?.[screenKey] as
         Partial<T> | undefined;
-      prefs.value = { ...defaults, ...(persisted ?? {}) } as T;
+      const next = { ...defaults, ...(persisted ?? {}) } as T;
+      if (JSON.stringify(next) !== JSON.stringify(prefs.value)) {
+        prefs.value = next;
+      }
     },
   );
 

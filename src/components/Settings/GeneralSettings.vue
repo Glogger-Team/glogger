@@ -373,7 +373,22 @@
           <p v-if="renameError" class="error-box m-0">{{ renameError }}</p>
         </div>
         <p v-if="renameDone" class="success-box m-0">{{ renameDone }}</p>
-        <p v-if="renameWarn" class="info-box m-0">{{ renameWarn }}</p>
+        <p
+          v-if="renameWarn && !renameTarget"
+          class="info-box m-0 flex items-center gap-2"
+          role="status"
+        >
+          <span>{{ renameWarn }}</span>
+          <button
+            v-if="canRetryRename"
+            type="button"
+            class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+            :disabled="renameBusy"
+            @click="retryRename"
+          >
+            Retry
+          </button>
+        </p>
       </div>
       <p class="mt-2 text-text-muted text-xs leading-relaxed">
         Renaming (or server-moving) a character carries all of its history —
@@ -392,14 +407,12 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   useSettingsStore,
   type AppSettings,
-  type BackendSettings,
   type SettingsSaveResult,
 } from "../../stores/settingsStore";
-import { useGameStateStore } from "../../stores/gameStateStore";
-import { useCharacterStore } from "../../stores/characterStore";
-import type { UserCharacter } from "../../stores/startupStore";
+import { useStartupStore, type UserCharacter } from "../../stores/startupStore";
 
 const settingsStore = useSettingsStore();
+const startupStore = useStartupStore();
 const pathStatus = ref("");
 const pathStatusError = ref(false);
 const localGameDataPath = ref(settingsStore.settings.gameDataPath);
@@ -420,18 +433,28 @@ const archiveRetentionDays = ref(
 const archiveMaxFiles = ref(settingsStore.settings.playerLogArchiveMaxFiles);
 const archiveMaxMb = ref(settingsStore.settings.playerLogArchiveMaxMb);
 
-const gameStateStore = useGameStateStore();
-const characterStore = useCharacterStore();
 const characters = ref<UserCharacter[]>([]);
 const loadingCharacters = ref(false);
 const serverList = ref<string[]>([]);
 const renameTarget = ref<UserCharacter | null>(null);
 const renameName = ref("");
 const renameServer = ref("");
-const renameBusy = ref(false);
+const renameBusy = computed(() => startupStore.identityTransition.busy);
 const renameError = ref("");
 const renameDone = ref("");
-const renameWarn = ref("");
+const renameLocalWarn = ref("");
+const renameTransitionWarning = computed(() => {
+  const warning = startupStore.identityTransition.warning;
+  return warning && warning.operation === "rename" ? warning : null;
+});
+const renameWarn = computed(() =>
+  [renameTransitionWarning.value?.message ?? "", renameLocalWarn.value]
+    .filter(Boolean)
+    .join(" "),
+);
+const canRetryRename = computed(
+  () => !!renameTransitionWarning.value?.retryable,
+);
 
 const timestampOptions = [
   { value: "local" as const, label: "Local Time" },
@@ -803,15 +826,18 @@ async function loadCharacters(): Promise<boolean> {
 }
 
 function startRename(char: UserCharacter) {
+  startupStore.clearIdentityWarning("rename");
+  renameLocalWarn.value = "";
   renameTarget.value = char;
   renameName.value = char.character_name;
   renameServer.value = char.server_name;
   renameError.value = "";
   renameDone.value = "";
-  renameWarn.value = "";
 }
 
 function cancelRename() {
+  startupStore.clearIdentityWarning("rename");
+  renameLocalWarn.value = "";
   renameTarget.value = null;
   renameName.value = "";
   renameServer.value = "";
@@ -829,102 +855,44 @@ async function doRename() {
     cancelRename();
     return;
   }
-  renameBusy.value = true;
   renameError.value = "";
   renameDone.value = "";
-  renameWarn.value = "";
-  // An idle-alt rename does not change the active identity: only warn about
-  // a refused install when the renamed character was the active one.
-  const renamedWasActive =
-    settingsStore.settings.activeCharacterName === target.character_name &&
-    settingsStore.settings.activeServerName === target.server_name;
-  let committed = false;
-  try {
-    // Install the backend's post-rename settings; the backend owns the active
-    // identity, so no local intent assignment or compensation is needed.
-    const backend = await invoke<BackendSettings>("rename_character", {
-      characterName: target.character_name,
-      serverName: target.server_name,
-      newCharacterName: newName,
-      newServerName: newServer,
-    });
-    if (!settingsStore.installFromBackend(backend) && renamedWasActive) {
-      renameWarn.value =
-        "Renamed in the database, but a newer local settings snapshot kept a different active identity. Refresh to verify.";
-    }
-    committed = true;
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (message.includes("[settings-follow]")) {
-      // DB rename committed. Re-read the authoritative identity before any
-      // session work; never proceed on the pre-rename local identity.
-      committed = true;
-      try {
-        await settingsStore.reloadFromBackend();
-      } catch (reloadErr) {
-        console.error("backend settings reload failed:", reloadErr);
-      }
-      renameWarn.value = `Renamed in the database, but follow-up failed: ${message}`;
-    } else {
-      renameError.value = message;
-      renameBusy.value = false;
-      return;
-    }
-  }
-  if (!committed) {
-    renameBusy.value = false;
+  renameLocalWarn.value = "";
+  const result = await startupStore.renameCharacter(
+    target.character_name,
+    target.server_name,
+    newName,
+    newServer,
+  );
+  if (!result.committed) {
+    renameError.value = result.message ?? "Rename failed";
     return;
   }
-
-  try {
-    // Mirror the backend identity from the reload/return value, not intent.
-    const renamedIsActive =
-      settingsStore.settings.activeCharacterName === newName &&
-      settingsStore.settings.activeServerName === newServer;
-
-    // Rows moved identity, not gone: clear cross-character caches and bump
-    // generations so in-flight loads drop stale results. Reload the session
-    // only when the renamed character is active — an idle alt stays untouched.
-    characterStore.allCharacterItems = [];
-    characterStore.allCharacterItemsLoaded = false;
-    characterStore.allCharacterItemsGeneration++;
-    characterStore.allCharacterWorkOrders = [];
-    characterStore.allCharacterWorkOrdersLoaded = false;
-    characterStore.allCharacterWorkOrdersGeneration++;
-    if (renamedIsActive) {
-      // loadAll reports false when it skipped or failed internally (it logs
-      // and swallows), so warn instead of showing stale state as fresh.
-      try {
-        gameStateStore.resetSessionSkills();
-        gameStateStore.clearLiveInventory();
-        const loaded = await gameStateStore.loadAll();
-        if (!loaded) {
-          throw new Error("game state reload did not complete");
-        }
-        await characterStore.initForActiveCharacter();
-        await gameStateStore.reloadCombatAndDeathsForCharacter();
-      } catch (refreshErr) {
-        console.error("Rename committed but state refresh failed:", refreshErr);
-        const warning = `Renamed, but reloading game state failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)} — switch characters to refresh.`;
-        renameWarn.value = [renameWarn.value, warning]
-          .filter(Boolean)
-          .join(" ");
-      }
-    }
-    renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
-    renameTarget.value = null;
-    if (!(await loadCharacters())) {
-      renameWarn.value = [
-        renameWarn.value,
-        "Could not refresh the character list.",
-      ]
-        .filter(Boolean)
-        .join(" ");
-    }
-  } finally {
-    // Keep the form disabled through the whole tail (session reload/list load).
-    renameBusy.value = false;
+  if (!(await loadCharacters())) {
+    renameLocalWarn.value = [
+      renameLocalWarn.value,
+      "Could not refresh the character list.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
+  renameDone.value = `Renamed ${target.character_name} (${target.server_name}) to ${newName} (${newServer}) — all history moved. Note: old export files (Reports/Character_${target.character_name}_*.json) still name the old character — remove or re-export them, or the next report scan will recreate the old identity.`;
+  renameTarget.value = null;
+}
+
+async function retryRename() {
+  if (renameBusy.value) return;
+  renameLocalWarn.value = "";
+  const result = await startupStore.retryIdentityTransition();
+  if (!result) return;
+  if (!result.committed) {
+    renameError.value = result.message ?? "Rename failed";
+    return;
+  }
+  if (!(await loadCharacters())) {
+    renameLocalWarn.value = "Could not refresh the character list.";
+  }
+  renameTarget.value = null;
 }
 
 onMounted(loadCharacters);
