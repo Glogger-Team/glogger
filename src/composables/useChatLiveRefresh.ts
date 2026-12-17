@@ -16,6 +16,12 @@ export function foldSearchText(value: string): string {
     value
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
+      // Lower → upper → lower closes Unicode casefold-only equivalences that
+      // JS lowercase misses (µ/μ, ſ/s, Greek symbol variants, ẞ/ß, ligatures,
+      // dotted/dotless I) and keeps folding a superset of SQLite FTS5
+      // unicode61's simple case folding.
+      .toLowerCase()
+      .toUpperCase()
       .toLowerCase()
       // JS lowercases Greek capital sigma context-sensitively at word end
       // (Σ → ς), while SQLite's case folding is not context-sensitive;
