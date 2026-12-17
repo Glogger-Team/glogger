@@ -95,6 +95,12 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
     hasOlderPages,
     dateNav,
     reset,
+    insertFilter: () => ({
+      jsonScope: "exclude",
+      searchText: searchText.value || undefined,
+      itemName: itemNameFilter.value || undefined,
+      hasItemLinks: hasItemLinksFilter.value || undefined,
+    }),
   });
 
 let searchTimeout: number | null = null;

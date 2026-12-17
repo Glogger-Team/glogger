@@ -2,6 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { createChatInsertSubscription } from "../composables/useChatLiveRefresh";
 
 export interface CoordinatorStatus {
   player_log_active: boolean;
@@ -41,10 +42,15 @@ export const useCoordinatorStore = defineStore("coordinator", () => {
     console.log("Area transition:", event.payload);
   });
 
-  // Listen for chat message insertions
-  listen<number>("chat-messages-inserted", (event) => {
-    newChatMessageCount.value += event.payload;
+  // Listen for chat message insertions. The subscription retries with capped
+  // backoff if registration fails transiently, so the unread badge never goes
+  // deaf for the session.
+  const chatInsertSubscription = createChatInsertSubscription({
+    onInsert: (payload) => {
+      newChatMessageCount.value += payload.count;
+    },
   });
+  void chatInsertSubscription.subscribe();
 
   // ── Actions ────────────────────────────────────────────────────────────────
 

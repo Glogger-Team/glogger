@@ -113,6 +113,14 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
     dateNav,
     reset,
     onInsert: () => loadChannels(),
+    insertFilter: () =>
+      selectedChannel.value
+        ? {
+            jsonScope: "exclude",
+            channel: selectedChannel.value,
+            searchText: searchText.value || undefined,
+          }
+        : null,
   });
 
 let searchTimeout: number | null = null;

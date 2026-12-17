@@ -134,16 +134,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ChatMessage,
   ChatFilter,
   ChatPage,
   ChatSeekWindow,
 } from "../../types/database";
+import type { ChatMessagesInsertedPayload } from "../../types/chatEvents";
 import ChatMessageList from "./ChatMessageList.vue";
 import { parseSearchQuery } from "../../utils/parseSearchQuery";
 import { useChatDateNav } from "../../composables/useChatDateNav";
+import {
+  countMatchingChatInserts,
+  createChatInsertSubscription,
+} from "../../composables/useChatLiveRefresh";
 
 const rawQuery = ref("");
 const messages = ref<ChatMessage[]>([]);
@@ -189,7 +193,6 @@ const insertPending = ref(false);
  *  not commit stale rows or clear the pending flag. */
 let insertEpoch = 0;
 let insertMounted = true;
-let unlistenInsert: UnlistenFn | null = null;
 let rebuildQueued = false;
 let rebuildSeq = 0;
 /** Set only while the list is actually mounted and focused (at insert time),
@@ -271,6 +274,24 @@ function resultFilter(): ChatFilter {
   };
 }
 
+/** Handle one live insert batch, filtering out batches that cannot affect the
+ *  visible results/day log before invalidating the snapshot or arming the
+ *  pending latch. */
+function handleInsertPayload(payload: ChatMessagesInsertedPayload): void {
+  // The day list is global (all channels and days): keep its counts fresh
+  // even when this batch cannot touch the visible window.
+  void dateNav.loadDays();
+  const filter: ChatFilter = dayLogMode.value
+    ? { ...dateNav.filterParams() }
+    : resultFilter();
+  if (countMatchingChatInserts(payload, filter) === 0) return;
+  // Sample focus while rows are still mounted; a later insert during the
+  // rebuild must not overwrite this with false just because rows are gone.
+  if (listRef.value?.isFocused()) pendingFocusRestore = true;
+  insertEpoch += 1;
+  insertPending.value = true;
+  scheduleRebuild();
+}
 /** Rows and their total from one backend snapshot. No separate count flight:
  *  exhaustion (`hasMore`) comes from the same read as the rows. */
 function fetchPage(
@@ -298,7 +319,7 @@ function commitTotal(total: number): void {
 
 async function loadResults(reset: boolean) {
   // The common reload path also retries a failed insert subscription.
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   loading.value = true;
   const epoch = insertEpoch;
   if (reset) {
@@ -409,7 +430,7 @@ async function seekToTarget(
   focusList = true,
   freshSeek = true,
 ) {
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   // Only a genuine user seek (click / toggle / toolbar refresh) re-owns the
   // highlight: an automatic insert rebuild must not re-arm a consumed token.
   if (freshSeek) {
@@ -494,7 +515,7 @@ async function seekToTarget(
 
 /** Start of the selected day (day change while browsing a day log) */
 async function loadDayLogStart() {
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   jumpTarget = null;
   jumpTargetId.value = null;
   const bounds = dateNav.filterParams();
@@ -539,7 +560,7 @@ async function loadDayLogStart() {
 }
 
 async function loadDayLogMore() {
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   const bounds = dateNav.filterParams();
   const start = offset.value + messages.value.length;
   loading.value = true;
@@ -571,7 +592,7 @@ async function loadDayLogMore() {
 }
 
 async function loadDayLogNewer() {
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   const bounds = dateNav.filterParams();
   const start = Math.max(0, offset.value - LIMIT);
   // Fetch exactly the rows missing above the window. With rows and total from
@@ -635,7 +656,7 @@ function loadNewer() {
 
 async function refresh(focusList = true, automatic = false): Promise<void> {
   // Retry a failed insert subscription rather than staying deaf for the session.
-  if (!insertSubscribed) await subscribeToInserts();
+  if (!insertSubscription.isSubscribed()) await subscribeToInserts();
   if (dayLogMode.value) {
     if (jumpTarget) await seekToTarget(jumpTarget, focusList, !automatic);
     else {
@@ -716,59 +737,26 @@ watch(
   },
 );
 
-let insertSubscribed = false;
-let subscriptionFailed = false;
-let insertSubscribePromise: Promise<void> | null = null;
-/** Subscription can fail (e.g. transient IPC setup). Every load awaits this,
- *  so the retry registration is settled before the load it must precede. */
-async function subscribeToInserts(): Promise<void> {
-  if (insertSubscribed || !insertMounted) return;
-  // Share the in-flight attempt with concurrent callers instead of leaking a
-  // second listener; a failure is retried by the next load.
-  if (insertSubscribePromise) return insertSubscribePromise;
-  insertSubscribePromise = (async () => {
-    try {
-      const stop = await listen<number>("chat-messages-inserted", () => {
-        // Any insert (matching or not — the payload is only a count) invalidates
-        // the snapshot and in-flight work; rebuild under the new epoch. Refresh
-        // the day list too, like the plain tabs' useChatLiveRefresh does.
-        void dateNav.loadDays();
-        // Sample focus while rows are still mounted; a later insert during the
-        // rebuild must not overwrite this with false just because rows are gone.
-        if (listRef.value?.isFocused()) pendingFocusRestore = true;
-        insertEpoch += 1;
-        insertPending.value = true;
-        scheduleRebuild();
-      });
-      if (insertMounted) {
-        unlistenInsert = stop;
-        insertSubscribed = true;
-        // A page may have loaded while the listener was down: an insert in
-        // that gap was missed, so invalidate the window and reload page 0.
-        if (subscriptionFailed) {
-          subscriptionFailed = false;
-          insertEpoch += 1;
-          insertPending.value = false;
-          // Abort the loader that was in flight while the listener was down;
-          // its generation guard will discard the result on resume. Queue the
-          // rebuild instead of re-entering it inside the subscribe promise.
-          searchGeneration += 1;
-          scheduleRebuild();
-        }
-      } else stop();
-    } catch (e) {
-      // The load still proceeds; the next load retries this registration.
-      console.error("Failed to subscribe to chat inserts:", e);
-      subscriptionFailed = true;
-    } finally {
-      insertSubscribePromise = null;
-    }
-  })();
-  return insertSubscribePromise;
+const insertSubscription = createChatInsertSubscription({
+  onInsert: handleInsertPayload,
+  onLateAttach: () => {
+    // A page may have loaded while the listener was down: an insert in that
+    // gap was missed, so invalidate the window and reload page 0.
+    insertEpoch += 1;
+    insertPending.value = false;
+    // Abort the loader that was in flight while the listener was down; its
+    // generation guard will discard the result on resume. Queue the rebuild
+    // instead of re-entering it inside the subscribe promise.
+    searchGeneration += 1;
+    scheduleRebuild();
+  },
+});
+function subscribeToInserts(): Promise<void> {
+  return insertSubscription.subscribe();
 }
 
 onMounted(async () => {
-  // Subscribe before the first load; a failure is retried by refresh().
+  // Subscribe eagerly; transient registration failures retry with backoff.
   await subscribeToInserts();
   if (!insertMounted) return;
   loadResults(true);
@@ -778,6 +766,6 @@ onMounted(async () => {
 
 onUnmounted(() => {
   insertMounted = false;
-  unlistenInsert?.();
+  insertSubscription.stop();
 });
 </script>

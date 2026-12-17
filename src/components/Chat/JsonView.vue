@@ -75,6 +75,10 @@ const { pendingCount, showNewest, insertEpoch, insertPendingGate, subscribe } =
     hasOlderPages,
     dateNav,
     reset,
+    insertFilter: () => ({
+      jsonScope: "only",
+      searchText: searchText.value || undefined,
+    }),
   });
 
 let searchTimeout: number | null = null;

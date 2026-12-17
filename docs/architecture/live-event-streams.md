@@ -38,7 +38,7 @@ DataIngestCoordinator                       DataIngestCoordinator
                                                 +-- insert_chat_messages()
                                                 +-- evaluate_rules()
                                                 +-- emit "watch-rule-triggered"
-                                                +-- emit "chat-messages-inserted"
+                                                +-- emit "chat-messages-inserted" (count + inserted-row metadata)
                                                 +-- item_transactions ledger
                                                       (records chat-sourced gains)
 ```
@@ -104,9 +104,11 @@ Full details: [`economics-surveying.md`](../features/screens/economics/economics
 | `"character-login"` | Both logs | Character name detected |
 | `"server-detected"` | Chat.log login line | Server name + timezone offset |
 | `"area-transition"` | Player.log `LOADING LEVEL` | Area change |
-| `"chat-messages-inserted"` | Chat.log | New messages persisted to DB |
+| `"chat-messages-inserted"` | Chat.log | New messages persisted to DB (payload carries per-row filter metadata) |
 | `"watch-rule-triggered"` | Chat.log | User-defined watch rule matched |
 | `"coordinator-status"` | Coordinator | Watcher started/stopped |
+
+`"chat-messages-inserted"` carries `ChatMessagesInsertedPayload` (`{ count, messages }`, mirrored in `src/types/chatEvents.ts`): `count` is the number of rows actually inserted, and `messages` holds one `{ channel, sender, timestamp, message, itemNames }` entry per inserted row. Chat views match that metadata against their visible query/day/rule before bumping insert epochs, arming pending gates or adding pending-pill counts; `coordinatorStore` adds `count` to its unread badge. Consumers keep an eager retrying subscription (capped exponential backoff) so a transient `listen()` registration failure never leaves a view deaf for the session.
 
 ## Subscribing to Events (Frontend)
 

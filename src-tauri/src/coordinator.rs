@@ -2,7 +2,7 @@ use crate::cdn_commands::GameDataState;
 use crate::chat_status_dispatch::{self, DispatchIdentity, DispatchState};
 use crate::chat_status_parser::ChatStatusEvent;
 use crate::db::DbPool;
-use crate::db::chat_commands::insert_chat_messages;
+use crate::db::chat_commands::{ChatInsertOutcome, insert_chat_messages_with_meta};
 use crate::db::queries::log_positions;
 use crate::debug_capture::{self, DebugCaptureResult, DebugCaptureState, DebugCaptureStatus};
 use crate::game_state::GameStateManager;
@@ -1325,8 +1325,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                 staged.push(msg);
             }
         }
-        let staged_inserted: usize = if staged.is_empty() {
-            0
+        let staged_insert: ChatInsertOutcome = if staged.is_empty() {
+            ChatInsertOutcome::default()
         } else {
             // A raw-batch failure returns before the drain ran: hand the
             // taken twin slot back so the rewound replay starts from the
@@ -1340,8 +1340,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                 }
             };
             let excluded_channels = &self.settings.get().excluded_chat_channels;
-            match insert_chat_messages(&conn, &staged, &log_file, excluded_channels) {
-                Ok(inserted) => inserted,
+            match insert_chat_messages_with_meta(&conn, &staged, &log_file, excluded_channels) {
+                Ok(outcome) => outcome,
                 Err(e) => {
                     self.last_unknown_skill = last_unknown_skill;
                     return Err(format!("Failed to insert messages: {}", e));
@@ -1917,9 +1917,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // Raw rows were inserted before the drain ran (D5-47 raw-first);
         // the emit stays here so notification order on the happy path is
         // unchanged (after every per-message emit above).
-        if staged_inserted > 0 {
+        if staged_insert.count > 0 {
             self.app_handle
-                .emit("chat-messages-inserted", staged_inserted)
+                .emit("chat-messages-inserted", &staged_insert)
                 .ok();
         }
 
