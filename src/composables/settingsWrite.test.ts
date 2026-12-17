@@ -158,6 +158,30 @@ async function setup(initial: BackendSettings) {
 }
 
 describe("settings per-key write pipeline", () => {
+  it("saves without Promise.withResolvers on older WebKit runtimes", async () => {
+    const original = Promise.withResolvers;
+    Object.defineProperty(Promise, "withResolvers", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const { tauri, store } = await setup(
+        makeBackend({ auto_tail_chat: false }),
+      );
+      const result = await store.updateSettings({ autoTailChat: true });
+      assert.equal(result.ok, true);
+      assert.equal(tauri.calls.length, 1);
+      assert.equal(store.settings.autoTailChat, true);
+    } finally {
+      Object.defineProperty(Promise, "withResolvers", {
+        value: original,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
   it("a baseline-equal reversal supersedes an in-flight write and wins", async () => {
     const { tauri, store } = await setup(
       makeBackend({ auto_tail_chat: false }),

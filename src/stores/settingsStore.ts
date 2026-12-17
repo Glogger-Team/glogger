@@ -843,8 +843,12 @@ export const useSettingsStore = defineStore("settings", () => {
     ];
     const token = beginWrite(uniqueKeys);
     const outcome: PendingSettingsWrite["outcome"] = { settings: null };
-    const { promise: pendingPromise, resolve: resolvePending } =
-      Promise.withResolvers<void>();
+    // Explicit constructor deferred: Promise.withResolvers is missing on
+    // older WebKit (macOS WKWebView / WebKitGTK) and is not polyfilled.
+    let resolvePending: () => void = () => {};
+    const pendingPromise = new Promise<void>((resolve) => {
+      resolvePending = resolve;
+    });
     const pending: PendingSettingsWrite = { promise: pendingPromise, outcome };
     for (const key of uniqueKeys) pendingWrites.set(key, pending);
     let latestSnapshot: AppSettings | null = null;
