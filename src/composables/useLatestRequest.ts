@@ -8,11 +8,6 @@ export interface RequestGuard {
 }
 
 export interface LatestRequestRunOptions {
-  /**
-   * When false, joins the current generation without invalidating an
-   * in-flight request (default true).
-   */
-  supersede?: boolean;
   /** Label logged with console.warn when the request fails. */
   logLabel?: string;
   /** Prefix for the owned error ref text (default "Request failed"). */
@@ -26,9 +21,11 @@ export interface LatestRequestRunOptions {
 /**
  * Shared latest-request guard for async loaders that assign view state.
  *
- * Every `run` supersedes earlier requests unless `supersede: false`, owns a
- * loading flag and error text, and exposes guarded state installs. A stale
- * response can never overwrite loading/error or install its payload.
+ * Each instance owns one independent generation/loading/error stream: every
+ * `run` supersedes earlier runs on that same controller, and a stale response
+ * can never overwrite its loading/error or install its payload. Independent
+ * request streams must use separate instances so one never invalidates or
+ * overwrites the other's ownership.
  */
 export function useLatestRequest() {
   let generation = 0;
@@ -46,7 +43,7 @@ export function useLatestRequest() {
     task: (request: RequestGuard) => Promise<void> | void,
     options: LatestRequestRunOptions = {},
   ): Promise<void> {
-    const gen = options.supersede === false ? generation : ++generation;
+    const gen = ++generation;
     loading.value = true;
     error.value = "";
 

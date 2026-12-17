@@ -28,7 +28,7 @@
               placeholder="Search treasure mods…"
               autofocus
             />
-            <span v-if="searching" class="text-accent-gold text-sm animate-spin"
+            <span v-if="loading" class="text-accent-gold text-sm animate-spin"
               >⟳</span
             >
             <span
@@ -51,6 +51,14 @@
           </select>
 
           <div
+            v-if="baselineError"
+            class="text-accent-red text-xs py-1"
+            role="alert"
+          >
+            {{ baselineError }}
+          </div>
+
+          <div
             v-if="searchError"
             class="text-accent-red text-xs py-1"
             role="alert"
@@ -66,7 +74,7 @@
           </div>
 
           <div
-            v-else-if="filteredResults.length === 0 && !searching"
+            v-else-if="filteredResults.length === 0 && !loading"
             class="text-text-dim text-xs italic py-1"
           >
             No treasure mods found
@@ -371,11 +379,17 @@ const selected = ref<TsysBrowserEntry | null>(null);
 const selectedIndex = ref(0);
 const listRef = ref<HTMLElement | null>(null);
 const {
-  loading: searching,
+  loading: searchLoading,
   error: searchError,
   run: runSearch,
   invalidate: invalidateSearch,
 } = useLatestRequest();
+const {
+  loading: baselineLoading,
+  error: baselineError,
+  run: runBaseline,
+} = useLatestRequest();
+const loading = computed(() => searchLoading.value || baselineLoading.value);
 const skillFilter = ref("");
 const relatedAbilities = ref<AbilityTsysXref[]>([]);
 const relatedAbilitiesLoading = ref(false);
@@ -428,18 +442,18 @@ watch(
 );
 
 async function loadAll() {
-  // Capture WITHOUT bumping: loadAll must never invalidate a live
-  // search. The cache install is always safe; results install only
-  // under an empty query at resume (a loadAll landing after a search
-  // would otherwise bury the query's results under the full list).
-  await runSearch(
+  // Own controller: loadAll must never invalidate a live search, share
+  // its loading/error ownership, or clear a failed search's error. The
+  // cache install is always safe; results install only under an empty
+  // query at resume (a loadAll landing after a search would otherwise
+  // bury the query's results under the full list).
+  await runBaseline(
     async () => {
       const all = await store.getAllTsys();
       allEntries.value = all;
       if (!query.value.trim()) results.value = all;
     },
     {
-      supersede: false,
       logLabel: "Failed to load all treasure entries:",
       errorPrefix: "Failed to load treasure mods",
     },
