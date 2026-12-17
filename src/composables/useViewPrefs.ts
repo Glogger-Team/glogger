@@ -74,11 +74,10 @@ export function useViewPrefs<T extends Record<string, unknown>>(
       .updateViewPrefs(screenKey, { ...prefs.value })
       .then((result) => {
         if (gen !== generation) return;
-        if (result.ok) {
+        if (result.ok || result.superseded) {
           settledGeneration = gen;
           return;
         }
-        if (result.superseded) return;
         if (retries < maxRetries) {
           clearTimeout(retryTimer ?? undefined);
           const next = retries + 1;
@@ -87,6 +86,9 @@ export function useViewPrefs<T extends Record<string, unknown>>(
             saveNow(gen, next);
           }, 500 * next);
         } else {
+          // Terminal failure: the update is no longer pending, so a later
+          // authoritative install must be allowed to re-seed the shared ref.
+          settledGeneration = gen;
           const message = `Could not save ${screenKey} preferences after ${maxRetries} retries: ${result.error}`;
           settingsStore.setSaveError(viewPrefsWriteKey(screenKey), message);
           console.error(message);
