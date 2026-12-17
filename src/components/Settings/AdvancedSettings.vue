@@ -181,7 +181,10 @@ import { ref, onUnmounted } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  shouldReconcileSettingsSideEffects,
+  useSettingsStore,
+} from "../../stores/settingsStore";
 import { useCharacterStore } from "../../stores/characterStore";
 import { useDataBrowserStore } from "../../stores/dataBrowserStore";
 
@@ -244,6 +247,20 @@ const reportWatchInterval = ref(
   settingsStore.settings.reportWatchIntervalSeconds,
 );
 
+/** Reconcile local inputs and the running report watcher with the installed
+ *  backend settings. Call on success and on non-superseded failure: a failed
+ *  superseding write may install an accepted superseded snapshot, so the
+ *  watcher must match whichever settings are now current. */
+function reconcileReportWatcher() {
+  const installed = settingsStore.settings;
+  autoWatchReports.value = installed.autoWatchReports;
+  reportWatchInterval.value = installed.reportWatchIntervalSeconds;
+  characterStore.stopReportWatching();
+  if (installed.autoWatchReports) {
+    characterStore.startReportWatching();
+  }
+}
+
 async function saveReportWatchSettings() {
   const interval = Math.max(5, Math.min(300, reportWatchInterval.value));
   reportWatchInterval.value = interval;
@@ -253,18 +270,7 @@ async function saveReportWatchSettings() {
     autoWatchReports: autoWatchReports.value,
     reportWatchIntervalSeconds: interval,
   });
-  if (!result.ok) {
-    if (!result.superseded) {
-      autoWatchReports.value = settingsStore.settings.autoWatchReports;
-      reportWatchInterval.value =
-        settingsStore.settings.reportWatchIntervalSeconds;
-    }
-    return;
-  }
-  characterStore.stopReportWatching();
-  if (autoWatchReports.value) {
-    characterStore.startReportWatching();
-  }
+  if (shouldReconcileSettingsSideEffects(result)) reconcileReportWatcher();
 }
 
 // ── Chat-Log Replay ──────────────────────────────────────────────────────────

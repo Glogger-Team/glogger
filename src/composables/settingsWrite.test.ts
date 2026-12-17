@@ -13,6 +13,7 @@ import { watch } from "vue";
 import {
   autoPurgeToggleSettings,
   revertAutoPurgeSettings,
+  shouldReconcileSettingsSideEffects,
   useSettingsStore,
   type BackendSettings,
 } from "../stores/settingsStore.ts";
@@ -723,6 +724,29 @@ describe("settings per-key write pipeline", () => {
         autoPurgeDays: 30,
       }),
       { autoPurgeEnabled: false, autoPurgeDays: 30 },
+    );
+  });
+
+  it("reconciles side effects on success and real failure, not supersession", async () => {
+    const { store } = await setup(makeBackend());
+    assert.equal(
+      shouldReconcileSettingsSideEffects({
+        ok: true,
+        settings: store.settings,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldReconcileSettingsSideEffects({
+        ok: false,
+        superseded: false,
+        error: "disk full",
+      }),
+      true,
+    );
+    assert.equal(
+      shouldReconcileSettingsSideEffects({ ok: false, superseded: true }),
+      false,
     );
   });
 

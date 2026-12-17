@@ -483,6 +483,16 @@ export type SettingsSaveResult =
   | { ok: false; superseded: true }
   | { ok: false; superseded: false; error: string };
 
+/** Whether a completed save should reconcile post-commit side effects from the
+ *  installed settings. Success reconciles the new value; a non-superseded
+ *  failure may have installed an accepted superseded snapshot on the failure
+ *  path. A superseded call defers to the newer generation's handler. */
+export function shouldReconcileSettingsSideEffects(
+  result: SettingsSaveResult,
+): boolean {
+  return result.ok || !result.superseded;
+}
+
 interface PendingSettingsWrite {
   promise: Promise<void>;
   outcome: { settings: AppSettings | null };

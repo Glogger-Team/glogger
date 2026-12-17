@@ -1054,8 +1054,10 @@ watch(selectedFutureSkills, (skills) => {
 });
 
 async function saveBlockedSkills(skills: string[]) {
+  autoError.value = "";
   try {
     await autoWatch.setBlockedSkills([...skills]);
+    autoError.value = "";
   } catch (err) {
     autoError.value = err instanceof Error ? err.message : String(err);
     selectedBlockedSkills.value = [...autoWatch.blockedSkills.value];

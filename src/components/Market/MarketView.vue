@@ -653,7 +653,10 @@ import {
   type MarketValue,
   type ImportMarketValuesResult,
 } from "../../stores/marketStore";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  shouldReconcileSettingsSideEffects,
+  useSettingsStore,
+} from "../../stores/settingsStore";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import type { ItemInfo } from "../../types/gameData";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
@@ -1112,12 +1115,11 @@ async function updateMode(select: HTMLSelectElement) {
   const result = await settingsStore.updateSettings({
     marketPriceMode: select.value,
   });
-  if (!result.ok) {
-    if (!result.superseded) {
-      select.value = settingsStore.settings.marketPriceMode;
-    }
-    return;
-  }
+  if (!shouldReconcileSettingsSideEffects(result)) return;
+  // On a non-superseded failure, restore the select (a failed superseding
+  // write may have installed an accepted superseded mode) and reload so the
+  // rows match whichever persisted mode is now installed.
+  if (!result.ok) select.value = settingsStore.settings.marketPriceMode;
   await marketStore.loadAll();
 }
 
