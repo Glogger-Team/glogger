@@ -1003,8 +1003,9 @@ def _yaml_parse_flow_sequence(raw: str) -> list[object]:
                 item = "".join(buf).strip()
                 if item:
                     items.append(_yaml_parse_flow_scalar(item))
-                elif items or buf:
-                    raise _YamlUnsupportedSyntax("empty flow-style sequence item")
+                # An empty slot at `]` is valid for `[ ]` and a trailing comma
+                # (`['a', 'b',]`); empty items between commas already raise in
+                # the comma branch below.
                 closed = True
                 i += 1
                 break
@@ -1284,6 +1285,7 @@ def _has_review_gate_condition(value: object) -> bool:
     expr = _yaml_strip_comment(value).strip()
     if expr.startswith("${{") and expr.endswith("}}"):
         expr = expr[3:-2].strip()
+    expr = _strip_wrapping_parens(expr)
     branches = _split_condition_top_level(expr, "||")
     predicates = {
         "needs.changes.outputs.review=='true'",
@@ -2674,6 +2676,27 @@ fn claim_receipt(
             )
         )
         == [],
+    )
+    check(
+        "workflow parity: wrapping parens around OR condition accepted",
+        _has_review_gate_condition(
+            "${{ (github.event_name == 'push' || needs.changes.outputs.review == 'true') }}"
+        ),
+    )
+    check(
+        "yaml flow sequence allows trailing comma and empty sequence",
+        _yaml_parse_flow_sequence("['a', 'b',]") == ["a", "b"]
+        and _yaml_parse_flow_sequence("[ ]") == []
+        and _yaml_parse_flow_sequence("[]") == [],
+    )
+    try:
+        _yaml_parse_flow_sequence("['a',, 'b']")
+        flow_empty_between_rejected = False
+    except _YamlUnsupportedSyntax:
+        flow_empty_between_rejected = True
+    check(
+        "yaml flow sequence rejects empty item between commas",
+        flow_empty_between_rejected,
     )
     check(
         "workflow parity: brace-expanded review glob expands to required paths",

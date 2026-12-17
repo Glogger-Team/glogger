@@ -25,6 +25,7 @@ import {
   isCommittedOutcome,
   newValidationErrors,
   nextWriteError,
+  nextWriteErrorAfterSelection,
   noticeBelongsToConfirmedBuild,
   outstandingRememberedSkips,
   rememberedCandidateIndex,
@@ -1692,6 +1693,26 @@ describe("write outcome/error surface helpers", () => {
       ),
       listFailure,
     );
+  });
+
+  it("preserves a null-preset list failure across preset selection", () => {
+    const listFailure: WriteErrorState = {
+      message: "Could not refresh preset list: backend down",
+      presetId: null,
+      characterId: "Alice@Dreva",
+      seq: 2,
+    };
+    const writeFailure: WriteErrorState = {
+      message: "Could not add mod: full",
+      presetId: 1,
+      characterId: "Alice@Dreva",
+      seq: 2,
+    };
+    // Auto-select after a failed list reload must not silence the list error.
+    assert.equal(nextWriteErrorAfterSelection(listFailure), listFailure);
+    // A preset switch still clears a build write error from the old view.
+    assert.equal(nextWriteErrorAfterSelection(writeFailure), null);
+    assert.equal(nextWriteErrorAfterSelection(null), null);
   });
 
   it("keeps stale/discarded outcomes from overwriting or clearing errors", () => {

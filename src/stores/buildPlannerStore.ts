@@ -50,6 +50,7 @@ import {
   equippedGearApplyOutcome,
   intentRejectionMessage,
   nextWriteError,
+  nextWriteErrorAfterSelection,
   resolveIdentityOutcome,
   validatePresetInput,
   writeFailureMessage,
@@ -138,8 +139,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const presetLoadError = ref(false);
   /** True while an aggregate read is in flight; UI edits are disabled. */
   const loadingFull = ref(false);
-  /** Most recent write failure for the active build; cleared by a successful
-   * write, preset/character switch, or explicit dismiss. */
+  /** Most recent write failure for the active build (or a null-preset list
+   * refresh failure); build errors clear on write/preset/character switch or
+   * dismiss, list errors on a successful list refresh/character switch/dismiss. */
   const writeError = ref<WriteErrorState | null>(null);
   function clearWriteError() {
     writeError.value = null;
@@ -995,9 +997,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function selectPreset(preset: BuildPreset) {
     const generationAtStart = generation;
-    // A switch (or reload) drops any stale write-error banner from the
-    // previous view; in-flight writes from the old identity cannot re-arm it.
-    writeError.value = null;
+    // A switch (or reload) drops any stale build write-error from the previous
+    // view; in-flight writes from the old identity cannot re-arm it. A
+    // character-scoped list refresh failure (presetId null) survives selection
+    // so auto-select after a failed list reload does not silence it.
+    writeError.value = nextWriteErrorAfterSelection(writeError.value);
     // A write applying mid-read bumps readSeq; this read's snapshot may then
     // predate that write, so its result must not overwrite the fresher state.
     const readSeqAtStart = readSeq;

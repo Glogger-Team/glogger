@@ -250,6 +250,15 @@ export function nextWriteError(
   return null;
 }
 
+/** Preset selection clears a build write failure from the previous view, but
+ * must not wipe a character-scoped preset-list refresh failure (`presetId:
+ * null`), which only a successful list refresh or character switch clears. */
+export function nextWriteErrorAfterSelection(
+  current: WriteErrorState | null,
+): WriteErrorState | null {
+  return current?.presetId === null ? current : null;
+}
+
 export interface FullIntentOverrides {
   preset?: Partial<
     Pick<
