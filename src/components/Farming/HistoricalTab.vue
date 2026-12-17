@@ -1,5 +1,13 @@
 <template>
   <div class="flex flex-col gap-4 h-full overflow-y-auto">
+    <!-- Action error (sticky so it stays visible while scrolling sessions) -->
+    <div
+      v-if="actionError"
+      class="sticky top-0 z-10 bg-surface-base py-1 text-xs text-[#c87e7e]"
+      role="alert"
+    >
+      {{ actionError }}
+    </div>
     <div class="text-[11px] text-text-dim italic">
       Farming sessions are frozen — the 10/21 game client stopped loot/XP
       tracking. New kills, deaths, and XP appear in the Combat view.
@@ -363,6 +371,7 @@ import { useEntityNavigation } from "../../composables/useEntityNavigation";
 const sessions = ref<HistoricalFarmingSession[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const actionError = ref<string | null>(null);
 const expanded = ref<Set<number>>(new Set());
 
 const gameData = useGameDataStore();
@@ -416,6 +425,7 @@ async function updateSession(
   value: string,
 ) {
   const updated = { ...session, [field]: value };
+  actionError.value = null;
   try {
     await invoke("update_farming_session", {
       sessionId: session.id,
@@ -429,15 +439,18 @@ async function updateSession(
     }
   } catch (e) {
     console.error("[farming] Failed to update session:", e);
+    actionError.value = `Failed to update session: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
 async function deleteSession(id: number) {
+  actionError.value = null;
   try {
     await invoke("delete_farming_session", { sessionId: id });
     sessions.value = sessions.value.filter((s) => s.id !== id);
   } catch (e) {
     console.error("[farming] Failed to delete session:", e);
+    actionError.value = `Failed to delete session: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 

@@ -78,6 +78,13 @@
           Cancel
         </button>
       </div>
+      <p
+        v-if="saveError"
+        class="text-[0.65rem] text-value-negative"
+        role="alert"
+      >
+        {{ saveError }}
+      </p>
     </div>
 
     <template v-else-if="vendorStatus">
@@ -245,12 +252,14 @@ const lastSellLabel = computed(() => {
 
 const editing = ref(false);
 const saving = ref(false);
+const saveError = ref<string | null>(null);
 const editGoldAvailable = ref(0);
 const editGoldMax = ref(0);
 const editResetDays = ref(0);
 const editResetHours = ref(0);
 
 function startEditing() {
+  saveError.value = null;
   editGoldAvailable.value =
     props.vendorStatus?.vendor_gold_available ?? currentCapGold.value ?? 0;
   editGoldMax.value =
@@ -285,6 +294,7 @@ async function saveEdit() {
       ? totalResetHours
       : null;
 
+  saveError.value = null;
   saving.value = true;
   try {
     await invoke("set_manual_vendor_gold", {
@@ -299,6 +309,7 @@ async function saveEdit() {
     editing.value = false;
   } catch (e) {
     console.error("[NpcVendorSection] Failed to save vendor gold:", e);
+    saveError.value = `Failed to save vendor gold: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     saving.value = false;
   }

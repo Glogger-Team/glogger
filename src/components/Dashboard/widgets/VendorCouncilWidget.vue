@@ -1,5 +1,14 @@
 <template>
   <div class="flex flex-col gap-2 overflow-y-auto max-h-96">
+    <!-- Action error (sticky so it stays visible while scrolling the vendor list) -->
+    <p
+      v-if="saveError"
+      class="sticky top-0 z-10 bg-surface-base px-1 py-1 text-[11px] text-value-negative"
+      role="alert"
+    >
+      {{ saveError }}
+    </p>
+
     <!-- Tab toggle -->
     <div class="flex items-center gap-1.5 px-1">
       <button
@@ -692,6 +701,7 @@ function toggleFavorite(npcKey: string) {
 
 const quickEditKey = ref<string | null>(null);
 const quickEditValue = ref(0);
+const saveError = ref<string | null>(null);
 
 function startQuickEdit(v: VendorEntry) {
   quickEditKey.value = v.npcKey;
@@ -723,6 +733,7 @@ async function saveVendorGold(
   const characterName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (!characterName || !serverName) return;
+  saveError.value = null;
   try {
     await invoke("set_manual_vendor_gold", {
       characterName,
@@ -735,6 +746,7 @@ async function saveVendorGold(
     await gameState.refreshDomain("vendor");
   } catch (e) {
     console.error("[VendorCouncilWidget] Failed to save vendor gold:", e);
+    saveError.value = `Failed to save vendor gold: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 

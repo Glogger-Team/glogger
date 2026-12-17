@@ -219,17 +219,7 @@ const ALLOWLIST_BY_CATEGORY = {
   // this category.
   "legacy-silent-action": {
     "src/components/Character/BuildPlanner/AbilityBarSummary.vue::try::onSkillChange::[buildPlanner] Skill change save failed:": 1,
-    "src/components/Character/NpcDetailSections/NpcVendorSection.vue::try::saveEdit::[NpcVendorSection] Failed to save vendor gold:": 1,
-    "src/components/Crafting/ProjectsTab.vue::try::resolveProject::[crafting] Project resolve failed: | log_startup": 1,
-    "src/components/Dashboard/widgets/VendorCouncilWidget.vue::try::saveVendorGold::[VendorCouncilWidget] Failed to save vendor gold:": 1,
-    "src/components/Dashboard/widgets/WordsOfPowerWidget.vue::try::addManualWord::Failed to add word of power:": 1,
-    "src/components/Dashboard/widgets/WordsOfPowerWidget.vue::try::removeWord::Failed to delete word of power:": 1,
-    "src/components/Farming/DatabaseTab.vue::try::removeSource::[database-tab] Failed to remove import source:": 1,
-    "src/components/Farming/HistoricalTab.vue::try::deleteSession::[farming] Failed to delete session:": 1,
-    "src/components/Farming/HistoricalTab.vue::try::updateSession::[farming] Failed to update session:": 1,
-    "src/components/Market/MarketView.vue::try::doExport::Export failed:": 1,
     "src/stores/buildPlannerStore.ts::try::loadPresets::[buildPlanner] Failed to refresh preset list:": 1,
-    "src/stores/gameStateStore.ts::try::saveTrackedSkills::[gameStateStore] Failed to save tracked skills:": 1,
   },
 };
 

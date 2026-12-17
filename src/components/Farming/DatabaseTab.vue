@@ -719,11 +719,14 @@ async function doImport() {
 }
 
 async function removeSource(sourceLabel: string) {
+  errorMessage.value = "";
+  importMessage.value = "";
   try {
     await invoke("delete_imported_source", { sourceLabel });
     await loadImportedSources();
   } catch (e) {
     console.error("[database-tab] Failed to remove import source:", e);
+    errorMessage.value = `Failed to remove import source: ${e}`;
   }
 }
 

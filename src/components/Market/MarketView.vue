@@ -1097,6 +1097,7 @@ async function doExport() {
     toast.success("Market values copied to clipboard");
   } catch (e) {
     console.error("Export failed:", e);
+    toast.error("Export failed: " + String(e));
   }
 }
 
