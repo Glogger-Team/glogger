@@ -46,14 +46,20 @@ export interface ChatInsertFilter {
 }
 
 /** True when an inserted message can satisfy a free-text query. Conservative:
- *  each alphanumeric run in the query must appear in the message or sender;
+ *  each token-character run in the query must appear in the message or sender;
  *  punctuation-only queries stay matched because they cannot be tokenized
  *  reliably against FTS/LIKE semantics. */
 export function messageMayMatchSearchText(
   meta: ChatMessagesInsertedPayload["messages"][number],
   searchText: string,
 ): boolean {
-  const pieces = searchText.match(/[\p{L}\p{N}]+/gu);
+  // SQLite FTS5 unicode61 treats these New Tai Lue / Vedic L&N codepoints as
+  // separators (verified against the bundled SQLite 3.54.1 table); splitting
+  // them keeps query tokens aligned with the backend tokenizer. Any other
+  // non-L/N character already splits the regex runs conservatively.
+  const pieces = searchText
+    .replace(/[\u19b0-\u19c0\u19c8\u19c9\u1cf2\u1cf3]+/gu, " ")
+    .match(/[\p{L}\p{N}]+/gu);
   if (!pieces || pieces.length === 0) return true;
   const haystack = foldSearchText(`${meta.message}\u0000${meta.sender ?? ""}`);
   return pieces.every((piece) => haystack.includes(foldSearchText(piece)));
