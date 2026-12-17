@@ -158,7 +158,7 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
-| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + sorted mod signature; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
+| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
 
 ### Data Flow
 
@@ -227,7 +227,7 @@ that local status message is not shown there.
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
   the user confirms. Confirmed slot→item choices are remembered per character with a fingerprint
-  (item id + name + rarity + sorted mod signature) so owned copies of one type stay distinct, and are
+  (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — matched by
   fingerprint, with a legacy empty-fingerprint row falling back to an unambiguous item_id

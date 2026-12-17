@@ -8,6 +8,7 @@ import {
 import {
   noticeBelongsToConfirmedBuild,
   outstandingRememberedSkips,
+  shouldLatchSyntheticSkip,
 } from "./buildPlannerIntents";
 import { EQUIPMENT_SLOTS } from "../types/buildPlanner";
 import type {
@@ -348,6 +349,7 @@ export function useGearImportFlow() {
         selections,
         session ?? undefined,
       );
+      if (!mounted) return;
       const count = result.applied;
       if (count === 0) {
         // A stale discard or a blocked write is not a successful import.
@@ -386,14 +388,19 @@ export function useGearImportFlow() {
           clearNotice();
       }
     } catch (e) {
+      if (!mounted) return;
       error.value = true;
       message.value = `Import failed: ${e}`;
     } finally {
-      // Idempotent: the token may already have been consumed by handlePrompt.
-      if (sessionToken !== undefined) store.consumeGearPrompt(sessionToken);
-      // A guard retry may have installed a newer session while we awaited.
-      if (identity === session) disarm();
-      clearMessageLater();
+      // Unmount guard: a dead instance must not mutate shared prompt/session
+      // state after its await (mirrors handlePrompt's unmount path).
+      if (mounted) {
+        // Idempotent: the token may already have been consumed by handlePrompt.
+        if (sessionToken !== undefined) store.consumeGearPrompt(sessionToken);
+        // A guard retry may have installed a newer session while we awaited.
+        if (identity === session) disarm();
+        clearMessageLater();
+      }
     }
   }
 
@@ -425,15 +432,23 @@ export function useGearImportFlow() {
     { immediate: true },
   );
   // A manual slot-item edit can satisfy the synthetic apply-failed skip; latch
-  // the edit so a later revert/clear cannot resurrect it. Ignore aggregate
-  // loads/switches (loadingFull) because they replace slotItems wholesale.
+  // the edit so a later revert/clear cannot resurrect it. Re-evaluate on
+  // loadingFull transitions too: a write applied during a same-preset reload
+  // changes slotItems while loadingFull is true and only latches on completion.
   watch(
-    () => JSON.stringify(store.slotItems),
-    (signature) => {
-      if (noticePresetId.value === null) return;
-      if (store.activePreset?.id !== noticePresetId.value) return;
-      if (store.loadingFull || store.presetLoadError) return;
-      if (signature !== noticeSlotSignature) syntheticSatisfied.value = true;
+    [() => JSON.stringify(store.slotItems), () => store.loadingFull],
+    ([signature]) => {
+      if (
+        shouldLatchSyntheticSkip({
+          signature,
+          noticeSignature: noticeSlotSignature,
+          activePresetId: store.activePreset?.id ?? null,
+          noticePresetId: noticePresetId.value,
+          loadingFull: store.loadingFull,
+          presetLoadError: store.presetLoadError,
+        })
+      )
+        syntheticSatisfied.value = true;
     },
   );
   // Once every skip is satisfied while its build is active, end the notice

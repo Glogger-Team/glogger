@@ -6,6 +6,8 @@
 import { describe, it } from "node:test";
 // @ts-ignore: no @types/node on purpose
 import assert from "node:assert/strict";
+// @ts-ignore: no @types/node on purpose
+import { readFileSync } from "node:fs";
 import {
   addCpRecipeIntent,
   addModIntent,
@@ -30,6 +32,7 @@ import {
   outstandingRememberedSkips,
   rememberedCandidateIndex,
   resolveIdentityOutcome,
+  shouldLatchSyntheticSkip,
   supersedeFailedOutcome,
   removeAbilityIntent,
   removeCpRecipeIntent,
@@ -48,6 +51,7 @@ import {
   getSlotCraftingPoints,
   getSlotRecipeCpUsed,
   type EquippedCandidate,
+  type SavePresetFullInput,
 } from "../types/buildPlanner.ts";
 
 function aggregate(): PresetAggregate {
@@ -1741,6 +1745,15 @@ describe("write outcome/error surface helpers", () => {
       ),
       current,
     );
+    // Superseded discard: mutant-killing pin — narrowing the discard guard to
+    // "reloading" would let this older superseded outcome clear the message.
+    assert.equal(
+      nextWriteError(
+        current,
+        context({ status: "discarded", reason: "superseded" }, { seq: 9 }),
+      ),
+      current,
+    );
     // Landed-but-discarded response belongs to a superseded identity: never
     // overwrite or clear the active build's error surface.
     assert.equal(
@@ -1986,6 +1999,31 @@ describe("write outcome/error surface helpers", () => {
     assert.equal(rememberedCandidateIndex(candidates, undefined), -1);
   });
 
+  it("sorts fingerprint mods by Unicode code point to mirror Rust", () => {
+    const candidate: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Item 42",
+      slot_level: 90,
+      slot_rarity: "Epic",
+      is_crafted: false,
+      is_worn: false,
+      is_attuned: false,
+      mods: [
+        { power_name: "\u{1F600}Astral", tier: 2, is_augment: true },
+        { power_name: "\u{FF01}Bmp", tier: null, is_augment: false },
+        { power_name: "\u{E000}Private", tier: 1, is_augment: false },
+        { power_name: "Alpha", tier: 3, is_augment: false },
+      ],
+      augment_uncertain: false,
+    };
+    // mutant-killing: default UTF-16 Array.sort() would put the astral mod
+    // first; Rust sorts by UTF-8 bytes / Unicode code point.
+    assert.equal(
+      gearFingerprint(candidate),
+      "42|Item 42|Epic|Alpha:3:0,\u{E000}Private:1:0,\u{FF01}Bmp::0,\u{1F600}Astral:2:1",
+    );
+  });
+
   it("requires a notice to belong to the confirmed build before clearing", () => {
     // mutant-killing: confirming a write on build 2 while build 1's notice
     // is merely suppressed, then switching back to build 1 before the save
@@ -2037,5 +2075,253 @@ describe("write outcome/error surface helpers", () => {
       [skipped[2]],
     );
     assert.deepEqual(outstandingRememberedSkips([skipped[1]], [], true), []);
+  });
+
+  it("latches a slot edit applied during a same-preset loadingFull reload", () => {
+    const base = {
+      noticeSignature: '[{"equip_slot":"Head","item_id":7}]',
+      activePresetId: 1,
+      noticePresetId: 1,
+      presetLoadError: false,
+    };
+    const edited = '[{"equip_slot":"Head","item_id":9}]';
+    // mutant-killing: while loadingFull is true the observation is ignored...
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: edited,
+        loadingFull: true,
+      }),
+      false,
+    );
+    // ...and the load-completion re-evaluation must latch the edit.
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: edited,
+        loadingFull: false,
+      }),
+      true,
+    );
+    // A reload completing with the original items must not latch.
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: base.noticeSignature,
+        loadingFull: false,
+      }),
+      false,
+    );
+    // Other builds, failed loads, or no notice never latch.
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: edited,
+        activePresetId: 2,
+        loadingFull: false,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: edited,
+        presetLoadError: true,
+        loadingFull: false,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldLatchSyntheticSkip({
+        ...base,
+        signature: edited,
+        noticePresetId: null,
+        loadingFull: false,
+      }),
+      false,
+    );
+  });
+});
+
+interface ParitySlotItem {
+  equip_slot: string;
+  item_id?: number;
+  slot_rarity?: string;
+  is_crafted?: boolean;
+  is_masterwork?: boolean;
+}
+
+interface ParityMod {
+  equip_slot: string;
+  power_name: string;
+  tier?: number | null;
+  is_augment?: boolean;
+  sort_order?: number;
+}
+
+interface ParityCpRecipe {
+  equip_slot: string;
+  recipe_id: number;
+  cp_cost?: number;
+  effect_type?: string;
+  sort_order?: number;
+}
+
+interface ParityAbility {
+  bar: string;
+  slot_position: number;
+  ability_id: number;
+}
+
+interface ParityInput {
+  target_rarity?: string;
+  slot_items?: ParitySlotItem[];
+  mods?: ParityMod[];
+  cp_recipes?: ParityCpRecipe[];
+  abilities?: ParityAbility[];
+}
+
+interface ParityExpectedIssue {
+  severity: string;
+  code: string;
+  slot?: string;
+  subject?: string;
+  amount?: number;
+}
+
+interface ParityCase {
+  name: string;
+  input: ParityInput;
+  previous?: ParityInput;
+  expected: ParityExpectedIssue[];
+  expected_new?: ParityExpectedIssue[];
+}
+
+interface ParityFixture {
+  powers: Record<string, string | null>;
+  cases: ParityCase[];
+}
+
+function parityInput(raw: ParityInput): SavePresetFullInput {
+  return {
+    character_id: "Alice@Dreva",
+    name: "Build",
+    skill_primary: "Fire",
+    skill_secondary: null,
+    target_level: 90,
+    target_rarity: raw.target_rarity ?? "Epic",
+    notes: null,
+    slot_items: (raw.slot_items ?? []).map((item) => ({
+      equip_slot: item.equip_slot,
+      item_id: item.item_id ?? 1,
+      item_name: `${item.equip_slot} item`,
+      slot_level: 90,
+      slot_rarity: item.slot_rarity ?? "Epic",
+      is_crafted: item.is_crafted ?? false,
+      is_masterwork: item.is_masterwork ?? false,
+      slot_skill_primary: null,
+      slot_skill_secondary: null,
+    })),
+    mods: (raw.mods ?? []).map((row) => ({
+      equip_slot: row.equip_slot,
+      power_name: row.power_name,
+      tier: row.tier ?? null,
+      is_augment: row.is_augment ?? false,
+      sort_order: row.sort_order ?? 0,
+    })),
+    cp_recipes: (raw.cp_recipes ?? []).map((recipe) => ({
+      equip_slot: recipe.equip_slot,
+      recipe_id: recipe.recipe_id,
+      recipe_name: `R${recipe.recipe_id}`,
+      cp_cost: recipe.cp_cost ?? 0,
+      effect_type: recipe.effect_type ?? "crafting_enhancement",
+      effect_key: `key${recipe.recipe_id}`,
+      sort_order: recipe.sort_order ?? 0,
+    })),
+    abilities: (raw.abilities ?? []).map((ability) => ({
+      bar: ability.bar,
+      slot_position: ability.slot_position,
+      ability_id: ability.ability_id,
+      ability_name: `Ability ${ability.ability_id}`,
+    })),
+  };
+}
+
+type NormalizedIssue = [
+  string,
+  string,
+  string | null,
+  string | null,
+  number | null,
+];
+
+function canonicalIssues(
+  issues: readonly {
+    severity: string;
+    code: string;
+    slot?: string;
+    subject?: string;
+    amount?: number;
+  }[],
+): NormalizedIssue[] {
+  return issues
+    .map((issue): NormalizedIssue => [
+      issue.severity,
+      issue.code,
+      issue.slot ?? null,
+      issue.subject ?? null,
+      issue.amount ?? null,
+    ])
+    .sort((a, b) => {
+      const left = JSON.stringify(a);
+      const right = JSON.stringify(b);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+}
+
+describe("shared Rust/TS validator parity", () => {
+  it("matches the shared parity fixture for every case", () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../test_data/build_planner_validator_parity.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as ParityFixture;
+    assert.ok(fixture.cases.length > 0);
+    const context = {
+      skillForPower: (name: string): string | null | undefined =>
+        Object.prototype.hasOwnProperty.call(fixture.powers, name)
+          ? fixture.powers[name]
+          : undefined,
+    };
+
+    for (const testCase of fixture.cases) {
+      const issues = validatePresetInput(parityInput(testCase.input), context);
+      assert.deepEqual(
+        canonicalIssues(issues),
+        canonicalIssues(testCase.expected),
+        `${testCase.name}: full issue set`,
+      );
+      if (testCase.previous) {
+        const expectedNew = testCase.expected_new;
+        if (expectedNew === undefined) {
+          throw new Error(
+            `${testCase.name}: tolerance case needs expected_new`,
+          );
+        }
+        const previous = validatePresetInput(
+          parityInput(testCase.previous),
+          context,
+        );
+        assert.deepEqual(
+          canonicalIssues(newValidationErrors(previous, issues)),
+          canonicalIssues(expectedNew),
+          `${testCase.name}: new-reject set after legacy tolerance`,
+        );
+      }
+    }
   });
 });

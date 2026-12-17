@@ -1012,18 +1012,18 @@ fn consume_preexisting(current: &PresetIssue, remaining: &mut Vec<&PresetIssue>)
     true
 }
 
-fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Result<(), String> {
-    for issue in &current {
-        if issue.severity == ValidationSeverity::Warn {
-            eprintln!("[build-planner] validation warning: {}", issue.message);
-        }
-    }
+/// Reject-level issues in `current` not already present (or worsening) in
+/// `previous`. Mirrors the frontend `newValidationErrors` tolerance rule.
+fn new_validation_rejects<'a>(
+    current: &'a [PresetIssue],
+    previous: &[PresetIssue],
+) -> Vec<&'a PresetIssue> {
     let mut remaining: Vec<&PresetIssue> = previous
         .iter()
         .filter(|prior| prior.severity == ValidationSeverity::Reject)
         .collect();
     let mut new_rejects: Vec<&PresetIssue> = Vec::new();
-    for issue in &current {
+    for issue in current {
         if issue.severity != ValidationSeverity::Reject {
             continue;
         }
@@ -1031,6 +1031,16 @@ fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Res
             new_rejects.push(issue);
         }
     }
+    new_rejects
+}
+
+fn finish_validation(current: Vec<PresetIssue>, previous: &[PresetIssue]) -> Result<(), String> {
+    for issue in &current {
+        if issue.severity == ValidationSeverity::Warn {
+            eprintln!("[build-planner] validation warning: {}", issue.message);
+        }
+    }
+    let new_rejects = new_validation_rejects(&current, previous);
     if new_rejects.is_empty() {
         return Ok(());
     }
@@ -3400,6 +3410,248 @@ mod preset_validation_tests {
         assert_eq!(result.applied, 0);
         assert_eq!(result.skipped[0].reason, "invalid-state");
     }
+
+    fn default_parity_item_id() -> i64 {
+        1
+    }
+
+    fn default_parity_rarity() -> String {
+        "Epic".to_string()
+    }
+
+    fn default_parity_effect_type() -> String {
+        "crafting_enhancement".to_string()
+    }
+
+    #[derive(Deserialize)]
+    struct ParityFixture {
+        powers: BTreeMap<String, Option<String>>,
+        cases: Vec<ParityCase>,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityCase {
+        name: String,
+        input: ParityInput,
+        previous: Option<ParityInput>,
+        expected: Vec<ParityExpectedIssue>,
+        expected_new: Option<Vec<ParityExpectedIssue>>,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityInput {
+        #[serde(default = "default_parity_rarity")]
+        target_rarity: String,
+        #[serde(default)]
+        slot_items: Vec<ParitySlotItem>,
+        #[serde(default)]
+        mods: Vec<ParityMod>,
+        #[serde(default)]
+        cp_recipes: Vec<ParityCpRecipe>,
+        #[serde(default)]
+        abilities: Vec<ParityAbility>,
+    }
+
+    #[derive(Deserialize)]
+    struct ParitySlotItem {
+        equip_slot: String,
+        #[serde(default = "default_parity_item_id")]
+        item_id: i64,
+        #[serde(default = "default_parity_rarity")]
+        slot_rarity: String,
+        #[serde(default)]
+        is_crafted: bool,
+        #[serde(default)]
+        is_masterwork: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityMod {
+        equip_slot: String,
+        power_name: String,
+        #[serde(default)]
+        tier: Option<i32>,
+        #[serde(default)]
+        is_augment: bool,
+        #[serde(default)]
+        sort_order: i32,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityCpRecipe {
+        equip_slot: String,
+        recipe_id: i64,
+        #[serde(default)]
+        cp_cost: i32,
+        #[serde(default = "default_parity_effect_type")]
+        effect_type: String,
+        #[serde(default)]
+        sort_order: i32,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityAbility {
+        bar: String,
+        slot_position: i32,
+        ability_id: i64,
+    }
+
+    #[derive(Deserialize)]
+    struct ParityExpectedIssue {
+        severity: String,
+        code: String,
+        slot: Option<String>,
+        subject: Option<String>,
+        amount: Option<i64>,
+    }
+
+    fn parity_input(raw: &ParityInput) -> SavePresetFullInput {
+        SavePresetFullInput {
+            character_id: "Alice@Dreva".to_string(),
+            name: "Build".to_string(),
+            skill_primary: Some("Fire".to_string()),
+            skill_secondary: None,
+            target_level: 90,
+            target_rarity: raw.target_rarity.clone(),
+            notes: None,
+            slot_items: raw
+                .slot_items
+                .iter()
+                .map(|item| SaveSlotItemInput {
+                    equip_slot: item.equip_slot.clone(),
+                    item_id: item.item_id,
+                    item_name: Some(format!("{} item", item.equip_slot)),
+                    slot_level: 90,
+                    slot_rarity: item.slot_rarity.clone(),
+                    is_crafted: item.is_crafted,
+                    is_masterwork: item.is_masterwork,
+                    slot_skill_primary: None,
+                    slot_skill_secondary: None,
+                })
+                .collect(),
+            mods: raw
+                .mods
+                .iter()
+                .map(|row| BuildPresetModInput {
+                    equip_slot: row.equip_slot.clone(),
+                    power_name: row.power_name.clone(),
+                    tier: row.tier,
+                    is_augment: row.is_augment,
+                    sort_order: row.sort_order,
+                })
+                .collect(),
+            abilities: raw
+                .abilities
+                .iter()
+                .map(|ability| BuildPresetAbilityInput {
+                    bar: ability.bar.clone(),
+                    slot_position: ability.slot_position,
+                    ability_id: ability.ability_id,
+                    ability_name: Some(format!("Ability {}", ability.ability_id)),
+                })
+                .collect(),
+            cp_recipes: raw
+                .cp_recipes
+                .iter()
+                .map(|recipe| BuildPresetCpRecipeInput {
+                    equip_slot: recipe.equip_slot.clone(),
+                    recipe_id: recipe.recipe_id,
+                    recipe_name: Some(format!("R{}", recipe.recipe_id)),
+                    cp_cost: recipe.cp_cost,
+                    effect_type: recipe.effect_type.clone(),
+                    effect_key: format!("key{}", recipe.recipe_id),
+                    sort_order: recipe.sort_order,
+                })
+                .collect(),
+        }
+    }
+
+    type NormalizedIssue = (String, String, Option<String>, Option<String>, Option<i64>);
+
+    fn normalize_issue(issue: &PresetIssue) -> NormalizedIssue {
+        let severity = match issue.severity {
+            ValidationSeverity::Reject => "reject",
+            ValidationSeverity::Warn => "warn",
+        };
+        (
+            severity.to_string(),
+            issue.code.to_string(),
+            issue.slot.clone(),
+            issue.subject.clone(),
+            issue.amount,
+        )
+    }
+
+    fn canonical_issues(issues: &[PresetIssue]) -> Vec<NormalizedIssue> {
+        let mut normalized: Vec<NormalizedIssue> = issues.iter().map(normalize_issue).collect();
+        normalized.sort();
+        normalized
+    }
+
+    fn canonical_refs(issues: &[&PresetIssue]) -> Vec<NormalizedIssue> {
+        let mut normalized: Vec<NormalizedIssue> =
+            issues.iter().map(|issue| normalize_issue(issue)).collect();
+        normalized.sort();
+        normalized
+    }
+
+    fn canonical_expected(expected: &[ParityExpectedIssue]) -> Vec<NormalizedIssue> {
+        let mut normalized: Vec<NormalizedIssue> = expected
+            .iter()
+            .map(|issue| {
+                (
+                    issue.severity.clone(),
+                    issue.code.clone(),
+                    issue.slot.clone(),
+                    issue.subject.clone(),
+                    issue.amount,
+                )
+            })
+            .collect();
+        normalized.sort();
+        normalized
+    }
+
+    #[test]
+    fn validator_matches_shared_parity_fixture() {
+        let fixture: ParityFixture = serde_json::from_str(include_str!(
+            "../../../test_data/build_planner_validator_parity.json"
+        ))
+        .expect("shared validator parity fixture must parse");
+        assert!(!fixture.cases.is_empty());
+        let powers: Vec<(&str, Option<&str>)> = fixture
+            .powers
+            .iter()
+            .map(|(name, skill)| (name.as_str(), skill.as_deref()))
+            .collect();
+        let data = game_data_with_powers(&powers);
+
+        for case in &fixture.cases {
+            let input = parity_input(&case.input);
+            let issues = validate_save_input(&input, &data);
+            assert_eq!(
+                canonical_issues(&issues),
+                canonical_expected(&case.expected),
+                "case '{}' full issue set",
+                case.name
+            );
+            let Some(previous_input) = &case.previous else {
+                continue;
+            };
+            let expected_new = case
+                .expected_new
+                .as_ref()
+                .unwrap_or_else(|| panic!("case '{}' missing expected_new", case.name));
+            let previous_issues = validate_save_input(&parity_input(previous_input), &data);
+            let new_rejects = new_validation_rejects(&issues, &previous_issues);
+            assert_eq!(
+                canonical_refs(&new_rejects),
+                canonical_expected(expected_new),
+                "case '{}' new-reject set after legacy tolerance",
+                case.name
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3438,6 +3690,37 @@ mod remembered_gear_tests {
         assert_ne!(gear_fingerprint(&plain), gear_fingerprint(&modded));
         assert_eq!(gear_fingerprint(&plain), "42|Item 42|Epic|");
         assert_eq!(gear_fingerprint(&modded), "42|Item 42|Epic|FirePower:4:0");
+    }
+
+    #[test]
+    fn fingerprint_sorts_mods_by_unicode_code_point() {
+        let mut item = candidate(42);
+        item.mods = vec![
+            EquippedGearMod {
+                power_name: "\u{1F600}Astral".to_string(),
+                tier: Some(2),
+                is_augment: true,
+            },
+            EquippedGearMod {
+                power_name: "\u{FF01}Bmp".to_string(),
+                tier: None,
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "\u{E000}Private".to_string(),
+                tier: Some(1),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "Alpha".to_string(),
+                tier: Some(3),
+                is_augment: false,
+            },
+        ];
+        assert_eq!(
+            gear_fingerprint(&item),
+            "42|Item 42|Epic|Alpha:3:0,\u{E000}Private:1:0,\u{FF01}Bmp::0,\u{1F600}Astral:2:1"
+        );
     }
 
     #[test]
