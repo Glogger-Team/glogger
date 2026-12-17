@@ -1,7 +1,7 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "./settingsStore";
+import { useSettingsStore } from "./settingsStore.ts";
 
 export interface CharacterDeath {
   id: number;
@@ -16,6 +16,10 @@ export interface CharacterDeath {
   area: string | null;
   damage_type: string | null;
 }
+
+/** Cap cached damage-source lists so long sessions cannot grow the cache
+ *  without bound as deaths are expanded; least-recently-used entries evict. */
+export const MAX_DAMAGE_SOURCE_CACHE_ENTRIES = 100;
 
 export interface DeathDamageSource {
   id: number;
@@ -39,15 +43,35 @@ export const useDeathStore = defineStore("deaths", () => {
   const deathsGeneration = ref(0);
   /** Cache of damage sources per death ID, loaded on demand. */
   const damageSourcesCache = ref<Record<number, DeathDamageSource[]>>({});
+  /** Recency order for the bounded damage-source cache. */
+  const damageSourceOrder: number[] = [];
+
+  function touchDamageSource(deathId: number) {
+    const index = damageSourceOrder.indexOf(deathId);
+    if (index !== -1) damageSourceOrder.splice(index, 1);
+    damageSourceOrder.push(deathId);
+  }
+
+  function cacheDamageSources(deathId: number, sources: DeathDamageSource[]) {
+    touchDamageSource(deathId);
+    damageSourcesCache.value[deathId] = sources;
+    while (damageSourceOrder.length > MAX_DAMAGE_SOURCE_CACHE_ENTRIES) {
+      const evicted = damageSourceOrder.shift();
+      if (evicted !== undefined) delete damageSourcesCache.value[evicted];
+    }
+  }
+
+  function clearDamageSourcesCache() {
+    damageSourcesCache.value = {};
+    damageSourceOrder.length = 0;
+  }
 
   async function loadDeaths() {
     const settings = useSettingsStore();
     const characterName = settings.settings.activeCharacterName;
     const serverName = settings.settings.activeServerName;
     if (!characterName || !serverName) {
-      deathsGeneration.value++;
-      deaths.value = [];
-      loaded.value = false;
+      resetForCharacter();
       return;
     }
 
@@ -127,20 +151,36 @@ export const useDeathStore = defineStore("deaths", () => {
   async function loadDamageSources(
     deathId: number,
   ): Promise<DeathDamageSource[]> {
-    if (damageSourcesCache.value[deathId]) {
-      return damageSourcesCache.value[deathId];
+    const cached = damageSourcesCache.value[deathId];
+    if (cached) {
+      touchDamageSource(deathId);
+      return cached;
     }
+    const generation = deathsGeneration.value;
     try {
       const sources = await invoke<DeathDamageSource[]>(
         "get_death_damage_sources",
         { deathId },
       );
-      damageSourcesCache.value[deathId] = sources;
+      // Drop the result if the identity changed while the fetch was out so
+      // the cleared cache cannot be repopulated for the previous character.
+      if (generation === deathsGeneration.value) {
+        cacheDamageSources(deathId, sources);
+      }
       return sources;
     } catch (e) {
       console.error("[deaths] Failed to load damage sources:", e);
       return [];
     }
+  }
+
+  /** Full per-character reset: deaths, load state, and damage-source cache.
+   *  Bumps the generation so in-flight loads drop stale results. */
+  function resetForCharacter() {
+    deathsGeneration.value++;
+    deaths.value = [];
+    loaded.value = false;
+    clearDamageSourcesCache();
   }
 
   // ── Computed summaries ──────────────────────────────────────────────────
@@ -197,6 +237,7 @@ export const useDeathStore = defineStore("deaths", () => {
     loadDeaths,
     loadDamageSources,
     handleDeathEvent,
+    resetForCharacter,
     totalDeaths,
     deathsByKiller,
     deathsByAbility,

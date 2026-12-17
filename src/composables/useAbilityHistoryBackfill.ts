@@ -35,13 +35,40 @@ export const lastError = ref<string | null>(null);
  * session: the command only imports the character it is given, so a session-wide
  * flag would starve every character after the first.
  */
-const attempts = new Map<string, number>();
+interface BackfillAttemptState {
+  attempts: number;
+  /** True when the last attempt failed, so the identity may use its one retry. */
+  failed: boolean;
+}
 
-/** Identities whose last attempt failed, i.e. that may use their one retry. */
-const failed = new Set<string>();
+const attemptStates = new Map<string, BackfillAttemptState>();
+
+/** Identities with a scan in flight; never evicted while they are active. */
+const inFlight = new Set<string>();
 
 /** Stop after this many attempts per identity per session. */
 const MAX_ATTEMPTS = 2;
+
+/** Cap remembered identities so switching through many characters cannot grow
+ *  the attempt map without bound. Oldest inactive identities are evicted first. */
+export const MAX_REMEMBERED_IDENTITIES = 64;
+
+function rememberIdentity(key: string) {
+  const existing = attemptStates.get(key);
+  if (existing) {
+    // Refresh recency so the active identity survives eviction.
+    attemptStates.delete(key);
+    attemptStates.set(key, existing);
+    return;
+  }
+  if (attemptStates.size >= MAX_REMEMBERED_IDENTITIES) {
+    for (const oldKey of [...attemptStates.keys()]) {
+      if (attemptStates.size < MAX_REMEMBERED_IDENTITIES) break;
+      if (inFlight.has(oldKey)) continue;
+      attemptStates.delete(oldKey);
+    }
+  }
+}
 
 /** Result of the scan (counts of newly recorded events). */
 export interface AbilityHistoryBackfillResult {
@@ -68,13 +95,15 @@ export async function ensureAbilityHistory(
   server: string,
 ): Promise<void> {
   const key = `${char}\u0000${server}`;
-  const made = attempts.get(key) ?? 0;
+  rememberIdentity(key);
+  const state = attemptStates.get(key);
+  const made = state?.attempts ?? 0;
   if (made >= MAX_ATTEMPTS) return;
   // One attempt already happened and it worked (or is still in flight).
-  if (made >= 1 && !failed.has(key)) return;
+  if (made >= 1 && !state?.failed) return;
 
-  attempts.set(key, made + 1);
-  failed.delete(key);
+  attemptStates.set(key, { attempts: made + 1, failed: false });
+  inFlight.add(key);
   scanning.value = true;
   try {
     await invoke<AbilityHistoryBackfillResult>("backfill_ability_history", {
@@ -83,10 +112,11 @@ export async function ensureAbilityHistory(
     });
     lastError.value = null;
   } catch (e) {
-    failed.add(key);
+    attemptStates.set(key, { attempts: made + 1, failed: true });
     lastError.value = String(e);
     console.error("Ability history backfill failed:", e);
   } finally {
+    inFlight.delete(key);
     scanning.value = false;
   }
 }
