@@ -257,4 +257,40 @@ describe("useViewPrefs shared ref re-seed", () => {
     await nextTick();
     assert.equal(prefs.value.collapsed, false);
   });
+
+  it("re-seeds after a terminal save failure when an install landed while pending", async (t: MockTimerContext) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-terminal-failure-during-pending-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    tauri.setFailSaves(true);
+    update({ collapsed: true });
+    // An authoritative install lands while the update is still pending; the
+    // pending local update keeps precedence until it settles.
+    tauri.setBackend(
+      makeBackend({
+        revision: 2,
+        view_preferences: { [key]: { collapsed: false } },
+      }),
+    );
+    assert.equal(await store.initialize(true), true);
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+
+    // Debounce, then both retries, then the terminal failure settles.
+    for (const delay of [550, 500, 1000]) {
+      t.mock.timers.tick(delay);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    await nextTick();
+    // Nothing is pending anymore, so the install from inside the pending
+    // window re-seeds the shared ref.
+    assert.equal(prefs.value.collapsed, false);
+  });
 });

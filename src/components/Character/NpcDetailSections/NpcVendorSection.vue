@@ -297,6 +297,7 @@ async function saveEdit() {
   const characterName = settingsStore.settings.activeCharacterName;
   const serverName = settingsStore.settings.activeServerName;
   if (!characterName || !serverName) return;
+  const npcKey = props.npc.key;
 
   const totalResetHours = editResetDays.value * 24 + editResetHours.value;
   // Only pass reset hours if there's actually time remaining and gold < max
@@ -311,7 +312,7 @@ async function saveEdit() {
     await invoke("set_manual_vendor_gold", {
       characterName,
       serverName,
-      npcKey: props.npc.key,
+      npcKey,
       goldAvailable: editGoldAvailable.value,
       goldMax: editGoldMax.value,
       resetHoursRemaining,
@@ -320,6 +321,13 @@ async function saveEdit() {
     editing.value = false;
   } catch (e) {
     console.error("[NpcVendorSection] Failed to save vendor gold:", e);
+    if (
+      settingsStore.settings.activeCharacterName !== characterName ||
+      settingsStore.settings.activeServerName !== serverName ||
+      props.npc.key !== npcKey
+    ) {
+      return;
+    }
     saveError.value = `Failed to save vendor gold: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     saving.value = false;
