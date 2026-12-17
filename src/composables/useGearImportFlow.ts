@@ -1,14 +1,16 @@
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import {
   useBuildPlannerStore,
   type RememberedGearPrompt,
   type RememberedGearSkip,
   type RememberedGearSkipReason,
 } from "../stores/buildPlannerStore";
+import { outstandingRememberedSkips } from "./buildPlannerIntents";
 import { EQUIPMENT_SLOTS } from "../types/buildPlanner";
 import type {
   EquippedSelection,
   EquippedSlotCandidates,
+  RememberedGearChoice,
 } from "../types/buildPlanner";
 
 export type GearImportPhase =
@@ -55,7 +57,7 @@ export function useGearImportFlow() {
   const showPicker = ref(false);
   const loading = ref(false);
   const candidates = ref<EquippedSlotCandidates[]>([]);
-  const remembered = ref<Record<string, number>>({});
+  const remembered = ref<Record<string, RememberedGearChoice>>({});
   const message = ref("");
   const error = ref(false);
   const skipped = ref<RememberedGearSkip[]>([]);
@@ -63,11 +65,22 @@ export function useGearImportFlow() {
   const pickerUnavailable = ref(false);
   /** Suppress display without wiping an in-flight session's skipped/identity. */
   const noticeSuppressed = ref(false);
+  /** The synthetic apply-failed skip clears once the build's slots were edited. */
+  const syntheticSatisfied = ref(false);
+  /** Slot-items snapshot captured when the active notice session was installed. */
+  let noticeSlotSignature = "";
 
   // Non-reactive prompt session: consumed once, never inherited by a manual
   // picker (a cancelled prompt must not poison a later import).
   let identity: PromptIdentity | null = null;
   let handledKey = "";
+
+  // Async continuations (notably handlePrompt's fetch) must not mutate shared
+  // prompt/session state or consume tokens after the owning view unmounted.
+  let mounted = true;
+  onUnmounted(() => {
+    mounted = false;
+  });
 
   const outstanding = computed(() => {
     if (
@@ -75,13 +88,10 @@ export function useGearImportFlow() {
       noticePresetId.value !== store.activePreset?.id
     )
       return [];
-    return skipped.value.filter(
-      (s) =>
-        // The synthetic generic skip cannot match a slot row; keep it visible.
-        s.slotId === "" ||
-        !store.slotItems.some(
-          (si) => si.equip_slot === s.slotId && si.item_id !== 0,
-        ),
+    return outstandingRememberedSkips(
+      skipped.value,
+      store.slotItems,
+      syntheticSatisfied.value,
     );
   });
   const notice = computed(() =>
@@ -110,6 +120,8 @@ export function useGearImportFlow() {
     noticePresetId.value = null;
     pickerUnavailable.value = false;
     noticeSuppressed.value = false;
+    syntheticSatisfied.value = false;
+    noticeSlotSignature = "";
     identity = null;
     handledKey = "";
   }
@@ -123,6 +135,7 @@ export function useGearImportFlow() {
     let opened = false;
     try {
       const result = await store.fetchEquippedCandidates();
+      if (!mounted) return false;
       if (result.reason === "no-preset") {
         error.value = true;
         pickerUnavailable.value = true;
@@ -159,6 +172,7 @@ export function useGearImportFlow() {
     const presetId = store.activePreset?.id;
     const characterId = store.characterId;
     if (await openPicker()) {
+      if (!mounted) return;
       phase.value = "picker-open";
       // A manual picker opened for one build must not survive a switch (LOW).
       if (
@@ -230,6 +244,8 @@ export function useGearImportFlow() {
 
     skipped.value = prompt.skipped;
     noticePresetId.value = prompt.presetId;
+    noticeSlotSignature = JSON.stringify(store.slotItems);
+    syntheticSatisfied.value = false;
     // The pending path owns the notice; unsuppress the mount/switch default.
     // Availability is re-derived by the fetch below, so reset any stale flag.
     noticeSuppressed.value = false;
@@ -242,6 +258,9 @@ export function useGearImportFlow() {
     const session = identity;
     phase.value = "prompting";
     const opened = await openPicker();
+    // The view unmounted during the fetch: leave the prompt armed for the
+    // next instance and never consume its token or touch its picker.
+    if (!mounted) return;
 
     if (store.pendingGearPrompt && !stillOurs()) {
       // A newer prompt took over: leave it armed and disarm this session —
@@ -307,6 +326,7 @@ export function useGearImportFlow() {
     const session = identity;
     const sessionToken = session?.token;
     const noticePresetAtStart = noticePresetId.value;
+    const presetAtStart = store.activePreset?.id;
     if (session) {
       if (
         session.presetId !== store.activePreset?.id ||
@@ -336,13 +356,17 @@ export function useGearImportFlow() {
           : "Nothing imported — the build may have changed or is still loading.";
       } else {
         const slots = `${count} slot${count === 1 ? "" : "s"}`;
+        const switched =
+          result.supersededAfterCommit ||
+          presetAtStart !== store.activePreset?.id;
+        const target = switched ? " into the previous build" : "";
         if (result.rememberError) {
           // The aggregate write landed; keep the successful import count and
           // report only the best-effort remember step that failed.
           error.value = true;
-          message.value = `Imported ${slots}, but could not remember gear choices: ${result.rememberError}`;
+          message.value = `Imported ${slots}${target}, but could not remember gear choices: ${result.rememberError}`;
         } else {
-          message.value = `Imported ${slots}.`;
+          message.value = `Imported ${slots}${target}.`;
         }
         // Only clear the notice this confirm started with, for the build it
         // belongs to; a switch or retry during the write must not be wiped.
@@ -376,10 +400,9 @@ export function useGearImportFlow() {
       // Suppress the notice on a switch away/back without wiping an in-flight
       // session's identity or handled key (B10 LOW).
       noticeSuppressed.value = id !== noticePresetId.value;
-      // Returning to the notice's build re-derives picker availability on
-      // the next open; don't let a stale "unavailable" label stick.
-      if (id !== null && id === noticePresetId.value)
-        pickerUnavailable.value = false;
+      // pickerUnavailable is session-scoped: only a later successful fetch
+      // (or ending the notice session) clears it, so returning to the build
+      // cannot relabel a still-failing picker as available.
       const waiting = store.pendingGearPrompt;
       if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
     },
@@ -392,6 +415,27 @@ export function useGearImportFlow() {
     },
     { immediate: true },
   );
+  // A manual slot-item edit can satisfy the synthetic apply-failed skip; latch
+  // the edit so a later revert/clear cannot resurrect it. Ignore aggregate
+  // loads/switches (loadingFull) because they replace slotItems wholesale.
+  watch(
+    () => JSON.stringify(store.slotItems),
+    (signature) => {
+      if (noticePresetId.value === null) return;
+      if (store.activePreset?.id !== noticePresetId.value) return;
+      if (store.loadingFull || store.presetLoadError) return;
+      if (signature !== noticeSlotSignature) syntheticSatisfied.value = true;
+    },
+  );
+  // Once every skip is satisfied while its build is active, end the notice
+  // session permanently so later slot clears cannot resurrect a stale notice.
+  watch([outstanding, showPicker, loading], () => {
+    if (noticePresetId.value === null || skipped.value.length === 0) return;
+    if (store.activePreset?.id !== noticePresetId.value) return;
+    if (showPicker.value || loading.value || phase.value === "prompting")
+      return;
+    if (outstanding.value.length === 0) clearNotice();
+  });
   // Retry a guard-blocked prompt once the picker closes / the fetch finishes.
   function retryPrompt() {
     if (showPicker.value || loading.value) return;

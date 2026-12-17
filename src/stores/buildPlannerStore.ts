@@ -15,6 +15,7 @@ import type {
   EquippedSlotCandidates,
   EquippedCandidatesResult,
   EquippedSelection,
+  RememberedGearChoice,
   RememberedGearInput,
   RememberedGearSlot,
 } from "../types/buildPlanner";
@@ -137,8 +138,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const presetLoadError = ref(false);
   /** True while an aggregate read is in flight; UI edits are disabled. */
   const loadingFull = ref(false);
-  /** True while an aggregate write is in flight; edits queue behind it. */
-  const saving = ref(false);
   /** Most recent write failure for the active build; cleared by a successful
    * write, preset/character switch, or explicit dismiss. */
   const writeError = ref<WriteErrorState | null>(null);
@@ -372,7 +371,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const seq = ++writeSeq;
     const characterAtStart = getCharacterId();
     pendingWrites++;
-    saving.value = true;
     const run = async (): Promise<WriteOutcome> => {
       try {
         if (
@@ -444,11 +442,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // still names this preset, and discarding the response would leave a
         // stale projection the next replace-all write could clobber with. A
         // pre-save read landing later is rejected by its own readSeq check.
+        // The write already landed in the DB, so callers that own an
+        // independent side effect (gear remembering) must distinguish it from
+        // a write that never ran, while the new active preset stays untouched.
         if (
           !isCurrent(generationAtStart, presetId) ||
           activePreset.value?.id !== presetId
         )
-          return { status: "discarded", reason: "superseded" };
+          return { status: "landed-discarded" };
         applyFull(full);
         return recordCommitOutcome(
           seq,
@@ -483,7 +484,6 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         );
       } finally {
         pendingWrites--;
-        saving.value = pendingWrites > 0;
       }
     };
     const result = writeChain.then(run, run);
@@ -1100,6 +1100,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       await loadPresets();
       return outcome;
     }
+    if (outcome.status === "landed-discarded") {
+      // The write landed on the captured build, but a switch discarded the
+      // response; this is not an error and the new build needs no reload.
+      return outcome;
+    }
     if (outcome.status === "discarded") {
       // A switch discard is not an error. Return it so dependent callers
       // (ability-bar clear) can gate on a landed commit; a same-preset reload
@@ -1408,6 +1413,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
     if (outcome.status === "committed") return { ok: true };
     if (deferredReason) return { ok: false, reason: deferredReason };
+    if (outcome.status === "landed-discarded")
+      return { ok: false, reason: "preset-changed" };
     if (outcome.status === "discarded")
       return {
         ok: false,
@@ -1569,8 +1576,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         return [] as RememberedGearSlot[];
       }),
     ]);
-    const remembered: Record<string, number> = {};
-    for (const row of rememberedRows) remembered[row.equip_slot] = row.item_id;
+    const remembered: Record<string, RememberedGearChoice> = {};
+    for (const row of rememberedRows)
+      remembered[row.equip_slot] = {
+        item_id: row.item_id,
+        fingerprint: row.fingerprint,
+      };
     if (slots.length === 0) return { reason: "no-gear", slots, remembered };
     return { reason: null, slots, remembered };
   }
@@ -1634,18 +1645,29 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       generationAtStart,
       { action: "apply equipment" },
     );
-    if (outcome.status !== "committed") return equippedGearApplyOutcome(0);
-    // Remembering is best-effort: the aggregate itself was already written.
-    // Bound to the captured character, not the current one: a switch during
-    // the remember invoke must not silently un-remember a confirmed pick.
-    // The failure is returned to the picker so the success message is honest.
+    if (outcome.status !== "committed" && outcome.status !== "landed-discarded")
+      return equippedGearApplyOutcome(0);
+    const supersededAfterCommit = outcome.status === "landed-discarded";
+    // Remembering is best-effort: the aggregate itself was already written
+    // (even when a preset switch discarded the UI response). Bound to the
+    // captured character, not the current one: a switch during the remember
+    // invoke must not silently un-remember a confirmed pick. The failure is
+    // returned to the picker so the success message is honest.
     try {
       await rememberEquippedGear(selections, characterAtStart);
     } catch (e) {
       console.warn("[buildPlanner] Could not save gear choices:", e);
-      return equippedGearApplyOutcome(selections.length, e);
+      return equippedGearApplyOutcome(
+        selections.length,
+        e,
+        supersededAfterCommit,
+      );
     }
-    return equippedGearApplyOutcome(selections.length);
+    return equippedGearApplyOutcome(
+      selections.length,
+      null,
+      supersededAfterCommit,
+    );
   }
 
   /** Clear the base item for a specific slot */
@@ -1883,6 +1905,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     slotCpRecipes,
     availableCpRecipes,
     loadingCpRecipes,
+    loadingFull,
     presetLoadError,
     writeError,
     sidebarSlotCount,

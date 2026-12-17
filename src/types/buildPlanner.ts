@@ -57,12 +57,19 @@ export interface CpRecipeOption {
   effect_description: string;
 }
 
+/** A remembered slot→item choice from the user's last confirmed loadout. */
+export interface RememberedGearChoice {
+  item_id: number;
+  /** Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+  fingerprint: string;
+}
+
 /** Result of fetching equipped-gear candidates for the loadout picker */
 export interface EquippedCandidatesResult {
   reason: "no-preset" | "no-character" | "no-gear" | null;
   slots: EquippedSlotCandidates[];
-  /** item_id per slot from the user's last confirmed loadout */
-  remembered: Record<string, number>;
+  /** Last confirmed choice per slot, including its gear fingerprint */
+  remembered: Record<string, RememberedGearChoice>;
 }
 
 /** A user-confirmed slot→item choice to apply from the loadout picker */
