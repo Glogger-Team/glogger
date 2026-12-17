@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(path.join(repoRoot, "package.json"));
 const ts = require("typescript");
+const { parse: parseSfc } = require("@vue/compiler-sfc");
 
 // Curated allowlist of pre-existing graceful-degradation catches. Keys are
 // `<file path>::<promise|try>::<enclosing function>::<catch signature>`, where
@@ -245,17 +246,17 @@ function maskVueScripts(text) {
   for (let i = 0; i < chars.length; i += 1) {
     if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
   }
-  // Preserve every script block in place so line/column positions match the
-  // original SFC; template/CSS text is blanked so it cannot parse as code.
-  // HTML parsers accept end tags with whitespace and attributes (e.g.
-  // `</script >`, `</script foo="bar">`) and mixed case; match all of them so
-  // masking cannot stop before an actual script end tag.
-  const re = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
-  let match;
-  while ((match = re.exec(text)) !== null) {
-    const openEnd = match.index + match[0].indexOf(">") + 1;
-    const contentEnd = openEnd + match[1].length;
-    for (let i = openEnd; i < contentEnd; i += 1) chars[i] = text[i];
+  // Preserve every top-level script block in place so line/column positions
+  // match the original SFC; template/CSS text is blanked so it cannot parse
+  // as code. Using the Vue SFC compiler's block parse avoids matching
+  // `<script>` inside template text/comments and handles raw-text script end
+  // tags (mixed case, whitespace, attributes) exactly as browsers/SFC do.
+  const { descriptor } = parseSfc(text, { filename: "SilenceGate.vue" });
+  for (const block of [descriptor.script, descriptor.scriptSetup]) {
+    if (!block) continue;
+    const start = block.loc.start.offset;
+    const end = block.loc.end.offset;
+    for (let i = start; i < end; i += 1) chars[i] = text[i];
   }
   return chars.join("");
 }
@@ -303,6 +304,28 @@ function isPromiseOrCacheAssignment(node) {
   );
 }
 
+function isNoOpValue(node) {
+  const expr = unwrapExpression(node);
+  if (ts.isIdentifier(expr) && expr.text === "undefined") return true;
+  if (ts.isVoidExpression(expr)) {
+    const operand = unwrapExpression(expr.expression);
+    return ts.isNumericLiteral(operand) && operand.text === "0";
+  }
+  return false;
+}
+
+function classifyExpression(rawExpr) {
+  const expr = unwrapExpression(rawExpr);
+  if (isConsoleCall(expr)) {
+    return { kind: "console", message: consoleMessage(expr) };
+  }
+  if (isPromiseOrCacheAssignment(expr)) {
+    return { kind: "cache", name: expr.left.text };
+  }
+  if (isNoOpValue(expr)) return { kind: "noop" };
+  return null;
+}
+
 function consoleMessage(call) {
   const arg = call.arguments[0];
   if (!arg) return "console";
@@ -312,26 +335,31 @@ function consoleMessage(call) {
 }
 
 // Signature for a handler/try-catch body that consists only of console calls,
-// Promise/Cache resets, empty statements, and bare `return;` early exits.
-// Returns null when the body surfaces state, throws, or does other work (not
-// a console-only catch).
+// Promise/Cache resets, empty/bare-return statements, and no-op returns
+// (`return undefined;` / `return void 0;`). Return expressions flow through
+// the same console/cache/no-op classification. Returns null when the body
+// surfaces state, throws, or does other work (not a console-only catch).
 function classifyStatements(statements) {
   const messages = [];
   const cacheResets = [];
   for (const stmt of statements) {
     if (ts.isEmptyStatement(stmt)) continue;
-    if (ts.isReturnStatement(stmt) && !stmt.expression) continue;
-    if (!ts.isExpressionStatement(stmt)) return null;
-    const expr = stmt.expression;
-    if (isConsoleCall(expr)) {
-      messages.push(consoleMessage(expr));
-      continue;
+    let expr;
+    if (ts.isExpressionStatement(stmt)) {
+      expr = stmt.expression;
+    } else if (ts.isReturnStatement(stmt)) {
+      if (!stmt.expression) continue;
+      expr = stmt.expression;
+    } else {
+      return null;
     }
-    if (isPromiseOrCacheAssignment(expr)) {
-      cacheResets.push(expr.left.text);
-      continue;
+    const classified = classifyExpression(expr);
+    if (!classified) return null;
+    if (classified.kind === "console") {
+      messages.push(classified.message);
+    } else if (classified.kind === "cache") {
+      cacheResets.push(classified.name);
     }
-    return null;
   }
   if (messages.length === 0 && cacheResets.length === 0) return "empty";
   const parts = [];
@@ -356,11 +384,11 @@ function classifyHandler(rawHandler) {
   if (ts.isBlock(handler.body)) {
     return classifyStatements(handler.body.statements);
   }
-  if (isConsoleCall(handler.body)) return consoleMessage(handler.body);
-  if (isPromiseOrCacheAssignment(handler.body)) {
-    return `cache-reset:${handler.body.left.text}`;
-  }
-  return null;
+  const classified = classifyExpression(handler.body);
+  if (!classified) return null;
+  if (classified.kind === "console") return classified.message;
+  if (classified.kind === "cache") return `cache-reset:${classified.name}`;
+  return "empty";
 }
 
 function calleeLabel(expr) {

@@ -1634,6 +1634,16 @@ fn claim_receipt(
         )
         != [],
     )
+    check(
+        "Vue plain script block fires",
+        console_only_catch_findings(
+            '<script lang="ts">\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
     for label, end_tag in (
         ("Vue script whitespace/case end tag fires", "</SCRIPT >"),
         ("Vue script attribute end tag fires", '</script foo="bar">'),
@@ -1649,6 +1659,40 @@ fn claim_receipt(
             )
             != [],
         )
+    check(
+        "Vue script string end-tag lookalike does not truncate mask",
+        console_only_catch_findings(
+            '<script setup lang="ts">\n'
+            'const end = "</script-x>";\n'
+            'const dotted = "</script.foo>";\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    check(
+        "Vue template comment script lookalike does not mask real block",
+        console_only_catch_findings(
+            "<template><!-- example <script> --><div /></template>\n"
+            '<script setup lang="ts">\n'
+            'async function save() { try { await invoke("save"); } catch (e) { console.error(e); } }\n'
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        != [],
+    )
+    check(
+        "Vue template fake script block produces no finding",
+        console_only_catch_findings(
+            "<template><pre><script>try {} catch {}</script></pre></template>\n"
+            '<script setup lang="ts">\n'
+            "const x = 1;\n"
+            "</script>\n",
+            "src/SilenceProbe.vue",
+        )
+        == [],
+    )
     check(
         "allowlisted catch silent",
         console_only_catch_findings(
@@ -1685,6 +1729,46 @@ fn claim_receipt(
         "throwing try/catch silent",
         console_only_catch_findings(
             'async function save() { try { await invoke("save"); } catch (e) { throw e; } }',
+            "t.ts",
+        )
+        == [],
+    )
+    check(
+        "return console call try/catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return console.error(e); } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return console call promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { return console.error(e); });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return undefined catch fires",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return undefined; } }',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return void 0 promise catch fires",
+        console_only_catch_findings(
+            'invoke("x").catch((e) => { return void 0; });',
+            "t.ts",
+        )
+        != [],
+    )
+    check(
+        "return value catch silent",
+        console_only_catch_findings(
+            'async function save() { try { await invoke("save"); } catch (e) { return saveError.value; } }',
             "t.ts",
         )
         == [],
