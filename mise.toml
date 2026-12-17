@@ -3,9 +3,9 @@
 zizmor = "latest"
 ruff = "latest"
 pinact = "latest"
-# Ad-hoc use, not gated: jactionlint replaces actionlint wherever actionlint
+# Ad-hoc use, not gated: arbitre replaces actionlint wherever actionlint
 # would be called (actionlint's cache-poisoning rule can't ignore accepted drift).
-jactionlint = "latest"
+arbitre = "latest"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
 sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
