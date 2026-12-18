@@ -111,7 +111,6 @@ export interface RememberedGearPrompt {
 export interface RememberedGearReport {
   presetId: number;
   characterId: string;
-  token: number;
   skipped: RememberedGearSkip[];
   /** Slot-items snapshot captured when the session was installed. */
   slotSignature: string;

@@ -372,7 +372,7 @@ describe("useGearImportFlow confirmSelections unmount guard", () => {
 
 describe("useGearImportFlow store-owned skip report", () => {
   it("preserves a consumed prompt's skip report across a same-character reload and remount", async () => {
-    const { store, flow, unmount, remount } = await setupFlow();
+    const { store, flow, commands, unmount } = await setupFlow();
     try {
       const expectedNotice = flow.notice.value;
       assert.notEqual(expectedNotice, "");
@@ -383,20 +383,56 @@ describe("useGearImportFlow store-owned skip report", () => {
       );
       assert.notEqual(store.gearPromptReport, null, "report stored");
 
+      // Seed a non-empty captured signature, and restore the same slot item
+      // after the reload: while loadingFull=true the flow sees empty slotItems,
+      // so only the loadingFull guard keeps the synthetic-skip latch from
+      // firing.
+      const preservedSignature = JSON.stringify([EDITED_SLOT_ITEM]);
+      store.gearPromptReport = {
+        ...store.gearPromptReport!,
+        slotSignature: preservedSignature,
+      };
+      commands.get_build_preset_full = () => ({
+        preset: PRESET,
+        mods: [],
+        slot_items: [EDITED_SLOT_ITEM],
+        abilities: [],
+        cp_recipes: [],
+      });
+
+      // BuildPlannerScreen's onMounted reloadForCharacter path for the same
+      // character: clearForCharacter clears activePreset (unmounting the
+      // flow's PaperDollLayout host), then loadPresets and selectPreset remount
+      // the flow while loadingFull=true and slotItems is empty.
+      store.clearForCharacter();
       unmount();
-      const remounted = await remount();
+      await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
+      const selecting = store.selectPreset(store.presets[0]);
+      assert.equal(store.activePreset?.id, PRESET.id);
+      assert.equal(store.loadingFull, true);
+      assert.equal(store.slotItems.length, 0);
+      assert.notEqual(
+        JSON.stringify(store.slotItems),
+        preservedSignature,
+        "mount state differs from the captured signature",
+      );
+
+      const remounted = mountFlowOnCurrentStore();
       try {
-        // BuildPlannerScreen's onMounted reloadForCharacter path for the same
-        // character: clearForCharacter -> load -> auto-select.
-        store.clearForCharacter();
-        await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
-        if (!store.activePreset && store.presets.length > 0)
-          await store.selectPreset(store.presets[0]);
+        await nextTick();
+        // Mount-time immediate watchers run under the in-flight load; the
+        // synthetic-skip latch must wait for loadingFull to clear.
+        assert.equal(remounted.flow.notice.value, expectedNotice);
+        assert.equal(store.gearPromptReport?.syntheticSatisfied, false);
+
+        await selecting;
         await nextTick();
         assert.equal(store.activePreset?.id, PRESET.id);
+        assert.deepEqual(store.slotItems, [EDITED_SLOT_ITEM]);
         assert.equal(remounted.flow.notice.value, expectedNotice);
         assert.equal(remounted.flow.showPicker.value, false);
         assert.equal(store.pendingGearPrompt, null);
+        assert.equal(store.gearPromptReport?.syntheticSatisfied, false);
       } finally {
         remounted.unmount();
       }
