@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col gap-2 overflow-y-auto pr-1">
     <!-- Regular mod slots -->
-    <div v-if="maxMods > 0">
+    <div v-if="maxMods > 0 || assignedRegularMods.length > 0">
       <div class="flex items-center gap-2 mb-1.5">
         <h4 class="micro-label">
           Mod Slots ({{ assignedRegularMods.length }}/{{ maxMods }})
@@ -66,7 +66,8 @@
               </div>
               <div class="text-[10px] text-text-dim leading-relaxed">
                 <template v-if="isBelt">
-                  Can add a Waist-slot mod (generic or belt-specific).
+                  Can add any Waist-eligible power (generic, belt-specific, or
+                  skill-specific).
                 </template>
                 <template
                   v-else-if="
@@ -86,7 +87,7 @@
 
             <!-- Valid configurations -->
             <div
-              v-if="!isBelt"
+              v-if="constraints.validConfigs.length > 0"
               class="border-t border-border-default/50 pt-1.5"
             >
               <div
@@ -103,9 +104,6 @@
                   <template v-if="cfg[2] > 0"
                     >{{ cfg[0] > 0 || cfg[1] > 0 ? " + " : ""
                     }}{{ cfg[2] }} generic</template
-                  >
-                  <template v-if="cfg[0] === 0 && cfg[1] === 0 && cfg[2] > 0"
-                    >{{ cfg[2] }} generic</template
                   >
                 </div>
               </div>
@@ -149,8 +147,11 @@
       />
     </div>
 
-    <!-- Craft Points section -->
-    <div v-if="cpBudget > 0" class="border-t border-border-default/50 pt-2">
+    <!-- Craft Points section (legacy Belt/zero-budget rows stay visible for removal) -->
+    <div
+      v-if="cpBudget > 0 || groupedAssignedRecipes.length > 0"
+      class="border-t border-border-default/50 pt-2"
+    >
       <div class="flex items-center justify-between mb-1.5">
         <h4
           class="text-[10px] font-semibold text-amber-400 uppercase tracking-wider"
@@ -158,11 +159,20 @@
           Craft Points
         </h4>
         <span class="text-[10px] text-text-dim">
-          {{ cpRemaining }}/{{ cpBudget }} CP remaining
+          {{
+            cpBudget > 0
+              ? `${cpRemaining}/${cpBudget} CP remaining`
+              : "Legacy CP recipes (no CP budget)"
+          }}
         </span>
       </div>
 
-      <CpProgressBar :used="cpUsed" :budget="cpBudget" class="mb-2" />
+      <CpProgressBar
+        v-if="cpBudget > 0"
+        :used="cpUsed"
+        :budget="cpBudget"
+        class="mb-2"
+      />
 
       <!-- Assigned CP recipes (grouped with counters) -->
       <div
@@ -278,7 +288,9 @@ const orderedRegularMods = computed(() =>
 const modSlots = computed(() => {
   const slots: ((typeof assignedRegularMods.value)[number] | null)[] = [];
   const mods = orderedRegularMods.value;
-  for (let i = 0; i < maxMods.value; i++) {
+  // Keep legacy over-capacity rows visible/removable; capacity only gates adds.
+  const slotCount = Math.max(maxMods.value, mods.length);
+  for (let i = 0; i < slotCount; i++) {
     slots.push(mods[i] ?? null);
   }
   return slots;

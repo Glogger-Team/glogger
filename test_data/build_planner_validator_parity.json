@@ -17,16 +17,21 @@
     "WaistGenericC": null,
     "WaistGenericD": null,
     "WaistFire": "Fire",
-    "WaistUnknown": "Unknown"
+    "WaistUnknown": "Unknown",
+    "WaistUnknownB": "Unknown",
+    "WaistIce": "Ice"
   },
   "power_slots": {
     "FireA": ["Head"],
+    "FireB": ["Head"],
     "WaistGenericA": ["Waist"],
     "WaistGenericB": ["Waist"],
     "WaistGenericC": ["Waist"],
     "WaistGenericD": ["Waist"],
     "WaistFire": ["Waist"],
-    "WaistUnknown": ["Waist"]
+    "WaistUnknown": ["Waist"],
+    "WaistUnknownB": ["Waist"],
+    "WaistIce": ["Waist"]
   },
   "power_tiers": {
     "FireA": ["id_1", "id_2"],
@@ -514,9 +519,61 @@
       "expected": [
         {
           "severity": "reject",
-          "code": "cp-over-budget",
+          "code": "cp-recipe-on-belt",
           "slot": "Belt",
-          "amount": 10
+          "subject": "1:0"
+        }
+      ]
+    },
+    {
+      "name": "belt-cp-recipe-zero-cost-rejects",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 0, "sort_order": 0 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "1:0"
+        }
+      ]
+    },
+    {
+      "name": "belt-multiple-unknown-generic-not-combat",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "WaistUnknown" },
+          { "equip_slot": "Belt", "power_name": "WaistUnknownB" },
+          { "equip_slot": "Belt", "power_name": "WaistFire" },
+          { "equip_slot": "Belt", "power_name": "WaistIce" }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Belt",
+          "amount": 4
+        }
+      ]
+    },
+    {
+      "name": "belt-unresolved-legacy-power-warns",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "MysteryBelt" }]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "unknown-power-skill",
+          "slot": "Belt",
+          "subject": "MysteryBelt"
         }
       ]
     },
@@ -1221,6 +1278,157 @@
         }
       ],
       "expected_new": []
+    },
+    {
+      "name": "tolerance-belt-non-waist-preserved",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "FireA" }]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "FireA" }]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "belt-non-waist-mod",
+          "slot": "Belt",
+          "subject": "FireA"
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-belt-non-waist-repaired",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "WaistGenericA" }]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "FireA" }]
+      },
+      "expected": [],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-belt-non-waist-worsened",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [
+          { "equip_slot": "Belt", "power_name": "FireA" },
+          { "equip_slot": "Belt", "power_name": "FireB" }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "mods": [{ "equip_slot": "Belt", "power_name": "FireA" }]
+      },
+      "expected": [
+        {
+          "severity": "warn",
+          "code": "mod-capacity-exceeded",
+          "slot": "Belt",
+          "amount": 2
+        },
+        {
+          "severity": "reject",
+          "code": "belt-non-waist-mod",
+          "slot": "Belt",
+          "subject": "FireA"
+        },
+        {
+          "severity": "reject",
+          "code": "belt-non-waist-mod",
+          "slot": "Belt",
+          "subject": "FireB"
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "belt-non-waist-mod",
+          "slot": "Belt",
+          "subject": "FireB"
+        }
+      ]
+    },
+    {
+      "name": "tolerance-belt-cp-recipe-preserved",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 0, "sort_order": 0 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 0, "sort_order": 0 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "1:0"
+        }
+      ],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-belt-cp-recipe-removed",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 10, "sort_order": 0 }
+        ]
+      },
+      "expected": [],
+      "expected_new": []
+    },
+    {
+      "name": "tolerance-belt-cp-recipe-worsened",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 0, "sort_order": 0 },
+          { "equip_slot": "Belt", "recipe_id": 2, "cp_cost": 0, "sort_order": 1 }
+        ]
+      },
+      "previous": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": 0, "sort_order": 0 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "1:0"
+        },
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "2:1"
+        }
+      ],
+      "expected_new": [
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "2:1"
+        }
+      ]
     }
   ]
 }
