@@ -516,6 +516,288 @@ pub fn get_enemy_kill_stats(
         loot,
     })
 }
+
+// ── Combat session summary (read-only live-session loot attribution) ────────
+
+/// One loot item attributed to at least one session kill through the shared
+/// `kill_receipt_join_on` rule.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CombatSessionAttributedLoot {
+    pub item_name: String,
+    #[specta(type = u32)]
+    pub quantity: i64,
+    /// Number of loot receipts attributed to session kills.
+    #[specta(type = u32)]
+    pub receipts: i64,
+    /// Number of distinct session kills this item was attributed to.
+    #[specta(type = u32)]
+    pub kills: i64,
+}
+
+/// A loot receipt inside the session window that attributes to no session kill
+/// (NULL/mismatched corpse entity, group kill without FATALITY, or a receipt
+/// whose covering kill predates the session). Never folded into a kill.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CombatSessionUnattributedReceipt {
+    pub item_name: String,
+    #[specta(type = u32)]
+    pub quantity: i64,
+    #[specta(type = u32)]
+    pub receipts: i64,
+}
+
+/// A session kill with no attributed loot receipt and no player-death veto.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CombatSessionLootlessKill {
+    pub enemy_name: String,
+    pub killed_at: String,
+}
+
+/// Read-only live-session combat summary over existing rows.
+///
+/// Buckets are disjoint and never fabricate attribution:
+/// - `attributed_loot` — `context = 'loot' AND quantity > 0` receipts in
+///   `[start_ts, end_ts]` joined to a session kill by `kill_receipt_join_on`.
+/// - `unattributed_receipts` — same receipts that join no session kill.
+/// - `lootless_kills` / `kills_without_loot` — session kills with no attributed
+///   receipt and no forward 5-minute same-identity player-death veto
+///   (`death_veto_window_on`). Vetoed kills are counted in `vetoed_kills`.
+///
+/// `total_kills = kills_with_loot + kills_without_loot + vetoed_kills`.
+/// Group kills emit no kill row and remain outside the denominator; the
+/// `enemy_kill_loot` link table is gone (v99) and is not resurrected.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CombatSessionSummary {
+    #[specta(type = u32)]
+    pub total_kills: i64,
+    #[specta(type = u32)]
+    pub kills_with_loot: i64,
+    #[specta(type = u32)]
+    pub kills_without_loot: i64,
+    #[specta(type = u32)]
+    pub vetoed_kills: i64,
+    pub attributed_loot: Vec<CombatSessionAttributedLoot>,
+    pub unattributed_receipts: Vec<CombatSessionUnattributedReceipt>,
+    /// Lootless session kills not vetoed by a player death, newest first.
+    pub lootless_kills: Vec<CombatSessionLootlessKill>,
+}
+
+fn empty_combat_session_summary() -> CombatSessionSummary {
+    CombatSessionSummary {
+        total_kills: 0,
+        kills_with_loot: 0,
+        kills_without_loot: 0,
+        vetoed_kills: 0,
+        attributed_loot: Vec::new(),
+        unattributed_receipts: Vec::new(),
+        lootless_kills: Vec::new(),
+    }
+}
+
+/// Full scan of one character+server session window. All reads run in one
+/// deferred snapshot transaction so the counts and lists agree on one revision.
+fn combat_session_summary_impl<C: DbRead + ?Sized>(
+    conn: &C,
+    character_name: &str,
+    server_name: &str,
+    start_ts: &str,
+    end_ts: &str,
+) -> Result<CombatSessionSummary, String> {
+    if start_ts.is_empty() || end_ts.is_empty() {
+        return Err("start_ts and end_ts are required (space-format naive UTC)".to_string());
+    }
+    if character_name.is_empty() || server_name.is_empty() {
+        return Err("character_name and server_name are required".to_string());
+    }
+    if start_ts > end_ts {
+        return Ok(empty_combat_session_summary());
+    }
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    let snapshot: &rusqlite::Connection = &tx;
+
+    let total_kills: i64 = snapshot
+        .query_row(
+            "SELECT COUNT(*) FROM enemy_kills k
+             WHERE k.character_name = ?1 AND k.server_name = ?2
+               AND k.killed_at >= ?3 AND k.killed_at <= ?4",
+            rusqlite::params![character_name, server_name, start_ts, end_ts],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to count session kills: {e}"))?;
+
+    let join_on = kill_receipt_join_on("k", "it");
+
+    // CROSS JOIN forces the kill-driven plan (same shape as search_database_enemies)
+    // so the covering index idx_item_tx_kill_join is sought per session kill
+    // instead of scanning the item ledger.
+    let attributed_sql = format!(
+        "SELECT it.item_name, SUM(it.quantity), COUNT(*), COUNT(DISTINCT k.id)
+         FROM enemy_kills k
+         CROSS JOIN item_transactions it ON {join_on}
+         WHERE k.character_name = ?1 AND k.server_name = ?2
+           AND k.killed_at >= ?3 AND k.killed_at <= ?4
+           AND it.timestamp >= ?3 AND it.timestamp <= ?4
+           AND it.context = 'loot' AND it.quantity > 0
+         GROUP BY it.item_name
+         ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
+    );
+    let mut attributed_stmt = snapshot
+        .prepare(&attributed_sql)
+        .map_err(|e| format!("Failed to prepare session loot query: {e}"))?;
+    let attributed_loot = attributed_stmt
+        .query_map(
+            rusqlite::params![character_name, server_name, start_ts, end_ts],
+            |row| {
+                Ok(CombatSessionAttributedLoot {
+                    item_name: row.get(0)?,
+                    quantity: row.get(1)?,
+                    receipts: row.get(2)?,
+                    kills: row.get(3)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Failed to query session loot: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read session loot: {e}"))?;
+
+    // Unattributed = loot receipts in the session/identity with no matching
+    // session kill. A receipt that matches a kill outside the session window is
+    // still unattributed here (the join requires a session kill).
+    let unattributed_sql = format!(
+        "SELECT it.item_name, SUM(it.quantity), COUNT(*)
+         FROM item_transactions it
+         WHERE it.character_name = ?1 AND it.server_name = ?2
+           AND it.timestamp >= ?3 AND it.timestamp <= ?4
+           AND it.context = 'loot' AND it.quantity > 0
+           AND NOT EXISTS (
+             SELECT 1 FROM enemy_kills k
+              WHERE k.character_name = ?1 AND k.server_name = ?2
+                AND k.killed_at >= ?3 AND k.killed_at <= ?4
+                AND {join_on}
+           )
+         GROUP BY it.item_name
+         ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
+    );
+    let mut unattributed_stmt = snapshot
+        .prepare(&unattributed_sql)
+        .map_err(|e| format!("Failed to prepare unattributed loot query: {e}"))?;
+    let unattributed_receipts = unattributed_stmt
+        .query_map(
+            rusqlite::params![character_name, server_name, start_ts, end_ts],
+            |row| {
+                Ok(CombatSessionUnattributedReceipt {
+                    item_name: row.get(0)?,
+                    quantity: row.get(1)?,
+                    receipts: row.get(2)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Failed to query unattributed loot: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read unattributed loot: {e}"))?;
+
+    let kills_with_loot: i64 = snapshot
+        .query_row(
+            &format!(
+                "SELECT COUNT(*) FROM enemy_kills k
+                 WHERE k.character_name = ?1 AND k.server_name = ?2
+                   AND k.killed_at >= ?3 AND k.killed_at <= ?4
+                   AND EXISTS (
+                     SELECT 1 FROM item_transactions it
+                      WHERE {join_on}
+                        AND it.timestamp >= ?3 AND it.timestamp <= ?4
+                        AND it.context = 'loot' AND it.quantity > 0
+                   )"
+            ),
+            rusqlite::params![character_name, server_name, start_ts, end_ts],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to count looted session kills: {e}"))?;
+
+    let veto_on = death_veto_window_on("k", "d");
+    let lootless_sql = format!(
+        "SELECT k.enemy_name, k.killed_at,
+                EXISTS (
+                  SELECT 1 FROM character_deaths d
+                   WHERE d.character_name = k.character_name
+                     AND d.server_name = k.server_name
+                     AND {veto_on}
+                )
+         FROM enemy_kills k
+         WHERE k.character_name = ?1 AND k.server_name = ?2
+           AND k.killed_at >= ?3 AND k.killed_at <= ?4
+           AND NOT EXISTS (
+             SELECT 1 FROM item_transactions it
+              WHERE {join_on}
+                AND it.timestamp >= ?3 AND it.timestamp <= ?4
+                AND it.context = 'loot' AND it.quantity > 0
+           )
+         ORDER BY k.killed_at DESC, k.id DESC"
+    );
+    let mut lootless_stmt = snapshot
+        .prepare(&lootless_sql)
+        .map_err(|e| format!("Failed to prepare lootless kills query: {e}"))?;
+    let lootless_rows = lootless_stmt
+        .query_map(
+            rusqlite::params![character_name, server_name, start_ts, end_ts],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .map_err(|e| format!("Failed to query lootless kills: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read lootless kills: {e}"))?;
+    let mut vetoed_kills = 0i64;
+    let mut lootless_kills = Vec::new();
+    for (enemy_name, killed_at, vetoed) in lootless_rows {
+        if vetoed != 0 {
+            vetoed_kills += 1;
+        } else {
+            lootless_kills.push(CombatSessionLootlessKill {
+                enemy_name,
+                killed_at,
+            });
+        }
+    }
+    let kills_without_loot = lootless_kills.len() as i64;
+
+    Ok(CombatSessionSummary {
+        total_kills,
+        kills_with_loot,
+        kills_without_loot,
+        vetoed_kills,
+        attributed_loot,
+        unattributed_receipts,
+        lootless_kills,
+    })
+}
+
+/// Read-only live-session summary: attributed loot, unattributed receipts, and
+/// session kills with nothing attributed. No writes and no new tables; scoped
+/// strictly to `character_name` + `server_name` over the inclusive UTC window
+/// `[start_ts, end_ts]`. Inverted windows return an empty summary; empty bounds
+/// or identity are errors.
+#[tauri::command]
+pub fn get_combat_session_summary(
+    db: State<'_, DbPool>,
+    character_name: String,
+    server_name: String,
+    start_ts: String,
+    end_ts: String,
+) -> Result<CombatSessionSummary, String> {
+    let conn = db
+        .get()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    combat_session_summary_impl(&conn, &character_name, &server_name, &start_ts, &end_ts)
+}
+
 /// One boss-candidate kill row for timer persistence. The SQL pre-filter is
 /// intentionally coarse — it mirrors the frontend `isBossLike` heuristic
 /// (`farmingStore.ts`: Boss/Elite/Named prefix or health+armor >= 8000).
@@ -3496,6 +3778,511 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    // ── Combat session summary tests ───────────────────────────────────────
+
+    #[allow(clippy::too_many_arguments)] // mirrors the receipt row columns + conn
+    fn insert_session_receipt(
+        conn: &Connection,
+        character: &str,
+        server: &str,
+        entity: Option<&str>,
+        ts: &str,
+        item: &str,
+        quantity: i64,
+        context: &str,
+    ) {
+        conn.execute(
+            "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_entity_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'chat_status', ?7)",
+            rusqlite::params![ts, character, server, item, quantity, context, entity],
+        )
+        .unwrap();
+    }
+
+    fn insert_session_death(conn: &Connection, character: &str, server: &str, ts: &str) {
+        conn.execute(
+            "INSERT INTO character_deaths (character_name, server_name, died_at, killer_name, killing_ability, health_damage)
+             VALUES (?1, ?2, ?3, 'Killer', 'Claw 9', 100)",
+            rusqlite::params![character, server, ts],
+        )
+        .unwrap();
+    }
+
+    fn insert_named_kill(
+        conn: &Connection,
+        character: &str,
+        server: &str,
+        enemy: &str,
+        entity: &str,
+        ts: &str,
+    ) -> Option<i64> {
+        record_enemy_kill(
+            conn, character, server, enemy, entity, "Claw 9", 100, 0, None, ts,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn combat_session_summary_partitions_three_buckets_and_replays_are_stable() {
+        let conn = setup();
+        let start = "2026-11-17 12:00:00";
+        let end = "2026-11-17 12:40:00";
+
+        // Kill A: two same-item receipts (both attributed to A).
+        record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:00:00").unwrap();
+        // Kill B: one receipt (attributed to B).
+        insert_named_kill(&conn, "T", "Dreva", "Goblin", "43", "2026-11-17 12:10:00").unwrap();
+        // Kill C: lootless, no death.
+        insert_named_kill(&conn, "T", "Dreva", "Slime", "50", "2026-11-17 12:20:00").unwrap();
+        // Kill D: lootless, followed by a same-identity death (vetoed).
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "Vetoed Mob",
+            "51",
+            "2026-11-17 12:30:00",
+        )
+        .unwrap();
+        insert_session_death(&conn, "T", "Dreva", "2026-11-17 12:35:00");
+
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:01:00",
+            "Salad",
+            2,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:02:00",
+            "Salad",
+            3,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("43"),
+            "2026-11-17 12:11:00",
+            "Bone",
+            1,
+            "loot",
+        );
+
+        // Unattributed receipts: unknown entity (group kill) and NULL entity.
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("99"),
+            "2026-11-17 12:15:00",
+            "Mystery",
+            4,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            None,
+            "2026-11-17 12:16:00",
+            "Dropped",
+            1,
+            "loot",
+        );
+
+        // Non-loot context, zero quantity, and out-of-window receipts never count.
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:03:00",
+            "Vendor Sale",
+            2,
+            "inventory",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:04:00",
+            "Zero Stack",
+            0,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 11:59:59",
+            "Early",
+            5,
+            "loot",
+        );
+
+        // Other identity rows in the same window never leak into this session.
+        insert_named_kill(
+            &conn,
+            "Other",
+            "Dreva",
+            "Other Mob",
+            "77",
+            "2026-11-17 12:05:00",
+        )
+        .unwrap();
+        insert_named_kill(
+            &conn,
+            "T",
+            "OtherServer",
+            "Other Server Mob",
+            "78",
+            "2026-11-17 12:06:00",
+        )
+        .unwrap();
+        insert_session_receipt(
+            &conn,
+            "Other",
+            "Dreva",
+            Some("77"),
+            "2026-11-17 12:05:30",
+            "Other Item",
+            9,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "OtherServer",
+            Some("78"),
+            "2026-11-17 12:06:30",
+            "Server Item",
+            9,
+            "loot",
+        );
+
+        let summary =
+            combat_session_summary_impl(&conn, "T", "Dreva", start, end).expect("summary");
+        assert_eq!(summary.total_kills, 4);
+        assert_eq!(summary.kills_with_loot, 2);
+        assert_eq!(summary.kills_without_loot, 1);
+        assert_eq!(summary.vetoed_kills, 1);
+        assert_eq!(
+            summary.kills_with_loot + summary.kills_without_loot + summary.vetoed_kills,
+            summary.total_kills,
+            "kill buckets must partition the session denominator"
+        );
+        let attributed: Vec<_> = summary
+            .attributed_loot
+            .iter()
+            .map(|l| (l.item_name.as_str(), l.quantity, l.receipts, l.kills))
+            .collect();
+        assert_eq!(
+            attributed,
+            vec![("Salad", 5, 2, 1), ("Bone", 1, 1, 1)],
+            "attributed loot sums receipts and counts distinct kills"
+        );
+        let unattributed: Vec<_> = summary
+            .unattributed_receipts
+            .iter()
+            .map(|r| (r.item_name.as_str(), r.quantity, r.receipts))
+            .collect();
+        assert_eq!(
+            unattributed,
+            vec![("Mystery", 4, 1), ("Dropped", 1, 1)],
+            "receipts without a matching session kill stay separate"
+        );
+        let lootless: Vec<_> = summary
+            .lootless_kills
+            .iter()
+            .map(|k| (k.enemy_name.as_str(), k.killed_at.as_str()))
+            .collect();
+        assert_eq!(lootless, vec![("Slime", "2026-11-17 12:20:00")]);
+
+        // Kill rescan replay: re-inserting an existing kill changes nothing.
+        assert_eq!(
+            record_test_kill(&conn, "T", "Dreva", "42", "2026-11-17 12:00:00"),
+            None
+        );
+        assert_eq!(
+            insert_named_kill(&conn, "T", "Dreva", "Goblin", "43", "2026-11-17 12:10:00"),
+            None
+        );
+        let after_replay =
+            combat_session_summary_impl(&conn, "T", "Dreva", start, end).expect("summary");
+        assert_eq!(
+            format!("{summary:?}"),
+            format!("{after_replay:?}"),
+            "replaying kills must not change any bucket"
+        );
+    }
+
+    #[test]
+    fn combat_session_summary_vetoes_only_lootless_kills_with_forward_death_within_five_minutes() {
+        let conn = setup();
+        let start = "2026-11-17 12:00:00";
+        let end = "2026-11-17 14:00:00";
+
+        // Looted kill followed by death: loot proves the corpse was reached.
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "Looted Mob",
+            "42",
+            "2026-11-17 12:00:00",
+        )
+        .unwrap();
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:01:00",
+            "Bone",
+            1,
+            "loot",
+        );
+        insert_session_death(&conn, "T", "Dreva", "2026-11-17 12:02:00");
+
+        // Inclusive 5-minute forward veto.
+        insert_named_kill(&conn, "T", "Dreva", "At Limit", "60", "2026-11-17 13:00:00").unwrap();
+        insert_session_death(&conn, "T", "Dreva", "2026-11-17 13:05:00");
+        // Death one second past the window: not vetoed.
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "Past Limit",
+            "61",
+            "2026-11-17 13:10:00",
+        )
+        .unwrap();
+        insert_session_death(&conn, "T", "Dreva", "2026-11-17 13:15:01");
+        // Death before the kill: forward-only, not vetoed.
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "After Death",
+            "62",
+            "2026-11-17 13:20:00",
+        )
+        .unwrap();
+        insert_session_death(&conn, "T", "Dreva", "2026-11-17 13:19:59");
+        // Death for another server/character never vetoes.
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "Other Server Death",
+            "63",
+            "2026-11-17 13:30:00",
+        )
+        .unwrap();
+        insert_session_death(&conn, "T", "OtherServer", "2026-11-17 13:35:00");
+        insert_session_death(&conn, "Other", "Dreva", "2026-11-17 13:35:00");
+
+        let summary =
+            combat_session_summary_impl(&conn, "T", "Dreva", start, end).expect("summary");
+        assert_eq!(summary.total_kills, 5);
+        assert_eq!(summary.kills_with_loot, 1);
+        assert_eq!(summary.vetoed_kills, 1, "only At Limit is vetoed");
+        assert_eq!(summary.kills_without_loot, 3);
+        let lootless: Vec<_> = summary
+            .lootless_kills
+            .iter()
+            .map(|k| k.enemy_name.as_str())
+            .collect();
+        assert_eq!(
+            lootless,
+            vec!["Other Server Death", "After Death", "Past Limit"],
+            "newest lootless kills first; death-before, past-limit and other-identity stay counted"
+        );
+    }
+
+    #[test]
+    fn combat_session_summary_scopes_identity_and_window_bounds() {
+        let conn = setup();
+        let start = "2026-11-17 12:00:00";
+        let end = "2026-11-17 12:10:00";
+
+        // Inclusive start and end kills with receipts on the same boundaries.
+        insert_named_kill(&conn, "T", "Dreva", "Start Mob", "42", start).unwrap();
+        insert_session_receipt(&conn, "T", "Dreva", Some("42"), start, "Salad", 1, "loot");
+        insert_named_kill(&conn, "T", "Dreva", "End Mob", "43", end).unwrap();
+        insert_session_receipt(&conn, "T", "Dreva", Some("43"), end, "Bone", 1, "loot");
+
+        // Outside the session window: excluded from kills and receipts. The
+        // Late receipt is within End Mob's 30-minute join window but after the
+        // session end bound, so it belongs to no bucket.
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "Before Window",
+            "44",
+            "2026-11-17 11:59:59",
+        )
+        .unwrap();
+        insert_named_kill(
+            &conn,
+            "T",
+            "Dreva",
+            "After Window",
+            "45",
+            "2026-11-17 12:10:01",
+        )
+        .unwrap();
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("44"),
+            "2026-11-17 11:59:59",
+            "Outside",
+            1,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("43"),
+            "2026-11-17 12:10:01",
+            "Late",
+            7,
+            "loot",
+        );
+
+        // Same entity id/timestamp on another character or server stays out.
+        insert_named_kill(&conn, "Other", "Dreva", "Other Char", "42", start).unwrap();
+        insert_named_kill(&conn, "T", "OtherServer", "Other Server", "42", start).unwrap();
+        insert_session_receipt(
+            &conn,
+            "Other",
+            "Dreva",
+            Some("42"),
+            start,
+            "Other Item",
+            2,
+            "loot",
+        );
+        insert_session_receipt(
+            &conn,
+            "T",
+            "OtherServer",
+            Some("42"),
+            start,
+            "Server Item",
+            2,
+            "loot",
+        );
+
+        let summary =
+            combat_session_summary_impl(&conn, "T", "Dreva", start, end).expect("summary");
+        assert_eq!(summary.total_kills, 2);
+        assert_eq!(summary.kills_with_loot, 2);
+        assert_eq!(summary.kills_without_loot, 0);
+        assert_eq!(summary.vetoed_kills, 0);
+        let attributed: Vec<_> = summary
+            .attributed_loot
+            .iter()
+            .map(|l| (l.item_name.as_str(), l.quantity, l.kills))
+            .collect();
+        assert_eq!(
+            attributed,
+            vec![("Bone", 1, 1), ("Salad", 1, 1)],
+            "tie on quantity sorts by item name; other identities excluded"
+        );
+        assert!(summary.unattributed_receipts.is_empty());
+
+        // Inverted windows return an empty summary, never an error.
+        let inverted =
+            combat_session_summary_impl(&conn, "T", "Dreva", end, start).expect("inverted");
+        assert_eq!(inverted.total_kills, 0);
+        assert!(inverted.attributed_loot.is_empty());
+        assert!(inverted.unattributed_receipts.is_empty());
+        assert!(inverted.lootless_kills.is_empty());
+
+        // Empty bounds or identity are caller errors.
+        assert!(combat_session_summary_impl(&conn, "T", "Dreva", "", end).is_err());
+        assert!(combat_session_summary_impl(&conn, "T", "Dreva", start, "").is_err());
+        assert!(combat_session_summary_impl(&conn, "", "Dreva", start, end).is_err());
+        assert!(combat_session_summary_impl(&conn, "T", "", start, end).is_err());
+    }
+
+    #[test]
+    fn combat_session_summary_attributed_query_uses_covering_join_index() {
+        let conn = setup();
+        let start = "2026-11-17 12:00:00";
+        let end = "2026-11-17 12:40:00";
+        insert_named_kill(&conn, "T", "Dreva", "Mob", "42", "2026-11-17 12:00:00").unwrap();
+        insert_session_receipt(
+            &conn,
+            "T",
+            "Dreva",
+            Some("42"),
+            "2026-11-17 12:01:00",
+            "Salad",
+            1,
+            "loot",
+        );
+        for i in 0..300 {
+            insert_session_receipt(
+                &conn,
+                "T",
+                "Dreva",
+                Some("99"),
+                &format!("2026-11-{:02} 12:01:00", (i % 27) + 1),
+                "Filler",
+                1,
+                "loot",
+            );
+        }
+        let join_on = kill_receipt_join_on("k", "it");
+        let sql = format!(
+            "SELECT it.item_name, SUM(it.quantity), COUNT(*), COUNT(DISTINCT k.id)
+             FROM enemy_kills k
+             CROSS JOIN item_transactions it ON {join_on}
+             WHERE k.character_name = ?1 AND k.server_name = ?2
+               AND k.killed_at >= ?3 AND k.killed_at <= ?4
+               AND it.timestamp >= ?3 AND it.timestamp <= ?4
+               AND it.context = 'loot' AND it.quantity > 0
+             GROUP BY it.item_name
+             ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
+        );
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(rusqlite::params!["T", "Dreva", start, end], |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(
+            plan.iter().any(|p| p.contains("idx_item_tx_kill_join")),
+            "attributed loot query must seek idx_item_tx_kill_join, got {plan:?}"
+        );
+        let summary =
+            combat_session_summary_impl(&conn, "T", "Dreva", start, end).expect("summary");
+        assert_eq!(summary.total_kills, 1);
+        assert_eq!(summary.kills_with_loot, 1);
+        assert_eq!(summary.attributed_loot.len(), 1);
+        assert_eq!(summary.attributed_loot[0].item_name, "Salad");
+    }
 }
 
 // ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
@@ -3518,7 +4305,11 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<ImportedSource>()
         .register::<ExtractDetail>()
         .register::<EnemyHarvestStat>()
-        .register::<EnemyHarvestStats>();
+        .register::<EnemyHarvestStats>()
+        .register::<CombatSessionAttributedLoot>()
+        .register::<CombatSessionUnattributedReceipt>()
+        .register::<CombatSessionLootlessKill>()
+        .register::<CombatSessionSummary>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 

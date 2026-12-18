@@ -214,8 +214,8 @@ use db::inventory_commands::{
 };
 use db::kill_tracking_commands::{
     delete_imported_source, export_kill_loot_database, get_boss_kill_times,
-    get_corpse_extract_details, get_enemy_harvest_stats, get_enemy_kill_stats,
-    get_item_drop_sources, import_kill_loot_database, list_imported_sources,
+    get_combat_session_summary, get_corpse_extract_details, get_enemy_harvest_stats,
+    get_enemy_kill_stats, get_item_drop_sources, import_kill_loot_database, list_imported_sources,
     search_database_enemies, search_database_harvested, search_database_items,
 };
 use db::market_commands::{
@@ -1089,6 +1089,7 @@ pub fn run() {
             // Kill tracking / drop-rate database
             get_boss_kill_times,
             get_enemy_kill_stats,
+            get_combat_session_summary,
             get_item_drop_sources,
             search_database_enemies,
             search_database_items,
