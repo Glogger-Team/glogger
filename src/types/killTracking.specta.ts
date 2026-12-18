@@ -15,6 +15,62 @@ export type BossKillRow = {
 	armor_damage: number,
 };
 
+/**
+ *  One loot item attributed to at least one session kill through the shared
+ *  `kill_receipt_join_on` rule.
+ */
+export type CombatSessionAttributedLoot = {
+	item_name: string,
+	quantity: number,
+	/**  Number of loot receipts attributed to session kills. */
+	receipts: number,
+	/**  Number of distinct session kills this item was attributed to. */
+	kills: number,
+};
+
+/**  A session kill with no attributed loot receipt and no player-death veto. */
+export type CombatSessionLootlessKill = {
+	enemy_name: string,
+	killed_at: string,
+};
+
+/**
+ *  Read-only live-session combat summary over existing rows.
+ * 
+ *  Buckets are disjoint and never fabricate attribution:
+ *  - `attributed_loot` — `context = 'loot' AND quantity > 0` receipts in
+ *    `[start_ts, end_ts]` joined to a session kill by `kill_receipt_join_on`.
+ *  - `unattributed_receipts` — same receipts that join no session kill.
+ *  - `lootless_kills` / `kills_without_loot` — session kills with no attributed
+ *    receipt and no forward 5-minute same-identity player-death veto
+ *    (`death_veto_window_on`). Vetoed kills are counted in `vetoed_kills`.
+ * 
+ *  `total_kills = kills_with_loot + kills_without_loot + vetoed_kills`.
+ *  Group kills emit no kill row and remain outside the denominator; the
+ *  `enemy_kill_loot` link table is gone (v99) and is not resurrected.
+ */
+export type CombatSessionSummary = {
+	total_kills: number,
+	kills_with_loot: number,
+	kills_without_loot: number,
+	vetoed_kills: number,
+	attributed_loot: CombatSessionAttributedLoot[],
+	unattributed_receipts: CombatSessionUnattributedReceipt[],
+	/**  Lootless session kills not vetoed by a player death, newest first. */
+	lootless_kills: CombatSessionLootlessKill[],
+};
+
+/**
+ *  A loot receipt inside the session window that attributes to no session kill
+ *  (NULL/mismatched corpse entity, group kill without FATALITY, or a receipt
+ *  whose covering kill predates the session). Never folded into a kill.
+ */
+export type CombatSessionUnattributedReceipt = {
+	item_name: string,
+	quantity: number,
+	receipts: number,
+};
+
 export type EnemyHarvestStat = {
 	item_name: string,
 	/**  "Butchering" or "Skinning". */
