@@ -1,16 +1,16 @@
 <template>
   <div class="flex flex-col gap-4 h-full min-h-0 overflow-y-auto">
     <div class="text-[11px] text-text-dim italic">
-      Kills, deaths, XP, and Combat Wisdom from Chat.log. Item loot drops are no
-      longer tracked by the game client — historic drop rates live under
-      Economics → Farming → Database.
+      Kills, deaths, XP, Combat Wisdom, and incoming damage (live only) from
+      Chat.log. Item loot drops are no longer tracked by the game client —
+      historic drop rates live under Economics → Farming → Database.
     </div>
 
     <EmptyState
       v-if="!hasCombat && combat.baselineLoaded"
       variant="panel"
       primary="No combat recorded yet."
-      secondary="Turn on chat-log tailing and fight something — kills, deaths, and XP land here automatically."
+      secondary="Turn on chat-log tailing and fight something — kills, deaths, damage taken, and XP land here automatically."
     />
 
     <template v-else>
@@ -70,6 +70,73 @@
           <h3 class="section-heading mb-2">Wisdom (session)</h3>
           <div class="text-lg font-bold text-accent-gold">
             {{ gameState.combatWisdomSession.total.toLocaleString() }}
+          </div>
+        </div>
+      </div>
+
+      <!-- Live incoming damage (live chat-combat stream only; no history) -->
+      <div class="flex flex-col gap-2 border-t border-border-default pt-3">
+        <div class="flex items-baseline justify-between gap-2 flex-wrap">
+          <h3 class="section-heading">Damage taken (live only)</h3>
+          <span class="text-[11px] text-text-dim italic">{{
+            LIVE_DAMAGE_SCOPE_NOTE
+          }}</span>
+        </div>
+        <div class="flex gap-6 flex-wrap text-center">
+          <div>
+            <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
+              Hits (session)
+            </div>
+            <div class="text-lg font-bold text-text-primary">
+              {{ combat.damageTotals.hits }}
+            </div>
+          </div>
+          <div>
+            <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
+              Health damage
+            </div>
+            <div class="text-lg font-bold text-[#c87e7e]">
+              {{ combat.damageTotals.health.toLocaleString() }}
+            </div>
+          </div>
+          <div>
+            <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
+              Armor damage
+            </div>
+            <div class="text-lg font-bold text-text-secondary">
+              {{ combat.damageTotals.armor.toLocaleString() }}
+            </div>
+          </div>
+          <div>
+            <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
+              Crit hits
+            </div>
+            <div class="text-lg font-bold text-accent-gold">
+              {{ combat.damageTotals.crits }}
+            </div>
+          </div>
+        </div>
+        <div
+          v-if="damageRows.length === 0"
+          class="text-xs text-text-dim italic"
+        >
+          {{ damageEmptyMessage }}
+        </div>
+        <div v-else class="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
+          <div
+            v-for="row in damageRows"
+            :key="row.key"
+            class="flex items-baseline gap-2 text-xs"
+          >
+            <span class="text-text-dim whitespace-nowrap">{{
+              row.timestamp
+            }}</span>
+            <EnemyInline :reference="row.attacker" />
+            <AbilityInline :reference="row.ability" :show-icon="false" />
+            <span class="text-[#c87e7e] tabular-nums">{{ row.amount }}</span>
+            <span v-if="row.isCrit" class="text-accent-gold font-semibold"
+              >CRIT</span
+            >
           </div>
         </div>
       </div>
@@ -255,6 +322,11 @@ import { useDeathStore } from "../../stores/deathStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
 import { formatAnyTimestamp as formatTs } from "../../composables/useTimestamp";
 import type { CombatLogKind } from "../../types/combat";
+import {
+  formatDamageAmount,
+  liveDamageEmptyMessage,
+  LIVE_DAMAGE_SCOPE_NOTE,
+} from "../../composables/combatLiveDamage";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import EmptyState from "../Shared/EmptyState.vue";
 import EnemyInline from "../Shared/Enemy/EnemyInline.vue";
@@ -305,8 +377,24 @@ const hasCombat = computed(
     combat.lifetimeKills > 0 ||
     combat.liveXp > 0 ||
     combat.log.length > 0 ||
+    combat.damageLog.length > 0 ||
     deathStore.totalDeaths > 0 ||
     gameState.combatWisdomSession.total > 0,
+);
+
+const damageRows = computed(() =>
+  combat.damageLog.map((hit, index) => ({
+    key: `${hit.timestamp}-${hit.attacker_entity_id}-${index}`,
+    timestamp: formatTs(hit.timestamp),
+    attacker: hit.attacker_name,
+    ability: hit.ability_name,
+    amount: formatDamageAmount(hit.health_damage, hit.armor_damage),
+    isCrit: hit.is_crit,
+  })),
+);
+
+const damageEmptyMessage = computed(() =>
+  liveDamageEmptyMessage(Boolean(combat.startedAt)),
 );
 
 const filteredLog = computed(() =>

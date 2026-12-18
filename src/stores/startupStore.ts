@@ -21,6 +21,7 @@ import { useResuscitateStore } from "./resuscitateStore";
 import { useWatchwordAlertStore } from "./watchwordAlertStore";
 import { useAutoSkillbookWatch } from "../composables/useAutoSkillbookWatch";
 import type { WatchRuleTriggered } from "../types/database";
+import type { DamageOnPlayerPayload } from "../types/combat";
 
 export type StartupPhase =
   | "splash"
@@ -1670,6 +1671,10 @@ export const useStartupStore = defineStore("startup", () => {
         const payload = event.payload as EnemyKilledPayload;
         combatStore.handleEnemyKilled(payload);
         farmingStore.handleEnemyKilled(payload);
+      });
+      await listen<DamageOnPlayerPayload>("damage-on-player", (event) => {
+        if (!gameState.startupComplete) return;
+        combatStore.handleDamageOnPlayer(event.payload);
       });
       await listen<ChatStatusEvent | ReplayChatStatusEnvelope>(
         "chat-status-event",

@@ -1,0 +1,229 @@
+/**
+ * Pins for the live-only incoming damage view: session accumulation, buffer
+ * cap, Reset live and character-switch clears, no persistence/restart carryover,
+ * and the honest empty/scope copy. Run: `node --test src/composables/combatLiveDamage.test.ts`
+ */
+// @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
+import { describe, it } from "node:test";
+// @ts-ignore: no @types/node on purpose
+import assert from "node:assert/strict";
+// @ts-ignore: no @types/node on purpose
+import { registerHooks } from "node:module";
+// @ts-ignore: no @types/node on purpose
+import { existsSync } from "node:fs";
+// @ts-ignore: no @types/node on purpose
+import { fileURLToPath } from "node:url";
+import { createPinia, setActivePinia } from "pinia";
+import type { DamageOnPlayerPayload } from "../types/combat.ts";
+import {
+  formatDamageAmount,
+  liveDamageEmptyMessage,
+  LIVE_DAMAGE_SCOPE_NOTE,
+} from "./combatLiveDamage.ts";
+
+// The store modules use bundler-style extensionless relative imports; the
+// native node test runner needs the .ts suffix for this harness only.
+registerHooks({
+  resolve(
+    specifier: string,
+    context: { parentURL?: string },
+    nextResolve: (specifier: string, context: unknown) => unknown,
+  ) {
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      context.parentURL?.startsWith("file:")
+    ) {
+      const candidate = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(candidate))) {
+        return nextResolve(candidate.href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+// Dynamic imports are required because registerHooks must run before the
+// store graph's extensionless specifiers are resolved by the node loader.
+const { useCombatStore, MAX_LIVE_DAMAGE_ENTRIES } =
+  await import("../stores/combatStore.ts");
+
+const EMPTY_TOTALS = { hits: 0, health: 0, armor: 0, crits: 0 };
+
+function hit(
+  overrides: Partial<DamageOnPlayerPayload> = {},
+): DamageOnPlayerPayload {
+  return {
+    timestamp: "2026-11-17 12:00:01",
+    attacker_name: "Demon Scout",
+    attacker_entity_id: "6937326",
+    ability_name: "Demon Bolt",
+    health_damage: 120,
+    armor_damage: 30,
+    is_crit: false,
+    ...overrides,
+  };
+}
+
+describe("combat store live damage buffer", () => {
+  it("accumulates incoming damage newest-first with session totals and start", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    assert.deepEqual(store.damageLog, []);
+    assert.deepEqual(store.damageTotals, EMPTY_TOTALS);
+    assert.equal(store.startedAt, null);
+
+    store.handleDamageOnPlayer(
+      hit({
+        timestamp: "2026-11-17 12:00:01",
+        health_damage: 120,
+        armor_damage: 30,
+      }),
+    );
+    store.handleDamageOnPlayer(
+      hit({
+        timestamp: "2026-11-17 12:00:02",
+        ability_name: "Bite",
+        health_damage: 80,
+        armor_damage: 0,
+        is_crit: true,
+      }),
+    );
+
+    assert.equal(store.startedAt, "2026-11-17 12:00:01");
+    assert.deepEqual(
+      store.damageLog.map((entry) => entry.timestamp),
+      ["2026-11-17 12:00:02", "2026-11-17 12:00:01"],
+    );
+    assert.deepEqual(store.damageTotals, {
+      hits: 2,
+      health: 200,
+      armor: 30,
+      crits: 1,
+    });
+  });
+
+  it("caps recent damage while session totals count every hit", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    const total = MAX_LIVE_DAMAGE_ENTRIES + 5;
+    for (let i = 0; i < total; i++) {
+      store.handleDamageOnPlayer(
+        hit({
+          ability_name: `Hit ${i}`,
+          health_damage: 1,
+          armor_damage: 2,
+          is_crit: i % 2 === 0,
+        }),
+      );
+    }
+
+    assert.equal(store.damageLog.length, MAX_LIVE_DAMAGE_ENTRIES);
+    assert.equal(store.damageLog[0].ability_name, `Hit ${total - 1}`);
+    assert.equal(
+      store.damageLog[store.damageLog.length - 1].ability_name,
+      `Hit ${total - MAX_LIVE_DAMAGE_ENTRIES}`,
+    );
+    assert.deepEqual(store.damageTotals, {
+      hits: total,
+      health: total,
+      armor: total * 2,
+      crits: Math.ceil(total / 2),
+    });
+  });
+
+  it("clears live damage and the session start on Reset live", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    store.handleDamageOnPlayer(hit());
+
+    store.reset();
+
+    assert.deepEqual(store.damageLog, []);
+    assert.deepEqual(store.damageTotals, EMPTY_TOTALS);
+    assert.equal(store.startedAt, null);
+
+    store.handleDamageOnPlayer(
+      hit({ timestamp: "2026-11-17 12:05:00", ability_name: "Fresh Hit" }),
+    );
+    assert.equal(store.damageLog.length, 1);
+    assert.equal(store.damageLog[0].ability_name, "Fresh Hit");
+    assert.equal(store.startedAt, "2026-11-17 12:05:00");
+  });
+
+  it("clears live damage on character-switch reset and starts empty after restart", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    store.handleDamageOnPlayer(hit());
+
+    store.resetForCharacter();
+    assert.deepEqual(store.damageLog, []);
+    assert.deepEqual(store.damageTotals, EMPTY_TOTALS);
+    assert.equal(store.startedAt, null);
+
+    store.handleDamageOnPlayer(hit());
+    setActivePinia(createPinia());
+    const restarted = useCombatStore();
+    assert.deepEqual(restarted.damageLog, []);
+    assert.deepEqual(restarted.damageTotals, EMPTY_TOTALS);
+    assert.equal(restarted.startedAt, null);
+  });
+
+  it("records live damage without invoking a persistence command", async () => {
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const previousWindow = scope.window;
+    let invokes = 0;
+    scope.window = {
+      ...(previousWindow as Record<string, unknown> | undefined),
+      __TAURI_INTERNALS__: {
+        invoke: async () => {
+          invokes++;
+          return null;
+        },
+      },
+    };
+    try {
+      setActivePinia(createPinia());
+      const store = useCombatStore();
+      store.handleDamageOnPlayer(hit());
+      await Promise.resolve();
+      assert.equal(invokes, 0);
+      assert.equal(store.damageLog.length, 1);
+    } finally {
+      scope.window = previousWindow;
+    }
+  });
+});
+
+describe("combat live damage display helpers", () => {
+  it("formats health/armor damage without dropping either component", () => {
+    assert.equal(formatDamageAmount(171, 171), "171 health, 171 armor");
+    assert.equal(formatDamageAmount(144, 0), "144 health");
+    assert.equal(formatDamageAmount(0, 12), "12 armor");
+    assert.equal(formatDamageAmount(0, 0), "0 damage");
+  });
+
+  it("distinguishes a quiet live session from a not-yet-started stream", () => {
+    const notStarted = liveDamageEmptyMessage(false);
+    const quiet = liveDamageEmptyMessage(true);
+    assert.notEqual(notStarted, quiet);
+    assert.ok(
+      quiet.includes("a quiet chat log is not proof of no damage"),
+      "a quiet stream must not be read as no damage",
+    );
+    assert.ok(quiet.includes("no backfill"));
+    assert.ok(notStarted.includes("Nothing is backfilled or persisted"));
+  });
+
+  it("labels the scope as live-only incoming player damage", () => {
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("Incoming damage on you only"));
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes("No backfill or persisted history"),
+    );
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "damage you deal to enemies is not parsed from Chat.log",
+      ),
+    );
+  });
+});

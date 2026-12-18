@@ -75,6 +75,12 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 | `ItemStudied` | `You carefully study the X.` | `item_name` |
 | `ReportSaved` | `Saved report to <path>` | `file_path` |
 
+### Stream: `"damage-on-player"` (live-only; never replayed)
+
+**Source:** Chat.log `[Combat]` non-fatal damage-on-player lines via [`chat_combat_parser.rs`](../../src-tauri/src/chat_combat_parser.rs) (`ChatCombatEvent::DamageOnPlayer`).
+
+The live coordinator drain emits this only when the dispatch context is live (`is_live: true`). Startup catch-up and `run_scan_dispatch` never populate or emit it, so there is no backfill, no persisted history, and nothing survives a restart. The payload is the serialized `ChatCombatEvent::DamageOnPlayer` (`kind: "DamageOnPlayer"`, `timestamp`, `attacker_name`, `attacker_entity_id`, `ability_name`, `health_damage`, `armor_damage`, `is_crit`). Consumer: the `startupStore` listener forwards to `combatStore.handleDamageOnPlayer`, which keeps a newest-first ring buffer capped at `MAX_LIVE_DAMAGE_ENTRIES` (200) plus session totals; Reset live (`reset()`), character/server switch (`resetForCharacter()`), and app restart clear it. Scope is incoming damage on the active player only — per-attacker damage dealt to monsters was dropped with the log and must not be claimed, and self-ability lines (`Poop`/`Collect Milk`) are not damage events.
+
 ### Stream: `"report-saved"` (never emitted — do not `listen` for it)
 
 **Source:** Chat Status channel via `chat_status_parser.rs` — collected, not emitted.
@@ -104,6 +110,7 @@ Full details: [`economics-surveying.md`](../features/screens/economics/economics
 | `"character-login"` | Both logs | Character name detected |
 | `"server-detected"` | Chat.log login line | Server name + timezone offset |
 | `"area-transition"` | Player.log `LOADING LEVEL` | Area change |
+| `"damage-on-player"` | Chat.log `[Combat]` (live drain only) | Incoming damage on the active player (transient Combat view only) |
 | `"chat-messages-inserted"` | Chat.log | New messages persisted to DB (payload carries per-row filter metadata) |
 | `"watch-rule-triggered"` | Chat.log | User-defined watch rule matched |
 | `"coordinator-status"` | Coordinator | Watcher started/stopped |
@@ -158,6 +165,7 @@ const unlistenState: UnlistenFn = await listen<string[]>('game-state-updated', (
 | Coin/council economy | `"chat-status-event"` (`CoinsLooted`, `CouncilsChanged`) | Only in Status channel |
 | Survey triangulation | `"chat-status-event"` (`TreasureDistance`) | Only in Status channel |
 | Level-up notifications | `"chat-status-event"` (`LevelUp`) | Only in Status channel |
+| Incoming damage taken by the player | `"damage-on-player"` | Live-only Combat stream; no DB history |
 | Refreshing a view after DB changes | `"game-state-updated"` | Signals which domains changed |
 
 ### Combining streams
