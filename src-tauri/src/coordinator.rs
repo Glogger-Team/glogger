@@ -4006,6 +4006,109 @@ mod retryable_switch_tests {
         assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
     }
 
+    /// End-to-end through the production chat drain: catch-up never emits
+    /// `damage-on-player`; each live hit emits exactly one payload with the
+    /// exact event name and serialized `ChatCombatEvent::DamageOnPlayer`
+    /// shape/types (a removed emit or renamed event fails this pin).
+    #[test]
+    fn live_damage_on_player_emits_once_per_hit_and_catch_up_is_silent() {
+        let dir = tmpdir("damage-emit");
+        let log = write_log(
+            &dir,
+            "Chat.log",
+            &[
+                "26-04-01 05:31:00\t[Combat] Catchup Bat #111: Bite on Switcher! Dmg: 12 health, 3 armor",
+            ],
+        );
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (damage_tx, damage_rx) = std::sync::mpsc::channel::<String>();
+        handle.listen("damage-on-player", move |event| {
+            damage_tx.send(event.payload().to_string()).ok();
+        });
+        let (sentinel_tx, sentinel_rx) = std::sync::mpsc::channel::<()>();
+        handle.listen("dedupe-sentinel", move |_| {
+            sentinel_tx.send(()).ok();
+        });
+        let mut coord = coordinator(pool(), &dir, &app);
+        attach_chat(&mut coord, log.clone());
+
+        // First poll is catch-up: the damage line is drained non-live and
+        // must not emit, then the coordinator switches to live tailing.
+        assert!(coord.poll().is_ok());
+        handle.emit("dedupe-sentinel", ()).expect("sentinel");
+        sentinel_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert!(
+            damage_rx.try_recv().is_err(),
+            "catch-up must not emit damage-on-player"
+        );
+
+        // Two live hits after the catch-up boundary: one emit each, with
+        // the chat-local timestamps converted to UTC (-05:00 -> +5h).
+        use std::io::Write as _;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&log)
+            .expect("open log")
+            .write_all(
+                b"26-04-01 05:31:00\t[Combat] Demon Scout #6937326: Demon Bolt on Switcher! Dmg: 171 health, 171 armor\n\
+                  26-04-01 05:31:05\t[Combat] Brain Demon #7463620: Bite on Switcher (CRIT!) Dmg: 205 health, 205 armor\n",
+            )
+            .expect("append live hits");
+        assert!(coord.poll().is_ok());
+
+        let first: serde_json::Value = serde_json::from_str(
+            &damage_rx
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .expect("first live hit emits"),
+        )
+        .expect("first emit is JSON");
+        assert_eq!(
+            first,
+            serde_json::json!({
+                "kind": "DamageOnPlayer",
+                "timestamp": "2026-04-01 10:31:00",
+                "attacker_name": "Demon Scout",
+                "attacker_entity_id": "6937326",
+                "ability_name": "Demon Bolt",
+                "health_damage": 171,
+                "armor_damage": 171,
+                "is_crit": false,
+            })
+        );
+        let second: serde_json::Value = serde_json::from_str(
+            &damage_rx
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .expect("second live hit emits"),
+        )
+        .expect("second emit is JSON");
+        assert_eq!(
+            second,
+            serde_json::json!({
+                "kind": "DamageOnPlayer",
+                "timestamp": "2026-04-01 10:31:05",
+                "attacker_name": "Brain Demon",
+                "attacker_entity_id": "7463620",
+                "ability_name": "Bite",
+                "health_damage": 205,
+                "armor_damage": 205,
+                "is_crit": true,
+            })
+        );
+
+        // Sentinel barrier proves neither hit emitted a duplicate.
+        handle.emit("dedupe-sentinel", ()).expect("sentinel");
+        sentinel_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("sentinel delivered");
+        assert!(
+            damage_rx.try_recv().is_err(),
+            "exactly one emit per live outgoing event"
+        );
+    }
+
     fn attach_chat(coord: &mut TestCoordinator, path: PathBuf) {
         let mut watcher = ChatLogWatcher::new(path);
         watcher.start().expect("watcher start");
