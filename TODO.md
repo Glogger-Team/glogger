@@ -158,7 +158,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 - [ ] PR #570 accepted backlog — coordinator `damage-on-player` emit pair/event name untested (deleting the emit survives all tests); add a mock-app listen pin like `import_report_saved_emits_only_for_fresh_reports`.
   - **Suspects:** `src-tauri/src/coordinator.rs:1557-1558`. **Effort: Trivial | Impact: Low**
 - [ ] PR #570 accepted backlog — copy claims "since app start", but enabling chat tailing mid-session with no saved position reads the existing file from byte 0 as live; qualify copy as since tailing started or dispatch initial live tail catch-up as catch-up.
-  - **Suspects:** `src/composables/combatLiveDamage.ts:8-9,23-24`, `src-tauri/src/chat_commands.rs` (`start_chat_log_tailing`). **Effort: Small | Impact: Low**
+  - **Suspects:** `src/composables/combatLiveDamage.ts:8-9,23-24`, `src-tauri/src/coordinator.rs:615,2265`. **Effort: Small | Impact: Low**
 - [ ] PR #570 accepted backlog — clarify the panel excludes fatal hits (`FATALITY` is parsed as `PlayerDeath`; the killing-blow `DamageOnPlayer` never sets `damage_on_player`): label non-fatal or include fatal damage.
   - **Suspects:** `src/composables/combatLiveDamage.ts:8-9,21-24`, `src-tauri/src/chat_combat_parser.rs:101-113`, `src-tauri/src/chat_status_dispatch.rs:462-465`. **Effort: Trivial | Impact: Low**
 - [ ] PR #570 accepted backlog — `DamageOnPlayerPayload` omits the serde `kind` discriminator mirror; include `kind` or derive from generated `ChatCombatEvent`.
