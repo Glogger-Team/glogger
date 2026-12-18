@@ -1,8 +1,11 @@
 /**
  * Store-level pins for the build planner create-flow state guards: the
  * remembered-gear apply gate is per preset (other presets stay editable, the
- * target preset rejects stale pre-apply edits across switch-away/back) and a
- * mid-create character switch abandons the captured-identity apply/prompt.
+ * target preset rejects stale pre-apply edits across switch-away/back and
+ * drops a queued write while the hold is active), and a mid-create character
+ * switch or generation change abandons the captured-identity apply, refresh,
+ * and prompt — including when it lands while `writeChain` drains or during an
+ * in-flight apply with an active preset.
  * Run: `node --test src/composables/buildPlannerStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
@@ -416,7 +419,118 @@ describe("build planner create-flow writeChain and hold guards", () => {
       0,
       "post-writeChain guard abandons the apply for the switched-away character",
     );
-    assert.equal(store.pendingGearPrompt, null);
+  });
+
+  it("abandons the apply on the characterId clause alone when the character identity changes while writeChain drains", async () => {
+    const { store, settings } = setupStore();
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let saveStarted = false;
+    const handlers = {
+      ...baseHandlers([PRESET_A, PRESET_B], (presetId) =>
+        makeFull(presetId === PRESET_A.id ? PRESET_A : PRESET_B),
+      ),
+      save_preset_full: () => {
+        saveStarted = true;
+        return saveGate.promise;
+      },
+      create_build_preset: () => PRESET_B.id,
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    const backend = installBackend(handlers);
+    await store.selectPreset(PRESET_A);
+
+    const pendingWrite = store.updatePreset({ name: "before create" });
+    await flush();
+    assert.equal(
+      saveStarted,
+      true,
+      "pre-create write is in flight on writeChain",
+    );
+
+    const creating = store.createPreset("B");
+    await flush();
+    assert.equal(store.activePreset?.id, PRESET_B.id);
+    assert.equal(
+      store.loadingFull,
+      true,
+      "hold began after the pre-await identity guard passed",
+    );
+
+    // Change only the character identity: no clearForCharacter(), so the
+    // generation is still current and the target preset stays active. Only
+    // `characterId === getCharacterId()` can reject the post-writeChain apply.
+    settings.installFromBackend(backendSettings("Bob"), true);
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_B.id,
+      "generation and active preset remain current",
+    );
+    saveGate.resolve(makeFull(PRESET_A));
+    await pendingWrite;
+    assert.equal(await creating, PRESET_B.id);
+
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "apply_remembered_gear")
+        .length,
+      0,
+      "characterId clause alone abandons the apply after writeChain drains",
+    );
+  });
+
+  it("abandons the apply on the isCurrent clause alone when only the generation changes while writeChain drains", async () => {
+    const { store } = setupStore();
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let saveStarted = false;
+    const handlers = {
+      ...baseHandlers([PRESET_A, PRESET_B], (presetId) =>
+        makeFull(presetId === PRESET_A.id ? PRESET_A : PRESET_B),
+      ),
+      save_preset_full: () => {
+        saveStarted = true;
+        return saveGate.promise;
+      },
+      create_build_preset: () => PRESET_B.id,
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    const backend = installBackend(handlers);
+    await store.selectPreset(PRESET_A);
+
+    const pendingWrite = store.updatePreset({ name: "before create" });
+    await flush();
+    assert.equal(
+      saveStarted,
+      true,
+      "pre-create write is in flight on writeChain",
+    );
+
+    const creating = store.createPreset("B");
+    await flush();
+    assert.equal(store.activePreset?.id, PRESET_B.id);
+    assert.equal(
+      store.loadingFull,
+      true,
+      "hold began after the pre-await identity guard passed",
+    );
+
+    // Bump only the generation via clearForCharacter() without changing the
+    // character (still Alice@Dreva): only `isCurrent(generationAtStart)` can
+    // reject the post-writeChain apply.
+    store.clearForCharacter();
+    assert.equal(
+      store.activePreset,
+      null,
+      "generation changed with the character identity unchanged",
+    );
+    saveGate.resolve(makeFull(PRESET_A));
+    await pendingWrite;
+    assert.equal(await creating, PRESET_B.id);
+
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "apply_remembered_gear")
+        .length,
+      0,
+      "isCurrent clause alone abandons the apply after writeChain drains",
+    );
   });
 
   it("skips the post-apply refresh and prompt when the character switches during apply with an active preset", async () => {

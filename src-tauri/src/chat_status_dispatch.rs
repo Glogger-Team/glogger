@@ -156,9 +156,10 @@ pub struct DispatchOutcome {
     /// double-count twins or replays.
     pub staged_gains: Vec<(String, u32)>,
     /// True only when a JSON `AddItem` receipt inserted a new JSON ledger
-    /// row or stamped/enriched an existing English twin row; false for
-    /// replay, twin-second, retention-skip, and write-failure. Consumer is
-    /// the frontend `CombatSessionSummaryPanel` via the
+    /// row or stamped/enriched an existing English twin row (a sourced
+    /// English-first twin second stamps and sets this true); false for
+    /// replay, legacy unsourced collision, retention-skip, and write-failure.
+    /// Consumer is the frontend `CombatSessionSummaryPanel` via the
     /// `loot-receipt-updated` event.
     pub loot_receipt_updated: bool,
 }
@@ -1048,8 +1049,9 @@ enum JsonReceiptWrite {
 /// Returns [`JsonReceiptWrite::Inserted`] when a new JSON row was written (the
 /// caller stages the gain), [`JsonReceiptWrite::Stamped`] when an existing
 /// English twin was stamped/claimed (no staged gain), and
-/// [`JsonReceiptWrite::Unchanged`] on replay, twin-second, retention skip, or
-/// failed write.
+/// [`JsonReceiptWrite::Unchanged`] on replay, legacy unsourced collision,
+/// retention skip, or failed write. A sourced English-first twin second stamps
+/// its English twin and returns [`JsonReceiptWrite::Stamped`], not `Unchanged`.
 #[allow(clippy::too_many_arguments)]
 fn insert_json_receipt_guarded(
     db: &DbPool,
@@ -1372,9 +1374,11 @@ fn dispatch_json_event(
                         // the ledger row changed so the summary must refresh.
                         out.loot_receipt_updated = true;
                     }
-                    // Replay, twin-second, retention skip, or failed write:
-                    // nothing stages and no refresh signal fires. A missing
-                    // row is retried by the next rescan's receipt insert.
+                    // Replay, legacy unsourced collision, retention skip, or
+                    // failed write: nothing stages and no refresh signal
+                    // fires. A sourced English-first twin second stamps and
+                    // takes the `Stamped` arm above. A missing row is retried
+                    // by the next rescan's receipt insert.
                     JsonReceiptWrite::Unchanged => {}
                 }
             }
