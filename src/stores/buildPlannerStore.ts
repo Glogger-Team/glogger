@@ -25,6 +25,7 @@ import {
   AUGMENT_CP_COST,
   getRarityDef,
   getArmorTypeFromKeywords,
+  getSlotModCapacity,
   getSlotRecipeCpUsed,
 } from "../types/buildPlanner";
 import {
@@ -124,6 +125,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const slotPowers = ref<SlotTsysPower[]>([]);
   /** CDN-cached power-name → skill for run-time validation/display, independent of the selected slot's loaded list. */
   const powerSkills = ref<Record<string, string | null>>({});
+  /** CDN-cached power-name → raw CDN slot list (e.g. "Waist") for Waist-filter validation. */
+  const powerSlots = ref<Record<string, string[]>>({});
   const loadingPowers = ref(false);
   const modFilter = ref("");
   const slotItems = ref<BuildPresetSlotItem[]>([]);
@@ -226,16 +229,31 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return power ? power.skill : undefined;
   }
 
+  function resolveModSlots(powerName: string): string[] | undefined {
+    if (Object.prototype.hasOwnProperty.call(powerSlots.value, powerName))
+      return powerSlots.value[powerName];
+    const power = slotPowers.value.find(
+      (p) => (p.internal_name ?? p.key) === powerName,
+    );
+    return power ? power.slots : undefined;
+  }
+
   function mergePowerSkills(powers: SlotTsysPower[]) {
-    let next: Record<string, string | null> | null = null;
+    let nextSkills: Record<string, string | null> | null = null;
+    let nextSlots: Record<string, string[]> | null = null;
     for (const power of powers) {
       const name = power.internal_name ?? power.key;
-      if (Object.prototype.hasOwnProperty.call(powerSkills.value, name))
-        continue;
-      next ??= { ...powerSkills.value };
-      next[name] = power.skill ?? null;
+      if (!Object.prototype.hasOwnProperty.call(powerSkills.value, name)) {
+        nextSkills ??= { ...powerSkills.value };
+        nextSkills[name] = power.skill ?? null;
+      }
+      if (!Object.prototype.hasOwnProperty.call(powerSlots.value, name)) {
+        nextSlots ??= { ...powerSlots.value };
+        nextSlots[name] = [...(power.slots ?? [])];
+      }
     }
-    if (next) powerSkills.value = next;
+    if (nextSkills) powerSkills.value = nextSkills;
+    if (nextSlots) powerSlots.value = nextSlots;
   }
 
   async function loadPowerSkillsForMods(mods: BuildPresetMod[]) {
@@ -243,7 +261,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const seen = new Set<string>();
     for (const mod of mods) {
       if (
-        Object.prototype.hasOwnProperty.call(powerSkills.value, mod.power_name)
+        Object.prototype.hasOwnProperty.call(
+          powerSkills.value,
+          mod.power_name,
+        ) &&
+        Object.prototype.hasOwnProperty.call(powerSlots.value, mod.power_name)
       )
         continue;
       const tier = mod.tier ?? 0;
@@ -254,18 +276,28 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     if (needed.length === 0) return;
     try {
-      const result = await invoke<Record<string, { skill: string | null }>>(
-        "get_tsys_power_info_batch",
-        { powers: needed },
-      );
-      let next: Record<string, string | null> | null = null;
+      const result = await invoke<
+        Record<string, { skill: string | null; slots?: string[] }>
+      >("get_tsys_power_info_batch", { powers: needed });
+      let nextSkills: Record<string, string | null> | null = null;
+      let nextSlots: Record<string, string[]> | null = null;
       for (const [name, tier] of needed) {
         const info = result[`${name}:${tier}`];
         if (!info) continue;
-        next ??= { ...powerSkills.value };
-        next[name] = info.skill ?? null;
+        if (!Object.prototype.hasOwnProperty.call(powerSkills.value, name)) {
+          nextSkills ??= { ...powerSkills.value };
+          nextSkills[name] = info.skill ?? null;
+        }
+        if (
+          !Object.prototype.hasOwnProperty.call(powerSlots.value, name) &&
+          Array.isArray(info.slots)
+        ) {
+          nextSlots ??= { ...powerSlots.value };
+          nextSlots[name] = info.slots;
+        }
       }
-      if (next) powerSkills.value = next;
+      if (nextSkills) powerSkills.value = nextSkills;
+      if (nextSlots) powerSlots.value = nextSlots;
     } catch (e) {
       console.warn("[buildPlanner] Could not resolve mod skills:", e);
     }
@@ -451,7 +483,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           console.warn("[buildPlanner] Rejected preset write:", message);
           return recordFailure(message);
         }
-        const validationContext = { skillForPower: resolveModSkill };
+        const validationContext = {
+          skillForPower: resolveModSkill,
+          slotsForPower: resolveModSlots,
+        };
         const blocking = newValidationErrors(
           validatePresetInput(
             fullIntent(aggregate(), input.character_id),
@@ -593,11 +628,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   /** Max mods for a specific slot based on its rarity (per-slot) */
   function getMaxModsForSlot(slotId: string): number {
-    // Fixed-effect slots (Racial) never take mods, whatever rarity is stored.
-    if (EQUIPMENT_SLOTS.find((s) => s.id === slotId)?.noMods) return 0;
     // Same rarity resolution as getSlotRarity: a slot default (Belt→Uncommon)
-    // wins over the preset target when no item exists yet.
-    return getRarityDef(getSlotRarity(slotId)).totalMods;
+    // wins over the preset target when no item exists yet. The shared helper
+    // applies slot-specific capacity (Belt = 1 at Uncommon, 0 at Common).
+    return getSlotModCapacity(slotId, getSlotRarity(slotId));
   }
 
   /** Max mods for the currently selected slot (convenience for the mod picker) */

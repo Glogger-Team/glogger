@@ -97,6 +97,8 @@ import {
   computeSlotConstraints,
   expandBuildSkill,
   getSlotCraftingPoints,
+  isGenericModSkill,
+  powerFitsSlot,
 } from "../../../types/buildPlanner";
 import { useBuildCrossRef } from "../../../composables/useBuildCrossRef";
 import StyledSelect from "../../Shared/StyledSelect.vue";
@@ -159,15 +161,14 @@ watch(
 );
 
 function isGenericPower(power: { skill: string | null }): boolean {
-  return !power.skill || power.skill === "AnySkill";
-}
-
-function isGenericModSkill(skill: string | null | undefined): boolean {
-  return !skill || skill === "AnySkill" || skill === "Endurance";
+  return isGenericModSkill(power.skill) && power.skill !== "Endurance";
 }
 
 const filteredPowers = computed(() => {
-  let powers = store.filteredPowers;
+  const slotId = store.selectedSlot;
+  let powers = slotId
+    ? store.filteredPowers.filter((p) => powerFitsSlot(slotId, p.slots))
+    : store.filteredPowers;
 
   // Apply skill filter
   if (skillFilter.value === "__build__") {
@@ -217,7 +218,7 @@ const filteredPowers = computed(() => {
 
 function addMod(power: SlotTsysPower, tierId?: string) {
   if (!store.selectedSlot) return;
-  if (store.selectedSlot === "Belt" && !isGenericModSkill(power.skill)) return;
+  if (!powerFitsSlot(store.selectedSlot, power.slots)) return;
 
   const regularMods = store.selectedSlotMods.filter((m) => !m.is_augment);
   if (regularMods.length >= store.maxModsPerSlot) return;
@@ -243,7 +244,12 @@ function addMod(power: SlotTsysPower, tierId?: string) {
     }
   }
 
-  const constraints = computeSlotConstraints(rarity, skillCounts, genCount);
+  const constraints = computeSlotConstraints(
+    rarity,
+    skillCounts,
+    genCount,
+    store.selectedSlot,
+  );
   if (isGeneric) {
     if (!constraints.canAddGeneric) return;
   } else if (skillCounts.has(power.skill!)) {

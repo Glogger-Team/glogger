@@ -173,8 +173,8 @@ pub struct BuildPresetFull {
 
 // ── Aggregate preset constraint validation ──────────────────────────────────
 // One validator shared by save_preset_full, import_build_preset and
-// apply_remembered_gear. Game-legit/legacy oddities warn (Belt generic slots,
-// over-capacity flagged picker picks, unresolved legacy powers); provably
+// apply_remembered_gear. Game-legit/legacy oddities warn (over-capacity
+// flagged picker picks, unresolved legacy powers); provably
 // invalid new writes reject. Pre-existing reject issues in a stored preset are
 // tolerated on save so a user can repair a legacy row (see finish_validation).
 
@@ -324,7 +324,7 @@ fn resolve_power_skill(game_data: &GameData, power_name: &str) -> Option<Option<
 fn is_generic_skill_name(skill: Option<&str>) -> bool {
     matches!(
         skill,
-        None | Some("") | Some("AnySkill") | Some("Endurance")
+        None | Some("") | Some("AnySkill") | Some("Endurance") | Some("Unknown")
     )
 }
 
@@ -537,20 +537,7 @@ fn validate_preset_rows<'a>(
         }
 
         let regular: Vec<&ModRow> = rows.iter().copied().filter(|m| !m.is_augment).collect();
-        if slot == "Belt" && regular.len() > 1 {
-            issues.push(
-                warn_issue(
-                    "belt-extra-generic-slots",
-                    format!(
-                        "slot Belt has {} regular mods; belt 1-vs-3 slot rule awaits live-game verification",
-                        regular.len()
-                    ),
-                )
-                .slot(slot)
-                .amount(regular.len() as i64),
-            );
-        }
-        if let Some(total_mods) = base_mod_count(rarity)
+        if let Some(total_mods) = slot_mod_capacity(slot, rarity)
             && regular.len() > total_mods
         {
             issues.push(
@@ -568,6 +555,19 @@ fn validate_preset_rows<'a>(
 
         let mut skill_counts: BTreeMap<String, i64> = BTreeMap::new();
         for row in &regular {
+            if slot == "Belt"
+                && let Some(info) = lookup_power_info(game_data, row.power_name)
+                && !info.slots.iter().any(|s| s == "Waist")
+            {
+                issues.push(
+                    reject_issue(
+                        "belt-non-waist-mod",
+                        format!("belt cannot carry non-Waist mod '{}'", row.power_name),
+                    )
+                    .slot(slot)
+                    .subject(row.power_name.to_string()),
+                );
+            }
             match resolve_power_skill(game_data, row.power_name) {
                 None => {
                     let key = format!("{slot}\u{0}{}", row.power_name);
@@ -589,19 +589,6 @@ fn validate_preset_rows<'a>(
                 Some(Some(skill)) => {
                     if is_generic_skill_name(Some(&skill)) {
                         continue;
-                    }
-                    if slot == "Belt" {
-                        issues.push(
-                            reject_issue(
-                                "belt-skill-mod",
-                                format!(
-                                    "belt cannot carry skill-specific mod '{}' ({skill})",
-                                    row.power_name
-                                ),
-                            )
-                            .slot(slot)
-                            .subject(row.power_name.to_string()),
-                        );
                     }
                     *skill_counts.entry(skill).or_insert(0) += 1;
                 }
@@ -1638,6 +1625,20 @@ fn base_mod_count(rarity: &str) -> Option<usize> {
         "Legendary" => Some(5),
         _ => None,
     }
+}
+
+/// Base mod capacity by slot and rarity, mirroring `getSlotModCapacity` in TS.
+/// Belts cap at Uncommon with exactly one slot (Common: zero); every other
+/// slot keeps the rarity's `base_mod_count` (Uncommon stays 3).
+fn slot_mod_capacity(slot: &str, rarity: &str) -> Option<usize> {
+    if slot == "Belt" {
+        return match rarity {
+            "Common" => Some(0),
+            "Uncommon" | "Rare" | "Exceptional" | "Epic" | "Legendary" => Some(1),
+            _ => None,
+        };
+    }
+    base_mod_count(rarity)
 }
 
 /// Translate one stored item row's power fields into planner mods.
@@ -2695,6 +2696,15 @@ mod preset_validation_tests {
         }
     }
 
+    fn set_power_slots(data: &mut GameData, name: &str, slots: &[&str]) {
+        let Some(key) = data.tsys_internal_name_index.get(name).cloned() else {
+            return;
+        };
+        if let Some(info) = data.tsys.client_info.get_mut(&key) {
+            info.slots = slots.iter().map(|s| s.to_string()).collect();
+        }
+    }
+
     fn slot_item(
         slot: &str,
         rarity: &str,
@@ -3182,53 +3192,116 @@ mod preset_validation_tests {
     }
 
     #[test]
-    fn belt_generic_slots_are_tolerated_but_skill_and_augment_reject() {
-        let data = game_data_with_powers(&[
-            ("Gen1", None),
-            ("Gen2", None),
-            ("Gen3", None),
-            ("EnduranceMod", Some("Endurance")),
-            ("FireMod", Some("Fire")),
+    fn belt_uses_waist_filter_one_slot_capacity_and_rejects_augment_cp() {
+        let mut data = game_data_with_powers(&[
+            ("WaistGen1", None),
+            ("WaistGen2", None),
+            ("WaistEndurance", Some("Endurance")),
+            ("WaistUnknown", Some("Unknown")),
+            ("WaistFire", Some("Fire")),
+            ("HeadFire", Some("Fire")),
         ]);
-        let mut belt = save_input();
-        belt.slot_items
+        set_power_slots(&mut data, "WaistGen1", &["Waist"]);
+        set_power_slots(&mut data, "WaistGen2", &["Waist"]);
+        set_power_slots(&mut data, "WaistEndurance", &["Waist"]);
+        set_power_slots(&mut data, "WaistUnknown", &["Waist"]);
+        set_power_slots(&mut data, "WaistFire", &["Waist"]);
+        set_power_slots(&mut data, "HeadFire", &["Head"]);
+
+        // Uncommon Belt: one Waist-eligible mod is valid.
+        let mut one_mod = save_input();
+        one_mod
+            .slot_items
             .push(slot_item("Belt", "Uncommon", false, false));
-        belt.mods = vec![
-            mod_row("Belt", "Gen1", false),
-            mod_row("Belt", "Gen2", false),
-            mod_row("Belt", "EnduranceMod", false),
+        one_mod.mods = vec![mod_row("Belt", "WaistGen1", false)];
+        let issues = validate_save_input(&one_mod, &data);
+        assert!(issues.is_empty(), "unexpected issues: {issues:?}");
+
+        // Waist filter is the authority: belt-specific Unknown-skill,
+        // skill-specific, and endurance Waist powers all pass.
+        for power in ["WaistUnknown", "WaistFire", "WaistEndurance"] {
+            let mut belt = save_input();
+            belt.slot_items
+                .push(slot_item("Belt", "Uncommon", false, false));
+            belt.mods = vec![mod_row("Belt", power, false)];
+            let issues = validate_save_input(&belt, &data);
+            assert!(issues.is_empty(), "{power}: {issues:?}");
+        }
+
+        // Two regular mods exceed the real Belt capacity (1): warn, not reject.
+        let mut two_mods = save_input();
+        two_mods
+            .slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        two_mods.mods = vec![
+            mod_row("Belt", "WaistGen1", false),
+            mod_row("Belt", "WaistGen2", false),
         ];
-        let issues = validate_save_input(&belt, &data);
+        let issues = validate_save_input(&two_mods, &data);
         assert!(has_issue(
             &issues,
-            "belt-extra-generic-slots",
+            "mod-capacity-exceeded",
             ValidationSeverity::Warn
         ));
+        assert_eq!(issues.len(), 1);
         assert!(
             !issues
                 .iter()
                 .any(|issue| issue.severity == ValidationSeverity::Reject)
         );
 
-        belt.mods.push(mod_row("Belt", "FireMod", false));
-        let issues = validate_save_input(&belt, &data);
+        // Common Belt has zero mod capacity.
+        let mut common = save_input();
+        common
+            .slot_items
+            .push(slot_item("Belt", "Common", false, false));
+        common.mods = vec![mod_row("Belt", "WaistGen1", false)];
+        let issues = validate_save_input(&common, &data);
+        let capacity = issues
+            .iter()
+            .find(|issue| issue.code == "mod-capacity-exceeded")
+            .expect("common belt mod exceeds capacity");
+        assert_eq!(capacity.severity, ValidationSeverity::Warn);
+        assert_eq!(capacity.amount, Some(1));
+
+        // Non-Waist power on Belt rejects by slot membership, not skill name.
+        let mut non_waist = save_input();
+        non_waist
+            .slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        non_waist.mods = vec![mod_row("Belt", "HeadFire", false)];
+        let issues = validate_save_input(&non_waist, &data);
         assert!(has_issue(
             &issues,
-            "belt-skill-mod",
+            "belt-non-waist-mod",
             ValidationSeverity::Reject
         ));
+        assert_eq!(issues.len(), 1);
 
+        // Augment + CP gates unchanged on Belt (zero CP budget).
         let mut belt_augment = save_input();
         belt_augment
             .slot_items
             .push(slot_item("Belt", "Uncommon", false, false));
-        belt_augment.mods = vec![mod_row("Belt", "Gen1", true)];
+        belt_augment.mods = vec![mod_row("Belt", "WaistGen1", true)];
         let issues = validate_save_input(&belt_augment, &data);
         assert!(has_issue(
             &issues,
             "augment-on-belt",
             ValidationSeverity::Reject
         ));
+        assert!(has_issue(
+            &issues,
+            "cp-over-budget",
+            ValidationSeverity::Reject
+        ));
+
+        let mut belt_cp = save_input();
+        belt_cp
+            .slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        belt_cp.cp_recipes = vec![cp_row("Belt", 1, 10, "crafting_enhancement", 0)];
+        let issues = validate_save_input(&belt_cp, &data);
         assert!(has_issue(
             &issues,
             "cp-over-budget",
@@ -3481,6 +3554,8 @@ mod preset_validation_tests {
         powers: BTreeMap<String, Option<String>>,
         #[serde(default)]
         power_tiers: BTreeMap<String, Vec<String>>,
+        #[serde(default)]
+        power_slots: BTreeMap<String, Vec<String>>,
         cases: Vec<ParityCase>,
     }
 
@@ -3682,6 +3757,10 @@ mod preset_validation_tests {
         let mut data = game_data_with_powers(&powers);
         for (name, tier_ids) in &fixture.power_tiers {
             add_power_tiers(&mut data, name, tier_ids);
+        }
+        for (name, slot_names) in &fixture.power_slots {
+            let slot_refs: Vec<&str> = slot_names.iter().map(String::as_str).collect();
+            set_power_slots(&mut data, name, &slot_refs);
         }
 
         for case in &fixture.cases {

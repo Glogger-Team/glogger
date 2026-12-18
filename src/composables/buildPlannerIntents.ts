@@ -30,7 +30,10 @@ import {
   RARITY_DEFS,
   computeSlotConstraints,
   getSlotCraftingPoints,
+  getSlotModCapacity,
   getSlotRecipeCpUsed,
+  isGenericModSkill,
+  powerFitsSlot,
 } from "../types/buildPlanner.ts";
 
 /** The backend projection an action starts from. */
@@ -246,6 +249,11 @@ export function intentRejectionMessage(
         action,
         "there is no room for that skill or type at this rarity",
       );
+    case "not-eligible":
+      return writeFailureMessage(
+        action,
+        "that mod is not eligible for that slot",
+      );
     default:
       return writeFailureMessage(
         action,
@@ -406,17 +414,18 @@ export interface PresetValidationIssue {
   amount?: number;
 }
 
+export type PowerSlotsLookup = (
+  powerName: string,
+) => readonly string[] | null | undefined;
+
 export interface PresetValidationContext {
   skillForPower?: PowerSkillLookup;
+  slotsForPower?: PowerSlotsLookup;
   powers?: SlotTsysPower[];
 }
 
 const PLANNER_SLOT_IDS = new Set(EQUIPMENT_SLOTS.map((s) => s.id));
 const RARITY_IDS = new Set(RARITY_DEFS.map((r) => r.id));
-
-function isGenericSkill(skill: string | null | undefined): boolean {
-  return !skill || skill === "AnySkill" || skill === "Endurance";
-}
 
 function resolveSkillForValidation(
   powerName: string,
@@ -431,6 +440,23 @@ function resolveSkillForValidation(
       (p) => (p.internal_name ?? p.key) === powerName,
     );
     if (power) return power.skill;
+  }
+  return undefined;
+}
+
+function resolveSlotsForValidation(
+  powerName: string,
+  context: PresetValidationContext,
+): readonly string[] | undefined {
+  if (context.slotsForPower) {
+    const resolved = context.slotsForPower(powerName);
+    if (resolved !== undefined) return resolved ?? undefined;
+  }
+  if (context.powers) {
+    const power = context.powers.find(
+      (p) => (p.internal_name ?? p.key) === powerName,
+    );
+    if (power) return power.slots;
   }
   return undefined;
 }
@@ -457,7 +483,7 @@ function slotSkillUsage(
   let genericCount = 0;
   for (const mod of regular) {
     const skill = resolveSkillForConstraint(mod.power_name, powers, lookup);
-    if (isGenericSkill(skill)) genericCount++;
+    if (isGenericModSkill(skill)) genericCount++;
     else skillCounts.set(skill!, (skillCounts.get(skill!) ?? 0) + 1);
   }
   return { skillCounts, genericCount };
@@ -468,9 +494,15 @@ function skillAllowedByConstraints(
   rarity: string,
   skillCounts: Map<string, number>,
   genericCount: number,
+  slotId?: string,
 ): boolean {
-  const constraints = computeSlotConstraints(rarity, skillCounts, genericCount);
-  if (isGenericSkill(skill)) return constraints.canAddGeneric;
+  const constraints = computeSlotConstraints(
+    rarity,
+    skillCounts,
+    genericCount,
+    slotId,
+  );
+  if (isGenericModSkill(skill)) return constraints.canAddGeneric;
   if (skillCounts.has(skill!)) return constraints.growableSkills.has(skill!);
   return constraints.canAddNewSkill;
 }
@@ -524,8 +556,9 @@ export function defaultTierIdForLevel(
 
 /**
  * Aggregate mirror of the backend write-boundary validator. Rejects provably
- * invalid writes and warns on game-legit/legacy oddities (Belt several generic
- * slots, flagged-picker over-capacity shapes, unresolved legacy powers).
+ * invalid writes and warns on game-legit/legacy oddities (over-capacity
+ * shapes, unresolved legacy powers, non-Waist Belt mods beyond legacy
+ * tolerance).
  */
 export function validatePresetInput(
   input: SavePresetFullInput,
@@ -695,24 +728,29 @@ export function validatePresetInput(
     }
 
     const regular = rows.filter((m) => !m.is_augment);
-    if (slot === "Belt" && regular.length > 1) {
-      warn(
-        "belt-extra-generic-slots",
-        `slot Belt has ${regular.length} regular mods; belt 1-vs-3 slot rule awaits live-game verification`,
-        { slot, amount: regular.length },
-      );
-    }
-    const totalMods = RARITY_DEFS.find((r) => r.id === rarity)?.totalMods;
-    if (totalMods !== undefined && regular.length > totalMods) {
-      warn(
-        "mod-capacity-exceeded",
-        `slot ${slot} has ${regular.length} regular mods for ${rarity} (capacity ${totalMods})`,
-        { slot, amount: regular.length },
-      );
+    if (RARITY_DEFS.some((r) => r.id === rarity)) {
+      const totalMods = getSlotModCapacity(slot, rarity);
+      if (regular.length > totalMods) {
+        warn(
+          "mod-capacity-exceeded",
+          `slot ${slot} has ${regular.length} regular mods for ${rarity} (capacity ${totalMods})`,
+          { slot, amount: regular.length },
+        );
+      }
     }
 
     const skillCounts = new Map<string, number>();
     for (const mod of regular) {
+      if (slot === "Belt") {
+        const slots = resolveSlotsForValidation(mod.power_name, context);
+        if (slots !== undefined && !powerFitsSlot("Belt", slots)) {
+          reject(
+            "belt-non-waist-mod",
+            `belt cannot carry non-Waist mod '${mod.power_name}'`,
+            { slot, subject: mod.power_name },
+          );
+        }
+      }
       const skill = resolveSkillForValidation(mod.power_name, context);
       if (skill === undefined) {
         const warnKey = `${slot}\u0000${mod.power_name}`;
@@ -726,14 +764,7 @@ export function validatePresetInput(
         }
         continue;
       }
-      if (isGenericSkill(skill)) continue;
-      if (slot === "Belt") {
-        reject(
-          "belt-skill-mod",
-          `belt cannot carry skill-specific mod '${mod.power_name}' (${skill})`,
-          { slot, subject: mod.power_name },
-        );
-      }
+      if (isGenericModSkill(skill)) continue;
       skillCounts.set(skill!, (skillCounts.get(skill!) ?? 0) + 1);
     }
     if (skillCounts.size > 2) {
@@ -1022,12 +1053,13 @@ export function addModIntent(
     )
   )
     return null;
-  if (slotId === "Belt" && (isAugment || !isGenericSkill(power.skill)))
-    return null;
+  if (slotId === "Belt" && isAugment) return null;
+  if (!powerFitsSlot(slotId, power.slots)) return null;
   const regular = state.mods.filter(
     (m) => m.equip_slot === slotId && !m.is_augment,
   );
-  if (!isAugment && regular.length >= maxMods) return null;
+  const capacity = Math.min(maxMods, getSlotModCapacity(slotId, rarity));
+  if (!isAugment && regular.length >= capacity) return null;
   if (!isAugment) {
     const { skillCounts, genericCount } = slotSkillUsage(
       regular,
@@ -1035,7 +1067,13 @@ export function addModIntent(
       options.skillForPower,
     );
     if (
-      !skillAllowedByConstraints(power.skill, rarity, skillCounts, genericCount)
+      !skillAllowedByConstraints(
+        power.skill,
+        rarity,
+        skillCounts,
+        genericCount,
+        slotId,
+      )
     )
       return null;
   }
@@ -1098,12 +1136,14 @@ export function catalogModIntent(
     )
   )
     return { reason: "duplicate" };
+  if (!powerFitsSlot(slotId, power.slots)) {
+    return { reason: "not-eligible" };
+  }
   const regular = state.mods.filter(
     (m) => m.equip_slot === slotId && !m.is_augment,
   );
-  if (regular.length >= maxMods) return { reason: "full" };
-  if (slotId === "Belt" && !isGenericSkill(power.skill))
-    return { reason: "no-room" };
+  const capacity = Math.min(maxMods, getSlotModCapacity(slotId, rarity));
+  if (regular.length >= capacity) return { reason: "full" };
 
   const { skillCounts, genericCount } = slotSkillUsage(
     regular,
@@ -1111,7 +1151,13 @@ export function catalogModIntent(
     options.skillForPower,
   );
   if (
-    !skillAllowedByConstraints(power.skill, rarity, skillCounts, genericCount)
+    !skillAllowedByConstraints(
+      power.skill,
+      rarity,
+      skillCounts,
+      genericCount,
+      slotId,
+    )
   )
     return { reason: "no-room" };
 
