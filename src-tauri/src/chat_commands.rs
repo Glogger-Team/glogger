@@ -634,6 +634,9 @@ fn run_scan_dispatch(
             if let Some(ev) = outcome.character_resuscitated {
                 app.emit("character-resuscitated", &ev).ok();
             }
+            if outcome.loot_receipt_updated {
+                app.emit("loot-receipt-updated", ()).ok();
+            }
             for ev in outcome.watch_triggered {
                 app.emit("watch-rule-triggered", &ev).ok();
             }

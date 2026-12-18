@@ -161,7 +161,7 @@
         </div>
       </div>
     </template>
-    <div v-else class="text-xs text-text-dim italic">
+    <div v-else-if="!error" class="text-xs text-text-dim italic">
       Waiting for an active character and server…
     </div>
   </div>
@@ -309,6 +309,10 @@ onMounted(async () => {
   const offs = await Promise.all([
     listen("enemy-killed", () => requestReload()),
     listen("character-death", () => requestReload()),
+    // Producer contract: emitted only when a JSON AddItem receipt actually
+    // inserted a ledger row or stamped an existing English twin (no replay or
+    // no-op emits), so no replay-envelope filtering is needed here.
+    listen("loot-receipt-updated", () => requestReload()),
     listen<ChatStatusEvent | ReplayChatStatusEnvelope>(
       "chat-status-event",
       (event) => {
