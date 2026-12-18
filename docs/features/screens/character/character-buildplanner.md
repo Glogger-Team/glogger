@@ -254,9 +254,10 @@ that local status message is not shown there.
   in the build planner store, so it survives the planner view unmounting and remounting while that
   same build and character remain active; a character switch or deleting the build clears it
   permanently. Switching builds suppresses an outstanding notice without dismissing it; the
-  picker-unavailable label stays session-scoped to its build and character: only a picker load for
-  that same build/character updates it (a later successful load clears it), and ending the session
-  clears it.
+  picker-unavailable label stays session-scoped to its build and character: a fresh report for the
+  same build/character preserves the current label until a picker load re-derives it, only a picker
+  load for that same build/character updates it (a later successful load clears it), and ending the
+  session or installing a report for a different build/character clears it.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.

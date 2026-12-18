@@ -116,7 +116,8 @@ export interface RememberedGearReport {
   slotSignature: string;
   /** Latch for the synthetic apply-failed skip. */
   syntheticSatisfied: boolean;
-  /** Picker-unavailable label; session-scoped until a fetch succeeds or ends. */
+  /** Picker-unavailable label; preserved across same-build report reinstalls
+   * and cleared only by a same-build fetch or ending the session. */
   pickerUnavailable: boolean;
 }
 
@@ -196,9 +197,24 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
   }
 
-  /** Install/replace the active skip report session (a newer report wins). */
+  /** Install/replace the active skip report session (a newer report wins). A
+   * fresh report for the same preset + character carries forward an existing
+   * pickerUnavailable label so a same-build reinstall cannot transiently
+   * relabel a failing picker as available before the fetch re-derives it; a
+   * report for a different build or character starts from its incoming flag. */
   function installGearPromptReport(report: RememberedGearReport) {
-    gearPromptReport.value = report;
+    const current = gearPromptReport.value;
+    const sameBuild =
+      current !== null &&
+      current.presetId === report.presetId &&
+      current.characterId === report.characterId;
+    gearPromptReport.value = sameBuild
+      ? {
+          ...report,
+          pickerUnavailable:
+            report.pickerUnavailable || current.pickerUnavailable,
+        }
+      : report;
   }
 
   function clearGearPromptReport() {

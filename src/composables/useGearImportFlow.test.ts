@@ -20,6 +20,7 @@ import type {
   BuildPreset,
   BuildPresetFull,
   BuildPresetSlotItem,
+  EquippedCandidatesResult,
   EquippedSelection,
 } from "../types/buildPlanner.ts";
 import type { GearImportFlow } from "./useGearImportFlow.ts";
@@ -509,6 +510,116 @@ describe("useGearImportFlow store-owned skip report", () => {
       assert.equal(remounted.flow.notice.value, "");
     } finally {
       remounted.unmount();
+    }
+  });
+
+  it("keeps pickerUnavailable across a fresh same-build report install until the fetch re-derives it", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    const pending = Promise.withResolvers<EquippedCandidatesResult>();
+    try {
+      flow.setPickerOpen(false);
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        PRESET.id,
+        "Alice@Dreva",
+      );
+      await nextTick();
+      assert.ok(
+        flow.notice.value.includes(
+          "Picker unavailable — check the gear report first.",
+        ),
+        "existing same-build label starts unavailable",
+      );
+
+      let fetchCalled = false;
+      store.fetchEquippedCandidates = () => {
+        fetchCalled = true;
+        return pending.promise;
+      };
+
+      // A second create queues a fresh prompt for the same build/character.
+      await store.createPreset("Again");
+      for (let i = 0; i < 20 && !fetchCalled; i++) await flush();
+      assert.equal(fetchCalled, true, "fresh prompt install started its fetch");
+      assert.equal(flow.loading.value, true, "fetch is still in flight");
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        true,
+        "same-build reinstall must not transiently clear pickerUnavailable",
+      );
+      assert.ok(
+        flow.notice.value.includes(
+          "Picker unavailable — check the gear report first.",
+        ),
+        "notice label stays unavailable during the in-flight fetch",
+      );
+
+      pending.resolve({ reason: null, slots: [], remembered: {} });
+      await flush();
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        false,
+        "successful fetch re-derives availability",
+      );
+      assert.ok(flow.notice.value.includes("Review in the picker."));
+    } finally {
+      pending.resolve({ reason: null, slots: [], remembered: {} });
+      unmount();
+    }
+  });
+
+  it("starts pickerUnavailable false when installing a fresh report for a different build or character", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        PRESET.id,
+        "Alice@Dreva",
+      );
+      await nextTick();
+      assert.equal(store.gearPromptReport?.pickerUnavailable, true);
+      const unavailable = store.gearPromptReport!;
+
+      // Different preset, same character: incoming flag starts clean.
+      store.installGearPromptReport({
+        ...unavailable,
+        presetId: 2,
+        pickerUnavailable: false,
+      });
+      assert.equal(store.gearPromptReport?.presetId, 2);
+      assert.equal(store.gearPromptReport?.pickerUnavailable, false);
+
+      // Restore a same-preset (PRESET.id) + Alice unavailable report first so
+      // the different-character install differs only in characterId.
+      store.installGearPromptReport({
+        ...unavailable,
+        pickerUnavailable: true,
+      });
+      assert.equal(store.gearPromptReport?.presetId, PRESET.id);
+      assert.equal(store.gearPromptReport?.characterId, "Alice@Dreva");
+      assert.equal(store.gearPromptReport?.pickerUnavailable, true);
+
+      // Different character, same preset: incoming flag starts clean.
+      store.installGearPromptReport({
+        ...unavailable,
+        presetId: PRESET.id,
+        characterId: "Bob@Dreva",
+        pickerUnavailable: false,
+      });
+      assert.equal(store.gearPromptReport?.presetId, PRESET.id);
+      assert.equal(store.gearPromptReport?.characterId, "Bob@Dreva");
+      assert.equal(store.gearPromptReport?.pickerUnavailable, false);
+
+      // No existing report: incoming flag starts clean.
+      store.clearGearPromptReport();
+      store.installGearPromptReport({
+        ...unavailable,
+        pickerUnavailable: false,
+      });
+      assert.equal(store.gearPromptReport?.pickerUnavailable, false);
+    } finally {
+      unmount();
     }
   });
 

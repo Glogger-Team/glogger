@@ -288,7 +288,9 @@ export function useGearImportFlow(): GearImportFlow {
       pickerUnavailable: false,
     });
     // The pending path owns the notice; unsuppress the mount/switch default.
-    // Availability is re-derived by the fetch below, so reset any stale flag.
+    // Availability is re-derived by the fetch below; the store preserves any
+    // same-build pickerUnavailable flag across this install so the label
+    // never transiently flips to available before the fetch resolves.
     noticeSuppressed.value = false;
     identity = {
       presetId: prompt.presetId,
@@ -460,9 +462,10 @@ export function useGearImportFlow(): GearImportFlow {
       // Suppress the notice on a switch away/back without wiping an in-flight
       // session's identity or handled key (B10 LOW).
       noticeSuppressed.value = id !== noticePresetId.value;
-      // pickerUnavailable is session-scoped: only a later successful fetch
-      // (or ending the notice session) clears it, so returning to the build
-      // cannot relabel a still-failing picker as available.
+      // pickerUnavailable is session-scoped: a fresh report for the same
+      // build preserves it, and only a later successful fetch (or ending the
+      // notice session) clears it, so returning to the build cannot relabel
+      // a still-failing picker as available.
       const waiting = store.pendingGearPrompt;
       if (id != null && waiting?.presetId === id) void handlePrompt(waiting);
     },
