@@ -4,6 +4,7 @@
 //! into the existing timestamped stderr stream. Disabled by default: no clock
 //! read, no extra log line, no change to startup behaviour.
 
+use jiff::ZonedDateTime;
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -16,7 +17,7 @@ static ENABLED: LazyLock<bool> = LazyLock::new(|| {
 
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", chrono::Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*));
     };
 }
 

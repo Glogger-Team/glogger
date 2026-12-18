@@ -14,6 +14,16 @@ use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::db::DbPool;
 use crate::game_state::GameStateManager;
 use crate::parsers::chat_local_to_utc;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+
+fn utc_second(dt: DateTime) -> i64 {
+    TimeZone::UTC
+        .to_timestamp(dt)
+        .expect("parsed 20YY chat timestamp is in range")
+        .as_second()
+}
+
 /// A timestamped chat event, ordered for replay.
 #[derive(Debug)]
 enum TimedEvent {
@@ -105,7 +115,7 @@ fn parse_chat_log_events(path: &PathBuf) -> Result<Vec<TimedEvent>, String> {
             // Login lines have a timestamp too — extract it
             let utc_second = if is_timestamped_line(line) {
                 if let Some(msg) = parse_chat_line(line) {
-                    msg.timestamp.and_utc().timestamp()
+                    utc_second(msg.timestamp)
                 } else {
                     0
                 }
@@ -126,7 +136,7 @@ fn parse_chat_log_events(path: &PathBuf) -> Result<Vec<TimedEvent>, String> {
         if is_timestamped_line(line)
             && let Some(msg) = parse_chat_line(line)
         {
-            let utc_second = msg.timestamp.and_utc().timestamp();
+            let utc_second = utc_second(msg.timestamp);
             events.push(TimedEvent::ChatMessage { utc_second, msg });
         }
     }
@@ -187,7 +197,7 @@ fn run_replay<R: Runtime>(
             TimedEvent::ChatMessage { msg, .. } => {
                 let mut msg = msg;
                 msg.timestamp = chat_local_to_utc(msg.timestamp, tz_offset);
-                let utc_second = msg.timestamp.and_utc().timestamp();
+                let utc_second = utc_second(msg.timestamp);
                 TimedEvent::ChatMessage { utc_second, msg }
             }
             TimedEvent::ChatLogin {

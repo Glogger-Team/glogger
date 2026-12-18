@@ -44,10 +44,10 @@ Users can also set `manual_timezone_override` in settings, which takes precedenc
 ## Backend (Rust)
 
 - Use [`parse_player_log_login_line()`](../../src-tauri/src/parsers.rs) to anchor a Player.log session (the login line's `Time UTC=` names the character and declares the session's UTC instant) and `to_utc_datetime_with_base(ts, base_date)` from the same module to stamp each `HH:MM:SS` line — an explicit base date wins when a caller supplies one; otherwise the clock, rolled back a day when the line's time of day is still ahead of it (`to_utc_datetime_with_base(ts, None)` applies that rollback).
-- Use `chat_local_to_utc(dt, tz_offset_seconds)` from [`parsers.rs`](../../src-tauri/src/parsers.rs) to convert Chat.log `NaiveDateTime` from local time to UTC.
-- Use `chrono::Utc::now()` when generating timestamps from the system clock.
+- Use `chat_local_to_utc(dt, tz_offset_seconds)` from [`parsers.rs`](../../src-tauri/src/parsers.rs) to convert Chat.log `civil::DateTime` from local time to UTC.
+- Use `jiff::Timestamp::now()` when generating UTC timestamps from the system clock (and `time_utils::format_db_timestamp` for space-format DB text).
 - Never store local time in the database.
-- The `chrono` crate (with `serde` feature) is the only date/time dependency.
+- The `jiff` crate (with `serde` and `tzdb-bundle-always` features) is the only date/time dependency. Stored space-format and RFC3339 `+00:00` text contracts are unchanged.
 
 ## Frontend (TypeScript/Vue)
 

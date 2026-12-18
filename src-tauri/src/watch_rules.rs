@@ -63,7 +63,7 @@ pub fn evaluate_rules(message: &ChatMessage, rules: &[WatchRule]) -> Vec<WatchRu
                 channel: message.channel.clone(),
                 sender: message.sender.clone(),
                 message: message.message.clone(),
-                timestamp: message.timestamp.to_string(),
+                timestamp: message.timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string(),
                 auto_generated: rule.source.as_deref()
                     == Some(crate::skillbook_watch::AUTO_SKILLBOOK_SOURCE),
             });
@@ -116,12 +116,11 @@ fn evaluate_condition(message: &ChatMessage, condition: &WatchCondition) -> bool
 mod tests {
     use super::*;
     use crate::chat_parser::ItemLink;
-    use chrono::NaiveDateTime;
+    use crate::time_utils::parse_db_timestamp;
 
     fn make_message(channel: &str, sender: &str, text: &str, items: Vec<ItemLink>) -> ChatMessage {
         ChatMessage {
-            timestamp: NaiveDateTime::parse_from_str("2026-03-11 12:00:00", "%Y-%m-%d %H:%M:%S")
-                .unwrap(),
+            timestamp: parse_db_timestamp("2026-03-11 12:00:00").unwrap(),
             channel: Some(channel.to_string()),
             sender: Some(sender.to_string()),
             message: text.to_string(),
@@ -480,8 +479,7 @@ mod tests {
     #[test]
     fn test_system_message_no_sender() {
         let msg = ChatMessage {
-            timestamp: NaiveDateTime::parse_from_str("2026-03-11 12:00:00", "%Y-%m-%d %H:%M:%S")
-                .unwrap(),
+            timestamp: parse_db_timestamp("2026-03-11 12:00:00").unwrap(),
             channel: None,
             sender: None,
             message: "Entering Area: Casino".to_string(),
@@ -579,8 +577,7 @@ mod tests {
     #[test]
     fn test_channel_filtered_rule_skips_system_messages() {
         let msg = ChatMessage {
-            timestamp: NaiveDateTime::parse_from_str("2026-03-11 12:00:00", "%Y-%m-%d %H:%M:%S")
-                .unwrap(),
+            timestamp: parse_db_timestamp("2026-03-11 12:00:00").unwrap(),
             channel: None,
             sender: None,
             message: "Entering Area: Casino".to_string(),

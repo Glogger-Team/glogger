@@ -4,7 +4,9 @@
 /// The in-game PlayerShopLog book format omits the year, so the Stall Tracker
 /// needs a separate inference pass before rows land in SQLite. This module is
 /// pure — no I/O, no DB, no app state — so it can be exhaustively unit tested.
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
+use crate::time_utils::format_db_timestamp;
+use jiff::ZonedDateTime;
+use jiff::civil::{Date, Time};
 
 /// Parse a raw `"Mon Apr 13 14:29"` stall-log timestamp into `(month, day, hour, minute)`.
 /// Day-of-week is ignored (redundant with the date once a year is known).
@@ -40,9 +42,14 @@ fn month_num(mon: &str) -> Option<u32> {
 }
 
 fn format_iso(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Option<String> {
-    let date = NaiveDate::from_ymd_opt(year, month, day)?;
-    let dt = NaiveDateTime::new(date, chrono::NaiveTime::from_hms_opt(hour, minute, 0)?);
-    Some(dt.format("%Y-%m-%d %H:%M:%S").to_string())
+    let year: i16 = year.try_into().ok()?;
+    let month: i8 = month.try_into().ok()?;
+    let day: i8 = day.try_into().ok()?;
+    let hour: i8 = hour.try_into().ok()?;
+    let minute: i8 = minute.try_into().ok()?;
+    let date = Date::new(year, month, day).ok()?;
+    let time = Time::new(hour, minute, 0, 0).ok()?;
+    Some(format_db_timestamp(date.to_datetime(time)))
 }
 
 /// Walks timestamps in **oldest-first order**, assigning a year to each and
@@ -87,16 +94,17 @@ pub fn resolve_timestamps_oldest_first(timestamps: &[&str], base_year: i32) -> V
 /// oldest entry's `(month, day)` is **in the future** relative to today. That
 /// means the book is still showing entries from the previous calendar year.
 pub fn base_year_for_live(oldest_ts: &str) -> i32 {
-    let now = Local::now();
+    let today = ZonedDateTime::now().date();
+    let year = i32::from(today.year());
     let Some((month, day, _, _)) = parse_month_day_time(oldest_ts) else {
-        return now.year();
+        return year;
     };
-    let now_m = now.month();
-    let now_d = now.day();
+    let now_m = today.month() as u32;
+    let now_d = today.day() as u32;
     if (month, day) > (now_m, now_d) {
-        now.year() - 1
+        year - 1
     } else {
-        now.year()
+        year
     }
 }
 
@@ -179,37 +187,36 @@ mod tests {
     fn base_year_for_live_in_past_returns_current_year() {
         // Can't construct arbitrary `now`, so test via the pure helper shape:
         // oldest entry in past → base_year == now.year()
-        let now = Local::now();
-        let past_day = if now.day() > 1 { now.day() - 1 } else { 1 };
-        let ts = format!("Mon {} {:02} 09:00", month_abbr(now.month()), past_day);
-        assert_eq!(base_year_for_live(&ts), now.year());
+        let now = ZonedDateTime::now().date();
+        let now_year = i32::from(now.year());
+        let now_month = now.month() as u32;
+        let now_day = now.day() as u32;
+        let past_day = if now_day > 1 { now_day - 1 } else { 1 };
+        let ts = format!("Mon {} {:02} 09:00", month_abbr(now_month), past_day);
+        assert_eq!(base_year_for_live(&ts), now_year);
     }
 
     #[test]
     fn base_year_for_live_wraps_to_previous_year_when_oldest_entry_is_in_future() {
         // If the oldest entry's (month, day) is strictly after today,
         // the book must be from the previous calendar year.
-        let now = Local::now();
-        let (future_month, future_day) = if now.month() == 12 && now.day() == 31 {
+        let now = ZonedDateTime::now().date();
+        let now_year = i32::from(now.year());
+        let now_month = now.month() as u32;
+        let now_day = now.day() as u32;
+        let (future_month, future_day) = if now_month == 12 && now_day == 31 {
             // Edge case: no "future" date in current year — skip assertion.
             return;
-        } else if now.day() < 28 {
-            (now.month(), now.day() + 1)
+        } else if now_day < 28 {
+            (now_month, now_day + 1)
         } else {
-            (
-                if now.month() == 12 {
-                    1
-                } else {
-                    now.month() + 1
-                },
-                1,
-            )
+            (if now_month == 12 { 1 } else { now_month + 1 }, 1)
         };
         // Edge: Jan 1 of next month isn't "future in same year" when month wraps,
         // so only assert on non-wrapping case.
-        if future_month > now.month() || (future_month == now.month() && future_day > now.day()) {
+        if future_month > now_month || (future_month == now_month && future_day > now_day) {
             let ts = format!("Mon {} {:02} 09:00", month_abbr(future_month), future_day);
-            assert_eq!(base_year_for_live(&ts), now.year() - 1);
+            assert_eq!(base_year_for_live(&ts), now_year - 1);
         }
     }
 

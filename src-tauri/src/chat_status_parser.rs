@@ -3,6 +3,7 @@
 /// Stateless parser: each message maps to 0 or 1 events.
 /// Accumulation and cross-stream correlation are left to subscribing features.
 use crate::chat_parser::ChatMessage;
+use crate::time_utils::format_db_timestamp;
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 #[serde(tag = "kind")]
@@ -115,7 +116,7 @@ pub fn parse_status_message(msg: &ChatMessage) -> Option<ChatStatusEvent> {
     }
 
     let text = msg.message.trim();
-    let ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+    let ts = format_db_timestamp(msg.timestamp);
 
     // Try each pattern in order of frequency/importance
     try_item_gained(text, &ts)

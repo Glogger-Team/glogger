@@ -82,7 +82,9 @@ use crate::chat_resuscitate_parser::{self, ChatResuscitateEvent};
 use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::db::DbPool;
 use crate::settings::WatchRule;
+use crate::time_utils::{format_db_timestamp, format_utc_rfc3339_seconds, parse_db_timestamp};
 use crate::watch_rules::WatchRuleTriggered;
+use jiff::{SignedDuration, Timestamp};
 
 /// Who a scanned/observed line belongs to. The live drain uses the global
 /// active identity; scan paths resolve this per file (login line, else
@@ -483,7 +485,7 @@ pub fn dispatch_chat_message(
                 // arrives UTC-converted, while `local_ts` is the wall clock
                 // the converter would misread as UTC (off by the tz offset,
                 // defeating the v72 UNIQUE key against backfill rows).
-                let utc_ts = ctx.msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+                let utc_ts = format_db_timestamp(ctx.msg.timestamp);
                 if target == id.character
                     && record_player_milk(
                         ctx.db,
@@ -879,11 +881,14 @@ fn is_older_than_retention(timestamp: &str) -> bool {
     if timestamp.len() != 19 {
         return false;
     }
-    let cutoff = chrono::Utc::now()
-        - chrono::Duration::hours(
-            crate::db::unknown_source_commands::UNLINKED_GAIN_RETENTION_HOURS,
-        );
-    timestamp < cutoff.format("%Y-%m-%d %H:%M:%S").to_string().as_str()
+    let hours = crate::db::unknown_source_commands::UNLINKED_GAIN_RETENTION_HOURS;
+    let cutoff_secs = hours.saturating_mul(3_600);
+    let cutoff = Timestamp::now()
+        .saturating_sub(SignedDuration::from_secs(cutoff_secs))
+        .expect("signed duration subtraction is always valid")
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .datetime();
+    timestamp < format_db_timestamp(cutoff).as_str()
 }
 
 /// Insert a chat-sourced item ledger row, skipping when the identical row
@@ -1957,17 +1962,17 @@ fn accrue_currency_delta(
 /// Naive UTC (`%Y-%m-%d %H:%M:%S`) → RFC3339 for `*_at` columns shared with
 /// wall-clock writers. Falls back to now() on unparseable input so a bad
 /// stamp never blocks the write. Unreachable by construction today: every
-/// caller passes `NaiveDateTime::format` output in this same shape (probe
+/// caller passes `civil::DateTime::strftime` output in this same shape (probe
 /// 2026-11-25 — books `observed`, both milking arms), so the fallback is
 /// belt-and-suspenders, not a live path. Do not "fix" the fallback without
 /// a malformed-stamp sighting; the phantom-row class it would feed (books
 /// anchor, milking key) has no observed trigger.
 fn utc_naive_to_rfc3339(event_ts: &str) -> String {
-    match chrono::NaiveDateTime::parse_from_str(event_ts.trim(), "%Y-%m-%d %H:%M:%S") {
-        Ok(dt) => {
-            chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc).to_rfc3339()
-        }
-        Err(_) => chrono::Utc::now().to_rfc3339(),
+    match parse_db_timestamp(event_ts.trim()) {
+        Some(dt) => format_utc_rfc3339_seconds(dt),
+        None => Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
     }
 }
 
@@ -5926,7 +5931,6 @@ mod tests {
     fn ephemeral_auto_twin_dedupes_against_manual_cover() {
         use crate::chat_parser::ItemLink;
         use crate::settings::{ConditionMatch, WatchCondition, WatchNotifyConfig};
-        use chrono::NaiveDateTime;
 
         fn notify() -> WatchNotifyConfig {
             WatchNotifyConfig {
@@ -5961,11 +5965,7 @@ mod tests {
         }
         fn link_msg(books: &[&str]) -> ChatMessage {
             ChatMessage {
-                timestamp: NaiveDateTime::parse_from_str(
-                    "2026-03-11 12:00:00",
-                    "%Y-%m-%d %H:%M:%S",
-                )
-                .unwrap(),
+                timestamp: parse_db_timestamp("2026-03-11 12:00:00").unwrap(),
                 channel: Some("Trade".to_string()),
                 sender: Some("Seller".to_string()),
                 message: books

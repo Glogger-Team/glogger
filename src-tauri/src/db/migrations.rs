@@ -1862,8 +1862,8 @@ fn migration_v97_favor_source_line(conn: &Connection) -> Result<()> {
 ///
 /// Census 2026-11-24: three families coexist — space-format naive UTC
 /// (`2026-04-13 22:01:42`, the chat pipeline, what every SQL predicate
-/// assumes), RFC3339 (`2026-05-02T03:59:25.322+00:00`, chrono convenience in
-/// later modules), and time-only legacy (`19:29:10`, Player.log era). Two
+/// assumes), RFC3339 (`2026-05-02T03:59:25.322+00:00`, written by later
+/// modules), and time-only legacy (`19:29:10`, Player.log era). Two
 /// columns mix the first two (`garden_almanac_history.*` 30/15/45 T vs 6/2/8
 /// space, `words_of_power.discovered_at` 419 T vs 10 space): at string
 /// position 10 a space (0x20) sorts before `T` (0x54), so same-day T-rows
@@ -1875,7 +1875,7 @@ fn migration_v97_favor_source_line(conn: &Connection) -> Result<()> {
 /// `substr(replace(col, 'T', ' '), 1, 19)` — across every census column that
 /// carries event time. The rewrite is lossless for everything the writers
 /// produce: the contract is second-granularity and every RFC3339 writer is
-/// chrono-`Utc`, so the offset is always `+00:00`/`Z` and the fraction is
+/// UTC, so the offset is always `+00:00`/`Z` and the fraction is
 /// sub-second noise below key granularity. Time-only rows are intentionally
 /// untouched: their date is unrecoverable, and inventing one would silently
 /// corrupt ordering — the window predicates that must match them are

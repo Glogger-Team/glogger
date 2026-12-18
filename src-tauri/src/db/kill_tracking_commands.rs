@@ -397,7 +397,7 @@ pub fn record_enemy_kill(
     killed_at: &str,
 ) -> Result<Option<i64>, String> {
     // Contract: persist space-format naive UTC. The live chat pipeline already
-    // stamps it, but chrono-RFC3339 callers normalize here so the stored row
+    // stamps it, but RFC3339 callers normalize here so the stored row
     // and the NOT-EXISTS dedup key share one shape (migration v98 backfills
     // the stored T-family rows; time-only passes through — see the window
     // predicates below).
@@ -3493,7 +3493,7 @@ mod tests {
     #[test]
     fn rfc3339_kill_stored_as_space_contract_and_rescans_dedup() {
         let conn = setup();
-        // A chrono-RFC3339 stamp normalizes on write: stored space-format.
+        // An RFC3339 stamp normalizes on write: stored space-format.
         let id = record_test_kill(&conn, "T", "Dreva", "42", "2026-05-02T03:59:25.322+00:00")
             .expect("first insert lands");
         let stored: String = conn

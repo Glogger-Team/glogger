@@ -11,7 +11,11 @@ use crate::parsers::chat_local_to_utc;
 use crate::settings::SettingsManager;
 use crate::startup_profile::StartupTimer;
 use crate::survey::aggregator::SurveySessionAggregator;
-use chrono::{Datelike, Local};
+use crate::time_utils::{
+    format_db_timestamp, format_utc_rfc3339_seconds, parse_db_timestamp, parse_rfc3339_utc,
+};
+use jiff::civil::DateTime;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 /// DataIngestCoordinator - Central coordinator for all file watching and database operations
 ///
@@ -30,7 +34,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*))
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*))
     };
 }
 
@@ -1357,7 +1361,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // keys use local time to stay consistent with the chat-log
                     // backfill (which never converts), so live + backfill
                     // dedup correctly.
-                    let local_ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+                    let local_ts = format_db_timestamp(msg.timestamp);
 
                     // Convert chat timestamp from local time to UTC
                     let mut msg = msg;
@@ -1469,7 +1473,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                     .map(|info| (info.internal_name.clone(), Some(info.id as i64)))
                             })
                             .unwrap_or((None, None));
-                        let ts_utc = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+                        let ts_utc = format_db_timestamp(msg.timestamp);
                         // (3) Survey, live loot gains only: attribute the
                         // just-written ledger row, then tag it — mirrors the
                         // old inline arm. Summoned gains never attribute.
@@ -1839,7 +1843,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         &character_name,
                         &server,
                         &self.db_pool,
-                        Some(&timestamp.format("%Y-%m-%d %H:%M:%S").to_string()),
+                        Some(&format_db_timestamp(timestamp)),
                     );
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
@@ -1994,7 +1998,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // The book's own observation time is the freshness signal: a stale
         // replay must not clobber newer stats (unparsable `at` degrades to
         // untimestamped, which only fills an empty table).
-        let captured_at = chrono::NaiveDateTime::parse_from_str(at, "%Y-%m-%d %H:%M:%S").ok();
+        let captured_at = parse_db_timestamp(at);
         ingest_report_stats_content(
             &self.db_pool,
             &self.app_handle,
@@ -2028,7 +2032,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // The book's own observation time is the freshness signal: a stale
         // replay must not clobber a newer bind (unparsable `at` degrades to
         // untimestamped, which only fills an empty table).
-        let captured_at = chrono::NaiveDateTime::parse_from_str(at, "%Y-%m-%d %H:%M:%S").ok();
+        let captured_at = parse_db_timestamp(at);
         if let Err(e) = ingest_teleport_binds_content(
             &self.db_pool,
             &self.app_handle,
@@ -2271,7 +2275,7 @@ pub fn start_chat_tailing(
         .get_chat_logs_dir()
         .ok_or_else(|| "Chat logs directory not configured".to_string())?;
 
-    let today = chrono::Local::now();
+    let today = ZonedDateTime::now().date();
     let date_str = format!(
         "{}-{:02}-{:02}",
         today.year() % 100,
@@ -2504,12 +2508,12 @@ pub fn persist_book_content<R: Runtime>(
     book_type: &str,
     title: &str,
     content: &str,
-    captured_at: Option<chrono::NaiveDateTime>,
+    captured_at: Option<DateTime>,
 ) -> Result<(), String> {
     // Same oldest-instant rule as the teleport-bind writer: wall-clock
     // `now()` here would beat every real older book and wedge the row.
     let dt = captured_at
-        .map(|c| c.and_utc().to_rfc3339())
+        .map(format_utc_rfc3339_seconds)
         .unwrap_or_else(|| "0001-01-01T00:00:00+00:00".to_string());
     let conn = db
         .get_write()
@@ -2576,7 +2580,7 @@ pub fn ingest_report_stats_content<R: Runtime>(
     server: &str,
     book_type: &str,
     content: &str,
-    captured_at: Option<chrono::NaiveDateTime>,
+    captured_at: Option<DateTime>,
 ) -> Result<usize, String> {
     let stats = match book_type {
         "PlayerAge" => crate::report_stats::parse_player_age(content),
@@ -2587,7 +2591,7 @@ pub fn ingest_report_stats_content<R: Runtime>(
         return Ok(0);
     }
     let dt = captured_at
-        .map(|c| c.and_utc().to_rfc3339())
+        .map(format_utc_rfc3339_seconds)
         .unwrap_or_else(|| "0001-01-01T00:00:00+00:00".to_string());
     let conn = db
         .get_write()
@@ -2633,10 +2637,7 @@ pub(crate) fn extract_bind_field(content: &str, field: &str) -> Option<String> {
 /// capture older than the stored row is skipped silently. `None`
 /// (untimestamped source) only fills an empty table. Free function so the
 /// gate is unit-testable without an `AppHandle`.
-fn bind_capture_is_fresh(
-    stored_last_updated: Option<&str>,
-    captured_at: Option<chrono::NaiveDateTime>,
-) -> bool {
+fn bind_capture_is_fresh(stored_last_updated: Option<&str>, captured_at: Option<DateTime>) -> bool {
     let Some(captured) = captured_at else {
         return stored_last_updated.is_none();
     };
@@ -2645,12 +2646,10 @@ fn bind_capture_is_fresh(
     };
     // Stored stamps are RFC3339 (this writer); parse flexibly so a legacy
     // row never blocks a write it can't be compared against.
-    let stored_dt = chrono::DateTime::parse_from_rfc3339(stored)
-        .map(|d| d.naive_utc())
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(stored, "%Y-%m-%d %H:%M:%S"));
+    let stored_dt = parse_rfc3339_utc(stored).or_else(|| parse_db_timestamp(stored));
     match stored_dt {
-        Ok(s) => captured >= s,
-        Err(_) => true,
+        Some(s) => captured >= s,
+        None => true,
     }
 }
 pub fn ingest_teleport_binds_content<R: Runtime>(
@@ -2659,7 +2658,7 @@ pub fn ingest_teleport_binds_content<R: Runtime>(
     character: &str,
     server: &str,
     content: &str,
-    captured_at: Option<chrono::NaiveDateTime>,
+    captured_at: Option<DateTime>,
 ) -> Result<(), String> {
     let primary = extract_bind_field(content, "Primary Bind Location:");
     let secondary = extract_bind_field(content, "Secondary Bind Location:");
@@ -2686,7 +2685,7 @@ pub fn ingest_teleport_binds_content<R: Runtime>(
     // wall-clock `now()` here would beat every real older book and wedge
     // the row (the watcher sorts untimestamped files first).
     let dt = captured_at
-        .map(|c| c.and_utc().to_rfc3339())
+        .map(format_utc_rfc3339_seconds)
         .unwrap_or_else(|| "0001-01-01T00:00:00+00:00".to_string());
     conn.execute(
         "INSERT INTO game_state_teleportation
@@ -2759,7 +2758,7 @@ pub fn ingest_hoplology_content<R: Runtime>(
     // Use current wall-clock time as the "first seen" timestamp for
     // report-backfilled items (the player.log timestamp is just HH:MM:SS
     // which isn't a valid datetime).
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
 
     let mut inserted = 0usize;
     // Normalized content (real newlines) — one entry per line
@@ -3609,10 +3608,10 @@ mod session_identity_tests {
 #[cfg(test)]
 mod bind_freshness_tests {
     use super::bind_capture_is_fresh;
-    use chrono::NaiveDateTime;
+    use crate::time_utils::parse_db_timestamp;
 
-    fn dt(s: &str) -> Option<NaiveDateTime> {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok()
+    fn dt(s: &str) -> Option<jiff::civil::DateTime> {
+        parse_db_timestamp(s)
     }
 
     #[test]

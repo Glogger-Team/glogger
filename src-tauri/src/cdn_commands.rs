@@ -1,4 +1,6 @@
-use chrono::{Datelike, Local};
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp, ZonedDateTime};
 use once_cell::sync::Lazy;
 /// Tauri commands for CDN data management and game data queries.
 /// These are the invoke() endpoints the Vue frontend calls.
@@ -23,7 +25,7 @@ use crate::game_data::{
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*));
     };
 }
 
@@ -1143,19 +1145,26 @@ fn moon_for_date(year: i32, month: u32, day: u32) -> MoonDay {
 #[tauri::command]
 pub async fn get_current_moon_phase() -> Result<MoonPhaseResult, String> {
     // Get today's date in Eastern timezone (game server time)
-    let now = chrono::Utc::now();
-    let eastern = chrono_tz::US::Eastern;
-    let eastern_now = now.with_timezone(&eastern);
-    let today = eastern_now.date_naive();
+    let eastern = TimeZone::get("America/New_York")
+        .map_err(|e| format!("Failed to load America/New_York time zone: {e}"))?;
+    let today = Timestamp::now().to_zoned_datetime(eastern).date();
 
     // Build 31-day window starting from yesterday, matching the server's
     // calcPhasesForDate which uses `date.plusDays(loop - 1)` for loop 0..31.
     // phases[1] = today's phase.
-    let window_start = today - chrono::Duration::days(1);
-    let mut days: Vec<(chrono::NaiveDate, MoonDay)> = Vec::with_capacity(31);
+    let window_start = today
+        .yesterday()
+        .map_err(|e| format!("Moon date underflow: {e}"))?;
+    let mut days: Vec<(Date, MoonDay)> = Vec::with_capacity(31);
     for i in 0..31 {
-        let date = window_start + chrono::Duration::days(i);
-        let md = moon_for_date(date.year(), date.month(), date.day());
+        let date = window_start
+            .checked_add(Span::new().days(i))
+            .map_err(|e| format!("Moon date overflow: {e}"))?;
+        let md = moon_for_date(
+            i32::from(date.year()),
+            date.month() as u32,
+            date.day() as u32,
+        );
         days.push((date, md));
     }
 
@@ -1268,8 +1277,14 @@ pub async fn get_current_moon_phase() -> Result<MoonPhaseResult, String> {
     // This handles the rare case where a phase change falls beyond 29 days out.
     if seen_phases.len() < 8 {
         for extra_day in 30..=60u32 {
-            let date = today + chrono::Duration::days(extra_day as i64);
-            let md = moon_for_date(date.year(), date.month(), date.day());
+            let date = today
+                .checked_add(Span::new().days(i64::from(extra_day)))
+                .map_err(|e| format!("Moon date overflow: {e}"))?;
+            let md = moon_for_date(
+                i32::from(date.year()),
+                date.month() as u32,
+                date.day() as u32,
+            );
             // Simple classification for extended days (no 3-day span logic needed
             // since we only need the first occurrence of each missing phase)
             let phase_idx = if md.waning {

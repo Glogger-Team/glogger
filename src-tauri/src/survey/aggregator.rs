@@ -15,6 +15,8 @@ use crate::cdn_commands::GameDataState;
 use crate::game_data::SurveyKind;
 use crate::survey::persistence;
 use crate::survey::types::{SessionStartTrigger, SurveyUseKind, SurveyUseStatus};
+use crate::time_utils::parse_db_timestamp;
+use jiff::civil::DateTime;
 use rusqlite::Connection;
 use std::collections::VecDeque;
 /// Chat-loot gate, Basic surveys: a `[Status]` gain counts as survey loot
@@ -77,7 +79,7 @@ pub struct SurveySessionAggregator {
     /// within [`CHAT_BASIC_WINDOW_SECS`] of its `used_at` (Basic loot
     /// lands in the same game tick as the map's consumption) AND for the
     /// same identity. Bounded FIFO.
-    recent_basic_uses: VecDeque<(i64, chrono::NaiveDateTime, String, String)>,
+    recent_basic_uses: VecDeque<(i64, DateTime, String, String)>,
 
     /// Cached active session id (DB is the source of truth, but we cache to
     /// avoid a query per event). `None` means "unknown — go check the DB".
@@ -499,7 +501,8 @@ impl SurveySessionAggregator {
                     c == character
                         && s == server
                         && (*used_at <= chat_ts) != after_gain
-                        && (chat_ts - *used_at).num_seconds().abs() <= CHAT_BASIC_WINDOW_SECS
+                        && chat_ts.duration_since(*used_at).as_secs().abs()
+                            <= CHAT_BASIC_WINDOW_SECS
                 })
                 .map(|(use_id, _, _, _)| *use_id)
         };
@@ -553,7 +556,7 @@ impl SurveySessionAggregator {
                 let in_window = kind != SurveyUseKind::Basic
                     || match parse_utc_datetime(&used_at) {
                         Some(used) => {
-                            (chat_ts - used).num_seconds().abs() <= CHAT_BASIC_WINDOW_SECS
+                            chat_ts.duration_since(used).as_secs().abs() <= CHAT_BASIC_WINDOW_SECS
                         }
                         None => {
                             eprintln!(
@@ -952,8 +955,8 @@ fn update_session_loot_timestamps(conn: &Connection, use_id: i64, ts: &str) {
 
 /// Parse a UTC `YYYY-MM-DD HH:MM:SS` string (the shape produced by
 /// `to_utc_datetime_with_base` and by the chat pipeline) for window math.
-fn parse_utc_datetime(ts: &str) -> Option<chrono::NaiveDateTime> {
-    chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S").ok()
+fn parse_utc_datetime(ts: &str) -> Option<DateTime> {
+    parse_db_timestamp(ts)
 }
 
 /// Push into a small bounded FIFO memory, skipping duplicates.

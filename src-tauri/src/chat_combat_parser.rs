@@ -3,6 +3,7 @@
 ///
 /// Stateless parser: each message maps to 0 or 1 events.
 use crate::chat_parser::ChatMessage;
+use crate::time_utils::format_db_timestamp;
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 #[serde(tag = "kind")]
@@ -95,7 +96,7 @@ pub fn parse_combat_message(msg: &ChatMessage, player_name: &str) -> Option<Chat
     }
 
     let text = msg.message.trim();
-    let ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+    let ts = format_db_timestamp(msg.timestamp);
 
     // Try FATALITY first (most specific)
     if text.ends_with("(FATALITY!)") {

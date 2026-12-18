@@ -22,6 +22,10 @@ use super::{DbPool, DbRead};
 use crate::arena_parser::ArenaTracker;
 use crate::chat_parser::parse_chat_line;
 use crate::settings::SettingsManager;
+use crate::time_utils::format_db_timestamp;
+use jiff::Timestamp;
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
 
 /// Per-fighter overall record.
 #[derive(Debug, Serialize, Clone, specta::Type)]
@@ -218,27 +222,30 @@ pub fn parse_tip_edge(body: &str) -> Option<ParsedTipEdge> {
 /// on the fixed-format stamps the dispatch writes. Shared by the
 /// `entity_report` readers (tips, blood): both are day-scoped to the
 /// casino's day, midnight America/New_York.
+fn eastern_day_range_for(date: Date, eastern: &TimeZone) -> Result<(Timestamp, Timestamp), String> {
+    let unresolved = || "Eastern midnight did not resolve to a single UTC instant".to_string();
+    let start = eastern
+        .to_ambiguous_timestamp(date.to_datetime(Time::midnight()))
+        .unambiguous()
+        .map_err(|_| unresolved())?;
+    let next = date.tomorrow().map_err(|_| unresolved())?;
+    let end = eastern
+        .to_ambiguous_timestamp(next.to_datetime(Time::midnight()))
+        .unambiguous()
+        .map_err(|_| unresolved())?;
+    Ok((start, end))
+}
+
+fn utc_db_stamp(ts: Timestamp) -> String {
+    format_db_timestamp(ts.to_zoned_datetime(TimeZone::UTC).datetime())
+}
+
 fn eastern_today_range() -> Result<(String, String), String> {
-    let eastern = chrono_tz::US::Eastern;
-    let eastern_today = chrono::Utc::now().with_timezone(&eastern).date_naive();
-    let day_start = eastern_today
-        .and_hms_opt(0, 0, 0)
-        .ok_or_else(|| "Eastern midnight is not a valid NaiveTime".to_string())?;
-    let start_utc = chrono::TimeZone::from_local_datetime(&eastern, &day_start)
-        .single()
-        .map(|dt| dt.with_timezone(&chrono::Utc))
-        .ok_or_else(|| "Eastern midnight did not resolve to a single UTC instant".to_string())?;
-    let next_start = (eastern_today + chrono::Duration::days(1))
-        .and_hms_opt(0, 0, 0)
-        .ok_or_else(|| "Eastern midnight is not a valid NaiveTime".to_string())?;
-    let end_utc = chrono::TimeZone::from_local_datetime(&eastern, &next_start)
-        .single()
-        .map(|dt| dt.with_timezone(&chrono::Utc))
-        .ok_or_else(|| "Eastern midnight did not resolve to a single UTC instant".to_string())?;
-    Ok((
-        start_utc.format("%Y-%m-%d %H:%M:%S").to_string(),
-        end_utc.format("%Y-%m-%d %H:%M:%S").to_string(),
-    ))
+    let eastern = TimeZone::get("America/New_York")
+        .map_err(|e| format!("Failed to load America/New_York time zone: {e}"))?;
+    let today = Timestamp::now().to_zoned_datetime(eastern.clone()).date();
+    let (start, end) = eastern_day_range_for(today, &eastern)?;
+    Ok((utc_db_stamp(start), utc_db_stamp(end)))
 }
 
 /// Today's arena tips for one character+server, newest first. Tips are
@@ -770,7 +777,7 @@ pub fn backfill_from_chat_logs(settings: &SettingsManager, db: &DbPool) -> Resul
                 let Some(msg) = parse_chat_line(line) else {
                     continue;
                 };
-                let ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+                let ts = format_db_timestamp(msg.timestamp);
                 if let Some(m) = tracker.observe(
                     msg.channel.as_deref(),
                     msg.sender.as_deref(),
@@ -1294,21 +1301,20 @@ mod tests {
         // today's Eastern midnight, expressed in UTC as the dispatch writes
         // them. The 01:00 UTC shape lands on the previous Eastern day
         // (20:00/21:00 Eastern) and must be excluded.
-        let eastern = chrono_tz::US::Eastern;
-        let eastern_today = chrono::Utc::now().with_timezone(&eastern).date_naive();
-        let eastern_midnight_utc = chrono::TimeZone::from_local_datetime(
-            &eastern,
-            &eastern_today.and_hms_opt(0, 0, 0).unwrap(),
-        )
-        .single()
-        .expect("eastern midnight resolves")
-        .with_timezone(&chrono::Utc);
-        let just_after = (eastern_midnight_utc + chrono::Duration::hours(1))
-            .format("%Y-%m-%d %H:%M:%S")
-            .to_string();
-        let just_before = (eastern_midnight_utc - chrono::Duration::hours(1))
-            .format("%Y-%m-%d %H:%M:%S")
-            .to_string();
+        let ny = TimeZone::get("America/New_York").expect("tzdb");
+        let eastern_today = Timestamp::now().to_zoned_datetime(ny.clone()).date();
+        let (eastern_midnight_utc, _) = eastern_day_range_for(eastern_today, &ny).unwrap();
+        let one_hour = jiff::SignedDuration::from_hours(1);
+        let just_after = utc_db_stamp(
+            eastern_midnight_utc
+                .checked_add(one_hour)
+                .expect("hour after midnight"),
+        );
+        let just_before = utc_db_stamp(
+            eastern_midnight_utc
+                .checked_sub(one_hour)
+                .expect("hour before midnight"),
+        );
         conn.execute(
             "INSERT INTO player_messages
                 (character_name, server_name, timestamp, message_type, direction, other_player, body) VALUES
@@ -1327,6 +1333,17 @@ mod tests {
         // 2026-06-15 01:00 UTC is 2026-06-14 21:00 EDT: previous Eastern
         // day, so the 01:00 UTC shape is always excluded.
         assert!(!tips.iter().any(|t| t.body.contains("01:00 utc")));
+    }
+
+    #[test]
+    fn eastern_day_range_keeps_23h_and_25h_dst_days() {
+        let ny = TimeZone::get("America/New_York").expect("tzdb");
+        let spring = eastern_day_range_for(Date::new(2026, 3, 8).unwrap(), &ny).unwrap();
+        assert_eq!(utc_db_stamp(spring.0), "2026-03-08 05:00:00");
+        assert_eq!(utc_db_stamp(spring.1), "2026-03-09 04:00:00");
+        let fall = eastern_day_range_for(Date::new(2026, 11, 1).unwrap(), &ny).unwrap();
+        assert_eq!(utc_db_stamp(fall.0), "2026-11-01 04:00:00");
+        assert_eq!(utc_db_stamp(fall.1), "2026-11-02 05:00:00");
     }
 }
 

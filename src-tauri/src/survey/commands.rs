@@ -10,6 +10,8 @@ use crate::db::DbRead;
 use crate::settings::{SettingsManager, resolve_item_value};
 use crate::survey::persistence;
 use crate::survey::types::{SurveySession, SurveyUse};
+use crate::time_utils::parse_db_timestamp;
+use jiff::Timestamp;
 use rusqlite::{Result as SqlResult, params};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
@@ -149,7 +151,7 @@ pub fn survey_tracker_start_session(
     let (character, server) = coord
         .active_character_server()
         .ok_or_else(|| "no active character".to_string())?;
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let conn = coord.db_pool().get_write().map_err(|e| e.to_string())?;
     coord
         .survey_aggregator_mut()
@@ -167,7 +169,7 @@ pub fn survey_tracker_end_session(
         Some(cs) => cs,
         None => return Ok(None),
     };
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let mut conn = coord.db_pool().get_write().map_err(|e| e.to_string())?;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -242,7 +244,7 @@ pub fn survey_tracker_record_use(
                 format!("unknown survey map '{map_internal_name}': pass kind explicitly")
             })?,
     };
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let (use_id, session_id) = coord.survey_aggregator_mut().record_manual_use(
         &conn,
         crate::survey::aggregator::ManualUse {
@@ -777,11 +779,10 @@ fn historical_session_rows<C: DbRead + ?Sized>(
 // persistence::row_to_session_offset — all callers use that directly.
 
 fn compute_duration_seconds(started_at: &str, ended_at: Option<&str>) -> Option<i64> {
-    use chrono::NaiveDateTime;
     let end = ended_at?;
-    let s = NaiveDateTime::parse_from_str(started_at, "%Y-%m-%d %H:%M:%S").ok()?;
-    let e = NaiveDateTime::parse_from_str(end, "%Y-%m-%d %H:%M:%S").ok()?;
-    let diff = e.signed_duration_since(s).num_seconds();
+    let started = parse_db_timestamp(started_at)?;
+    let ended = parse_db_timestamp(end)?;
+    let diff = ended.duration_since(started).as_secs();
     if diff < 0 { None } else { Some(diff) }
 }
 

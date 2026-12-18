@@ -23,7 +23,8 @@ use crate::db::DbPool;
 use crate::db::stall_tracker_commands::{StallEventInput, insert_stall_events};
 use crate::settings::SettingsManager;
 use crate::shop_log_parser::parse_shop_log;
-use chrono::NaiveDateTime;
+use crate::time_utils::format_db_timestamp;
+use jiff::civil::DateTime;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -565,7 +566,7 @@ pub(crate) fn classify_book_file(stem: &str, content: &str) -> (String, BookKind
 /// `None` for untimestamped files — those sort first (= oldest), and the
 /// bind writer treats `None` as oldest too, so an untimestamped backfill
 /// fills an empty table but never overwrites a timestamped bind.
-fn book_stem_capture_at(stem: &str) -> Option<NaiveDateTime> {
+fn book_stem_capture_at(stem: &str) -> Option<DateTime> {
     let groups: Vec<&str> = stem.split('_').collect();
     if groups.len() < 2 {
         return None;
@@ -579,7 +580,7 @@ fn book_stem_capture_at(stem: &str) -> Option<NaiveDateTime> {
         return None;
     }
     // No century in the name; the game launched in 2018, so 2000+YY holds.
-    NaiveDateTime::parse_from_str(&format!("20{d}{t}"), "%Y%m%d%H%M%S").ok()
+    DateTime::strptime("%Y%m%d%H%M%S", format!("20{d}{t}")).ok()
 }
 
 /// Ingest one book file. `content` may be raw file text (real newlines) —
@@ -727,7 +728,7 @@ pub(crate) fn process_book_file(
             // capture always supersedes them (same None-oldest rule as the
             // bind writer).
             let captured_str = captured_at
-                .map(|c| c.format("%Y-%m-%d %H:%M:%S").to_string())
+                .map(format_db_timestamp)
                 .unwrap_or_else(|| "0001-01-01 00:00:00".to_string());
             let conn = db
                 .get_write()
@@ -767,7 +768,7 @@ pub(crate) fn process_book_file(
             // capture always supersedes them (same None-oldest rule as the
             // bind writer).
             let captured_str = captured_at
-                .map(|c| c.format("%Y-%m-%d %H:%M:%S").to_string())
+                .map(format_db_timestamp)
                 .unwrap_or_else(|| "0001-01-01 00:00:00".to_string());
             let conn = db
                 .get_write()
@@ -931,7 +932,7 @@ fn import_gourmand(db: &DbPool, content: &str, app: &AppHandle) -> Result<usize,
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
-    use chrono::Datelike;
+    use crate::time_utils::format_utc_rfc3339_seconds;
     use rusqlite::Connection;
 
     /// Migrated in-memory DB wrapped in the app's pool type.
@@ -1102,7 +1103,11 @@ mod tests {
         // shape the helper runs.
         let conn = pool.get_write().unwrap();
         for _ in 0..2 {
-            let dt = chrono::Utc::now().to_rfc3339();
+            let dt = format_utc_rfc3339_seconds(
+                jiff::Timestamp::now()
+                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                    .datetime(),
+            );
             conn.execute(
                 "INSERT INTO game_state_books (character_name, server_name, book_type, title, content, captured_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -1144,7 +1149,11 @@ mod tests {
         .unwrap();
         // Same statement shape persist_book_content runs, with an older
         // captured_at than the stored row.
-        let dt = chrono::Utc::now().to_rfc3339();
+        let dt = format_utc_rfc3339_seconds(
+            jiff::Timestamp::now()
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .datetime(),
+        );
         let n = conn
             .execute(
                 "INSERT INTO game_state_books (character_name, server_name, book_type, title, content, captured_at)
@@ -1477,7 +1486,7 @@ mod tests {
     fn year_from_filename_on_disk_name() {
         // No 4-digit year in range → falls back to current local year.
         let path = Path::new("PlayerShopLog_260826_194723.txt");
-        let expected = chrono::Local::now().year();
+        let expected = i32::from(jiff::ZonedDateTime::now().year());
         assert_eq!(
             crate::db::stall_tracker_commands::year_from_filename(path),
             expected
@@ -1506,7 +1515,7 @@ mod tests {
     fn skill_report_suffix_parses_game_time() {
         let at = book_stem_capture_at("SkillReport_261118_121000");
         assert_eq!(
-            at.map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()),
+            at.map(format_db_timestamp),
             Some("2026-11-18 12:10:00".to_string())
         );
     }
@@ -1524,9 +1533,7 @@ mod tests {
         // their observation time — PlayerAge/HelpScreen and timestamped
         // misc-book stems parse, untimestamped ones yield None
         // (fill-empty-only downstream).
-        let at = |stem: &str| {
-            book_stem_capture_at(stem).map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
-        };
+        let at = |stem: &str| book_stem_capture_at(stem).map(format_db_timestamp);
         assert_eq!(
             at("PlayerAge_261118_121000"),
             Some("2026-11-18 12:10:00".to_string())

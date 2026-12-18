@@ -5,6 +5,7 @@
 //! bodies for known types map to `None` so the caller can count-and-skip while
 //! keeping the raw chat row.
 use crate::chat_parser::ChatMessage;
+use crate::time_utils::format_db_timestamp;
 
 /// Structured event from one `[JSON:Type]` chat line. Only game-observed Types
 /// have variants (see `docs/features/vip-json-logging.md`); everything else is
@@ -146,7 +147,7 @@ fn between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> {
 pub fn parse_json_message(msg: &ChatMessage) -> Option<ChatJsonEvent> {
     let json_type = msg.json_type.as_deref()?;
     let body = msg.json_body.as_deref()?;
-    let timestamp = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+    let timestamp = format_db_timestamp(msg.timestamp);
     match json_type {
         "AddItem" => {
             let v: AddItemJson = serde_json::from_str(body).ok()?;

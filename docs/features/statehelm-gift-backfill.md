@@ -236,7 +236,7 @@ Why these three, and why in that shape:
   favor line — so the delta route alone never sees it; the count is note-derived
   (`reconcile_gift_count`, `favor_delta = 0`).
 - **A `+` (manual) row is not distinguishable from a note row by shape.** The
-  button stamps `chrono::Utc::now()` in the same `YYYY-MM-DD HH:MM:SS` format,
+ button stamps `jiff::Timestamp::now()` in the same `YYYY-MM-DD HH:MM:SS` format,
   and it can disagree with the game: the tracker held `NPC_Gossamyr` at
   `2026-10-16 04:10:30` (Thu 23:10 local, `favor_delta = 0`) while the game's own
   note reported **0** that week, and no scanned log (`Player.log`,

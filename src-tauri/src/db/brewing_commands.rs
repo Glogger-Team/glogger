@@ -169,7 +169,9 @@ pub fn add_brewing_discovery_manual(
     sorted_ids.sort();
     let ing_ids_json = serde_json::to_string(&sorted_ids).unwrap_or_default();
 
-    let timestamp = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let timestamp = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
 
     // Use "manual" as the power for manually entered discoveries without known effect data
     let power = "manual".to_string();
@@ -706,7 +708,9 @@ pub async fn import_brewing_discoveries_csv(
         )
         .map_err(|e| format!("Failed to prepare insert: {e}"))?;
 
-    let timestamp = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let timestamp = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
 
     let mut new_discoveries = 0u32;
     let mut updated_discoveries = 0u32;

@@ -2,7 +2,14 @@ use crate::chat_parser::{
     ChatMessage, line_starts_tagged_message, parse_chat_line, parse_chat_lines_tagged,
     parse_chat_login_line,
 };
-use chrono::NaiveDateTime;
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+
+/// Current UTC time as a civil datetime for watcher-synthesized markers.
+fn utc_now() -> DateTime {
+    Timestamp::now().to_zoned_datetime(TimeZone::UTC).datetime()
+}
 /// Log file watching infrastructure
 ///
 /// This module provides the core abstractions for watching and parsing log files.
@@ -34,7 +41,7 @@ pub enum LogEvent {
     /// Character logged in
     CharacterLogin {
         character_name: String,
-        timestamp: NaiveDateTime,
+        timestamp: DateTime,
         area: Option<String>,
         /// Server from the login line itself. Chat markers declare it
         /// (`Logged In As X. Server Y`); Player.log lines carry no server,
@@ -46,40 +53,42 @@ pub enum LogEvent {
     /// Character logged out
     CharacterLogout {
         character_name: String,
-        timestamp: NaiveDateTime,
+        timestamp: DateTime,
     },
 
     /// Chat log file path announced
     ChatLogPath {
         path: String,
-        timestamp: NaiveDateTime,
+        /// UTC detection timestamp
+        timestamp: DateTime,
     },
 
     /// Area transition detected
     AreaTransition {
         area: String,
-        timestamp: NaiveDateTime,
+        /// UTC detection timestamp
+        timestamp: DateTime,
     },
 
     /// Survey completed
     SurveyCompleted {
         survey_type: String,
         quality: Option<u32>,
-        timestamp: NaiveDateTime,
+        timestamp: DateTime,
     },
 
     /// XP gained
     XpGained {
         skill: String,
         amount: u32,
-        timestamp: NaiveDateTime,
+        timestamp: DateTime,
     },
 
     /// Item looted
     ItemLooted {
         item_name: String,
         quantity: u32,
-        timestamp: NaiveDateTime,
+        timestamp: DateTime,
     },
 
     /// Server detected from chat log login line
@@ -91,10 +100,7 @@ pub enum LogEvent {
     },
 
     /// Generic log line that wasn't parsed
-    Unparsed {
-        line: String,
-        timestamp: NaiveDateTime,
-    },
+    Unparsed { line: String, timestamp: DateTime },
 }
 
 /// Trait for watching and parsing log files
@@ -303,7 +309,7 @@ fn match_character_login(line: &str, watcher: &mut PlayerLogWatcher) -> Option<L
 
         return Some(LogEvent::CharacterLogin {
             character_name,
-            timestamp: chrono::Utc::now().naive_utc(),
+            timestamp: utc_now(),
             area: None,
             server_name: None,
         });
@@ -321,7 +327,7 @@ fn match_chat_log_path(line: &str, watcher: &mut PlayerLogWatcher) -> Option<Log
 
         return Some(LogEvent::ChatLogPath {
             path,
-            timestamp: chrono::Utc::now().naive_utc(),
+            timestamp: utc_now(),
         });
     }
     None
@@ -335,7 +341,7 @@ fn match_area_transition(line: &str, _watcher: &mut PlayerLogWatcher) -> Option<
 
         return Some(LogEvent::AreaTransition {
             area,
-            timestamp: chrono::Utc::now().naive_utc(),
+            timestamp: utc_now(),
         });
     }
     None
@@ -454,7 +460,7 @@ pub struct ChatLogWatcher {
     position_reset: bool,
     active: bool,
     player_name: Option<String>,
-    current_session_start: Option<NaiveDateTime>,
+    current_session_start: Option<DateTime>,
     /// When true, raw lines are buffered for debug capture.
     capture_raw_lines: bool,
     raw_lines_buffer: Vec<String>,
@@ -496,7 +502,7 @@ impl ChatLogWatcher {
 
     /// Get the current session start time
     #[allow(dead_code)]
-    pub fn get_session_start(&self) -> Option<NaiveDateTime> {
+    pub fn get_session_start(&self) -> Option<DateTime> {
         self.current_session_start
     }
 
@@ -549,7 +555,7 @@ impl ChatLogWatcher {
         // Format: "******** Logged In As Zenith. Server Dreva. Timezone Offset -07:00:00."
         if let Some(info) = parse_chat_login_line(line) {
             self.player_name = Some(info.character_name.clone());
-            self.current_session_start = Some(chrono::Utc::now().naive_utc());
+            self.current_session_start = Some(utc_now());
 
             events.push(LogEvent::ServerDetected {
                 server_name: info.server_name.clone(),
@@ -559,7 +565,7 @@ impl ChatLogWatcher {
 
             events.push(LogEvent::CharacterLogin {
                 character_name: info.character_name,
-                timestamp: chrono::Utc::now().naive_utc(),
+                timestamp: utc_now(),
                 area: None,
                 server_name: Some(info.server_name),
             });
@@ -583,7 +589,7 @@ impl ChatLogWatcher {
                 if let Some(player) = &self.player_name {
                     events.push(LogEvent::CharacterLogout {
                         character_name: player.clone(),
-                        timestamp: chrono::Utc::now().naive_utc(),
+                        timestamp: utc_now(),
                     });
                     self.current_session_start = None;
                 }
@@ -806,7 +812,10 @@ mod tests {
         }) = event
         {
             assert_eq!(character_name, "TestCharacter");
-            assert_eq!(timestamp.to_string(), "2026-10-14 22:43:41");
+            assert_eq!(
+                timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string(),
+                "2026-10-14 22:43:41"
+            );
         } else {
             panic!("Expected CharacterLogin event");
         }
@@ -918,7 +927,7 @@ mod tests {
 
         // Quoted marker in player chat, JSON body, and untimestamped
         // continuation lines are not logouts: no event, session untouched.
-        watcher.current_session_start = Some(chrono::Utc::now().naive_utc());
+        watcher.current_session_start = Some(utc_now());
         let quoted = watcher.check_session_marker(
             "26-03-09 05:06:00\t[Guild] Bob: ******** Logged Out, see you tomorrow",
         );
@@ -967,7 +976,7 @@ mod tests {
                 Some(LogEvent::XpGained {
                     skill: "TestSkill".to_string(),
                     amount: 100,
-                    timestamp: chrono::Utc::now().naive_utc(),
+                    timestamp: utc_now(),
                 })
             } else {
                 None

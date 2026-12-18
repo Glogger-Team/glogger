@@ -4,6 +4,9 @@ use super::word_of_power_catalog;
 use crate::chat_parser::{parse_chat_line, parse_chat_log_filename};
 use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
+use crate::time_utils::format_db_timestamp;
+use jiff::Timestamp;
+use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -119,7 +122,7 @@ pub fn get_words_of_power(
 /// written: `T` (0x54) sorts after ` ` (0x20), so an RFC3339 row misorders
 /// in `ORDER BY discovered_at` against space-format rows.
 fn utc_now_stamp() -> String {
-    chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 #[tauri::command]
@@ -302,8 +305,8 @@ fn parse_csv_datetime(s: &str) -> Option<String> {
     ];
 
     for fmt in formats {
-        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
-            return Some(dt.format("%Y-%m-%d %H:%M:%S").to_string());
+        if let Ok(dt) = DateTime::strptime(fmt, s) {
+            return Some(format_db_timestamp(dt));
         }
     }
 
@@ -315,8 +318,8 @@ fn parse_csv_datetime(s: &str) -> Option<String> {
         let normalized = s.replace('T', " ");
         let normalized = normalized.trim_end_matches('Z').trim();
         for fmt in &["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
-            if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(normalized, fmt) {
-                return Some(dt.format("%Y-%m-%d %H:%M:%S").to_string());
+            if let Ok(dt) = DateTime::strptime(fmt, normalized) {
+                return Some(format_db_timestamp(dt));
             }
         }
     }
@@ -379,9 +382,9 @@ pub fn backfill_used_words_from_chat_logs(
 
     let min_date = saved
         .iter()
-        .filter_map(|d| chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok())
+        .filter_map(|d| jiff::civil::Date::strptime("%Y-%m-%d", d.get(..10)?).ok())
         .min()
-        .map(|d| d - chrono::Duration::days(1));
+        .and_then(|d| d.yesterday().ok());
 
     // BEGIN IMMEDIATE (not DEFERRED) so busy_timeout applies to acquisition;
     // one transaction per file keeps each write-lock hold short — a
@@ -521,6 +524,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time_utils::parse_db_timestamp;
     use rusqlite::Connection;
 
     fn setup() -> Connection {
@@ -644,7 +648,7 @@ mod tests {
         assert!(!stamp.contains('T'), "T separator in new stamp {stamp}");
         assert!(!stamp.contains('Z'), "Z suffix in new stamp {stamp}");
         assert!(
-            chrono::NaiveDateTime::parse_from_str(&stamp, "%Y-%m-%d %H:%M:%S").is_ok(),
+            parse_db_timestamp(&stamp).is_some(),
             "new stamp does not parse as naive UTC: {stamp}"
         );
     }
@@ -713,7 +717,7 @@ mod tests {
                 "T separator persisted in row {discovered_at}"
             );
             assert!(
-                chrono::NaiveDateTime::parse_from_str(discovered_at, "%Y-%m-%d %H:%M:%S").is_ok(),
+                parse_db_timestamp(discovered_at).is_some(),
                 "row does not parse as space-format naive UTC: {discovered_at}"
             );
         }

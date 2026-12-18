@@ -59,7 +59,7 @@ Parse a single chat log line into a structured `ChatMessage`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `timestamp` | `NaiveDateTime` | Parsed from `YY-MM-DD HH:MM:SS` |
+| `timestamp` | `civil::DateTime` | Parsed from `YY-MM-DD HH:MM:SS` |
 | `channel` | `Option<String>` | Channel name from `[Channel]` bracket, or `None` for system lines |
 | `sender` | `Option<String>` | Player name if present, `None` for system messages |
 | `message` | `String` | The message body |
@@ -250,8 +250,8 @@ Search historical chat messages with flexible filters. Serves both the "search o
 | `query` | `String` | Full-text substring search on message body (case-insensitive) |
 | `channel` | `String` | Exact channel match |
 | `sender` | `String` | Exact sender match |
-| `from_date` | `NaiveDate` | Messages on or after this date |
-| `to_date` | `NaiveDate` | Messages on or before this date |
+| `from_date` | `civil::Date` | Messages on or after this date |
+| `to_date` | `civil::Date` | Messages on or before this date |
 | `has_item_links` | `bool` | Only messages containing item links |
 | `item_name` | `String` | Messages containing a specific item link |
 | `tell_partner` | `String` | For Tell channel: messages to/from a specific player |

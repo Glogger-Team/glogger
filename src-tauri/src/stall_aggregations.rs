@@ -8,7 +8,9 @@
 ///    are bounded by the result shape (items × periods, not events).
 /// 2. **Testability** — every piece of the math is unit-testable without
 ///    fixtures or a SQLite handle.
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Weekday};
+use crate::time_utils::parse_db_timestamp;
+use jiff::civil::{Date, DateTime, ISOWeekDate, Time, Weekday};
+use jiff::{SignedDuration, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -63,18 +65,18 @@ pub struct RevenueResult {
     pub grand_total: i64,
 }
 
-fn parse_event_at(s: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok()
+fn parse_event_at(s: &str) -> Option<DateTime> {
+    parse_db_timestamp(s)
 }
 
-fn period_key(date: NaiveDate, granularity: Granularity) -> String {
+fn period_key(date: Date, granularity: Granularity) -> String {
     match granularity {
-        Granularity::Daily => date.format("%Y-%m-%d").to_string(),
+        Granularity::Daily => date.strftime("%Y-%m-%d").to_string(),
         Granularity::Weekly => {
-            let iso = date.iso_week();
+            let iso = date.iso_week_date();
             format!("{}-W{:02}", iso.year(), iso.week())
         }
-        Granularity::Monthly => date.format("%Y-%m").to_string(),
+        Granularity::Monthly => date.strftime("%Y-%m").to_string(),
     }
 }
 
@@ -82,11 +84,11 @@ fn period_label(key: &str, granularity: Granularity, show_year: bool) -> String 
     match granularity {
         Granularity::Daily => {
             // key = "YYYY-MM-DD"
-            if let Ok(d) = NaiveDate::parse_from_str(key, "%Y-%m-%d") {
+            if let Ok(d) = Date::strptime("%Y-%m-%d", key) {
                 if show_year {
-                    d.format("%b %-d %Y").to_string()
+                    d.strftime("%b %-d %Y").to_string()
                 } else {
-                    d.format("%b %-d").to_string()
+                    d.strftime("%b %-d").to_string()
                 }
             } else {
                 key.to_string()
@@ -101,19 +103,26 @@ fn period_label(key: &str, granularity: Granularity, show_year: bool) -> String 
             // which differs from the calendar year at both boundaries.
             let parts: Vec<&str> = key.split("-W").collect();
             if parts.len() == 2
-                && let (Ok(year), Ok(week)) = (parts[0].parse::<i32>(), parts[1].parse::<u32>())
-                && let Some(monday) = NaiveDate::from_isoywd_opt(year, week, Weekday::Mon)
+                && let (Ok(year), Ok(week)) = (parts[0].parse::<i16>(), parts[1].parse::<i8>())
+                && let Ok(monday) = ISOWeekDate::new(year, week, Weekday::Monday)
             {
-                let sunday = monday + chrono::Duration::days(6);
+                let monday = monday.date();
+                let Ok(sunday) = monday.checked_add(Span::new().days(6)) else {
+                    return key.to_string();
+                };
                 return if show_year {
                     format!(
                         "{} – {} {}",
-                        monday.format("%b %-d"),
-                        sunday.format("%b %-d"),
+                        monday.strftime("%b %-d"),
+                        sunday.strftime("%b %-d"),
                         year
                     )
                 } else {
-                    format!("{} – {}", monday.format("%b %-d"), sunday.format("%b %-d"))
+                    format!(
+                        "{} – {}",
+                        monday.strftime("%b %-d"),
+                        sunday.strftime("%b %-d")
+                    )
                 };
             }
             key.to_string()
@@ -122,10 +131,10 @@ fn period_label(key: &str, granularity: Granularity, show_year: bool) -> String 
             // key = "YYYY-MM" — year is always shown
             let parts: Vec<&str> = key.split('-').collect();
             if parts.len() == 2
-                && let (Ok(year), Ok(month)) = (parts[0].parse::<i32>(), parts[1].parse::<u32>())
-                && let Some(d) = NaiveDate::from_ymd_opt(year, month, 1)
+                && let (Ok(year), Ok(month)) = (parts[0].parse::<i16>(), parts[1].parse::<i8>())
+                && let Ok(d) = Date::new(year, month, 1)
             {
-                return d.format("%b %Y").to_string();
+                return d.strftime("%b %Y").to_string();
             }
             key.to_string()
         }
@@ -156,9 +165,9 @@ pub fn aggregate_revenue(
 ) -> RevenueResult {
     // First pass: bucket cells, collect distinct period keys and items.
     let mut cells_map: BTreeMap<(String, String), i64> = BTreeMap::new();
-    let mut period_keys: BTreeMap<String, NaiveDate> = BTreeMap::new();
+    let mut period_keys: BTreeMap<String, Date> = BTreeMap::new();
     let mut items_set: BTreeMap<String, ()> = BTreeMap::new();
-    let mut years: HashSet<i32> = HashSet::new();
+    let mut years: HashSet<i16> = HashSet::new();
 
     for ev in events {
         // Unparseable `event_at` rows are dropped here: every SQL site
@@ -828,15 +837,15 @@ fn empty_timeseries(bucket: Bucket) -> SalesTimeseriesResult {
     }
 }
 
-fn bucket_key(dt: &NaiveDateTime, bucket: Bucket) -> String {
+fn bucket_key(dt: &DateTime, bucket: Bucket) -> String {
     match bucket {
-        Bucket::Hour => dt.format("%Y-%m-%d %H").to_string(),
-        Bucket::Day => dt.format("%Y-%m-%d").to_string(),
+        Bucket::Hour => dt.strftime("%Y-%m-%d %H").to_string(),
+        Bucket::Day => dt.strftime("%Y-%m-%d").to_string(),
         Bucket::Week => {
-            let iso = dt.date().iso_week();
+            let iso = dt.date().iso_week_date();
             format!("{}-W{:02}", iso.year(), iso.week())
         }
-        Bucket::Month => dt.format("%Y-%m").to_string(),
+        Bucket::Month => dt.strftime("%Y-%m").to_string(),
     }
 }
 
@@ -844,20 +853,18 @@ fn ts_label(key: &str, bucket: Bucket, show_year: bool) -> String {
     match bucket {
         Bucket::Hour => {
             // key = "YYYY-MM-DD HH" → "2PM"
-            if let Ok(dt) =
-                NaiveDateTime::parse_from_str(&format!("{key}:00:00"), "%Y-%m-%d %H:%M:%S")
-            {
-                dt.format("%-l%p").to_string()
+            if let Ok(dt) = DateTime::strptime("%Y-%m-%d %H:%M:%S", format!("{key}:00:00")) {
+                dt.strftime("%-l%p").to_string()
             } else {
                 key.to_string()
             }
         }
         Bucket::Day => {
-            if let Ok(d) = NaiveDate::parse_from_str(key, "%Y-%m-%d") {
+            if let Ok(d) = Date::strptime("%Y-%m-%d", key) {
                 if show_year {
-                    d.format("%b %-d %Y").to_string()
+                    d.strftime("%b %-d %Y").to_string()
                 } else {
-                    d.format("%b %-d").to_string()
+                    d.strftime("%b %-d").to_string()
                 }
             } else {
                 key.to_string()
@@ -869,74 +876,69 @@ fn ts_label(key: &str, bucket: Bucket, show_year: bool) -> String {
 }
 
 /// Advance a date by one calendar month, clamping the day (Jan 31 → Feb 28/29).
-fn add_one_month(d: NaiveDate) -> NaiveDate {
-    let (y, m) = if d.month() == 12 {
-        (d.year() + 1, 1)
-    } else {
-        (d.year(), d.month() + 1)
-    };
-    // Walk back from the target day until a valid date exists.
-    let mut day = d.day();
-    loop {
-        if let Some(nd) = NaiveDate::from_ymd_opt(y, m, day) {
-            return nd;
-        }
-        day -= 1;
-        if day == 0 {
-            // Unreachable for real calendars, but never loop forever.
-            return NaiveDate::from_ymd_opt(y, m, 1).unwrap();
-        }
-    }
+fn add_one_month(d: Date) -> Option<Date> {
+    d.checked_add(Span::new().months(1)).ok()
 }
 
 /// Build the ordered list of bucket keys spanning `[start, anchor]` inclusive,
 /// including empty buckets (a no-sale day is a real 0, not a gap). Returns the
 /// keys oldest-first plus a `key → index` map for O(1) accumulation.
 fn enumerate_buckets(
-    start: NaiveDateTime,
-    anchor: NaiveDateTime,
+    start: DateTime,
+    anchor: DateTime,
     bucket: Bucket,
 ) -> (Vec<String>, HashMap<String, usize>) {
     let mut keys: Vec<String> = Vec::new();
     match bucket {
         Bucket::Hour => {
-            let mut cur = start
-                .date()
-                .and_hms_opt(start.hour(), 0, 0)
-                .unwrap_or(start);
+            let hour = Time::new(start.hour(), 0, 0, 0).expect("hour from DateTime is valid");
+            let mut cur = start.date().to_datetime(hour);
             let end = anchor;
             while cur <= end {
                 keys.push(bucket_key(&cur, bucket));
-                cur += Duration::hours(1);
+                let Ok(next) = cur.checked_add(SignedDuration::from_hours(1)) else {
+                    break;
+                };
+                cur = next;
             }
         }
         Bucket::Day => {
             let mut cur = start.date();
             let end = anchor.date();
             while cur <= end {
-                keys.push(bucket_key(&cur.and_hms_opt(0, 0, 0).unwrap(), bucket));
-                cur += Duration::days(1);
+                keys.push(bucket_key(&cur.to_datetime(Time::midnight()), bucket));
+                let Ok(next) = cur.checked_add(Span::new().days(1)) else {
+                    break;
+                };
+                cur = next;
             }
         }
         Bucket::Week => {
             // Start at the Monday of the start week.
-            let iso = start.date().iso_week();
-            let mut cur = NaiveDate::from_isoywd_opt(iso.year(), iso.week(), Weekday::Mon)
-                .unwrap_or_else(|| start.date());
+            let iso = start.date().iso_week_date();
+            let mut cur = ISOWeekDate::new(iso.year(), iso.week(), Weekday::Monday)
+                .map(|week| week.date())
+                .unwrap_or_else(|_| start.date());
             let end = anchor.date();
             while cur <= end {
-                keys.push(bucket_key(&cur.and_hms_opt(0, 0, 0).unwrap(), bucket));
-                cur += Duration::days(7);
+                keys.push(bucket_key(&cur.to_datetime(Time::midnight()), bucket));
+                let Ok(next) = cur.checked_add(Span::new().days(7)) else {
+                    break;
+                };
+                cur = next;
             }
         }
         Bucket::Month => {
-            let mut cur = NaiveDate::from_ymd_opt(start.year(), start.month(), 1)
-                .unwrap_or_else(|| start.date());
-            let end = NaiveDate::from_ymd_opt(anchor.year(), anchor.month(), 1)
-                .unwrap_or_else(|| anchor.date());
+            let start_date = start.date();
+            let anchor_date = anchor.date();
+            let mut cur = Date::new(start_date.year(), start_date.month(), 1).unwrap_or(start_date);
+            let end = Date::new(anchor_date.year(), anchor_date.month(), 1).unwrap_or(anchor_date);
             while cur <= end {
-                keys.push(bucket_key(&cur.and_hms_opt(0, 0, 0).unwrap(), bucket));
-                cur = add_one_month(cur);
+                keys.push(bucket_key(&cur.to_datetime(Time::midnight()), bucket));
+                let Some(next) = add_one_month(cur) else {
+                    break;
+                };
+                cur = next;
             }
         }
     }
@@ -952,24 +954,28 @@ fn enumerate_buckets(
 /// Resolve the `(start, anchor, bucket)` window for a given period, anchored to
 /// the supplied event datetimes (already filtered to the mode's relevant set).
 fn resolve_window(
-    min_dt: NaiveDateTime,
-    anchor: NaiveDateTime,
+    min_dt: DateTime,
+    anchor: DateTime,
     period: TimeseriesPeriod,
-) -> (NaiveDateTime, NaiveDateTime, Bucket) {
+) -> (DateTime, DateTime, Bucket) {
     match period {
         TimeseriesPeriod::Day1 => {
-            let anchor_hour = anchor
-                .date()
-                .and_hms_opt(anchor.hour(), 0, 0)
-                .unwrap_or(anchor);
-            (anchor_hour - Duration::hours(23), anchor_hour, Bucket::Hour)
+            let hour = Time::new(anchor.hour(), 0, 0, 0).expect("hour from DateTime is valid");
+            let anchor_hour = anchor.date().to_datetime(hour);
+            (
+                anchor_hour
+                    .checked_sub(SignedDuration::from_hours(23))
+                    .expect("parsed 20YY timestamp in range"),
+                anchor_hour,
+                Bucket::Hour,
+            )
         }
         TimeseriesPeriod::Day3 => day_window(anchor, 2),
         TimeseriesPeriod::Day7 => day_window(anchor, 6),
         TimeseriesPeriod::Month1 => day_window(anchor, 29),
         TimeseriesPeriod::AllTime => {
-            let start = min_dt.date().and_hms_opt(0, 0, 0).unwrap_or(min_dt);
-            let span_days = (anchor.date() - min_dt.date()).num_days();
+            let start = min_dt.date().to_datetime(Time::midnight());
+            let span_days = anchor.date().duration_since(min_dt.date()).as_secs() / 86_400;
             let bucket = if span_days <= TS_ALL_DAILY_MAX_DAYS {
                 Bucket::Day
             } else if span_days <= TS_ALL_WEEKLY_MAX_DAYS {
@@ -982,9 +988,15 @@ fn resolve_window(
     }
 }
 
-fn day_window(anchor: NaiveDateTime, days_back: i64) -> (NaiveDateTime, NaiveDateTime, Bucket) {
-    let anchor_day = anchor.date().and_hms_opt(0, 0, 0).unwrap_or(anchor);
-    (anchor_day - Duration::days(days_back), anchor, Bucket::Day)
+fn day_window(anchor: DateTime, days_back: i64) -> (DateTime, DateTime, Bucket) {
+    let anchor_day = anchor.date().to_datetime(Time::midnight());
+    (
+        anchor_day
+            .checked_sub(Span::new().days(days_back))
+            .expect("parsed 20YY timestamp in range"),
+        anchor,
+        Bucket::Day,
+    )
 }
 
 /// Aggregate `bought` events into per-line, per-bucket gold/units series.
@@ -998,7 +1010,7 @@ pub fn aggregate_sales_timeseries(
     mode: TimeseriesMode,
 ) -> SalesTimeseriesResult {
     // Parse once; drop rows with an unparseable event_at.
-    let parsed: Vec<(NaiveDateTime, TimeseriesEvent)> = events
+    let parsed: Vec<(DateTime, TimeseriesEvent)> = events
         .into_iter()
         .filter_map(|e| parse_event_at(&e.event_at).map(|dt| (dt, e)))
         .collect();
@@ -1009,7 +1021,7 @@ pub fn aggregate_sales_timeseries(
 
     // Anchor to the mode's relevant events: Item mode centres on that item's
     // own activity; Total / TopGrossing use the global span.
-    let relevant: Vec<&(NaiveDateTime, TimeseriesEvent)> = match &mode {
+    let relevant: Vec<&(DateTime, TimeseriesEvent)> = match &mode {
         TimeseriesMode::Item(item) => parsed.iter().filter(|(_, e)| &e.item == item).collect(),
         _ => parsed.iter().collect(),
     };
