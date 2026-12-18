@@ -154,3 +154,16 @@ generation, `flatpak-builder` build/install, and an Xvfb launch that reached
 the setup wizard and the game-data-ready log (v492). The container needed
 `/etc/machine-id`, `--disable-rofiles-fuse`, and a world-writable source mount;
 those were host-environment fixes, not manifest changes.
+
+2026-12-17: the GNOME 51 manifest was verified with CI's pinned
+`flatpak-github-actions:gnome-51` container
+(`ghcr.io/flathub-infra/flatpak-github-actions@sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f`,
+Freedesktop SDK 26.08 base) — offline source generation from `Cargo.lock` and
+`package-lock.json`, `flatpak-builder` build/install against
+`org.gnome.Platform//51` + `org.gnome.Sdk//51` with extensions
+`rust-stable//26.08` + `node24//26.08`, and an Xvfb launch that reached
+`First-time setup — entering setup wizard` and `Game data ready: v494 — 11600
+items, 189 skills, 5152 recipes, 345 npcs` (exit was the 120s timeout kill).
+The container again needed `/etc/machine-id`, `--disable-rofiles-fuse`, and a
+world-writable source mount; those remain host-environment fixes, not manifest
+changes.
