@@ -1,7 +1,7 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { CombatLogEntry } from "../types/combat";
+import type { CombatLogEntry, DamageOnPlayerPayload } from "../types/combat";
 import { useSettingsStore } from "./settingsStore";
 import type { ReplayChatStatusEnvelope } from "./gameStateStore";
 import type { HistoricalFarmingSession } from "../types/farming";
@@ -17,6 +17,9 @@ function isReplayEnvelope(
     payload.is_replay === true
   );
 }
+
+/** Rolling live-only incoming damage buffer bound (newest first). */
+export const MAX_LIVE_DAMAGE_ENTRIES = 200;
 
 export interface CombatKillTally {
   count: number;
@@ -77,6 +80,13 @@ export const useCombatStore = defineStore("combat", () => {
   const startedAt = ref<string | null>(null);
   const historicKills = ref<Record<string, number>>({});
   const baselineLoaded = ref(false);
+  /** Recent live incoming damage (newest first). Session-only: never persisted
+   * or backfilled; cleared by Reset live, character switch, or restart. */
+  const damageLog = ref<DamageOnPlayerPayload[]>([]);
+  const damageHits = ref(0);
+  const damageHealth = ref(0);
+  const damageArmor = ref(0);
+  const damageCrits = ref(0);
 
   async function loadHistoricBaseline() {
     if (baselineLoaded.value) return;
@@ -227,10 +237,26 @@ export const useCombatStore = defineStore("combat", () => {
     });
   }
 
+  function handleDamageOnPlayer(payload: DamageOnPlayerPayload) {
+    ensureStarted(payload.timestamp);
+    damageHits.value += 1;
+    damageHealth.value += payload.health_damage;
+    damageArmor.value += payload.armor_damage;
+    if (payload.is_crit) damageCrits.value += 1;
+    damageLog.value.unshift(payload);
+    if (damageLog.value.length > MAX_LIVE_DAMAGE_ENTRIES)
+      damageLog.value.length = MAX_LIVE_DAMAGE_ENTRIES;
+  }
+
   function reset() {
     kills.value = {};
     xp.value = {};
     log.value = [];
+    damageLog.value = [];
+    damageHits.value = 0;
+    damageHealth.value = 0;
+    damageArmor.value = 0;
+    damageCrits.value = 0;
     startedAt.value = null;
   }
 
@@ -257,6 +283,13 @@ export const useCombatStore = defineStore("combat", () => {
   const liveXp = computed(() =>
     Object.values(xp.value).reduce((sum, x) => sum + x.gained, 0),
   );
+
+  const damageTotals = computed(() => ({
+    hits: damageHits.value,
+    health: damageHealth.value,
+    armor: damageArmor.value,
+    crits: damageCrits.value,
+  }));
 
   function elapsedHours(): number {
     if (!startedAt.value) return 0;
@@ -312,6 +345,7 @@ export const useCombatStore = defineStore("combat", () => {
     kills,
     xp,
     log,
+    damageLog,
     startedAt,
     historicKills,
     baselineLoaded,
@@ -319,11 +353,13 @@ export const useCombatStore = defineStore("combat", () => {
     handleEnemyKilled,
     handleChatStatus,
     handleDeathEvent,
+    handleDamageOnPlayer,
     reset,
     resetForCharacter,
     liveKills,
     lifetimeKills,
     liveXp,
+    damageTotals,
     killsPerHour,
     xpPerHour,
     killRows,

@@ -6,7 +6,7 @@ Tracks player deaths from the `[Combat]` channel in the chat log to help identif
 
 The combat parser watches `[Combat]` channel messages and emits two event types:
 
-1. **DamageOnPlayer** — non-fatal damage hits on the active player (kept in a rolling buffer of 10)
+1. **DamageOnPlayer** — non-fatal damage hits on the active player (kept in a rolling buffer of 10 for death context; the same live events are also emitted as `damage-on-player` to the Combat view's live-only incoming damage panel, which keeps its own transient buffer and is not persisted)
 2. **PlayerDeath** — `(FATALITY!)` messages where the target is the active player
 
 When a death is detected:
@@ -21,7 +21,8 @@ When a death is detected:
 ## Detection Pattern
 
 Combat messages follow this format:
-```
+
+```text
 [Combat] EnemyName #EntityID: AbilityName on PlayerName! Dmg: N health, N armor. (FATALITY!)
 ```
 
@@ -30,6 +31,7 @@ The parser distinguishes player deaths from mob kills by checking whether the ta
 ## Data Stored
 
 Each death record includes:
+
 - **Killer name** — the enemy that dealt the killing blow
 - **Killing ability** — the specific attack used (resolved against CDN for tooltips)
 - **Damage type** — resolved from CDN ability data (e.g. Fire, Slashing, Crushing)
@@ -45,6 +47,7 @@ When a death is recorded, the coordinator resolves the killing ability name agai
 ## UI
 
 The **Deaths** tab on the Character screen shows:
+
 - Summary cards: top killers, deadliest abilities, deadliest areas, damage types
 - Full death log table sorted by most recent
 - Click any death row to expand and see the damage sources leading up to the killing blow

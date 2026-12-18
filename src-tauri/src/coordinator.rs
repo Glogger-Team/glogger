@@ -1554,6 +1554,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     if let Some(ev) = outcome.enemy_killed.take() {
                         self.app_handle.emit("enemy-killed", &ev).ok();
                     }
+                    if let Some(ev) = outcome.damage_on_player.take() {
+                        self.app_handle.emit("damage-on-player", &ev).ok();
+                    }
                     if let Some(ev) = outcome.character_resuscitated.take() {
                         self.app_handle.emit("character-resuscitated", &ev).ok();
                     }

@@ -118,10 +118,16 @@ pub struct DispatchOutcome {
     pub domains: Vec<String>,
     /// Live-only structured events the frontend subscribes to. The scan
     /// path forwards these too (same names as the live path) so the UI
-    /// refreshes identically.
+    /// refreshes identically — except `damage_on_player`, which is the
+    /// live-only transient Combat view stream (`damage-on-player`) and is
+    /// never set for catch-up/scan dispatch.
     pub chat_status_event: Option<ChatStatusEvent>,
     pub enemy_killed: Option<ChatCombatEvent>,
     pub character_death: Option<ChatCombatEvent>,
+    /// Non-fatal incoming damage on the active player (live chat-combat
+    /// stream only; never persisted and never emitted from scans/catch-up).
+    /// Consumer: `startupStore` -> `combatStore.handleDamageOnPlayer`.
+    pub damage_on_player: Option<ChatCombatEvent>,
     pub character_resuscitated: Option<ChatResuscitateEvent>,
     /// Watch rules that fired for this message.
     pub watch_triggered: Vec<WatchRuleTriggered>,
@@ -454,6 +460,9 @@ pub fn dispatch_chat_message(
                     }
                 }
                 ChatCombatEvent::DamageOnPlayer { .. } => {
+                    if ctx.is_live {
+                        out.damage_on_player = Some(combat_event.clone());
+                    }
                     if state.recent_damage.len() >= 10 {
                         state.recent_damage.remove(0);
                     }
@@ -2864,6 +2873,65 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM character_deaths", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn damage_on_player_outcome_is_live_only() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let ts = "26-04-01 05:30:53";
+        let hit = combat_msg(
+            "Demon Scout #6937326: Demon Bolt on Alice! Dmg: 171 health, 171 armor",
+            ts,
+        );
+
+        let mut live_dmg = Vec::new();
+        let mut st = state(&mut arena, &mut live_dmg);
+        let live_out = dispatch(&pool, &gd, Some(&id()), &hit, ts, &mut st);
+        let Some(ChatCombatEvent::DamageOnPlayer {
+            attacker_name,
+            ability_name,
+            health_damage,
+            armor_damage,
+            is_crit,
+            ..
+        }) = live_out.damage_on_player
+        else {
+            panic!("live damage must surface a DamageOnPlayer outcome");
+        };
+        assert_eq!(attacker_name, "Demon Scout");
+        assert_eq!(ability_name, "Demon Bolt");
+        assert_eq!(health_damage, 171);
+        assert_eq!(armor_damage, 171);
+        assert!(!is_crit);
+        assert_eq!(live_dmg.len(), 1, "death-snapshot buffer still fills");
+
+        let mut scan_dmg = Vec::new();
+        let mut st = state_scan(&mut arena, &mut scan_dmg);
+        let scan_out = dispatch_scan(&pool, &gd, Some(&id()), &hit, ts, &mut st);
+        assert!(
+            scan_out.damage_on_player.is_none(),
+            "scans/catch-up must never feed the live damage stream"
+        );
+        assert_eq!(
+            scan_dmg.len(),
+            1,
+            "scan still tracks recent damage for death snapshots"
+        );
+
+        let other_target = combat_msg(
+            "Demon Scout #6937326: Demon Bolt on Bob! Dmg: 171 health, 171 armor",
+            ts,
+        );
+        let mut other_dmg = Vec::new();
+        let mut st = state(&mut arena, &mut other_dmg);
+        let other_out = dispatch(&pool, &gd, Some(&id()), &other_target, ts, &mut st);
+        assert!(
+            other_out.damage_on_player.is_none(),
+            "damage on another character is not this identity's live damage"
+        );
+        assert!(other_dmg.is_empty());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Frozen since the 10/21 game client: the client stopped writing the verbose `LocalPlayer:` Player.log lines, so loot drops, extracts, item deltas, vendor gold, favor, skill XP, and log backfill accrue no new data. The Farming tab is now a historic-only reader (Activity, Database, Wealth). New kills, deaths, XP, and Combat Wisdom from Chat.log live in the Combat view, which also shows a read-only live-session loot attribution summary over the existing kill and item ledgers.
+Frozen since the 10/21 game client: the client stopped writing the verbose `LocalPlayer:` Player.log lines, so loot drops, extracts, item deltas, vendor gold, favor, skill XP, and log backfill accrue no new data. The Farming tab is now a historic-only reader (Activity, Database, Wealth). New kills, deaths, XP, Combat Wisdom, and live-only incoming damage from Chat.log live in the Combat view, which also shows a read-only live-session loot attribution summary over the existing kill and item ledgers.
 
 ## Architecture
 
@@ -23,7 +23,7 @@ Frozen since the 10/21 game client: the client stopped writing the verbose `Loca
 - Kill-only ledger: `sweep_unlinked_gains` (`db/unknown_source_commands.rs`) purges gains with no source of any kind after 24h (startup + every scan/tail dispatch). The unattributed-gains tab and its command are deleted.
 - `src/components/Farming/ItemDropBreakdownTable.vue`, `EnemyDropTable.vue`, `ExtractDetailTable.vue` — table variants reading backend commands directly
 
-Deleted with the freeze: `FarmingView.vue` (legacy wrapper), `FarmingSessionCard.vue` (live session display), `FarmingLog.vue` (live activity feed), `ItemDropBreakdown.vue` (session-hover popover). The Combat view (`src/components/Combat/CombatView.vue` + `src/stores/combatStore.ts`) covers live kills/deaths/XP/Wisdom.
+Deleted with the freeze: `FarmingView.vue` (legacy wrapper), `FarmingSessionCard.vue` (live session display), `FarmingLog.vue` (live activity feed), `ItemDropBreakdown.vue` (session-hover popover). The Combat view (`src/components/Combat/CombatView.vue` + `src/stores/combatStore.ts`) covers live kills/deaths/XP/Wisdom and live-only incoming damage taken.
 
 ## How It Worked (pre-10/21 ingestion, now frozen)
 
@@ -70,7 +70,7 @@ New rows stopped with the 10/21 client (verbose `LocalPlayer:` lines gone). Chat
 
 ### Active Session (removed — Combat view covers live kills/XP)
 
-The Session History tab was removed (Activity is the default view). Live combat (kills, deaths, XP, Combat Wisdom, event log, rates, Reset) lives in the Combat view. Its session loot attribution summary is read-only over `enemy_kills`, `item_transactions` and `character_deaths` (no persisted session): attributed loot, unattributed receipts and kills with nothing attributed stay in separate buckets, and lootless kills followed by a player death within 5 minutes are excluded as vetoed.
+The Session History tab was removed (Activity is the default view). Live combat (kills, deaths, XP, Combat Wisdom, live-only incoming damage taken, event log, rates, Reset) lives in the Combat view. Its session loot attribution summary is read-only over `enemy_kills`, `item_transactions` and `character_deaths` (no persisted session): attributed loot, unattributed receipts and kills with nothing attributed stay in separate buckets, and lootless kills followed by a player death within 5 minutes are excluded as vetoed.
 
 ### Session Lifecycle (no longer runs)
 
