@@ -54,6 +54,7 @@ function hit(
   overrides: Partial<DamageOnPlayerPayload> = {},
 ): DamageOnPlayerPayload {
   return {
+    kind: "DamageOnPlayer",
     timestamp: "2026-11-17 12:00:01",
     attacker_name: "Demon Scout",
     attacker_entity_id: "6937326",
@@ -224,6 +225,36 @@ describe("combat live damage display helpers", () => {
       LIVE_DAMAGE_SCOPE_NOTE.includes(
         "damage you deal to enemies is not parsed from Chat.log",
       ),
+    );
+  });
+
+  it("qualifies the window as since chat tailing started, not app start", () => {
+    const copy = [
+      LIVE_DAMAGE_SCOPE_NOTE,
+      liveDamageEmptyMessage(true),
+      liveDamageEmptyMessage(false),
+    ];
+    for (const text of copy) {
+      assert.ok(text.includes("since chat tailing started"));
+      assert.ok(!text.includes("since app start"));
+    }
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "Enabling chat tailing mid-session can include earlier lines",
+      ),
+    );
+  });
+
+  it("labels the panel as non-fatal and excludes fatal killing blows", () => {
+    const quiet = liveDamageEmptyMessage(true);
+    const notStarted = liveDamageEmptyMessage(false);
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("non-fatal hits"));
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("fatal killing blows"));
+    assert.ok(quiet.includes("non-fatal"));
+    assert.ok(quiet.includes("fatal killing blows are recorded as deaths"));
+    assert.ok(notStarted.includes("non-fatal"));
+    assert.ok(
+      notStarted.includes("fatal killing blows are recorded as deaths"),
     );
   });
 });

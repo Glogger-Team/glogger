@@ -1,16 +1,16 @@
 <template>
   <div class="flex flex-col gap-4 h-full min-h-0 overflow-y-auto">
     <div class="text-[11px] text-text-dim italic">
-      Kills, deaths, XP, Combat Wisdom, and incoming damage (live only) from
-      Chat.log. Item loot drops are no longer tracked by the game client —
-      historic drop rates live under Economics → Farming → Database.
+      Kills, deaths, XP, Combat Wisdom, and non-fatal incoming damage (live
+      only) from Chat.log. Item loot drops are no longer tracked by the game
+      client — historic drop rates live under Economics → Farming → Database.
     </div>
 
     <EmptyState
       v-if="!hasCombat && combat.baselineLoaded"
       variant="panel"
       primary="No combat recorded yet."
-      secondary="Turn on chat-log tailing and fight something — kills, deaths, damage taken, and XP land here automatically."
+      secondary="Turn on chat-log tailing and fight something — kills, deaths, non-fatal damage taken, and XP land here automatically."
     />
 
     <template v-else>
@@ -74,10 +74,10 @@
         </div>
       </div>
 
-      <!-- Live incoming damage (live chat-combat stream only; no history) -->
+      <!-- Live non-fatal incoming damage (live chat-combat stream only; no history) -->
       <div class="flex flex-col gap-2 border-t border-border-default pt-3">
         <div class="flex items-baseline justify-between gap-2 flex-wrap">
-          <h3 class="section-heading">Damage taken (live only)</h3>
+          <h3 class="section-heading">Non-fatal damage taken (live)</h3>
           <span class="text-[11px] text-text-dim italic">{{
             LIVE_DAMAGE_SCOPE_NOTE
           }}</span>

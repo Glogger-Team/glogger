@@ -131,6 +131,8 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 ### Task 2: Catching up on logs
 
 - Registers Tauri event listeners (`character-death`, `enemy-killed`, `damage-on-player`, `chat-status-event`, `character-resuscitated`, `watch-rule-triggered`)
+  - `character-death`, `enemy-killed`, and `chat-status-event` skip replay emissions until `startupComplete` (catch-up can emit those)
+  - `damage-on-player` forwards immediately without the `startupComplete` gate: the backend emits it only from live drain and never during catch-up, so live hits arriving during Tasks 3–4 are not dropped
 - Starts Player.log tailing if `autoTailPlayerLog` enabled
 - Starts chat log tailing if `autoTailChat` enabled
 - Runs one synchronous `poll_watchers` call that **blocks until all historical log content is parsed**
