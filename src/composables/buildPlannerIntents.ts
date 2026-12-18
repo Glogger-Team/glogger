@@ -820,6 +820,17 @@ export function validatePresetInput(
       );
       continue;
     }
+    if (recipe.equip_slot === "Belt") {
+      reject(
+        "cp-recipe-on-belt",
+        `belt cannot carry CP recipe ${recipe.recipe_id}`,
+        {
+          slot: recipe.equip_slot,
+          subject: `${recipe.recipe_id}:${recipe.sort_order}`,
+        },
+      );
+      continue;
+    }
     if (recipe.cp_cost < 0) {
       reject(
         "negative-cp-cost",

@@ -49,6 +49,7 @@ import {
   type WriteOutcome,
 } from "./buildPlannerIntents.ts";
 import {
+  computeSlotConstraints,
   getSlotCraftingPoints,
   getSlotModCapacity,
   getSlotRecipeCpUsed,
@@ -720,6 +721,134 @@ describe("remaining pure builder coverage", () => {
       }),
       { reason: "full" },
     );
+  });
+
+  it("rejects Belt CP recipes at every cost and tolerates legacy rows", () => {
+    const char = "Alice@Dreva";
+    const beltItem = {
+      preset_id: 1,
+      equip_slot: "Belt",
+      item_id: 1,
+      item_name: "Belt",
+      slot_level: 90,
+      slot_rarity: "Uncommon",
+      is_crafted: false,
+      is_masterwork: false,
+      slot_skill_primary: null,
+      slot_skill_secondary: null,
+    };
+    const beltRecipe = {
+      id: 1,
+      preset_id: 1,
+      equip_slot: "Belt",
+      recipe_id: 7,
+      recipe_name: "R7",
+      cp_cost: 0,
+      effect_type: "crafting_enhancement",
+      effect_key: "k7",
+      sort_order: 0,
+    };
+
+    const belt = aggregate();
+    assert.equal(
+      addCpRecipeIntent(belt, char, "Belt", {
+        recipe_id: 7,
+        recipe_name: "R7",
+        cp_cost: 0,
+        effect_type: "crafting_enhancement",
+        effect_key: "k7",
+      }),
+      null,
+    );
+
+    const legacy = aggregate();
+    legacy.slot_items.push({ ...beltItem });
+    legacy.cp_recipes = [{ ...beltRecipe }];
+    const previous = validatePresetInput(fullIntent(legacy, char), {});
+    assert.ok(
+      previous.some(
+        (i) =>
+          i.code === "cp-recipe-on-belt" &&
+          i.severity === "reject" &&
+          i.slot === "Belt" &&
+          i.subject === "7:0",
+      ),
+    );
+
+    assert.equal(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(legacy, char), {}),
+      ).length,
+      0,
+    );
+
+    const removed = aggregate();
+    removed.slot_items.push({ ...beltItem });
+    assert.equal(
+      newValidationErrors(
+        previous,
+        validatePresetInput(fullIntent(removed, char), {}),
+      ).length,
+      0,
+    );
+
+    const worsened = aggregate();
+    worsened.slot_items.push({ ...beltItem });
+    worsened.cp_recipes = [
+      { ...beltRecipe },
+      { ...beltRecipe, id: 2, recipe_id: 8, sort_order: 1 },
+    ];
+    const newErrors = newValidationErrors(
+      previous,
+      validatePresetInput(fullIntent(worsened, char), {}),
+    );
+    assert.equal(newErrors.length, 1);
+    assert.equal(newErrors[0].code, "cp-recipe-on-belt");
+    assert.equal(newErrors[0].subject, "8:1");
+  });
+
+  it("derives slot-specific constraints for Belt and Head overrides", () => {
+    const empty = new Map<string, number>();
+    const baseUncommon = computeSlotConstraints("Uncommon", empty, 0);
+    assert.equal(baseUncommon.emptySlots, 3);
+
+    const beltUncommon = computeSlotConstraints("Uncommon", empty, 0, "Belt");
+    assert.equal(beltUncommon.emptySlots, 1);
+    assert.deepEqual(beltUncommon.validConfigs, [
+      [1, 0, 0],
+      [0, 0, 1],
+    ]);
+    assert.equal(beltUncommon.canAddGeneric, true);
+    assert.equal(beltUncommon.canAddNewSkill, true);
+
+    const beltGenericFilled = computeSlotConstraints(
+      "Uncommon",
+      empty,
+      1,
+      "Belt",
+    );
+    assert.equal(beltGenericFilled.emptySlots, 0);
+    assert.deepEqual(beltGenericFilled.validConfigs, [[0, 0, 1]]);
+    assert.equal(beltGenericFilled.canAddGeneric, false);
+
+    const beltSkillFilled = computeSlotConstraints(
+      "Uncommon",
+      new Map([["Fire", 1]]),
+      0,
+      "Belt",
+    );
+    assert.deepEqual(beltSkillFilled.validConfigs, [[1, 0, 0]]);
+
+    const beltCommon = computeSlotConstraints("Common", empty, 0, "Belt");
+    assert.equal(beltCommon.emptySlots, 0);
+    assert.deepEqual(beltCommon.validConfigs, []);
+    assert.equal(beltCommon.canAddGeneric, false);
+    assert.equal(beltCommon.canAddSkillMod, false);
+
+    const headUncommon = computeSlotConstraints("Uncommon", empty, 0, "Head");
+    assert.equal(headUncommon.emptySlots, 3);
+    assert.deepEqual(headUncommon.validConfigs, baseUncommon.validConfigs);
   });
 
   it("clears one ability slot, removes an ability, and clears a whole bar", () => {
@@ -1523,13 +1652,74 @@ describe("remaining pure builder coverage", () => {
     const beltSkills = (name: string) =>
       name === "WaistFireBelt" || name === "HeadBelt"
         ? "Fire"
-        : name === "WaistUnknownBelt"
+        : name.startsWith("WaistUnknown")
           ? "Unknown"
           : null;
     const beltContext = {
       skillForPower: beltSkills,
       slotsForPower: beltSlots,
     };
+
+    // Multiple Unknown-skill Waist powers stay generic (no skill-cap reject).
+    const unknownBelt = aggregate();
+    unknownBelt.slot_items.push({ ...beltSlotItem });
+    unknownBelt.mods = [1, 2, 3, 4].map((n) => ({
+      id: 50 + n,
+      preset_id: 1,
+      equip_slot: "Belt",
+      power_name: n === 1 ? "WaistUnknownBelt" : `WaistUnknown${n}Belt`,
+      tier: null,
+      is_augment: false,
+      sort_order: n - 1,
+    }));
+    const unknownIssues = validatePresetInput(
+      fullIntent(unknownBelt, "Alice@Dreva"),
+      beltContext,
+    );
+    assert.ok(
+      unknownIssues.some(
+        (i) =>
+          i.code === "mod-capacity-exceeded" &&
+          i.severity === "warn" &&
+          i.amount === 4,
+      ),
+    );
+    assert.equal(
+      unknownIssues.filter((i) => i.severity === "reject").length,
+      0,
+    );
+
+    // Unresolved legacy Belt powers warn instead of rejecting.
+    const unresolvedBelt = aggregate();
+    unresolvedBelt.slot_items.push({ ...beltSlotItem });
+    unresolvedBelt.mods = [
+      {
+        id: 60,
+        preset_id: 1,
+        equip_slot: "Belt",
+        power_name: "MysteryLegacyBelt",
+        tier: null,
+        is_augment: false,
+        sort_order: 0,
+      },
+    ];
+    const unresolvedIssues = validatePresetInput(
+      fullIntent(unresolvedBelt, "Alice@Dreva"),
+      { skillForPower: () => undefined },
+    );
+    assert.ok(
+      unresolvedIssues.some(
+        (i) =>
+          i.code === "unknown-power-skill" &&
+          i.severity === "warn" &&
+          i.slot === "Belt" &&
+          i.subject === "MysteryLegacyBelt",
+      ),
+    );
+    assert.equal(
+      unresolvedIssues.filter((i) => i.severity === "reject").length,
+      0,
+    );
     const belt = aggregate();
     belt.slot_items.push({ ...beltSlotItem });
     assert.equal(

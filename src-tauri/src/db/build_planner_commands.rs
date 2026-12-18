@@ -321,7 +321,7 @@ fn resolve_power_skill(game_data: &GameData, power_name: &str) -> Option<Option<
     Some(skill)
 }
 
-fn is_generic_skill_name(skill: Option<&str>) -> bool {
+pub(crate) fn is_generic_skill_name(skill: Option<&str>) -> bool {
     matches!(
         skill,
         None | Some("") | Some("AnySkill") | Some("Endurance") | Some("Unknown")
@@ -636,6 +636,17 @@ fn validate_preset_rows<'a>(
                     format!("unknown equipment slot '{slot}' on CP recipe"),
                 )
                 .slot(slot),
+            );
+            continue;
+        }
+        if slot == "Belt" {
+            issues.push(
+                reject_issue(
+                    "cp-recipe-on-belt",
+                    format!("belt cannot carry CP recipe {}", recipe.recipe_id),
+                )
+                .slot(slot)
+                .subject(format!("{}:{}", recipe.recipe_id, recipe.sort_order)),
             );
             continue;
         }
@@ -1645,6 +1656,7 @@ fn slot_mod_capacity(slot: &str, rarity: &str) -> Option<usize> {
 /// Returns `(mods, uncertain)`: uncertain means the report claims an augment
 /// but its position could not be proven, so the caller must flag the item.
 fn classify_equipped_mods(
+    planner_slot: &str,
     is_augmented: bool,
     tsys_powers: Option<&str>,
     imbue_power: Option<&str>,
@@ -1671,7 +1683,7 @@ fn classify_equipped_mods(
     if let Some(imbue) = imbue_power
         && !imbue.is_empty()
     {
-        let ambiguous = match base_mod_count(rarity) {
+        let ambiguous = match slot_mod_capacity(planner_slot, rarity) {
             Some(base) if base > 0 => mods.len() > base,
             // Common has zero mod slots in the planner; an imbue alone is not
             // a confidently displayable augment shape.
@@ -1688,10 +1700,17 @@ fn classify_equipped_mods(
     if !is_augmented {
         // Legacy rows can omit IsAugmented. An over-full item still has an
         // unaccounted augment, so flag it instead of importing a wrong mod list.
-        let uncertain = base_mod_count(rarity).is_some_and(|base| mods.len() > base);
+        let uncertain =
+            slot_mod_capacity(planner_slot, rarity).is_some_and(|base| mods.len() > base);
         return (mods, uncertain);
     }
-    match base_mod_count(rarity) {
+    // Belts and fixed-effect slots have no augment slot: keep every reported
+    // power as a regular mod (legacy over-capacity rows stay visible/removable)
+    // and flag the odd shape instead of inventing an augment.
+    if planner_slot == "Belt" || planner_slot == "Racial" {
+        return (mods, true);
+    }
+    match slot_mod_capacity(planner_slot, rarity) {
         Some(base) if base > 0 && mods.len() == base + 1 => {
             if let Some(last) = mods.last_mut() {
                 last.is_augment = true;
@@ -1848,6 +1867,7 @@ fn equipped_candidates_from_conn(
             .is_some_and(|a| a.eq_ignore_ascii_case(character_name));
 
         let (classified_mods, augment_uncertain) = classify_equipped_mods(
+            planner_slot,
             row.is_augmented,
             row.tsys_powers.as_deref(),
             row.imbue_power.as_deref(),
@@ -3304,9 +3324,23 @@ mod preset_validation_tests {
         let issues = validate_save_input(&belt_cp, &data);
         assert!(has_issue(
             &issues,
-            "cp-over-budget",
+            "cp-recipe-on-belt",
             ValidationSeverity::Reject
         ));
+        assert_eq!(issues.len(), 1);
+
+        let mut belt_zero_cp = save_input();
+        belt_zero_cp
+            .slot_items
+            .push(slot_item("Belt", "Uncommon", false, false));
+        belt_zero_cp.cp_recipes = vec![cp_row("Belt", 2, 0, "crafting_enhancement", 0)];
+        let issues = validate_save_input(&belt_zero_cp, &data);
+        assert!(has_issue(
+            &issues,
+            "cp-recipe-on-belt",
+            ValidationSeverity::Reject
+        ));
+        assert_eq!(issues.len(), 1);
 
         // Flagged-picker over-capacity shape: warn only, not reject.
         let mut over_capacity = save_input();
@@ -4673,7 +4707,7 @@ mod equipped_gear_tests {
         .unwrap();
 
         let (mods, uncertain) =
-            classify_equipped_mods(true, Some(&powers), None, None, "Legendary");
+            classify_equipped_mods("Head", true, Some(&powers), None, None, "Legendary");
 
         assert!(!uncertain);
         assert_eq!(mods.len(), 6);
@@ -4695,7 +4729,8 @@ mod equipped_gear_tests {
             ("ShamanicChestCrushingTraumaMitigation", 4),
         ]);
 
-        let (mods, uncertain) = classify_equipped_mods(true, Some(&powers), None, None, "Epic");
+        let (mods, uncertain) =
+            classify_equipped_mods("Head", true, Some(&powers), None, None, "Epic");
 
         assert!(!uncertain);
         assert_eq!(mods.len(), 5);
@@ -4708,7 +4743,7 @@ mod equipped_gear_tests {
     fn unaugmented_items_keep_every_mod_regular() {
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
         let (mods, uncertain) =
-            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+            classify_equipped_mods("Head", false, Some(&powers), None, None, "Legendary");
         assert!(!uncertain);
         assert!(mods.iter().all(|m| !m.is_augment));
     }
@@ -4717,7 +4752,7 @@ mod equipped_gear_tests {
     fn augmented_item_with_unexpected_mod_count_is_flagged() {
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4)]);
         let (mods, uncertain) =
-            classify_equipped_mods(true, Some(&powers), None, None, "Legendary");
+            classify_equipped_mods("Head", true, Some(&powers), None, None, "Legendary");
         assert!(uncertain);
         assert!(mods.iter().all(|m| !m.is_augment));
     }
@@ -4726,6 +4761,7 @@ mod equipped_gear_tests {
     fn imbue_power_is_the_augment_without_double_counting() {
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3)]);
         let (mods, uncertain) = classify_equipped_mods(
+            "Head",
             false,
             Some(&powers),
             Some("ShamanicChestCrushingTraumaMitigation"),
@@ -4745,6 +4781,7 @@ mod equipped_gear_tests {
         // claim an augment. The imbue wins; the item must still be flagged.
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
         let (mods, uncertain) = classify_equipped_mods(
+            "Head",
             true,
             Some(&powers),
             Some("ShamanicChestCrushingTraumaMitigation"),
@@ -4762,7 +4799,7 @@ mod equipped_gear_tests {
     fn missing_augment_flag_on_over_full_item_is_flagged() {
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
         let (mods, uncertain) =
-            classify_equipped_mods(false, Some(&powers), None, None, "Legendary");
+            classify_equipped_mods("Head", false, Some(&powers), None, None, "Legendary");
         assert!(uncertain);
         assert_eq!(mods.len(), 6);
         assert!(mods.iter().all(|m| !m.is_augment));
@@ -4774,14 +4811,14 @@ mod equipped_gear_tests {
         // powers is still over-full and must not be imported unflagged.
         let powers = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)]);
         let (mods, uncertain) =
-            classify_equipped_mods(false, Some(&powers), Some("Imbue"), Some(4), "Epic");
+            classify_equipped_mods("Head", false, Some(&powers), Some("Imbue"), Some(4), "Epic");
         assert!(uncertain);
         assert_eq!(mods.len(), 6);
         assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
 
         let more = powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5), ("F", 6)]);
         let (_, uncertain) =
-            classify_equipped_mods(true, Some(&more), Some("Imbue"), Some(4), "Epic");
+            classify_equipped_mods("Head", true, Some(&more), Some("Imbue"), Some(4), "Epic");
         assert!(uncertain);
     }
 
@@ -4843,10 +4880,51 @@ mod equipped_gear_tests {
     #[test]
     fn common_with_imbue_is_flagged_like_extra_power_shape() {
         let (mods, uncertain) =
-            classify_equipped_mods(false, None, Some("Imbue"), Some(1), "Common");
+            classify_equipped_mods("Head", false, None, Some("Imbue"), Some(1), "Common");
         assert!(uncertain);
         assert_eq!(mods.len(), 1);
         assert!(mods[0].is_augment);
+    }
+
+    #[test]
+    fn belt_capacity_flags_over_capacity_equipped_powers() {
+        let one = powers_json(&[("WaistA", 1)]);
+        let (mods, uncertain) =
+            classify_equipped_mods("Belt", false, Some(&one), None, None, "Uncommon");
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 1);
+        assert!(mods.iter().all(|m| !m.is_augment));
+
+        let two = powers_json(&[("WaistA", 1), ("WaistB", 2)]);
+        let (mods, uncertain) =
+            classify_equipped_mods("Belt", false, Some(&two), None, None, "Uncommon");
+        assert!(uncertain, "2 powers exceed a 1-slot Belt");
+        assert_eq!(mods.len(), 2);
+        assert!(mods.iter().all(|m| !m.is_augment));
+        let (kept, flagged) = mods_for_planner_slot("Belt", "Uncommon", mods, uncertain);
+        assert_eq!(kept.len(), 2);
+        assert!(flagged);
+
+        let three = powers_json(&[("WaistA", 1), ("WaistB", 2), ("WaistC", 3)]);
+        let (mods, uncertain) =
+            classify_equipped_mods("Belt", false, Some(&three), None, None, "Uncommon");
+        assert!(uncertain, "3 powers exceed a 1-slot Belt");
+        assert_eq!(mods.len(), 3);
+        assert!(mods.iter().all(|m| !m.is_augment));
+
+        // An augment-flagged Belt row cannot invent an augment: every power
+        // stays a regular mod and the row is flagged for review.
+        let (mods, uncertain) =
+            classify_equipped_mods("Belt", true, Some(&two), None, None, "Uncommon");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 2);
+        assert!(mods.iter().all(|m| !m.is_augment));
+
+        // Common Belt has zero capacity: even one power is over capacity.
+        let (mods, uncertain) =
+            classify_equipped_mods("Belt", false, Some(&one), None, None, "Common");
+        assert!(uncertain);
+        assert_eq!(mods.len(), 1);
     }
 
     /// The tsys_powers column is written by the inventory importer via

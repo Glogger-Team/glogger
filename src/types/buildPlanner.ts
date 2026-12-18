@@ -260,8 +260,9 @@ export interface SlotConstraints {
  * @param rarity - item rarity ID
  * @param skillCounts - map of combat skill name → count of mods from that skill
  * @param genericCount - count of generic/endurance mods
- * @param slotId - optional planner slot id; slot-specific capacity (Belt = 1)
- *   overrides the rarity's generic slot count when present
+ * @param slotId - optional planner slot id; slot-specific capacity (Belt
+ *   Uncommon = 1 / Common = 0, fixed-effect slots = 0) overrides the rarity's
+ *   generic slot count when present, including the derived valid configs
  */
 export function computeSlotConstraints(
   rarity: string,

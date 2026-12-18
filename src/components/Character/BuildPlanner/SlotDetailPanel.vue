@@ -13,11 +13,13 @@
         v-else
         class="text-xs font-semibold px-1.5 py-0.5 rounded"
         :class="
-          totalModCount >= store.maxModsPerSlot
-            ? 'bg-green-900/30 text-value-positive'
-            : totalModCount > 0
-              ? 'bg-yellow-900/30 text-yellow-400'
-              : 'bg-surface-hover text-text-muted'
+          totalModCount > store.maxModsPerSlot
+            ? 'bg-red-900/30 text-red-400'
+            : totalModCount === store.maxModsPerSlot
+              ? 'bg-green-900/30 text-value-positive'
+              : totalModCount > 0
+                ? 'bg-yellow-900/30 text-yellow-400'
+                : 'bg-surface-hover text-text-muted'
         "
       >
         {{ totalModCount }}/{{ store.maxModsPerSlot }} mods

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::cdn;
 use crate::db::DbPool;
+use crate::db::build_planner_commands::is_generic_skill_name;
 use crate::game_data::{
     self, AbilityFamily, AbilityInfo, AiSummary, AreaInfo, BrewingIngredient, BrewingRecipe,
     EffectInfo, GameData, ItemInfo, LorebookCategoryInfo, LorebookEntry, MushroomFarmingInfo,
@@ -3604,6 +3605,33 @@ fn select_default_tier_key(
         .map(|(key, _)| key.clone())
 }
 
+/// Sort slot powers with skill-specific entries first (grouped by skill),
+/// then generic entries (None/empty/AnySkill/Endurance/Unknown), then by name.
+fn compare_slot_tsys_powers(a: &SlotTsysPower, b: &SlotTsysPower) -> std::cmp::Ordering {
+    let a_is_generic = is_generic_skill_name(a.skill.as_deref());
+    let b_is_generic = is_generic_skill_name(b.skill.as_deref());
+    if a_is_generic != b_is_generic {
+        return a_is_generic.cmp(&b_is_generic);
+    }
+    let skill_cmp = a.skill.cmp(&b.skill);
+    if skill_cmp != std::cmp::Ordering::Equal {
+        return skill_cmp;
+    }
+    let a_name = a
+        .prefix
+        .as_deref()
+        .or(a.suffix.as_deref())
+        .or(a.internal_name.as_deref())
+        .unwrap_or("");
+    let b_name = b
+        .prefix
+        .as_deref()
+        .or(b.suffix.as_deref())
+        .or(b.internal_name.as_deref())
+        .unwrap_or("");
+    a_name.cmp(b_name)
+}
+
 /// Get all eligible TSys powers for a given equipment slot, filtered by skills and target level.
 /// Returns powers belonging to skill_primary, skill_secondary, or generic (no skill).
 #[tauri::command]
@@ -3763,30 +3791,7 @@ pub async fn get_tsys_powers_for_slot(
     }
 
     // Sort: skill-specific first (grouped by skill), then generic, then by name
-    results.sort_by(|a, b| {
-        let a_is_generic = a.skill.is_none();
-        let b_is_generic = b.skill.is_none();
-        if a_is_generic != b_is_generic {
-            return a_is_generic.cmp(&b_is_generic);
-        }
-        let skill_cmp = a.skill.cmp(&b.skill);
-        if skill_cmp != std::cmp::Ordering::Equal {
-            return skill_cmp;
-        }
-        let a_name = a
-            .prefix
-            .as_deref()
-            .or(a.suffix.as_deref())
-            .or(a.internal_name.as_deref())
-            .unwrap_or("");
-        let b_name = b
-            .prefix
-            .as_deref()
-            .or(b.suffix.as_deref())
-            .or(b.internal_name.as_deref())
-            .unwrap_or("");
-        a_name.cmp(b_name)
-    });
+    results.sort_by(compare_slot_tsys_powers);
 
     Ok(results)
 }
@@ -7165,6 +7170,57 @@ mod specta_bindings_tests {
         assert_eq!(
             checked_in, fresh,
             "specta bindings drift: regenerate with OVERWRITE_BINDINGS=1",
+        );
+    }
+}
+
+#[cfg(test)]
+mod slot_tsys_power_sort_tests {
+    use super::{SlotTsysPower, compare_slot_tsys_powers};
+
+    fn power(name: &str, skill: Option<&str>) -> SlotTsysPower {
+        SlotTsysPower {
+            key: name.to_string(),
+            internal_name: Some(name.to_string()),
+            skill: skill.map(str::to_string),
+            prefix: None,
+            suffix: None,
+            tier_id: None,
+            effects: Vec::new(),
+            raw_effects: Vec::new(),
+            min_rarity: None,
+            skill_level_prereq: None,
+            icon_id: None,
+            available_tiers: Vec::new(),
+            slots: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn generic_skill_names_sort_after_combat_skills() {
+        let mut powers = [
+            power("UnknownPower", Some("Unknown")),
+            power("ZzzPower", Some("Zzz")),
+            power("EndurancePower", Some("Endurance")),
+            power("AnyPower", Some("AnySkill")),
+            power("NoSkillPower", None),
+            power("EmptySkillPower", Some("")),
+        ];
+        powers.sort_by(compare_slot_tsys_powers);
+        let names: Vec<&str> = powers
+            .iter()
+            .map(|p| p.internal_name.as_deref().unwrap_or(""))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "ZzzPower",
+                "NoSkillPower",
+                "EmptySkillPower",
+                "AnyPower",
+                "EndurancePower",
+                "UnknownPower",
+            ]
         );
     }
 }
