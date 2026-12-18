@@ -6,8 +6,8 @@ Tracks player deaths from the `[Combat]` channel in the chat log to help identif
 
 The combat parser watches `[Combat]` channel messages and emits two event types:
 
-1. **DamageOnPlayer** — non-fatal damage hits on the active player (kept in a rolling buffer of 10 for death context; the same live events are also emitted as `damage-on-player` to the Combat view's live-only incoming damage panel, which keeps its own transient buffer and is not persisted)
-2. **PlayerDeath** — `(FATALITY!)` messages where the target is the active player
+1. **DamageOnPlayer** — non-fatal damage hits on the active player (kept in a rolling buffer of 10 for death context; the same live events are also emitted as `damage-on-player` to the Combat view's live-only non-fatal incoming damage panel, which keeps its own transient buffer and is not persisted)
+2. **PlayerDeath** — `(FATALITY!)` messages where the target is the active player; the fatal killing blow is a `PlayerDeath`, not a `DamageOnPlayer`, so it is recorded as a death and excluded from the live damage panel
 
 When a death is detected:
 

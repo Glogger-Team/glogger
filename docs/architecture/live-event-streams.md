@@ -79,7 +79,7 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 
 **Source:** Chat.log `[Combat]` non-fatal damage-on-player lines via [`chat_combat_parser.rs`](../../src-tauri/src/chat_combat_parser.rs) (`ChatCombatEvent::DamageOnPlayer`).
 
-The live coordinator drain emits this only when the dispatch context is live (`is_live: true`). Startup catch-up and `run_scan_dispatch` never populate or emit it, so there is no backfill, no persisted history, and nothing survives a restart. The payload is the serialized `ChatCombatEvent::DamageOnPlayer` (`kind: "DamageOnPlayer"`, `timestamp`, `attacker_name`, `attacker_entity_id`, `ability_name`, `health_damage`, `armor_damage`, `is_crit`). Consumer: the `startupStore` listener forwards to `combatStore.handleDamageOnPlayer`, which keeps a newest-first ring buffer capped at `MAX_LIVE_DAMAGE_ENTRIES` (200) plus session totals; Reset live (`reset()`), character/server switch (`resetForCharacter()`), and app restart clear it. Scope is incoming damage on the active player only — per-attacker damage dealt to monsters was dropped with the log and must not be claimed, and self-ability lines (`Poop`/`Collect Milk`) are not damage events.
+The live coordinator drain emits this only when the dispatch context is live (`is_live: true`). Startup catch-up and `run_scan_dispatch` never populate or emit it, so there is no backfill, no persisted history, and nothing survives a restart. Because catch-up never emits this stream, the `startupStore` listener forwards immediately without the `startupComplete` replay guard (the sibling replay-capable listeners keep that guard). The payload is the serialized `ChatCombatEvent::DamageOnPlayer` (`kind: "DamageOnPlayer"`, `timestamp`, `attacker_name`, `attacker_entity_id`, `ability_name`, `health_damage`, `armor_damage`, `is_crit`); the frontend `DamageOnPlayerPayload` derives from the specta-generated `ChatCombatEvent` so the discriminator stays in sync. Consumer: the `startupStore` listener forwards to `combatStore.handleDamageOnPlayer`, which keeps a newest-first ring buffer capped at `MAX_LIVE_DAMAGE_ENTRIES` (200) plus session totals; Reset live (`reset()`), character/server switch (`resetForCharacter()`), and app restart clear it. Scope is incoming **non-fatal** damage on the active player only: fatal `(FATALITY!)` killing blows parse as `PlayerDeath` (death rows + `character-death`), not `DamageOnPlayer`, so they never enter this panel. Per-attacker damage dealt to monsters was dropped with the log and must not be claimed, and self-ability lines (`Poop`/`Collect Milk`) are not damage events. The panel's window is since chat tailing started or Reset live, not "since app start": enabling chat tailing mid-session with no saved position reads the existing file from byte 0 as live and can include earlier lines from today's log.
 
 ### Stream: `"report-saved"` (never emitted — do not `listen` for it)
 
@@ -110,7 +110,7 @@ Full details: [`economics-surveying.md`](../features/screens/economics/economics
 | `"character-login"` | Both logs | Character name detected |
 | `"server-detected"` | Chat.log login line | Server name + timezone offset |
 | `"area-transition"` | Player.log `LOADING LEVEL` | Area change |
-| `"damage-on-player"` | Chat.log `[Combat]` (live drain only) | Incoming damage on the active player (transient Combat view only) |
+| `"damage-on-player"` | Chat.log `[Combat]` (live drain only) | Incoming non-fatal damage on the active player (transient Combat view only) |
 | `"chat-messages-inserted"` | Chat.log | New messages persisted to DB (payload carries per-row filter metadata) |
 | `"watch-rule-triggered"` | Chat.log | User-defined watch rule matched |
 | `"loot-receipt-updated"` | Chat.log JSON `AddItem` receipt | JSON receipt inserted a ledger row or stamped its English twin (unit payload); summary panel reloads |
@@ -168,7 +168,7 @@ const unlistenState: UnlistenFn = await listen<string[]>('game-state-updated', (
 | Coin/council economy | `"chat-status-event"` (`CoinsLooted`, `CouncilsChanged`) | Only in Status channel |
 | Survey triangulation | `"chat-status-event"` (`TreasureDistance`) | Only in Status channel |
 | Level-up notifications | `"chat-status-event"` (`LevelUp`) | Only in Status channel |
-| Incoming damage taken by the player | `"damage-on-player"` | Live-only Combat stream; no DB history |
+| Non-fatal incoming damage taken by the player | `"damage-on-player"` | Live-only Combat stream; no DB history (fatal killing blows are `PlayerDeath`) |
 | Refreshing a view after DB changes | `"game-state-updated"` | Signals which domains changed |
 
 ### Combining streams

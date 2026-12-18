@@ -1,15 +1,16 @@
+import type { ChatCombatEvent } from "./chat.specta";
+
 export type CombatLogKind = "kill" | "death" | "level" | "wisdom";
 
-/** Live-only non-fatal damage on the active player (`damage-on-player` event). */
-export interface DamageOnPlayerPayload {
-  timestamp: string;
-  attacker_name: string;
-  attacker_entity_id: string;
-  ability_name: string;
-  health_damage: number;
-  armor_damage: number;
-  is_crit: boolean;
-}
+/**
+ * Live-only non-fatal damage on the active player (`damage-on-player` event).
+ * Derived from the specta-generated union so the `kind: "DamageOnPlayer"`
+ * serde discriminator stays in sync with the Rust payload.
+ */
+export type DamageOnPlayerPayload = Extract<
+  ChatCombatEvent,
+  { kind: "DamageOnPlayer" }
+>;
 
 export interface CombatLogEntry {
   timestamp: string;

@@ -6,7 +6,7 @@
  */
 
 export const LIVE_DAMAGE_SCOPE_NOTE =
-  "Incoming damage on you only, from live chat combat lines since app start or Reset live. No backfill or persisted history; cleared on Reset live, character switch, or restart. Per-attacker damage you deal to enemies is not parsed from Chat.log.";
+  "Incoming damage on you only (non-fatal hits), from live chat combat lines since chat tailing started or Reset live. Enabling chat tailing mid-session can include earlier lines from today's chat log; fatal killing blows are recorded as deaths, not here. No backfill or persisted history; cleared on Reset live, character switch, or restart. Per-attacker damage you deal to enemies is not parsed from Chat.log.";
 
 export function formatDamageAmount(
   healthDamage: number,
@@ -20,6 +20,6 @@ export function formatDamageAmount(
 
 export function liveDamageEmptyMessage(hasLiveSession: boolean): string {
   return hasLiveSession
-    ? "No incoming damage captured in this live session yet — a quiet chat log is not proof of no damage. Only live hits since app start or Reset live appear here (no backfill)."
-    : "No live combat events yet — incoming damage appears only from live chat lines since app start or Reset live. Nothing is backfilled or persisted.";
+    ? "No incoming non-fatal damage captured in this live session yet — a quiet chat log is not proof of no damage. Only live hits since chat tailing started or Reset live appear here (no backfill; fatal killing blows are recorded as deaths, not here)."
+    : "No live combat events yet — incoming non-fatal damage appears only from live chat lines since chat tailing started or Reset live (fatal killing blows are recorded as deaths, not here). Nothing is backfilled or persisted.";
 }

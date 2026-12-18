@@ -1672,8 +1672,10 @@ export const useStartupStore = defineStore("startup", () => {
         combatStore.handleEnemyKilled(payload);
         farmingStore.handleEnemyKilled(payload);
       });
+      // Live-only backend stream: catch-up never emits it, so accept
+      // immediately — the replay guard would drop live hits that arrive
+      // during Tasks 3–4 once background polling starts.
       await listen<DamageOnPlayerPayload>("damage-on-player", (event) => {
-        if (!gameState.startupComplete) return;
         combatStore.handleDamageOnPlayer(event.payload);
       });
       await listen<ChatStatusEvent | ReplayChatStatusEnvelope>(
