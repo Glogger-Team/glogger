@@ -9,9 +9,11 @@ The Stats tab manages character report imports (Export Character as JSON in Sett
 ### Files
 
 **Backend (Rust):**
+
 - `src-tauri/src/db/character_commands.rs` — import, report queries, comparison
 
 **Frontend (Vue/TS):**
+
 - Inline in `src/components/Character/CharacterView.vue` (stats tab section)
 - `src/components/Character/SnapshotList.vue` — report selector
 - `src/components/Character/SnapshotComparison.vue` — diff two reports
@@ -107,6 +109,7 @@ Upserts on `(character_name, server_name, category, stat_name)` — opening the 
 ### UI
 
 `ReportStatsSection.vue` displays below the report tables on the Stats tab:
+
 - Groups stats by category with section headers
 - Filterable search across names, categories, and values
 - Numbers formatted with locale separators, badges shown as checkmarks
@@ -126,10 +129,10 @@ The same card also renders a synthetic **Dungcrafting** group: the lifetime poop
 Pooping is the cow-curse ability whose skill the game displays as **Dungcrafting** (CDN `skills.name = 'Dungcrafting'` with `xp_table = 'Pooping'`; Player.log reports it as `ProcessLoadSkills({type=Pooping,...})`). Its only per-event trace is a Combat-channel chat line:
 
 ```text
-26-10-11 19:59:15	[Combat] TwinkleofToes: Poop on TwinkleofToes!
+26-10-11 19:59:15<TAB>[Combat] TwinkleofToes: Poop on TwinkleofToes!
 ```
 
-`Combat` is in `default_excluded_channels`, so those lines never reach `chat_messages` — the count is fed from the raw chat stream instead:
+`<TAB>` marks the Chat.log tab delimiter between the timestamp and channel. `Combat` is in `default_excluded_channels`, so those lines never reach `chat_messages` — the count is fed from the raw chat stream instead:
 
 | Source | Path |
 |---|---|
@@ -138,7 +141,7 @@ Pooping is the cow-curse ability whose skill the game displays as **Dungcrafting
 
 Storage: `player_pooping_log` (migration v71), one row per event, `UNIQUE(character_name, server_name, pooped_at, target_name)`. `pooped_at` is the chat log's **local wall-clock** timestamp so live and backfill rows dedup against each other; the insert targets that key (`INSERT … ON CONFLICT DO NOTHING`), so re-running the backfill counts nothing twice and a real write error still surfaces. Only *your* poops count — the sender must be the active character.
 
-The card backfills itself once per app session (shared with the Milking Timers widget), and only for characters that actually have the Dungcrafting skill, then stops touching the archives.
+The card backfills itself once per remembered character/server identity (shared with the Milking Timers widget), and only for characters that actually have the Dungcrafting skill; a successful scan settles that identity so it stops touching the archives, until an eviction from the bounded 64-entry LRU makes a revisit start a fresh attempt epoch.
 
 ### Rows
 
@@ -151,7 +154,7 @@ The card backfills itself once per app session (shared with the Milking Timers w
 
 Commands: `get_pooping_stats`, `backfill_ability_history`. Live poop events emit `game-state-updated: ["report_stats"]` so the card refreshes.
 
-`useAbilityHistoryBackfill` (composable) owns the one-scan-per-session rule shared with the Milking Timers widget. Surfaces ask for the scan on mount rather than when their counter reads zero — a single live event before the first scan must not lock the archive out. Both surfaces also render the scan's failure (`lastError`) instead of an unexplained empty counter, and a failed attempt gets one retry on the next trigger before the session gives up (2 attempts per character/server — a persistent cause can't be fixed by re-reading the archive). Verified 2026-10-13: a missing `game_data_path` makes the app run its setup wizard and re-derive the path, so an unconfigured directory is not a realistic failure — the net is for file/DB errors.
+`useAbilityHistoryBackfill` (composable) owns the bounded per-identity attempt policy shared with the Milking Timers widget. Surfaces ask for the scan on mount rather than when their counter reads zero — a single live event before the first scan must not lock the archive out. Both surfaces also render the scan's failure (`lastError`) instead of an unexplained empty counter. Each remembered character/server identity gets at most 2 attempts: a failed attempt gets one retry on the next trigger, and if both attempts fail the identity stops rescanning until it is evicted from the LRU (a persistent cause can't be fixed by re-reading the archive). A successful scan settles the identity, so later triggers do not rescan it. Only the most recent 64 settled identities are remembered (LRU); an identity evicted from that cache starts a fresh attempt epoch when revisited. Verified 2026-10-13: a missing `game_data_path` makes the app run its setup wizard and re-derive the path, so an unconfigured directory is not a realistic failure — the net is for file/DB errors.
 
 ## Computed Stats
 

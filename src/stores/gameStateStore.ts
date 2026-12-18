@@ -1654,7 +1654,8 @@ export const useGameStateStore = defineStore("gameState", () => {
   // and their damage-source cache are per-character. Runs before any await so
   // stale rows never render while the reloads run. The generation bump makes
   // an in-flight loadDeaths/loadDamageSources for the previous character drop
-  // its result instead of overwriting or repopulating the new identity's state.
+  // its result (loadDamageSources returns [] and skips cache insertion) instead
+  // of overwriting the new identity's rows or repopulating its cache.
   function clearSessionForCharacter() {
     const combatStore = useCombatStore();
     const deathStore = useDeathStore();

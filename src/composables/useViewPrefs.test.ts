@@ -225,6 +225,40 @@ describe("useViewPrefs shared ref re-seed", () => {
     assert.equal(saved.collapsed, true);
   });
 
+  it("re-seeds after a successful save when an authoritative install arrives idle", async (t: MockTimerContext) => {
+    // mutant-killing: dropping the success-branch settledGeneration assignment
+    // leaves the update permanently pending and blocks this re-seed.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const key = `shared-idle-reseed-after-success-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({ view_preferences: { [key]: { collapsed: false } } }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+    assert.equal(await store.initialize(), true);
+    const { prefs, update } = useViewPrefs(key, { collapsed: false });
+
+    update({ collapsed: true });
+    t.mock.timers.tick(550);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await nextTick();
+    assert.equal(prefs.value.collapsed, true);
+    const saved = tauri.current.view_preferences[key];
+    assert.ok(saved && typeof saved === "object" && "collapsed" in saved);
+    assert.equal(saved.collapsed, true);
+
+    // No update is pending anymore, so a later authoritative install re-seeds.
+    tauri.setBackend(
+      makeBackend({
+        revision: 2,
+        view_preferences: { [key]: { collapsed: false } },
+      }),
+    );
+    assert.equal(await store.initialize(true), true);
+    await nextTick();
+    assert.equal(prefs.value.collapsed, false);
+  });
+
   it("re-seeds after a terminal save failure stops retrying", async (t: MockTimerContext) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const key = `shared-terminal-failure-${++keySeq}`;

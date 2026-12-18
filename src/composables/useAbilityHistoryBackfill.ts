@@ -1,6 +1,6 @@
 /**
- * One-shot history import for the cow-curse abilities (pooping / self-milking)
- * plus incoming player milkings (`milked_by`).
+ * Bounded per-identity history import for the cow-curse abilities
+ * (pooping / self-milking) plus incoming player milkings (`milked_by`).
  *
  * Poop / self-milk lines only ever appear as `[Combat]` lines, and
  * `"X has milked you."` only ever appears as a `[Status]` line; both channels
@@ -16,6 +16,12 @@
  * Callers ask on mount, never "only while my counter reads 0" — a single live
  * event arriving before the first scan would then freeze the rest of the archive
  * out forever.
+ *
+ * Attempt state is bounded per remembered identity: each character/server gets
+ * at most two attempts (one retry after a failure; success stops rescans), and
+ * only the most recent {@link MAX_REMEMBERED_IDENTITIES} settled identities are
+ * remembered (LRU). An identity evicted from that cache starts a fresh attempt
+ * epoch when revisited.
  */
 
 import { ref } from "vue";
@@ -31,10 +37,10 @@ export const scanning = ref(false);
 export const lastError = ref<string | null>(null);
 
 /**
- * Attempts made per remembered identity in the current bounded-memory epoch.
- * Keyed per character/server, not per session: the command only imports the
- * character it is given, so a session-wide flag would starve every character
- * after the first.
+ * Attempts made per remembered identity in the current LRU epoch (eviction
+ * starts a fresh epoch on the next visit). Keyed per character/server, not per
+ * session: the command only imports the character it is given, so a
+ * session-wide flag would starve every character after the first.
  */
 interface BackfillAttemptState {
   attempts: number;
