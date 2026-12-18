@@ -1,5 +1,5 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "./settingsStore";
 import type {
@@ -105,6 +105,22 @@ export interface RememberedGearPrompt {
   skipped: RememberedGearSkip[];
 }
 
+/** A consumed prompt's skip report/notice session, bound to its preset +
+ * character. Store-owned so an active report survives planner unmount/remount;
+ * only one session is active at a time. */
+export interface RememberedGearReport {
+  presetId: number;
+  characterId: string;
+  token: number;
+  skipped: RememberedGearSkip[];
+  /** Slot-items snapshot captured when the session was installed. */
+  slotSignature: string;
+  /** Latch for the synthetic apply-failed skip. */
+  syntheticSatisfied: boolean;
+  /** Picker-unavailable label; session-scoped until a fetch succeeds or ends. */
+  pickerUnavailable: boolean;
+}
+
 interface CommitFullOptions {
   /** User-facing verb phrase used to build failure messages, e.g. "add mod". */
   action: string;
@@ -158,6 +174,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   const sidebarSlotCount = ref(6);
   /** Queued create-flow reports: a second create must not drop the first (M1). */
   const gearPromptQueue = ref<RememberedGearPrompt[]>([]);
+  /** Active consumed-prompt skip report; survives planner unmount/remount for
+   * the same preset/character (cleared on identity reset or preset delete). */
+  const gearPromptReport = ref<RememberedGearReport | null>(null);
   /** First queued report actionable for the active character/build: a retained
    * prompt for another identity must never head-block a later one (B11 M2). */
   const pendingGearPrompt = computed<RememberedGearPrompt | null>(() => {
@@ -176,6 +195,27 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     gearPromptQueue.value = gearPromptQueue.value.filter(
       (p) => p.token !== token,
     );
+  }
+
+  /** Install/replace the active skip report session (a newer report wins). */
+  function installGearPromptReport(report: RememberedGearReport) {
+    gearPromptReport.value = report;
+  }
+
+  function clearGearPromptReport() {
+    gearPromptReport.value = null;
+  }
+
+  function setGearPromptReportPickerUnavailable(pickerUnavailable: boolean) {
+    const report = gearPromptReport.value;
+    if (!report || report.pickerUnavailable === pickerUnavailable) return;
+    gearPromptReport.value = { ...report, pickerUnavailable };
+  }
+
+  function markGearPromptReportSyntheticSatisfied() {
+    const report = gearPromptReport.value;
+    if (!report || report.syntheticSatisfied) return;
+    gearPromptReport.value = { ...report, syntheticSatisfied: true };
   }
 
   // Incremented whenever the active character changes, so in-flight loads from
@@ -582,6 +622,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Reactive character identity, so UI prompts can be validated against it. */
   const characterId = computed(() => getCharacterId());
 
+  // The skip report belongs to one character identity: clear it only when the
+  // active character actually changes, not on a same-character planner reload
+  // (clearForCharacter runs on every BuildPlannerScreen mount).
+  watch(
+    characterId,
+    () => {
+      gearPromptReport.value = null;
+    },
+    { flush: "sync" },
+  );
+
   /** Mods for the currently selected slot */
   const selectedSlotMods = computed(() => {
     if (!selectedSlot.value) return [];
@@ -767,7 +818,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /**
    * Drop every piece of state tied to the active preset (not the preset list).
    * The prompt queue is owned by the caller: character switches retain it and
-   * deletes remove only the deleted preset's entries.
+   * deletes remove only the deleted preset's entries. The active skip report
+   * is cleared by the character-identity watcher and deletePreset.
    */
   function clearActivePresetState() {
     // Invalidate every in-flight load so a deleted preset's mods/items/powers
@@ -793,7 +845,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presetLoadError.value = false;
   }
 
-  /** Drop all per-character state synchronously on a character switch. */
+  /** Drop all per-character state synchronously on a character switch/reload.
+   * The skip report is cleared by the character-identity watcher only on an
+   * actual character change, so same-character remounts preserve it. */
   function clearForCharacter() {
     presets.value = [];
     clearActivePresetState();
@@ -1202,6 +1256,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           : null;
     await invoke("delete_build_preset", { presetId: id });
     deletedPresetIds.add(id);
+    if (gearPromptReport.value?.presetId === id) gearPromptReport.value = null;
     // Drop only reports for the deleted build, including non-head queued ones,
     // before any guard can early-return: a stale head would block the FIFO
     // forever (M3). Other builds' order survives.
@@ -1994,6 +2049,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     writeError,
     sidebarSlotCount,
     pendingGearPrompt,
+    gearPromptReport,
     // Computed
     characterId,
     selectedSlotMods,
@@ -2009,6 +2065,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Actions
     loadCombatSkills,
     consumeGearPrompt,
+    installGearPromptReport,
+    clearGearPromptReport,
+    setGearPromptReportPickerUnavailable,
+    markGearPromptReportSyntheticSatisfied,
     loadPresets,
     clearForCharacter,
     createPreset,

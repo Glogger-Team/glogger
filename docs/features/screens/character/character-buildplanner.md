@@ -250,9 +250,12 @@ that local status message is not shown there.
   remembered pick are left untouched and are not listed. The notice is session-scoped to its build:
   a concrete slot skip clears once that slot has an item, the synthetic apply-failed skip clears
   once the build's slot items are edited, and once every skip is satisfied the session ends
-  permanently so clearing a slot later cannot resurrect the notice. Switching builds suppresses an
-  outstanding notice without dismissing it; the picker-unavailable label stays session-scoped until
-  a later picker load succeeds or the session ends.
+  permanently so clearing a slot later cannot resurrect the notice. The report/notice session lives
+  in the build planner store, so it survives the planner view unmounting and remounting while that
+  same build and character remain active; a character switch or deleting the build clears it
+  permanently. Switching builds suppresses an outstanding notice without dismissing it; the
+  picker-unavailable label stays session-scoped until a later picker load succeeds or the session
+  ends.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.

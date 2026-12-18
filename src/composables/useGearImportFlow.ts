@@ -84,15 +84,21 @@ export function useGearImportFlow(): GearImportFlow {
   const remembered = ref<Record<string, RememberedGearChoice>>({});
   const message = ref("");
   const error = ref(false);
-  const skipped = ref<RememberedGearSkip[]>([]);
-  const noticePresetId = ref<number | null>(null);
-  const pickerUnavailable = ref(false);
+  /** Store-owned skip report gated by the active character so a stale identity
+   * never displays or latches a report while a character switch settles. */
+  const report = computed(() => {
+    const current = store.gearPromptReport;
+    return current && current.characterId === store.characterId
+      ? current
+      : null;
+  });
+  const skipped = computed(() => report.value?.skipped ?? []);
+  const noticePresetId = computed(() => report.value?.presetId ?? null);
+  const pickerUnavailable = computed(
+    () => report.value?.pickerUnavailable ?? false,
+  );
   /** Suppress display without wiping an in-flight session's skipped/identity. */
   const noticeSuppressed = ref(false);
-  /** The synthetic apply-failed skip clears once the build's slots were edited. */
-  const syntheticSatisfied = ref(false);
-  /** Slot-items snapshot captured when the active notice session was installed. */
-  let noticeSlotSignature = "";
 
   // Non-reactive prompt session: consumed once, never inherited by a manual
   // picker (a cancelled prompt must not poison a later import).
@@ -107,15 +113,12 @@ export function useGearImportFlow(): GearImportFlow {
   });
 
   const outstanding = computed(() => {
-    if (
-      noticePresetId.value === null ||
-      noticePresetId.value !== store.activePreset?.id
-    )
-      return [];
+    const current = report.value;
+    if (!current || current.presetId !== store.activePreset?.id) return [];
     return outstandingRememberedSkips(
-      skipped.value,
+      current.skipped,
       store.slotItems,
-      syntheticSatisfied.value,
+      current.syntheticSatisfied,
     );
   });
   const notice = computed(() =>
@@ -140,12 +143,8 @@ export function useGearImportFlow(): GearImportFlow {
   }
 
   function clearNotice() {
-    skipped.value = [];
-    noticePresetId.value = null;
-    pickerUnavailable.value = false;
+    store.clearGearPromptReport();
     noticeSuppressed.value = false;
-    syntheticSatisfied.value = false;
-    noticeSlotSignature = "";
     identity = null;
     handledKey = "";
   }
@@ -162,27 +161,28 @@ export function useGearImportFlow(): GearImportFlow {
       if (!mounted) return false;
       if (result.reason === "no-preset") {
         error.value = true;
-        pickerUnavailable.value = true;
+        store.setGearPromptReportPickerUnavailable(true);
         message.value = "Select a build before importing equipped gear.";
       } else if (result.reason === "no-character") {
         error.value = true;
-        pickerUnavailable.value = true;
+        store.setGearPromptReportPickerUnavailable(true);
         message.value = "No active character selected.";
       } else if (result.reason === "no-gear") {
         error.value = true;
-        pickerUnavailable.value = true;
+        store.setGearPromptReportPickerUnavailable(true);
         message.value =
           "No equippable items found — import an items report first.";
       } else if (result.reason === null) {
         candidates.value = result.slots;
         remembered.value = result.remembered;
-        pickerUnavailable.value = false;
+        store.setGearPromptReportPickerUnavailable(false);
         showPicker.value = true;
         opened = true;
       }
     } catch (e) {
+      if (!mounted) return false;
       error.value = true;
-      pickerUnavailable.value = true;
+      store.setGearPromptReportPickerUnavailable(true);
       message.value = `Load failed: ${e}`;
     } finally {
       loading.value = false;
@@ -222,6 +222,13 @@ export function useGearImportFlow(): GearImportFlow {
       disarm();
   }
 
+  function reportOwnedBy(presetId: number, characterId: string): boolean {
+    const current = store.gearPromptReport;
+    return (
+      current?.presetId === presetId && current.characterId === characterId
+    );
+  }
+
   /** Consume a create-flow prompt, leaving it armed until its build is active. */
   async function handlePrompt(prompt: RememberedGearPrompt) {
     const token = prompt.token;
@@ -239,7 +246,7 @@ export function useGearImportFlow(): GearImportFlow {
     if (prompt.presetId !== store.activePreset?.id) return;
     // A prompt already satisfied by manual edits must not reopen the picker.
     if (
-      noticePresetId.value === prompt.presetId &&
+      reportOwnedBy(prompt.presetId, prompt.characterId) &&
       skipped.value.length > 0 &&
       outstanding.value.length === 0
     ) {
@@ -266,14 +273,18 @@ export function useGearImportFlow(): GearImportFlow {
     }
     handledKey = key;
 
-    skipped.value = prompt.skipped;
-    noticePresetId.value = prompt.presetId;
-    noticeSlotSignature = JSON.stringify(store.slotItems);
-    syntheticSatisfied.value = false;
+    store.installGearPromptReport({
+      presetId: prompt.presetId,
+      characterId: prompt.characterId,
+      token,
+      skipped: prompt.skipped,
+      slotSignature: JSON.stringify(store.slotItems),
+      syntheticSatisfied: false,
+      pickerUnavailable: false,
+    });
     // The pending path owns the notice; unsuppress the mount/switch default.
     // Availability is re-derived by the fetch below, so reset any stale flag.
     noticeSuppressed.value = false;
-    pickerUnavailable.value = false;
     identity = {
       presetId: prompt.presetId,
       characterId: prompt.characterId,
@@ -313,7 +324,7 @@ export function useGearImportFlow(): GearImportFlow {
       return;
     }
     if (
-      noticePresetId.value === prompt.presetId &&
+      reportOwnedBy(prompt.presetId, prompt.characterId) &&
       skipped.value.length > 0 &&
       outstanding.value.length === 0
     ) {
@@ -331,10 +342,10 @@ export function useGearImportFlow(): GearImportFlow {
       return;
     }
     if (!opened) {
-      pickerUnavailable.value = true;
+      store.setGearPromptReportPickerUnavailable(true);
       disarm();
     } else {
-      pickerUnavailable.value = false;
+      store.setGearPromptReportPickerUnavailable(false);
       phase.value = "awaiting-confirm";
     }
     consume();
@@ -461,25 +472,30 @@ export function useGearImportFlow(): GearImportFlow {
       if (
         shouldLatchSyntheticSkip({
           signature,
-          noticeSignature: noticeSlotSignature,
+          noticeSignature: report.value?.slotSignature ?? "",
           activePresetId: store.activePreset?.id ?? null,
           noticePresetId: noticePresetId.value,
           loadingFull: store.loadingFull,
           presetLoadError: store.presetLoadError,
         })
       )
-        syntheticSatisfied.value = true;
+        store.markGearPromptReportSyntheticSatisfied();
     },
+    { immediate: true },
   );
   // Once every skip is satisfied while its build is active, end the notice
   // session permanently so later slot clears cannot resurrect a stale notice.
-  watch([outstanding, showPicker, loading], () => {
-    if (noticePresetId.value === null || skipped.value.length === 0) return;
-    if (store.activePreset?.id !== noticePresetId.value) return;
-    if (showPicker.value || loading.value || phase.value === "prompting")
-      return;
-    if (outstanding.value.length === 0) clearNotice();
-  });
+  watch(
+    [outstanding, showPicker, loading],
+    () => {
+      if (noticePresetId.value === null || skipped.value.length === 0) return;
+      if (store.activePreset?.id !== noticePresetId.value) return;
+      if (showPicker.value || loading.value || phase.value === "prompting")
+        return;
+      if (outstanding.value.length === 0) clearNotice();
+    },
+    { immediate: true },
+  );
   // Retry a guard-blocked prompt once the picker closes / the fetch finishes.
   function retryPrompt() {
     if (showPicker.value || loading.value) return;

@@ -1,7 +1,8 @@
 /**
  * Composable-level pins for useGearImportFlow: the synthetic-skip watcher's
- * loadingFull dependency and the unmount guard around confirmSelections'
- * pending apply. Run: `node --test src/composables/useGearImportFlow.test.ts`
+ * loadingFull dependency, the unmount guard around confirmSelections' pending
+ * apply, and the store-owned skip report's remount/identity lifecycle. Run:
+ * `node --test src/composables/useGearImportFlow.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";
@@ -98,6 +99,18 @@ const EDITED_SLOT_ITEM: BuildPresetSlotItem = {
   slot_skill_secondary: null,
 };
 
+function backendSettings(character: string): BackendSettings {
+  return {
+    revision: 0,
+    log_file_path: "",
+    game_data_path: "",
+    auto_purge_enabled: false,
+    auto_purge_days: 90,
+    active_character_name: character,
+    active_server_name: "Dreva",
+  } as unknown as BackendSettings;
+}
+
 const SELECTION: EquippedSelection = {
   equip_slot: "Head",
   item: {
@@ -113,7 +126,12 @@ const SELECTION: EquippedSelection = {
   },
 };
 
-function createBackend() {
+type BackendCommands = Record<
+  string,
+  (args: Record<string, unknown>) => unknown
+>;
+
+function createBackend(): BackendCommands {
   const full = (slot_items: BuildPresetSlotItem[]): BuildPresetFull => ({
     preset: PRESET,
     mods: [],
@@ -121,9 +139,10 @@ function createBackend() {
     abilities: [],
     cp_recipes: [],
   });
-  const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  const commands: BackendCommands = {
     create_build_preset: () => PRESET.id,
     get_build_presets: () => [PRESET],
+    get_combat_skills: () => [],
     get_build_preset_full: () => full([]),
     apply_remembered_gear: () => ({
       applied: 0,
@@ -150,6 +169,7 @@ function createBackend() {
     documentElement: { style: { setProperty() {}, zoom: "" } },
     addEventListener() {},
   };
+  return commands;
 }
 
 async function flush() {
@@ -157,23 +177,7 @@ async function flush() {
   await nextTick();
 }
 
-async function setupFlow() {
-  createBackend();
-  setActivePinia(createPinia());
-  const settings = useSettingsStore();
-  settings.installFromBackend({
-    revision: 0,
-    log_file_path: "",
-    game_data_path: "",
-    auto_purge_enabled: false,
-    auto_purge_days: 90,
-    active_character_name: "Alice",
-    active_server_name: "Dreva",
-  } as unknown as BackendSettings);
-  const store = useBuildPlannerStore();
-  // Seed an active build so createPreset takes its select/apply path.
-  store.activePreset = PRESET;
-
+function mountFlowOnCurrentStore() {
   let flow!: GearImportFlow;
   const App = {
     setup() {
@@ -183,23 +187,48 @@ async function setupFlow() {
   };
   const app = renderer.createApp(App);
   app.mount({ tag: "root" });
+  let unmounted = false;
+  return {
+    flow,
+    unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      app.unmount();
+    },
+  };
+}
+
+async function setupFlow() {
+  const commands = createBackend();
+  setActivePinia(createPinia());
+  const settings = useSettingsStore();
+  settings.installFromBackend(backendSettings("Alice"));
+  const store = useBuildPlannerStore();
+  // Seed an active build so createPreset takes its select/apply path.
+  store.activePreset = PRESET;
+
+  const mounted = mountFlowOnCurrentStore();
+  const flow = mounted.flow;
   await nextTick();
 
   // Create a preset whose auto-apply reports a synthetic apply-failed skip;
   // the pending-prompt watcher opens the picker with the notice session armed.
   await store.createPreset("Test");
   for (let i = 0; i < 20 && !flow.showPicker.value; i++) await flush();
+  for (let i = 0; i < 20 && store.pendingGearPrompt; i++) await flush();
   assert.equal(flow.showPicker.value, true, "prompt picker opened");
   assert.notEqual(flow.notice.value, "", "synthetic skip notice is active");
+  assert.equal(store.pendingGearPrompt, null, "prompt consumed");
 
-  let unmounted = false;
   return {
     store,
     flow,
-    unmount() {
-      if (unmounted) return;
-      unmounted = true;
-      app.unmount();
+    commands,
+    unmount: mounted.unmount,
+    async remount() {
+      const next = mountFlowOnCurrentStore();
+      await nextTick();
+      return next;
     },
   };
 }
@@ -335,6 +364,140 @@ describe("useGearImportFlow confirmSelections unmount guard", () => {
       assert.equal(flow.message.value, "Imported 1 slot.");
       assert.equal(consumed.length, 1);
       assert.equal(flow.notice.value, "");
+    } finally {
+      unmount();
+    }
+  });
+});
+
+describe("useGearImportFlow store-owned skip report", () => {
+  it("preserves a consumed prompt's skip report across a same-character reload and remount", async () => {
+    const { store, flow, unmount, remount } = await setupFlow();
+    try {
+      const expectedNotice = flow.notice.value;
+      assert.notEqual(expectedNotice, "");
+      assert.equal(
+        store.pendingGearPrompt,
+        null,
+        "prompt consumed before unmount",
+      );
+      assert.notEqual(store.gearPromptReport, null, "report stored");
+
+      unmount();
+      const remounted = await remount();
+      try {
+        // BuildPlannerScreen's onMounted reloadForCharacter path for the same
+        // character: clearForCharacter -> load -> auto-select.
+        store.clearForCharacter();
+        await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
+        if (!store.activePreset && store.presets.length > 0)
+          await store.selectPreset(store.presets[0]);
+        await nextTick();
+        assert.equal(store.activePreset?.id, PRESET.id);
+        assert.equal(remounted.flow.notice.value, expectedNotice);
+        assert.equal(remounted.flow.showPicker.value, false);
+        assert.equal(store.pendingGearPrompt, null);
+      } finally {
+        remounted.unmount();
+      }
+    } finally {
+      unmount();
+    }
+  });
+
+  it("clears the report on character switch so it cannot resurrect", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      const settings = useSettingsStore();
+      settings.installFromBackend(backendSettings("Bob"), true);
+      assert.equal(
+        store.gearPromptReport,
+        null,
+        "identity change clears report",
+      );
+      await nextTick();
+      assert.equal(flow.notice.value, "", "notice gated by active character");
+
+      // The screen's character watcher reload path for Bob leaves it empty.
+      store.clearForCharacter();
+      await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
+      assert.equal(store.gearPromptReport, null);
+
+      settings.installFromBackend(backendSettings("Alice"), true);
+      await nextTick();
+      if (!store.activePreset) await store.selectPreset(PRESET);
+      await nextTick();
+      assert.equal(store.gearPromptReport, null);
+      assert.equal(flow.notice.value, "", "stale report does not resurrect");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("suppresses across a preset switch but keeps the report for its build", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      const expectedNotice = flow.notice.value;
+      store.activePreset = { ...PRESET, id: 2 };
+      await nextTick();
+      assert.equal(flow.notice.value, "", "notice suppressed on switch away");
+      assert.notEqual(
+        store.gearPromptReport,
+        null,
+        "switch suppresses without dismissing",
+      );
+
+      store.activePreset = PRESET;
+      await nextTick();
+      assert.equal(
+        flow.notice.value,
+        expectedNotice,
+        "returning to the build restores its notice",
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  it("latches an edit made while unmounted so the synthetic skip cannot resurrect", async () => {
+    const { store, unmount, remount } = await setupFlow();
+    unmount();
+    store.slotItems = [EDITED_SLOT_ITEM];
+    const remounted = await remount();
+    try {
+      await nextTick();
+      assert.equal(remounted.flow.notice.value, "");
+      // Clearing the slot after remount must not resurrect the synthetic skip.
+      store.slotItems = [];
+      await nextTick();
+      assert.equal(remounted.flow.notice.value, "");
+    } finally {
+      remounted.unmount();
+    }
+  });
+
+  it("clears the report when its preset is deleted", async () => {
+    const { store, flow, commands, unmount, remount } = await setupFlow();
+    try {
+      commands.delete_build_preset = () => null;
+      commands.get_build_presets = () => [];
+      await store.deletePreset(PRESET.id);
+      await flush();
+      assert.equal(store.gearPromptReport, null);
+      assert.equal(flow.notice.value, "");
+
+      // Even if a stale row with the same id is selected later, the deleted
+      // build's report must not resurrect.
+      store.activePreset = PRESET;
+      await nextTick();
+      assert.equal(flow.notice.value, "");
+      unmount();
+      const remounted = await remount();
+      try {
+        assert.equal(remounted.flow.notice.value, "");
+      } finally {
+        remounted.unmount();
+      }
     } finally {
       unmount();
     }
