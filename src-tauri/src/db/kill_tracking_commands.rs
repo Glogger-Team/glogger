@@ -594,6 +594,26 @@ fn empty_combat_session_summary() -> CombatSessionSummary {
     }
 }
 
+/// Shared attributed-loot SELECT SQL for `combat_session_summary_impl` and the
+/// covering-index plan pin test; both call this so edits cannot drift.
+fn combat_session_attributed_loot_sql() -> String {
+    let join_on = kill_receipt_join_on("k", "it");
+    // CROSS JOIN forces the kill-driven plan (same shape as search_database_enemies)
+    // so the covering index idx_item_tx_kill_join is sought per session kill
+    // instead of scanning the item ledger.
+    format!(
+        "SELECT it.item_name, SUM(it.quantity), COUNT(*), COUNT(DISTINCT k.id)
+         FROM enemy_kills k
+         CROSS JOIN item_transactions it ON {join_on}
+         WHERE k.character_name = ?1 AND k.server_name = ?2
+           AND k.killed_at >= ?3 AND k.killed_at <= ?4
+           AND it.timestamp >= ?3 AND it.timestamp <= ?4
+           AND it.context = 'loot' AND it.quantity > 0
+         GROUP BY it.item_name
+         ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
+    )
+}
+
 /// Full scan of one character+server session window. All reads run in one
 /// deferred snapshot transaction so the counts and lists agree on one revision.
 fn combat_session_summary_impl<C: DbRead + ?Sized>(
@@ -628,22 +648,8 @@ fn combat_session_summary_impl<C: DbRead + ?Sized>(
         )
         .map_err(|e| format!("Failed to count session kills: {e}"))?;
 
+    let attributed_sql = combat_session_attributed_loot_sql();
     let join_on = kill_receipt_join_on("k", "it");
-
-    // CROSS JOIN forces the kill-driven plan (same shape as search_database_enemies)
-    // so the covering index idx_item_tx_kill_join is sought per session kill
-    // instead of scanning the item ledger.
-    let attributed_sql = format!(
-        "SELECT it.item_name, SUM(it.quantity), COUNT(*), COUNT(DISTINCT k.id)
-         FROM enemy_kills k
-         CROSS JOIN item_transactions it ON {join_on}
-         WHERE k.character_name = ?1 AND k.server_name = ?2
-           AND k.killed_at >= ?3 AND k.killed_at <= ?4
-           AND it.timestamp >= ?3 AND it.timestamp <= ?4
-           AND it.context = 'loot' AND it.quantity > 0
-         GROUP BY it.item_name
-         ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
-    );
     let mut attributed_stmt = snapshot
         .prepare(&attributed_sql)
         .map_err(|e| format!("Failed to prepare session loot query: {e}"))?;
@@ -4251,18 +4257,7 @@ mod tests {
                 "loot",
             );
         }
-        let join_on = kill_receipt_join_on("k", "it");
-        let sql = format!(
-            "SELECT it.item_name, SUM(it.quantity), COUNT(*), COUNT(DISTINCT k.id)
-             FROM enemy_kills k
-             CROSS JOIN item_transactions it ON {join_on}
-             WHERE k.character_name = ?1 AND k.server_name = ?2
-               AND k.killed_at >= ?3 AND k.killed_at <= ?4
-               AND it.timestamp >= ?3 AND it.timestamp <= ?4
-               AND it.context = 'loot' AND it.quantity > 0
-             GROUP BY it.item_name
-             ORDER BY SUM(it.quantity) DESC, it.item_name ASC"
-        );
+        let sql = combat_session_attributed_loot_sql();
         let plan: Vec<String> = conn
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .unwrap()

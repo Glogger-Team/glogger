@@ -149,6 +149,12 @@ pub struct DispatchOutcome {
     /// live coordinator's survey attribution and catch-up staging never
     /// double-count twins or replays.
     pub staged_gains: Vec<(String, u32)>,
+    /// True only when a JSON `AddItem` receipt inserted a new JSON ledger
+    /// row or stamped/enriched an existing English twin row; false for
+    /// replay, twin-second, retention-skip, and write-failure. Consumer is
+    /// the frontend `CombatSessionSummaryPanel` via the
+    /// `loot-receipt-updated` event.
+    pub loot_receipt_updated: bool,
 }
 
 impl DispatchOutcome {
@@ -1008,19 +1014,33 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     .is_ok()
 }
 
+/// Result of [`insert_json_receipt_guarded`]: a new JSON ledger row, an
+/// existing English twin stamped/claimed in place, or no change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JsonReceiptWrite {
+    Unchanged,
+    Inserted,
+    Stamped,
+}
+
 /// Twin-aware insert for a VIP JSON `AddItem` receipt. The English `[Status]`
 /// twin (same timestamp, item, quantity, `context = 'loot'`,
 /// `source = 'chat_status'`) may already exist — live order is English-first,
 /// rescan order varies. When it does, stamp the looted-from entity onto that
-/// row instead of inserting a second one, and report "already present" so the
-/// caller stages the gain exactly once. The claim targets ENGLISH rows only:
+/// row instead of inserting a second one, and return
+/// [`JsonReceiptWrite::Stamped`] so the caller refreshes the summary without
+/// staging the gain a second time. The claim targets ENGLISH rows only:
 /// JSON-originated rows carry `{"json_twin":true}` in source_details (set at
 /// insert) and are never stamped — an unsourced JSON row is not an English
 /// twin, and stamping it would break its own replay's exact-entity hit.
 /// Survey columns are never touched: the row keeps `source_kind IS NULL`
 /// (or its live survey tag), so the existing live attribution and scan
 /// retro-claim paths work unchanged.
-/// Returns `true` when the caller should treat this as a new gain (stage it).
+/// Returns [`JsonReceiptWrite::Inserted`] when a new JSON row was written (the
+/// caller stages the gain), [`JsonReceiptWrite::Stamped`] when an existing
+/// English twin was stamped/claimed (no staged gain), and
+/// [`JsonReceiptWrite::Unchanged`] on replay, twin-second, retention skip, or
+/// failed write.
 #[allow(clippy::too_many_arguments)]
 fn insert_json_receipt_guarded(
     db: &DbPool,
@@ -1043,14 +1063,14 @@ fn insert_json_receipt_guarded(
     // already past the link-up window; sourced rows (entity present) always
     // write so the twin claim and kill link converge on rescans.
     is_scan: bool,
-) -> bool {
+) -> JsonReceiptWrite {
     // Kill-only ledger, JSON side: a bare old receipt could never attribute,
     // and the end-of-scan sweep would delete it in the same pass.
     if is_scan && from_entity_id.is_none() && is_older_than_retention(timestamp) {
-        return false;
+        return JsonReceiptWrite::Unchanged;
     }
     let Ok(conn) = db.get_write() else {
-        return false;
+        return JsonReceiptWrite::Unchanged;
     };
     // 1. Narrowed replay check: the content key + exact entity, and this
     // line's own trace — a row carrying this line's id (same-line replay)
@@ -1100,6 +1120,7 @@ fn insert_json_receipt_guarded(
     // legacy UPDATE verbatim (no details touch): byte-identical legacy path.
     // A failed UPDATE reports and stops: falling through to the insert on a
     // broken connection would record a duplicate of the English gain.
+    let mut stamped = false;
     if !exact_exists && from_entity_id.is_some() {
         let claimed = if let Some(line_id) = source_line_id {
             conn.execute(
@@ -1146,9 +1167,12 @@ fn insert_json_receipt_guarded(
                 ],
             )
         };
-        if let Err(e) = claimed {
-            eprintln!("[dispatch] twin-claim update failed, receipt left for retry: {e}");
-            return false;
+        match claimed {
+            Ok(n) => stamped = n > 0,
+            Err(e) => {
+                eprintln!("[dispatch] twin-claim update failed, receipt left for retry: {e}");
+                return JsonReceiptWrite::Unchanged;
+            }
         }
     }
 
@@ -1179,10 +1203,22 @@ fn insert_json_receipt_guarded(
         )
         .unwrap_or(false);
 
-    let wrote = if exists_after {
-        false
-    } else {
-        conn.execute(
+    // Both twin orders converge here, and the receipt's entity stamps onto
+    // the ledger row above (twin-claim stamping for English-first pairs,
+    // direct insert for JSON-first). That stamping is now the SOLE entity
+    // source the kill↔loot read-time join depends on — the retired
+    // `link_kill_loot` call used to re-derive it here, so the stamp path
+    // must stay exactly as is. No link call: mine-scope readers join
+    // `item_transactions` to `enemy_kills` on next query.
+    if exists_after {
+        return if stamped {
+            JsonReceiptWrite::Stamped
+        } else {
+            JsonReceiptWrite::Unchanged
+        };
+    }
+    if conn
+        .execute(
             "INSERT INTO item_transactions
                 (timestamp, character_name, server_name, item_name,
                  internal_name, item_type_id, quantity, context,
@@ -1208,15 +1244,11 @@ fn insert_json_receipt_guarded(
             ],
         )
         .is_ok()
-    };
-    // Both twin orders converge here, and the receipt's entity stamps onto
-    // the ledger row above (twin-claim stamping for English-first pairs,
-    // direct insert for JSON-first). That stamping is now the SOLE entity
-    // source the kill↔loot read-time join depends on — the retired
-    // `link_kill_loot` call used to re-derive it here, so the stamp path
-    // must stay exactly as is. No link call: mine-scope readers join
-    // `item_transactions` to `enemy_kills` on next query.
-    wrote
+    {
+        JsonReceiptWrite::Inserted
+    } else {
+        JsonReceiptWrite::Unchanged
+    }
 }
 
 /// Chat XP without a level-up: same row shape as the level-up writer, minus
@@ -1308,7 +1340,7 @@ fn dispatch_json_event(
                             .map(|info| (info.internal_name.clone(), Some(info.id as i64)))
                     })
                     .unwrap_or((None, None));
-                if insert_json_receipt_guarded(
+                match insert_json_receipt_guarded(
                     ctx.db,
                     timestamp,
                     &id.character,
@@ -1322,10 +1354,19 @@ fn dispatch_json_event(
                     ctx.source_line_id.as_deref(),
                     ctx.is_scan,
                 ) {
-                    out.staged_gains.push((item_name.clone(), *quantity));
-                    // Replay, twin-second, or missing row: nothing further
-                    // stages. A missing row (retention skip, failed receipt
-                    // write) is retried by the next rescan's receipt insert.
+                    JsonReceiptWrite::Inserted => {
+                        out.staged_gains.push((item_name.clone(), *quantity));
+                        out.loot_receipt_updated = true;
+                    }
+                    JsonReceiptWrite::Stamped => {
+                        // English twin enriched in place: no staged gain, but
+                        // the ledger row changed so the summary must refresh.
+                        out.loot_receipt_updated = true;
+                    }
+                    // Replay, twin-second, retention skip, or failed write:
+                    // nothing stages and no refresh signal fires. A missing
+                    // row is retried by the next rescan's receipt insert.
+                    JsonReceiptWrite::Unchanged => {}
                 }
             }
         }
@@ -3492,7 +3533,7 @@ mod tests {
                 .unwrap();
             }
         }
-        insert_json_receipt_guarded(
+        let write = insert_json_receipt_guarded(
             &pool,
             "26-11-17 08:50:27",
             "Alice",
@@ -3506,6 +3547,7 @@ mod tests {
             None,
             false,
         );
+        assert_eq!(write, JsonReceiptWrite::Stamped);
         let conn = pool.get().unwrap();
         let stamped: i64 = conn
             .query_row(
@@ -3628,6 +3670,102 @@ mod tests {
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
+    }
+
+    #[test]
+    fn json_first_receipt_insert_signals_loot_receipt_update() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+
+        let mut st = state(&mut arena, &mut dmg);
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
+        assert_eq!(out1.staged_gains.len(), 1);
+        assert!(
+            out1.loot_receipt_updated,
+            "a new JSON receipt row must signal the summary to refresh"
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].3, Some(257400));
+
+        let mut st = state(&mut arena, &mut dmg);
+        let replay = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
+        assert!(replay.staged_gains.is_empty());
+        assert!(
+            !replay.loot_receipt_updated,
+            "a replay must not signal another receipt update"
+        );
+        assert_eq!(item_rows(&pool).len(), 1);
+    }
+
+    #[test]
+    fn english_first_json_stamp_signals_loot_receipt_update_without_staging() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+
+        let mut st = state(&mut arena, &mut dmg);
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:11"),
+        );
+        assert_eq!(out1.staged_gains.len(), 1);
+        assert!(
+            !out1.loot_receipt_updated,
+            "English receipt writes do not signal the JSON receipt event"
+        );
+
+        let mut st = state(&mut arena, &mut dmg);
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:21"),
+        );
+        assert!(
+            out2.staged_gains.is_empty(),
+            "stamping the English twin must not restage the gain"
+        );
+        assert!(
+            out2.loot_receipt_updated,
+            "stamping an English twin must signal the summary to refresh"
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
+        assert_eq!(rows[0].3, Some(257400));
     }
 
     const LOOT_BODY_B: &str = "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": [], \"FromName\": \"Slime B\", \"FromEntityId\": 257401}";
@@ -4300,7 +4438,7 @@ mod tests {
             None,
             false,
         );
-        assert!(first);
+        assert_eq!(first, JsonReceiptWrite::Inserted);
         let second = insert_json_receipt_guarded(
             &pool,
             ts,
@@ -4315,7 +4453,11 @@ mod tests {
             None,
             false,
         );
-        assert!(second, "second entity's receipt is a distinct gain");
+        assert_eq!(
+            second,
+            JsonReceiptWrite::Inserted,
+            "second entity's receipt is a distinct gain"
+        );
         let resend = insert_json_receipt_guarded(
             &pool,
             ts,
@@ -4330,7 +4472,11 @@ mod tests {
             None,
             false,
         );
-        assert!(!resend, "byte-identical resend collapses");
+        assert_eq!(
+            resend,
+            JsonReceiptWrite::Unchanged,
+            "byte-identical resend collapses"
+        );
         assert_eq!(item_rows(&pool).len(), 2);
     }
 
@@ -4364,9 +4510,18 @@ mod tests {
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch_scan(&pool, &gd, Some(&id()), &json, ts, &mut st);
         assert_eq!(out.staged_gains.len(), 1);
+        assert!(out.loot_receipt_updated);
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].3, Some(257400));
+
+        // Rescanning the same sourced receipt is a replay: no new row, no
+        // staged gain, and no receipt-updated signal.
+        let mut st = state(&mut arena, &mut dmg);
+        let replay = dispatch_scan(&pool, &gd, Some(&id()), &json, ts, &mut st);
+        assert!(replay.staged_gains.is_empty());
+        assert!(!replay.loot_receipt_updated);
+        assert_eq!(item_rows(&pool).len(), 1);
     }
 
     #[test]
@@ -4382,6 +4537,7 @@ mod tests {
         let mut st = state(&mut arena, &mut dmg);
         let out = dispatch_scan(&pool, &gd, Some(&id()), &json, ts, &mut st);
         assert!(out.staged_gains.is_empty());
+        assert!(!out.loot_receipt_updated);
         assert_eq!(item_rows(&pool).len(), 0);
     }
 

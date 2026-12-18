@@ -1557,6 +1557,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     if let Some(ev) = outcome.character_resuscitated.take() {
                         self.app_handle.emit("character-resuscitated", &ev).ok();
                     }
+                    if outcome.loot_receipt_updated {
+                        self.app_handle.emit("loot-receipt-updated", ()).ok();
+                    }
                     for ev in std::mem::take(&mut outcome.watch_triggered) {
                         self.app_handle.emit("watch-rule-triggered", &ev).ok();
                     }

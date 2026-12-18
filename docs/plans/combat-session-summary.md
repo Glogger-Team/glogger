@@ -65,11 +65,15 @@ Inverted windows return an empty summary; empty bounds or identity are errors.
 ### UI and existing data
 
 A new `CombatSessionSummaryPanel` is rendered inside `CombatView` when a live
-session exists. It shows the session window, counts (total, with loot, nothing
-attributed, death-vetoed) and three side-by-side bucket cards with list rows
-(no new data tables or raw `<table>` elements). It refreshes on `startedAt` or
-active character/server changes and on live kill, death and loot status events,
-ignores replay-preview envelopes, guards stale responses with a monotonic
+session exists. It renders the heading "Loot attribution (this session)",
+counts (total, with loot, nothing attributed, death-vetoed) and three
+side-by-side bucket cards with list rows (no new data tables or raw `<table>`
+elements); the session window itself is carried by the enclosing `CombatView`
+header (`Live since` / `Elapsed`). It refreshes on `startedAt` or active
+character/server changes, on live kill, death and loot status events, and on
+the dedicated `loot-receipt-updated` signal emitted when a JSON `AddItem`
+receipt inserts a ledger row or stamps/enriches an existing English twin row.
+It ignores replay-preview envelopes, guards stale responses with a monotonic
 sequence and surfaces fetch errors inline. Existing XP, kills/hr, XP/hr and
 history cards stay unchanged; no XP/rates or loot-value claims are added to
 this summary.
