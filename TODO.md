@@ -153,15 +153,15 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src-tauri/src/chat_status_dispatch.rs:1039-1043`, `:152-156`, `:1365-1367` (twin-claim return docs, `DispatchOutcome` flag docs, JSON arm comment). **Effort: Trivial | Impact: Low**
 - [x] FIXED + PR #569 — `docs/architecture/live-event-streams.md` "Other signals" table was not extended with the `loot-receipt-updated` event; add a producer/consumer entry (`coordinator.rs:1561`, `chat_commands.rs:638` → `CombatSessionSummaryPanel.vue:315`) per producer-names-consumers.
   - **Suspects:** `docs/architecture/live-event-streams.md` ("Other signals" table), `src-tauri/src/coordinator.rs:1561`, `src-tauri/src/chat_commands.rs:638`, `src/components/Combat/CombatSessionSummaryPanel.vue:315`. **Effort: Trivial | Impact: Low**
-- [ ] PR #570 accepted backlog — `startupStore` `damage-on-player` listener returns while `startupComplete` is false, dropping live hits processed in the post-catch-up polling window before Task 4; catch-up never emits, so remove the guard or accept events immediately.
+- [x] FIXED + PR #572 — `startupStore` `damage-on-player` listener returns while `startupComplete` is false, dropping live hits processed in the post-catch-up polling window before Task 4; catch-up never emits, so remove the guard or accept events immediately.
   - **Suspects:** `src/stores/startupStore.ts:1675-1678`, `docs/architecture/startup-sequence.md` Task 2-4. **Effort: Small | Impact: Low**
 - [ ] PR #570 accepted backlog — coordinator `damage-on-player` emit pair/event name untested (deleting the emit survives all tests); add a mock-app listen pin like `import_report_saved_emits_only_for_fresh_reports`.
   - **Suspects:** `src-tauri/src/coordinator.rs:1557-1558`. **Effort: Trivial | Impact: Low**
-- [ ] PR #570 accepted backlog — copy claims "since app start", but enabling chat tailing mid-session with no saved position reads the existing file from byte 0 as live; qualify copy as since tailing started or dispatch initial live tail catch-up as catch-up.
+- [x] FIXED + PR #572 — copy claims "since app start", but enabling chat tailing mid-session with no saved position reads the existing file from byte 0 as live; qualify copy as since tailing started or dispatch initial live tail catch-up as catch-up.
   - **Suspects:** `src/composables/combatLiveDamage.ts:8-9,23-24`, `src-tauri/src/coordinator.rs:615,2265`. **Effort: Small | Impact: Low**
-- [ ] PR #570 accepted backlog — clarify the panel excludes fatal hits (`FATALITY` is parsed as `PlayerDeath`; the killing-blow `DamageOnPlayer` never sets `damage_on_player`): label non-fatal or include fatal damage.
+- [x] FIXED + PR #572 — clarify the panel excludes fatal hits (`FATALITY` is parsed as `PlayerDeath`; the killing-blow `DamageOnPlayer` never sets `damage_on_player`): label non-fatal or include fatal damage.
   - **Suspects:** `src/composables/combatLiveDamage.ts:8-9,21-24`, `src-tauri/src/chat_combat_parser.rs:101-113`, `src-tauri/src/chat_status_dispatch.rs:462-465`. **Effort: Trivial | Impact: Low**
-- [ ] PR #570 accepted backlog — `DamageOnPlayerPayload` omits the serde `kind` discriminator mirror; include `kind` or derive from generated `ChatCombatEvent`.
+- [x] FIXED + PR #572 — `DamageOnPlayerPayload` omits the serde `kind` discriminator mirror; include `kind` or derive from generated `ChatCombatEvent`.
   - **Suspects:** `src/types/combat.ts:3-12`, `src/types/chat.specta.ts:32`. **Effort: Trivial | Impact: Low**
-- [ ] PR #570 accepted backlog — `startupStore` `damage-on-player` listener/event string/`startupComplete` gate/forward untested; add a narrow mocked-listen test.
+- [x] FIXED + PR #572 — `startupStore` `damage-on-player` listener/event string/`startupComplete` gate/forward untested; add a narrow mocked-listen test.
   - **Suspects:** `src/stores/startupStore.ts:1675-1678`, `src/stores/startupStore.test.ts` or nearest test. **Effort: Small | Impact: Low**
