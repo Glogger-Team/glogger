@@ -137,7 +137,7 @@
 import { ref, computed } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
 import {
-  isGenericModSkill,
+  isGenericModDisplaySkill,
   type BuildPresetMod,
 } from "../../../types/buildPlanner";
 import { formatStatValue } from "../../../composables/useBuildStats";
@@ -222,7 +222,7 @@ const effectGroups = computed((): EffectGroup[] => {
 
   const genericMods = store.presetMods.filter((m) => {
     const skill = modSkills.value[modKey(m)];
-    return isGenericModSkill(skill) && skill !== "Endurance";
+    return isGenericModDisplaySkill(skill);
   });
   if (genericMods.length > 0) {
     groups.push({

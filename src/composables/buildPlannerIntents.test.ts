@@ -53,6 +53,8 @@ import {
   getSlotCraftingPoints,
   getSlotModCapacity,
   getSlotRecipeCpUsed,
+  isGenericModDisplaySkill,
+  isGenericModSkill,
   powerFitsSlot,
   type EquippedCandidate,
   type SavePresetFullInput,
@@ -477,6 +479,16 @@ describe("picker apply intent", () => {
 });
 
 describe("remaining pure builder coverage", () => {
+  it("keeps Endurance out of the Generic display bucket while treating it as generic filler", () => {
+    assert.equal(isGenericModSkill("Endurance"), true);
+    assert.equal(isGenericModDisplaySkill("Endurance"), false);
+    assert.equal(isGenericModDisplaySkill(null), true);
+    assert.equal(isGenericModDisplaySkill(""), true);
+    assert.equal(isGenericModDisplaySkill("AnySkill"), true);
+    assert.equal(isGenericModDisplaySkill("Unknown"), true);
+    assert.equal(isGenericModDisplaySkill("Fire"), false);
+  });
+
   it("catalog add enforces duplicate/capacity and keeps skill constraints", () => {
     const state = aggregate();
     const powers = [

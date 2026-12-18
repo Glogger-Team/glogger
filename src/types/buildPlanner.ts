@@ -545,6 +545,15 @@ export function isGenericModSkill(skill: string | null | undefined): boolean {
   );
 }
 
+/** Whether a skill renders/groups in the "Generic" UI bucket. Endurance is
+ *  generic filler for slot constraints, but mod-browser badges and summary
+ *  groups keep it separate (its own filter/badge/group). */
+export function isGenericModDisplaySkill(
+  skill: string | null | undefined,
+): boolean {
+  return isGenericModSkill(skill) && skill !== "Endurance";
+}
+
 /** Get a display name for a TSys power */
 export function getPowerDisplayName(power: SlotTsysPower): string {
   return power.prefix ?? power.suffix ?? power.internal_name ?? power.key;

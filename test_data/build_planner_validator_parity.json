@@ -543,6 +543,23 @@
       ]
     },
     {
+      "name": "belt-negative-cp-recipe-rejects-as-belt-only",
+      "input": {
+        "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
+        "cp_recipes": [
+          { "equip_slot": "Belt", "recipe_id": 1, "cp_cost": -10, "sort_order": 0 }
+        ]
+      },
+      "expected": [
+        {
+          "severity": "reject",
+          "code": "cp-recipe-on-belt",
+          "slot": "Belt",
+          "subject": "1:0"
+        }
+      ]
+    },
+    {
       "name": "belt-multiple-unknown-generic-not-combat",
       "input": {
         "slot_items": [{ "equip_slot": "Belt", "slot_rarity": "Uncommon" }],
