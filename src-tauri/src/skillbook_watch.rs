@@ -84,6 +84,11 @@ pub fn books_for_skill(data: &GameData, skill_name: &str) -> Vec<SkillbookInfo> 
 /// Merge per-skill book lists, deduping by `item_id` (one book teaches one
 /// ability but may be reachable under two skill keys, e.g. the "Unknown"
 /// fallback). Sorted by `item_id` for deterministic rule output.
+///
+/// Index construction places each item in exactly one skill bucket, so
+/// duplicates across lists are identical records. Callers still gate each
+/// list before merging (see [`suggest_inner`]) so a hypothetical split-key
+/// duplicate is judged by its own skill key, not list order.
 pub fn merge_books(lists: Vec<Vec<SkillbookInfo>>) -> Vec<SkillbookInfo> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -127,9 +132,11 @@ pub fn filter_learnable_books(
 }
 
 /// All case-insensitive matches for a reference (exact resolve first, as
-/// the sole result). Block-list expansion unions every match's forms so a
-/// fold collision (one skill's internal name folding to another's display
-/// name) expands deterministically instead of depending on HashMap order.
+/// the sole result). Block-list expansion intentionally unions every
+/// case-insensitive display-name/internal-name match: skills sharing a
+/// display name and fold collisions (one skill's internal name folding to
+/// another's display name) block together, deterministically rather than
+/// depending on HashMap order.
 fn resolve_skills_case_insensitive<'a>(
     data: &'a GameData,
     reference: &str,
@@ -147,10 +154,16 @@ fn resolve_skills_case_insensitive<'a>(
 }
 
 /// Drop whole skills before lookup (mode-1 per-skill block-list). Block
-/// entries expand (case-insensitively) to every resolvable skill; inputs
-/// that resolve match by skill id, so an exact entry blocks only its own
-/// skill — never a fold-colliding sibling that shares a string form.
-/// Unresolvable inputs fall back to lowercased string-form matching.
+/// entries expand (case-insensitively) by display name, internal name, and
+/// numeric id. The broad contract is intentional: case-insensitive fallback
+/// expansion unions every matching skill, so two skills sharing a display
+/// name (or a fold collision between one skill's internal name and another's
+/// display name) are blocked together. No production CDN collision is known;
+/// revisit if one appears. An exact entry resolves first and matches by skill
+/// id, so it blocks only the skill that index resolves to — never a
+/// fold-colliding sibling that shares a string form. Inputs that resolve
+/// match by skill id; unresolvable inputs fall back to lowercased string-form
+/// matching.
 pub fn apply_skill_block_list(
     skills: &[String],
     blocked_skills: &[String],
@@ -354,7 +367,13 @@ pub fn suggest_inner(
         .filter(|s| allowed.contains(s.as_str()))
         .map(|s| books_for_skill(data, s))
         .collect();
-    let books = apply_level_gate(merge_books(lists), &levels, &future_keys);
+    // Gate each bucket before cross-list dedupe so a book judged by two skill
+    // keys can never be dropped based on list order.
+    let gated_lists: Vec<Vec<SkillbookInfo>> = lists
+        .into_iter()
+        .map(|list| apply_level_gate(list, &levels, &future_keys))
+        .collect();
+    let books = merge_books(gated_lists);
     let learnable = filter_learnable_books(books, known_abilities, owned_names);
     let learnable = apply_dismissals(learnable, dismissed_names);
     build_auto_skillbook_rules(&learnable, existing_names, sound_enabled, next_id)
@@ -960,6 +979,49 @@ mod tests {
     }
 
     #[test]
+    fn block_list_display_name_match_is_broad_across_shared_display_names() {
+        use crate::game_data::SkillInfo;
+        let mut data = stub_data();
+        let shared_display_skill = |id: u32, internal: &str| SkillInfo {
+            id,
+            name: "Sword".to_string(),
+            internal_name: internal.to_string(),
+            description: None,
+            icon_id: None,
+            xp_table: None,
+            keywords: Vec::new(),
+            combat: None,
+            max_bonus_levels: None,
+            parents: Vec::new(),
+            advancement_table: None,
+            guest_level_cap: None,
+            hide_when_zero: None,
+            advancement_hints: None,
+            rewards: None,
+            reports: None,
+            raw_json: serde_json::Value::Null,
+        };
+        // Second skill shares the display name "Sword" but has its own id and
+        // internal name.
+        data.skills
+            .insert(22, shared_display_skill(22, "OtherSword"));
+        data.skill_internal_name_index
+            .insert("OtherSword".to_string(), 22);
+        // Case-insensitive display-name expansion intentionally matches every
+        // skill with that display name, so both skills are blocked together.
+        let inputs = vec!["Sword".to_string(), "OtherSword".to_string()];
+        let kept = apply_skill_block_list(&inputs, &["sword".to_string()], &data);
+        assert!(
+            kept.is_empty(),
+            "broad display-name match must block both shared-name skills: {kept:?}"
+        );
+        // An internal-name entry resolves to its own skill and leaves the
+        // other shared-display-name skill untouched.
+        let kept = apply_skill_block_list(&inputs, &["OtherSword".to_string()], &data);
+        assert_eq!(kept, vec!["Sword".to_string()]);
+    }
+
+    #[test]
     fn dismissals_drop_books_case_insensitively() {
         let data = stub_data();
         let mut args = suggest_args();
@@ -1186,6 +1248,68 @@ mod tests {
         ] {
             args.skills = skills;
             assert_eq!(suggest_with(&data, &args).len(), 1);
+        }
+    }
+
+    #[test]
+    fn level_gate_runs_before_cross_list_dedupe() {
+        use crate::game_data::SkillInfo;
+        let mut data = stub_data();
+        data.skills.insert(
+            12,
+            SkillInfo {
+                id: 12,
+                name: "Unarmed".to_string(),
+                internal_name: "UnarmedInternal".to_string(),
+                description: None,
+                icon_id: None,
+                xp_table: None,
+                keywords: Vec::new(),
+                combat: None,
+                max_bonus_levels: None,
+                parents: Vec::new(),
+                advancement_table: None,
+                guest_level_cap: None,
+                hide_when_zero: None,
+                advancement_hints: None,
+                rewards: None,
+                reports: None,
+                raw_json: serde_json::Value::Null,
+            },
+        );
+        data.skill_name_index.insert("Unarmed".to_string(), 12);
+        data.skill_internal_name_index
+            .insert("UnarmedInternal".to_string(), 12);
+        let split_book = |skill: &str, requirement: SkillbookRequirement| SkillbookInfo {
+            item_id: 99,
+            name: "Split Primer".to_string(),
+            skill: skill.to_string(),
+            ability: "ability_99".to_string(),
+            requirement,
+        };
+        // Synthetic split-bucket index (build_all_indices places each item in
+        // one bucket today): the same item is judged under two skill keys.
+        // Gate-first must keep the surviving occurrence regardless of order.
+        data.skillbooks_by_skill.insert(
+            "SwordInternal".to_string(),
+            vec![split_book("SwordInternal", SkillbookRequirement::Level(15))],
+        );
+        data.skillbooks_by_skill.insert(
+            "UnarmedInternal".to_string(),
+            vec![split_book(
+                "UnarmedInternal",
+                SkillbookRequirement::Level(1),
+            )],
+        );
+        let mut args = suggest_args();
+        for skills in [
+            vec![trained("Sword", 10), trained("Unarmed", 10)],
+            vec![trained("Unarmed", 10), trained("Sword", 10)],
+        ] {
+            args.skills = skills;
+            let rules = suggest_with(&data, &args);
+            assert_eq!(rules.len(), 1, "level gate must run before dedupe");
+            assert_eq!(rules[0].name, "Skillbook: Split Primer");
         }
     }
 

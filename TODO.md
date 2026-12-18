@@ -215,18 +215,20 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 ## Skillbook auto-watch review lows (PR #511, 2026-12-15 — B-round leftovers, none fix-now)
 
-- [ ] `resolve_canonical` in `game_data/mod.rs` hand-mirrors `resolve_skill`'s precedence (drift risk); extract one shared resolver helper used by both.
+- [x] FIXED + PR #546 — `resolve_canonical` in `game_data/mod.rs` hand-mirrors `resolve_skill`'s precedence (drift risk); extract one shared resolver helper used by both.
   - **Suspects:** `src-tauri/src/game_data/mod.rs` (`resolve_canonical`, `resolve_skill`).
 - [x] FIXED #511 (`94942db5`) — The command-arg source pin covered names/types/arity but not values or the command body (a positional swap among the `Vec<String>` args survived); the behavioral command test now drives distinct values for blocked/known/owned/dismissed/existing. Swaps among the by-name filters are unobservable by design (documented mutant analysis).
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_command_argument_names_are_pinned`, `suggest_command_wires_blocked_and_known_arguments`).
-- [ ] Dangling display-index fallthrough inside the skillbook index builder is unpinned (the runtime resolver has a test).
+- [x] FIXED + PR #546 — Dangling display-index fallthrough inside the skillbook index builder is unpinned (the runtime resolver has a test).
   - **Suspects:** `src-tauri/src/game_data/mod.rs` (`build_all_indices`).
-- [ ] `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
+- [x] FIXED + PR #546 — `merge_books` dedupes by `item_id` before the level gate (unreachable today: one bucket per item); reorder or document.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`merge_books`, `suggest_inner`).
 - [x] FIXED in PR #509 (main `1aa84fac`, `main:TODO.md:258`) — HMR duplicate listener: scheduler state and rebuild/listener timers in `useAutoSkillbookWatch` now live in one `globalThis`-backed session object (`AUTO_WATCH_SESSION_KEY`), so HMR re-evaluation cannot reset them mid-session (dev-only; production single-load was unaffected). Closed by the 2026-12-15 backlog audit after the rebase — this entry was already stale.
   - **Suspects:** `src/composables/useAutoSkillbookWatch.ts` (`AUTO_WATCH_SESSION_KEY`, `AutoWatchSessionState`).
-- [ ] Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides. **Related (distinct):** PR #509 fixed case-sensitive expansion of block-list entries in `apply_skill_block_list` (main `1aa84fac`, `main:TODO.md:254`) — that addressed lowercase display-name entries failing to expand to internal/numeric forms; the collision-breadth concern here is separate and remains open.
+- [x] FIXED + PR #546 — Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides. **Related (distinct):** PR #509 fixed case-sensitive expansion of block-list entries in `apply_skill_block_list` (main `1aa84fac`, `main:TODO.md:254`) — that addressed lowercase display-name entries failing to expand to internal/numeric forms; the collision-breadth concern here is separate and remains open.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_skill_block_list`).
+- [ ] Accepted low (PR #546 Closeout): `suggest_inner` pipeline doc comment (`src-tauri/src/skillbook_watch.rs:299-301`) still says "cross-skill dedupe, level gate" but the implementation now gates each skill bucket before `merge_books` dedupe. Update the comment to describe gate-before-dedupe order. **Effort: Trivial | Impact: Low**
+  - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_inner` doc comment, ~lines 299-301).
 
 ## Review backlog (A-D 2026-12-07)
 

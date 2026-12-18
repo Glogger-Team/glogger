@@ -305,6 +305,29 @@ struct GameDataIndices {
     tsys_internal_name_index: HashMap<String, String>,
 }
 
+/// Shared skill-reference resolver for [`GameData::resolve_skill`] and the
+/// skillbook index builder. Precedence: numeric id → display name → internal
+/// name; a dangling index target falls through to the next form.
+fn resolve_skill_reference<'a>(
+    reference: &str,
+    skills: &'a HashMap<u32, skills::SkillInfo>,
+    skill_name_index: &HashMap<String, u32>,
+    skill_internal_name_index: &HashMap<String, u32>,
+) -> Option<&'a skills::SkillInfo> {
+    if let Ok(id) = reference.parse::<u32>()
+        && let Some(skill) = skills.get(&id)
+    {
+        return Some(skill);
+    }
+    if let Some(&id) = skill_name_index.get(reference)
+        && let Some(skill) = skills.get(&id)
+    {
+        return Some(skill);
+    }
+    let id = skill_internal_name_index.get(reference)?;
+    skills.get(id)
+}
+
 impl GameData {
     pub fn empty() -> Self {
         Self {
@@ -473,16 +496,12 @@ impl GameData {
     /// Resolve any string reference to a SkillInfo.
     /// Tries: numeric ID → display name → internal name.
     pub fn resolve_skill(&self, reference: &str) -> Option<&skills::SkillInfo> {
-        if let Ok(id) = reference.parse::<u32>()
-            && let Some(skill) = self.skills.get(&id)
-        {
-            return Some(skill);
-        }
-        if let Some(skill) = self.skill_by_name(reference) {
-            return Some(skill);
-        }
-        let id = self.skill_internal_name_index.get(reference)?;
-        self.skills.get(id)
+        resolve_skill_reference(
+            reference,
+            &self.skills,
+            &self.skill_name_index,
+            &self.skill_internal_name_index,
+        )
     }
 
     /// Resolve any string reference to a RecipeInfo.
@@ -1297,25 +1316,19 @@ fn build_all_indices(src: &GameDataSources<'_>) -> GameDataIndices {
             Some((internal, skill))
         })
         .collect();
-    // Canonicalize SkillReqs keys through the very indexes `resolve_skill`
-    // uses, in the same order: numeric id -> display name -> internal name.
-    // This is a close mirror of that resolver, not a separate key map; numeric
-    // parsing also resolves leading-zero references ("011" -> id 11) the same
-    // way. A missing display-index target falls through to the internal index,
-    // matching the runtime's behavior.
+    // Canonicalize SkillReqs keys through the same shared resolver
+    // `resolve_skill` uses (numeric id -> display name -> internal name), so
+    // index build and runtime cannot drift; numeric parsing also resolves
+    // leading-zero references ("011" -> id 11) the same way, and a missing
+    // display-index target falls through to the internal index.
     let resolve_canonical = |reference: &str| -> Option<String> {
-        if let Ok(id) = reference.parse::<u32>()
-            && let Some(skill) = skills.get(&id)
-        {
-            return Some(skill.internal_name.clone());
-        }
-        if let Some(&id) = skill_name_index.get(reference)
-            && let Some(skill) = skills.get(&id)
-        {
-            return Some(skill.internal_name.clone());
-        }
-        let id = skill_internal_name_index.get(reference)?;
-        skills.get(id).map(|skill| skill.internal_name.clone())
+        resolve_skill_reference(
+            reference,
+            skills,
+            &skill_name_index,
+            &skill_internal_name_index,
+        )
+        .map(|skill| skill.internal_name.clone())
     };
 
     let mut skillbooks_by_skill: HashMap<String, Vec<SkillbookInfo>> = HashMap::new();
@@ -2379,9 +2392,10 @@ mod tests {
         assert!(!indices.skillbooks_by_skill.contains_key("Fallback Skill"));
     }
 
-    /// Runtime resolver falls through to the internal index when a display
-    /// name maps to a missing skill id; the index-build canonicalizer mirrors
-    /// this exact behavior.
+    /// Shared resolver falls through to the internal index when a display
+    /// name maps to a missing skill id; both runtime and index-build paths
+    /// call this helper. A dangling display target with no internal match
+    /// resolves to None (the index builder keeps the raw SkillReqs key).
     #[test]
     fn resolve_skill_falls_through_dangling_display_index() {
         let mut data = GameData::empty();
@@ -2392,6 +2406,91 @@ mod tests {
             .insert("Dangling".to_string(), 11);
         let resolved = data.resolve_skill("Dangling").expect("internal fallback");
         assert_eq!(resolved.internal_name, "RealInternal");
+
+        // Direct helper path (also what `build_all_indices` calls) pins the
+        // dangling fallthrough and absence behavior independently of
+        // GameData field wiring.
+        let skills: HashMap<u32, SkillInfo> =
+            [(11, test_skill(11, "RealName", "RealInternal"))].into();
+        let name_index = HashMap::from([("Dangling".to_string(), 99)]);
+        let internal_index = HashMap::from([("Dangling".to_string(), 11)]);
+        let from_maps = resolve_skill_reference("Dangling", &skills, &name_index, &internal_index)
+            .expect("dangling display entry falls through");
+        assert_eq!(from_maps.internal_name, "RealInternal");
+        assert!(
+            resolve_skill_reference("Dangling", &skills, &name_index, &HashMap::new()).is_none(),
+            "dangling display target with no internal match is absent"
+        );
+
+        // Runtime absence with the same dangling display index.
+        data.skill_internal_name_index.remove("Dangling");
+        assert!(data.resolve_skill("Dangling").is_none());
+    }
+
+    /// Runtime `resolve_skill` and the index builder's canonicalizer share
+    /// one resolver: numeric id beats display name, display beats internal.
+    #[test]
+    fn resolve_skill_precedence_is_numeric_then_display_then_internal() {
+        let mut data = GameData::empty();
+        data.skills
+            .insert(11, test_skill(11, "Sword", "SwordInternal"));
+        data.skills.insert(12, test_skill(12, "Other", "Sword"));
+        data.skills
+            .insert(13, test_skill(13, "RealSkill", "RealInternal"));
+        data.skills.insert(14, test_skill(14, "13", "NumericName"));
+        data.skill_name_index.insert("Sword".to_string(), 11);
+        data.skill_name_index.insert("RealSkill".to_string(), 13);
+        data.skill_name_index.insert("13".to_string(), 14);
+        data.skill_internal_name_index
+            .insert("Sword".to_string(), 12);
+        data.skill_internal_name_index
+            .insert("SwordInternal".to_string(), 11);
+        data.skill_internal_name_index
+            .insert("RealInternal".to_string(), 13);
+        data.skill_internal_name_index
+            .insert("NumericName".to_string(), 14);
+        // "13" is skill 13's id and skill 14's display name; numeric wins.
+        assert_eq!(data.resolve_skill("13").expect("numeric").id, 13);
+        // "Sword" is skill 11's display name and skill 12's internal name;
+        // display wins.
+        assert_eq!(data.resolve_skill("Sword").expect("display").id, 11);
+        // Internal name resolves when neither numeric nor display matches.
+        assert_eq!(data.resolve_skill("RealInternal").expect("internal").id, 13);
+        assert!(data.resolve_skill("NoSuchSkill").is_none());
+    }
+
+    /// Index builder resolves an internal-name SkillReqs key and, when no
+    /// form matches, keeps the raw key (absence). Dangling index targets
+    /// cannot be produced here because both indices are derived from the same
+    /// skills map; the shared resolver's fallthrough is pinned above.
+    #[test]
+    fn skillbook_index_canonicalizes_internal_name_key_and_keeps_unknown_raw() {
+        use serde_json::json;
+        let items: HashMap<u32, items::ItemInfo> = [
+            (1, skillbook_item(1, Some(json!({"SwordInternal": 20})))),
+            (2, skillbook_item(2, Some(json!({"Dangling": 5})))),
+        ]
+        .into();
+        let skills: HashMap<u32, SkillInfo> =
+            [(11, test_skill(11, "Sword Arts", "SwordInternal"))].into();
+        let indices = indices_for(&items, &skills);
+        let canonical = indices
+            .skillbooks_by_skill
+            .get("SwordInternal")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(canonical.len(), 1, "internal-name key resolves to bucket");
+        assert_eq!(canonical[0].item_id, 1);
+        assert_eq!(canonical[0].skill, "SwordInternal");
+        assert_eq!(canonical[0].requirement, SkillbookRequirement::Level(20));
+        let unknown = indices
+            .skillbooks_by_skill
+            .get("Dangling")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(unknown.len(), 1, "unresolvable key keeps raw bucket");
+        assert_eq!(unknown[0].skill, "Dangling");
+        assert_eq!(unknown[0].requirement, SkillbookRequirement::Level(5));
     }
 
     #[test]
