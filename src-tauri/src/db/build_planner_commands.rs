@@ -5070,3 +5070,232 @@ mod specta_bindings_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod read_wrapper_tests {
+    use super::*;
+    use rusqlite::functions::FunctionFlags;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::Duration;
+    use tauri::Manager;
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_db_dir(prefix: &str) -> std::path::PathBuf {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        dir
+    }
+
+    /// File-backed WAL pool whose read connections shadow `build_presets` with a
+    /// temp view that fires `snapshot_probe()`. The first call commits a newer
+    /// revision through a separate writer connection, so a wrapper that reads
+    /// the header and children outside one transaction returns mixed state.
+    fn wrapper_pool(path: &Path, fired: Arc<AtomicBool>) -> DbPool {
+        let writes = r2d2::Pool::builder()
+            .max_size(1)
+            .connection_timeout(Duration::from_secs(15))
+            .build(
+                r2d2_sqlite::SqliteConnectionManager::file(path).with_init(|conn| {
+                    conn.execute_batch(
+                        "PRAGMA journal_mode=WAL;
+                         PRAGMA busy_timeout=5000;
+                         PRAGMA synchronous=NORMAL;
+                         PRAGMA foreign_keys=ON;",
+                    )
+                }),
+            )
+            .expect("writes pool");
+        {
+            let conn = writes.get().expect("write conn");
+            crate::db::migrations::run_migrations(&conn, None).expect("migrations");
+        }
+
+        let read_path = path.to_path_buf();
+        let reads = r2d2::Pool::builder()
+            .max_size(2)
+            .connection_timeout(Duration::from_secs(15))
+            .build(
+                r2d2_sqlite::SqliteConnectionManager::file(path).with_init(move |conn| {
+                    conn.execute_batch(
+                        "PRAGMA journal_mode=WAL;
+                         PRAGMA busy_timeout=5000;
+                         PRAGMA synchronous=NORMAL;
+                         PRAGMA foreign_keys=ON;",
+                    )?;
+                    let write_path = read_path.clone();
+                    let fired = fired.clone();
+                    conn.create_scalar_function(
+                        "snapshot_probe",
+                        0,
+                        FunctionFlags::SQLITE_UTF8,
+                        move |_ctx| {
+                            if !fired.swap(true, Ordering::SeqCst) {
+                                let writer = Connection::open(&write_path)?;
+                                writer.busy_timeout(Duration::from_secs(5))?;
+                                writer.execute_batch(
+                                    "BEGIN IMMEDIATE;
+                                     UPDATE main.build_presets
+                                        SET name = 'After', target_level = 95
+                                      WHERE id = 1;
+                                     UPDATE main.build_preset_mods
+                                        SET power_name = 'AfterMod'
+                                      WHERE preset_id = 1;
+                                     UPDATE main.build_preset_slot_items
+                                        SET item_id = 99, item_name = 'AfterItem'
+                                      WHERE preset_id = 1;
+                                     UPDATE main.build_preset_abilities
+                                        SET ability_name = 'AfterAbility'
+                                      WHERE preset_id = 1;
+                                     UPDATE main.build_preset_cp_recipes
+                                        SET recipe_name = 'AfterRecipe'
+                                      WHERE preset_id = 1;
+                                     COMMIT;",
+                                )?;
+                            }
+                            Ok(1_i64)
+                        },
+                    )?;
+                    conn.execute_batch(
+                        "CREATE TEMP VIEW build_presets AS
+                         SELECT id, character_id, name, skill_primary, skill_secondary,
+                                target_level, target_rarity, notes, created_at, updated_at
+                         FROM main.build_presets
+                         WHERE snapshot_probe() = 1;
+                         PRAGMA query_only=ON;",
+                    )?;
+                    Ok(())
+                }),
+            )
+            .expect("reads pool");
+        DbPool::from_pools(reads, writes)
+    }
+
+    fn seed_preset(pool: &DbPool) {
+        let conn = pool.get_write().expect("write conn");
+        conn.execute_batch(
+            "INSERT INTO build_presets
+                (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+             VALUES (1, 'Alice@Dreva', 'Before', 'Fire', NULL, 90, 'Epic', 'before');
+             INSERT INTO build_preset_mods
+                (preset_id, equip_slot, power_name, tier, is_augment, sort_order)
+             VALUES (1, 'Head', 'BeforeMod', 3, 0, 0);
+             INSERT INTO build_preset_slot_items
+                (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
+             VALUES (1, 'Head', 42, 'BeforeItem', 90, 'Epic', 0, 0);
+             INSERT INTO build_preset_abilities
+                (preset_id, bar, slot_position, ability_id, ability_name)
+             VALUES (1, 'primary', 0, 7, 'BeforeAbility');
+             INSERT INTO build_preset_cp_recipes
+                (preset_id, equip_slot, recipe_id, recipe_name, cp_cost, effect_type, effect_key, sort_order)
+             VALUES (1, 'Head', 5, 'BeforeRecipe', 3, 'shamanic_infusion', 'key', 0);",
+        )
+        .expect("seed preset");
+    }
+
+    fn assert_probe_committed(pool: &DbPool) {
+        let conn = pool.get().expect("read conn");
+        let (name, power, item_id, ability, recipe): (String, String, i64, String, String) = conn
+            .query_row(
+                "SELECT (SELECT name FROM main.build_presets WHERE id = 1),
+                        (SELECT power_name FROM main.build_preset_mods WHERE preset_id = 1),
+                        (SELECT item_id FROM main.build_preset_slot_items
+                          WHERE preset_id = 1 AND equip_slot = 'Head'),
+                        (SELECT ability_name FROM main.build_preset_abilities WHERE preset_id = 1),
+                        (SELECT recipe_name FROM main.build_preset_cp_recipes WHERE preset_id = 1)",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .expect("post-write state");
+        assert_eq!(name, "After");
+        assert_eq!(power, "AfterMod");
+        assert_eq!(item_id, 99);
+        assert_eq!(ability, "AfterAbility");
+        assert_eq!(recipe, "AfterRecipe");
+    }
+
+    #[test]
+    fn get_build_preset_full_wrapper_reads_from_one_snapshot() {
+        let dir = temp_db_dir("glogger-build-planner-full-snapshot");
+        let path = dir.join("glogger.db");
+        let fired = Arc::new(AtomicBool::new(false));
+        let pool = wrapper_pool(&path, fired.clone());
+        seed_preset(&pool);
+
+        let app = tauri::test::mock_app();
+        app.manage(pool);
+        let full = get_build_preset_full(app.state::<DbPool>(), 1)
+            .expect("full wrapper")
+            .expect("preset exists");
+
+        assert!(
+            fired.load(Ordering::SeqCst),
+            "probe writer must commit during the header read"
+        );
+        assert_eq!(full.preset.name, "Before");
+        assert_eq!(full.preset.target_level, 90);
+        assert_eq!(full.mods.len(), 1);
+        assert_eq!(full.mods[0].power_name, "BeforeMod");
+        assert_eq!(full.slot_items.len(), 1);
+        assert_eq!(full.slot_items[0].item_id, 42);
+        assert_eq!(full.abilities.len(), 1);
+        assert_eq!(
+            full.abilities[0].ability_name.as_deref(),
+            Some("BeforeAbility")
+        );
+        assert_eq!(full.cp_recipes.len(), 1);
+        assert_eq!(
+            full.cp_recipes[0].recipe_name.as_deref(),
+            Some("BeforeRecipe")
+        );
+        assert_probe_committed(&app.state::<DbPool>());
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
+    }
+
+    #[test]
+    fn export_build_preset_wrapper_reads_from_one_snapshot() {
+        let dir = temp_db_dir("glogger-build-planner-export-snapshot");
+        let path = dir.join("glogger.db");
+        let fired = Arc::new(AtomicBool::new(false));
+        let pool = wrapper_pool(&path, fired.clone());
+        seed_preset(&pool);
+
+        let app = tauri::test::mock_app();
+        app.manage(pool);
+        let code = export_build_preset(app.state::<DbPool>(), 1).expect("export wrapper");
+
+        assert!(
+            fired.load(Ordering::SeqCst),
+            "probe writer must commit during the header read"
+        );
+        let json = BASE64.decode(code.as_bytes()).expect("base64 export");
+        let exported: serde_json::Value = serde_json::from_slice(&json).expect("export json");
+        assert_eq!(exported["name"], "Before");
+        assert_eq!(exported["target_level"], 90);
+        assert_eq!(exported["mods"][0]["power_name"], "BeforeMod");
+        assert_eq!(exported["slot_items"][0]["item_id"], 42);
+        assert_eq!(exported["abilities"][0]["ability_name"], "BeforeAbility");
+        assert_eq!(exported["cp_recipes"][0]["recipe_name"], "BeforeRecipe");
+        assert_probe_committed(&app.state::<DbPool>());
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
+    }
+}

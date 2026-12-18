@@ -37,6 +37,9 @@ specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 # `tauri::test::mock_app` (replay preview regression test) is gated behind
 # the empty `test` feature; features unify, so this only affects test builds.
 tauri = { version = "2", features = ["test"] }
+# `create_scalar_function` drives the read-wrapper snapshot-interleaving test;
+# dev-only so release builds keep the narrower rusqlite feature set.
+rusqlite = { version = "0.43", features = ["functions"] }
 specta-serde = "0.0.15"
 specta-typescript = "0.0.15"
 
