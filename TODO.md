@@ -420,7 +420,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/components/Character/DeathsView.vue:249`, `src/stores/deathStore.ts`, `src/stores/gameStateStore.ts`. **Effort: Small | Impact: Low**
 - [x] FIXED + PR #550 — Stale pre-existing comment `src-tauri/src/chat_commands.rs:296` still says one shot per session — update to bounded per-identity LRU epoch wording.
   - **Suspects:** `src-tauri/src/chat_commands.rs:296`. **Effort: Trivial | Impact: Low**
-- [ ] Accepted low (PR #550 Closeout): Stale comment `src/components/Character/CharacterView.vue:159` says `Deaths: mount-load-only (no identity watcher); keep mount-only`, but DeathsView now watches `deathsGeneration` — update or remove the obsolete comment. **Effort: Trivial | Impact: Low**
+- [x] FIXED (2026-12-17 death stale-guard slice): Stale comment `src/components/Character/CharacterView.vue:159` says `Deaths: mount-load-only (no identity watcher); keep mount-only`, but DeathsView now watches `deathsGeneration` — updated the comment to describe the actual mount-only behavior and internal generation reset. **Effort: Trivial | Impact: Low**
   - **Suspects:** `src/components/Character/CharacterView.vue:159`, `src/components/Character/DeathsView.vue:257-265`.
 
 ## Follow-ups from #547 review batch

@@ -156,7 +156,7 @@
         <QuestsScreen v-if="visited.has('quests')" />
       </div>
 
-      <!-- Deaths: mount-load-only (no identity watcher); keep mount-only -->
+      <!-- Deaths: mount-only (DeathsView resets expansion on deathsGeneration) -->
       <template v-if="activeTab === 'deaths'">
         <DeathsView />
       </template>
