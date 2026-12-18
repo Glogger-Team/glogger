@@ -297,7 +297,8 @@ pub fn build_auto_skillbook_rules(
 }
 
 /// Suggest auto-watch rules for `skills`: block-list, CDN lookup per skill,
-/// cross-skill dedupe, level gate, known/owned/dismissed filtering, then one
+/// level gate (each skill's bucket before merge so list order cannot drop a
+/// shared book), cross-skill dedupe, known/owned/dismissed filtering, then one
 /// rule per remaining book.
 ///
 /// Each mode-(1) input carries its current level; books whose `Level(n)` requirement

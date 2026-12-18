@@ -292,9 +292,11 @@ pub async fn backfill_ability_history(
         // Disk I/O + parsing before checking out the writer, so a long backfill
         // can't monopolize the write queue and block live ingest (same split as
         // `scan_chat_logs`). One unreadable file (locked, rotating, deleted
-        // mid-sweep) must not abort the rest of the archive: the caller only gets
-        // one shot per session, so a hard failure would silently strand every
-        // later file.
+        // mid-sweep) must not abort the rest of the archive: the caller gets at
+        // most two attempts per remembered character/server identity (one retry
+        // after a failure), and revisiting an identity evicted from the bounded
+        // LRU rescans, so a hard failure would silently strand every later file
+        // for that identity until then.
         let (messages, file_offset) = match ability_lines_in_file(
             &log_file.file_path,
             &[
