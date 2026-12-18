@@ -512,6 +512,70 @@ describe("useGearImportFlow store-owned skip report", () => {
     }
   });
 
+  it("ignores a failed manual picker load when the preserved report belongs to another build", async (t: {
+    mock: { timers: { enable(options: { apis: string[] }): void } };
+  }) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { store, flow, commands, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      assert.equal(store.gearPromptReport?.presetId, PRESET.id);
+      assert.equal(store.gearPromptReport?.pickerUnavailable, false);
+      store.activePreset = { ...PRESET, id: 2 };
+      await nextTick();
+      commands.get_equipped_gear_candidates = () => {
+        throw new Error("report unavailable");
+      };
+      await flow.openManual();
+      await flush();
+      assert.equal(flow.error.value, true);
+      assert.equal(flow.showPicker.value, false);
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        false,
+        "another build's report label is untouched",
+      );
+      store.activePreset = PRESET;
+      await nextTick();
+      assert.ok(
+        flow.notice.value.includes("Review in the picker."),
+        "preserved notice keeps the available label",
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  it("ignores a successful manual picker load when clearing another build's pickerUnavailable", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        PRESET.id,
+        "Alice@Dreva",
+      );
+      await nextTick();
+      assert.equal(store.gearPromptReport?.pickerUnavailable, true);
+      store.activePreset = { ...PRESET, id: 2 };
+      await nextTick();
+      await flow.openManual();
+      await flush();
+      assert.equal(flow.showPicker.value, true);
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        true,
+        "another build's report label is untouched",
+      );
+      flow.setPickerOpen(false);
+      store.activePreset = PRESET;
+      await nextTick();
+      assert.ok(flow.notice.value.includes("Picker unavailable"));
+    } finally {
+      unmount();
+    }
+  });
+
   it("clears the report when its preset is deleted", async () => {
     const { store, flow, commands, unmount, remount } = await setupFlow();
     try {
