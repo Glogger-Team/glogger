@@ -5083,7 +5083,28 @@ mod read_wrapper_tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
-    fn temp_db_dir(prefix: &str) -> std::path::PathBuf {
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort) even
+    /// when an assertion unwinds. Bind it before the app/pool so it drops last,
+    /// after SQLite has closed its file handles.
+    struct TempDirGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_db_dir(prefix: &str) -> TempDirGuard {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -5091,7 +5112,7 @@ mod read_wrapper_tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        dir
+        TempDirGuard { path: dir }
     }
 
     /// File-backed WAL pool whose read connections shadow `build_presets` with a
@@ -5264,9 +5285,6 @@ mod read_wrapper_tests {
             Some("BeforeRecipe")
         );
         assert_probe_committed(&app.state::<DbPool>());
-
-        drop(app);
-        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
     }
 
     #[test]
@@ -5294,8 +5312,5 @@ mod read_wrapper_tests {
         assert_eq!(exported["abilities"][0]["ability_name"], "BeforeAbility");
         assert_eq!(exported["cp_recipes"][0]["recipe_name"], "BeforeRecipe");
         assert_probe_committed(&app.state::<DbPool>());
-
-        drop(app);
-        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
     }
 }
