@@ -14,7 +14,7 @@
     <div class="flex-1 min-w-0">
       <div class="flex items-center gap-1.5">
         <span
-          v-if="!isGenericModSkill(power.skill)"
+          v-if="!isGenericModDisplaySkill(power.skill)"
           class="text-[10px] font-semibold px-1 py-0.5 rounded"
           :class="skillBadgeClass"
         >
@@ -102,7 +102,7 @@ import { ref, computed, watch } from "vue";
 import { useBuildPlannerStore } from "../../../stores/buildPlannerStore";
 import {
   getPowerDisplayName,
-  isGenericModSkill,
+  isGenericModDisplaySkill,
   type SlotTsysPower,
 } from "../../../types/buildPlanner";
 import GameIcon from "../../Shared/GameIcon.vue";

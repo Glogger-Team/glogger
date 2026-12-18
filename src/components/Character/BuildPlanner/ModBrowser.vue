@@ -97,6 +97,7 @@ import {
   computeSlotConstraints,
   expandBuildSkill,
   getSlotCraftingPoints,
+  isGenericModDisplaySkill,
   isGenericModSkill,
   powerFitsSlot,
 } from "../../../types/buildPlanner";
@@ -161,7 +162,7 @@ watch(
 );
 
 function isGenericPower(power: { skill: string | null }): boolean {
-  return isGenericModSkill(power.skill) && power.skill !== "Endurance";
+  return isGenericModDisplaySkill(power.skill);
 }
 
 const filteredPowers = computed(() => {
