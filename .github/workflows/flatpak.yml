@@ -51,10 +51,10 @@ jobs:
     # flatpak-builder + the GNOME SDK only exist inside the official Flatpak
     # builder image, not on the bare runner.
     container:
-      # Pinned by digest: the `gnome-50` tag moves. Re-pin the digest with
+      # Pinned by digest: the `gnome-51` tag moves. Re-pin the digest with
       # `docker buildx imagetools inspect <image> --format '{{json .Manifest}}'`
       # when bumping the GNOME runtime.
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:1de59efef01a946d9f28f1ec3458bf6f61dcee3507d7fecdd473f8134da4ec77
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f
       options: --privileged
 
     steps:
@@ -105,7 +105,7 @@ jobs:
       # The node generator lives in a Python package — install it from the git
       # subdirectory, which also handles newer nested node_modules layouts
       # (e.g. Tailwind's oxide-wasi). Use a venv so pip works regardless of the
-      # container's PEP 668 policy. No --quiet: on the gnome-50 image the install
+      # container's PEP 668 policy. No --quiet: on the previous gnome-50 image the install
       # "succeeded" silently while the console script never appeared, so keep pip
       # output visible.
       - name: Install offline-source generators

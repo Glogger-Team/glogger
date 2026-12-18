@@ -46,7 +46,7 @@ This repo (`Glogger-Team/glogger`) is the canonical home of glogger, successor o
 | `windows-latest` | `x86_64-pc-windows-msvc` | NSIS setup (`.exe` + updater `.sig`; default tauri-action names) |
 | `macos-latest` | `aarch64-apple-darwin` (`--target`) | `.dmg` + updater `.app.tar.gz` (+`.sig`; default tauri-action names) |
 | `ubuntu-latest` | `x86_64-unknown-linux-gnu` | `.deb` + `.AppImage` (+ updater `.sig`; default tauri-action names) |
-| `ubuntu-latest` + gnome-50 container (`.github/workflows/flatpak.yml`) | flatpak-builder | `glogger.flatpak`, attached by the same release run via `workflow_call` |
+| `ubuntu-latest` + gnome-51 container (`.github/workflows/flatpak.yml`) | flatpak-builder | `glogger.flatpak`, attached by the same release run via `workflow_call` |
 
 Each matrix job runs `cargo test --lib` on its own OS before building, so a release also proves the
 crate compiles and tests on macOS/Linux. `latest.json` carries `windows-x86_64`, `darwin-aarch64` and
