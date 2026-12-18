@@ -263,6 +263,35 @@ describe("death damage-source cache", () => {
     assert.equal(fresh.length, 1);
   });
 
+  it("drops an in-flight load that resolves after the new identity loaded the same death", async () => {
+    // mutant-killing: removing the generation guard on return/cache lets the
+    // previous character's late response overwrite the new identity's rows.
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    let invokeCount = 0;
+    installFakeInvoke(async (cmd, args) => {
+      assert.equal(cmd, "get_death_damage_sources");
+      const call = ++invokeCount;
+      if (call === 1) {
+        await gate;
+      }
+      return [makeDamageSource(Number(args?.deathId), call)];
+    });
+    setActivePinia(createPinia());
+    const store = useDeathStore();
+
+    const stalePending = store.loadDamageSources(5);
+    store.resetForCharacter();
+    const fresh = await store.loadDamageSources(5);
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0].id, 2);
+    assert.equal(store.damageSourcesCache[5][0].id, 2);
+
+    release();
+    const stale = await stalePending;
+    assert.deepEqual(stale, []);
+    assert.equal(store.damageSourcesCache[5][0].id, 2);
+  });
+
   it("evicts the least-recently-used death once the cache is full", async () => {
     let invokeCount = 0;
     installFakeInvoke(async (cmd, args) => {
