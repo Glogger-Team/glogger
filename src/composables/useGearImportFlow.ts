@@ -152,6 +152,8 @@ export function useGearImportFlow(): GearImportFlow {
   /** Fetch candidates and open the picker; returns whether it actually opened. */
   async function openPicker(): Promise<boolean> {
     if (!store.activePreset || loading.value || showPicker.value) return false;
+    const presetId = store.activePreset.id;
+    const characterId = store.characterId;
     loading.value = true;
     message.value = "";
     error.value = false;
@@ -161,28 +163,32 @@ export function useGearImportFlow(): GearImportFlow {
       if (!mounted) return false;
       if (result.reason === "no-preset") {
         error.value = true;
-        store.setGearPromptReportPickerUnavailable(true);
+        store.setGearPromptReportPickerUnavailable(true, presetId, characterId);
         message.value = "Select a build before importing equipped gear.";
       } else if (result.reason === "no-character") {
         error.value = true;
-        store.setGearPromptReportPickerUnavailable(true);
+        store.setGearPromptReportPickerUnavailable(true, presetId, characterId);
         message.value = "No active character selected.";
       } else if (result.reason === "no-gear") {
         error.value = true;
-        store.setGearPromptReportPickerUnavailable(true);
+        store.setGearPromptReportPickerUnavailable(true, presetId, characterId);
         message.value =
           "No equippable items found — import an items report first.";
       } else if (result.reason === null) {
         candidates.value = result.slots;
         remembered.value = result.remembered;
-        store.setGearPromptReportPickerUnavailable(false);
+        store.setGearPromptReportPickerUnavailable(
+          false,
+          presetId,
+          characterId,
+        );
         showPicker.value = true;
         opened = true;
       }
     } catch (e) {
       if (!mounted) return false;
       error.value = true;
-      store.setGearPromptReportPickerUnavailable(true);
+      store.setGearPromptReportPickerUnavailable(true, presetId, characterId);
       message.value = `Load failed: ${e}`;
     } finally {
       loading.value = false;
@@ -341,10 +347,18 @@ export function useGearImportFlow(): GearImportFlow {
       return;
     }
     if (!opened) {
-      store.setGearPromptReportPickerUnavailable(true);
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        prompt.presetId,
+        prompt.characterId,
+      );
       disarm();
     } else {
-      store.setGearPromptReportPickerUnavailable(false);
+      store.setGearPromptReportPickerUnavailable(
+        false,
+        prompt.presetId,
+        prompt.characterId,
+      );
       phase.value = "awaiting-confirm";
     }
     consume();

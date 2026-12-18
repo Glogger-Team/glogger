@@ -205,9 +205,21 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     gearPromptReport.value = null;
   }
 
-  function setGearPromptReportPickerUnavailable(pickerUnavailable: boolean) {
+  /** Update the picker-unavailable label only on the report session owned by
+   * the build/character whose picker load produced the result. */
+  function setGearPromptReportPickerUnavailable(
+    pickerUnavailable: boolean,
+    presetId: number,
+    characterId: string,
+  ) {
     const report = gearPromptReport.value;
-    if (!report || report.pickerUnavailable === pickerUnavailable) return;
+    if (
+      !report ||
+      report.presetId !== presetId ||
+      report.characterId !== characterId ||
+      report.pickerUnavailable === pickerUnavailable
+    )
+      return;
     gearPromptReport.value = { ...report, pickerUnavailable };
   }
 
