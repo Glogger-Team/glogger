@@ -16,6 +16,7 @@ import { existsSync } from "node:fs";
 // @ts-ignore: no @types/node on purpose
 import { fileURLToPath } from "node:url";
 import { createPinia, setActivePinia } from "pinia";
+import { nextTick } from "vue";
 import type {
   BuildPreset,
   BuildPresetFull,
@@ -150,6 +151,11 @@ function setupStore(character = "Alice") {
   settings.installFromBackend(backendSettings(character));
   const store = useBuildPlannerStore();
   return { store, settings };
+}
+
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await nextTick();
 }
 
 function baseHandlers(
@@ -352,6 +358,174 @@ describe("build planner create-flow character identity guard", () => {
       store.pendingGearPrompt,
       null,
       "switched-away character gets no stale queued prompt",
+    );
+  });
+});
+
+describe("build planner create-flow writeChain and hold guards", () => {
+  it("abandons the remembered-gear apply when the character switches while writeChain drains", async () => {
+    const { store, settings } = setupStore();
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let saveStarted = false;
+    const handlers = {
+      ...baseHandlers([PRESET_A, PRESET_B], (presetId) =>
+        makeFull(presetId === PRESET_A.id ? PRESET_A : PRESET_B),
+      ),
+      save_preset_full: () => {
+        saveStarted = true;
+        return saveGate.promise;
+      },
+      create_build_preset: () => PRESET_B.id,
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    const backend = installBackend(handlers);
+    await store.selectPreset(PRESET_A);
+
+    const pendingWrite = store.updatePreset({ name: "before create" });
+    await flush();
+    assert.equal(
+      saveStarted,
+      true,
+      "pre-create write is in flight on writeChain",
+    );
+
+    const creating = store.createPreset("B");
+    await flush();
+    assert.equal(store.activePreset?.id, PRESET_B.id);
+    assert.equal(
+      store.loadingFull,
+      true,
+      "hold began after the pre-await identity guard passed",
+    );
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "apply_remembered_gear")
+        .length,
+      0,
+      "apply waits for writeChain to drain",
+    );
+
+    settings.installFromBackend(backendSettings("Bob"), true);
+    store.clearForCharacter();
+    saveGate.resolve(makeFull(PRESET_A));
+    await pendingWrite;
+    assert.equal(await creating, PRESET_B.id);
+
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "apply_remembered_gear")
+        .length,
+      0,
+      "post-writeChain guard abandons the apply for the switched-away character",
+    );
+    assert.equal(store.pendingGearPrompt, null);
+  });
+
+  it("skips the post-apply refresh and prompt when the character switches during apply with an active preset", async () => {
+    const { store, settings } = setupStore();
+    const applyGate = Promise.withResolvers<{
+      applied: number;
+      skipped: { slot: string; reason: string }[];
+    }>();
+    const applyStarted = Promise.withResolvers<void>();
+    const handlers = {
+      ...baseHandlers([PRESET_A, PRESET_B], (presetId) =>
+        makeFull(presetId === PRESET_A.id ? PRESET_A : PRESET_B),
+      ),
+      create_build_preset: () => PRESET_B.id,
+      apply_remembered_gear: () => {
+        applyStarted.resolve();
+        return applyGate.promise;
+      },
+    };
+    const backend = installBackend(handlers);
+    await store.selectPreset(PRESET_A);
+
+    const creating = store.createPreset("B");
+    await applyStarted.promise;
+    assert.equal(store.activePreset?.id, PRESET_B.id);
+    const readsBeforeSwitch = backend.calls.filter(
+      (call) => call.cmd === "get_build_preset_full",
+    ).length;
+
+    settings.installFromBackend(backendSettings("Bob"), true);
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_B.id,
+      "active preset remains set across the settings-only switch",
+    );
+    applyGate.resolve({
+      applied: 0,
+      skipped: [{ slot: "", reason: "apply-failed" }],
+    });
+    await creating;
+
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "get_build_preset_full")
+        .length,
+      readsBeforeSwitch,
+      "no post-apply refresh for the captured character",
+    );
+    settings.installFromBackend(backendSettings("Alice"), true);
+    assert.equal(
+      store.pendingGearPrompt,
+      null,
+      "no prompt queued for the captured character",
+    );
+  });
+
+  it("drops a queued write for the target preset while the remembered-gear apply holds it", async () => {
+    const { store } = setupStore();
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let saveCount = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A, PRESET_B], (presetId) =>
+        makeFull(presetId === PRESET_A.id ? PRESET_A : PRESET_B),
+      ),
+      create_build_preset: () => PRESET_A.id,
+      save_preset_full: (args: Record<string, unknown>) => {
+        saveCount++;
+        if (saveCount === 1) return saveGate.promise;
+        const presetId = args.presetId as number;
+        const input = args.input as { name?: string };
+        const base =
+          [PRESET_A, PRESET_B].find((preset) => preset.id === presetId) ??
+          PRESET_A;
+        return makeFull({ ...base, name: input.name ?? base.name });
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+    await store.selectPreset(PRESET_A);
+
+    const firstWrite = store.updatePreset({ name: "first" });
+    await flush();
+    assert.equal(saveCount, 1, "predecessor write is in flight");
+    // Entry-time writable() passes: the hold has not begun yet and writes
+    // queue behind the in-flight predecessor instead of being rejected at
+    // entry. The run-time hold check in commitFull must drop this write.
+    const queuedWrite = store.updatePreset({ name: "second" });
+
+    const creating = store.createPreset("again");
+    await flush();
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+    assert.equal(
+      store.loadingFull,
+      true,
+      "target preset is held while writeChain drains",
+    );
+    assert.equal(saveCount, 1, "queued write has not run yet");
+
+    const queuedRejected = assert.rejects(
+      queuedWrite,
+      /Build is still loading/,
+    );
+    saveGate.resolve(makeFull(PRESET_A));
+    await firstWrite;
+    await queuedRejected;
+    assert.equal(await creating, PRESET_A.id);
+    assert.equal(
+      saveCount,
+      1,
+      "held preset's queued write is dropped before invoking save",
     );
   });
 });

@@ -117,8 +117,9 @@ export interface RememberedGearReport {
   /** Latch for the synthetic apply-failed skip. */
   syntheticSatisfied: boolean;
   /** Picker-unavailable label; preserved across same-build report reinstalls
-   * (regardless of the incoming flag) and cleared only by a same-build fetch
-   * or ending the session. */
+   * (regardless of the incoming flag) until a same-build picker load
+   * re-derives it. A report for a different build/character starts from its
+   * incoming flag; ending the session clears it. */
   pickerUnavailable: boolean;
 }
 
