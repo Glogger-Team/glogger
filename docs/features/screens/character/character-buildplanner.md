@@ -36,7 +36,7 @@ The planner uses a **constraint solver** (`computeSlotConstraints` in `buildPlan
 - **Mastercrafted/Foretold** items follow legendary distribution with 160 CP.
 - **Crafting points**: Crafted items have 120 CP, dropped items have 100 CP, mastercrafted/foretold legendaries have 160 CP.
 - **Armor types**: Armor pieces have a material type (Cloth, Leather, Metal, Organic). Equipping 3+ pieces of the same type grants a set bonus.
-- **Belts**: Common has 0 mod slots and Uncommon has exactly **1** mod slot (slot-specific capacity: `getSlotModCapacity` in TS / `slot_mod_capacity` in Rust; `RARITY_DEFS` Uncommon stays 3 for other slots). Belt mod eligibility is the game's **Waist-slot filter**: only CDN powers whose `Slots` include `Waist` are eligible (generic AnySkill powers, belt-specific powers such as `HammerBuckleHealChance` with `Unknown` skill, and any other Waist-eligible power). The existing availability/obsolete check (`IsUnavailable`) keeps unavailable and obsolete entries filtered out. Belts have no CP budget and no augment slot; augments and CP recipes are rejected. `docs/CDN-full-examples/tsysclientinfo.json` is authoritative for allowed powers; see the [List of Treasure Effects: By Slot](https://wiki.projectgorgon.com/wiki/List_of_Treasure_Effects:By_Slot) Waist column.
+- **Belts**: Common has 0 mod slots and Uncommon has exactly **1** mod slot (slot-specific capacity: `getSlotModCapacity` in TS / `slot_mod_capacity` in Rust; `RARITY_DEFS` Uncommon stays 3 for other slots). Belt mod eligibility is the game's **Waist-slot filter**: only CDN powers whose `Slots` include `Waist` are eligible (available examples include generic AnySkill powers such as `ArmorRepairBoost`; belt-specific powers such as `HammerBuckleHealChance` with `Unknown` skill are Waist-eligible but currently `IsUnavailable`-filtered from pickers; any other Waist-eligible power is also allowed). The existing availability/obsolete check (`IsUnavailable`) keeps unavailable and obsolete entries filtered out. Belts have no CP budget and no augment slot; augments and CP recipes are rejected. `docs/CDN-full-examples/tsysclientinfo.json` is authoritative for allowed powers; see the [List of Treasure Effects: By Slot](https://wiki.projectgorgon.com/wiki/List_of_Treasure_Effects:By_Slot) Waist column.
 
 ### Crafting Point Budget
 
@@ -54,7 +54,7 @@ All three consumers are gated at entry, re-checked at intent run time (`addModIn
 - **Main Hand** -- weapon (Sword, Staff, Hammer, etc.)
 - **Off Hand** -- shield, orb, bow, claw, etc.
 - **Ring, Necklace** -- jewelry
-- **Belt** -- Common 0 / Uncommon 1 mod slot, Waist-slot power filter (generic and belt-specific powers allowed), no CP, no augments, mapped to CDN's "Waist" slot
+- **Belt** -- Common 0 / Uncommon 1 mod slot, Waist-slot power filter (any Waist-eligible power: generic, belt-specific, or skill-specific), no CP, no augments, mapped to CDN's "Waist" slot
 
 ### Ability System
 
@@ -289,7 +289,7 @@ The planner enforces valid mod configurations using a constraint solver:
 - Empty slot labels update dynamically (e.g., after 3 Ice Magic + 1 Generic on Legendary, remaining slot shows "Knife Fighting only" if only one config remains valid)
 - "Slot Rules" tooltip shows all remaining valid configurations
 
-**Belt special handling**: Belts are capped at Uncommon and use slot-specific capacity — 1 mod slot at Uncommon, 0 at Common (`getSlotModCapacity`, Rust `slot_mod_capacity`), with no CP budget, no augment slot, and no crafting point section. Belt mod eligibility is the CDN Waist-slot filter: only powers whose `Slots` include `Waist` are offered and accepted (generic AnySkill powers, belt-specific powers such as `HammerBuckleHealChance`, and any skill-specific Waist power), while unavailable/obsolete powers stay filtered by the existing availability check. The old generic-only skill-name rejection and extra-slot capacity model are gone.
+**Belt special handling**: Belts are capped at Uncommon and use slot-specific capacity — 1 mod slot at Uncommon, 0 at Common (`getSlotModCapacity`, Rust `slot_mod_capacity`), with no CP budget, no augment slot, and no crafting point section. Belt mod eligibility is the CDN Waist-slot filter: only powers whose `Slots` include `Waist` are offered and accepted (available generic AnySkill powers such as `ArmorRepairBoost`; belt-specific `HammerBuckleHealChance` with `Unknown` skill is Waist-eligible but currently `IsUnavailable`-filtered from pickers; any skill-specific Waist power is also allowed), while unavailable/obsolete powers stay filtered by the existing availability check. The old generic-only skill-name rejection and extra-slot capacity model are gone.
 
 **Aggregate constraint validation**: one backend validator (`validate_preset_rows`, shared by `save_preset_full`, `import_build_preset`, and `apply_remembered_gear`) is mirrored by the thin TS validator/runtime checks (`validatePresetInput`, `newValidationErrors`, and the intent builders; the store validates before every `save_preset_full` invoke).
 
