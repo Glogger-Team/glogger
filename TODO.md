@@ -133,7 +133,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 ## Accepted review follow-ups
 
-- [ ] PR #509 backlog (deferred at `6b58816e` + `9eb3d348`, 2026-12-15 audit): widget `lastFailedOp` single slot — only the latest failed hide/restore keeps a Retry; older superseded failures are intentionally dropped (recorded trade-off, revisit if multi-failure retry is wanted).
+- [x] FIXED + PR #573 — PR #509 backlog (deferred at `6b58816e` + `9eb3d348`, 2026-12-15 audit): widget `lastFailedOp` single slot — only the latest failed hide/restore keeps a Retry; older superseded failures are intentionally dropped (recorded trade-off, revisit if multi-failure retry is wanted).
   - **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue` (`lastFailedOp`, `retryHiddenSave`).
 - [ ] PR #510 accepted backlog — the end-of-window marker is click-through (`pointer-events-none` inherited from its sticky wrapper): clicks land on rows beneath it. Accepted as honest (the marker is a note, not a control), but if row-click day-log jumps ever conflict with marker placement, revisit the hit area.
   - **Suspects:** `src/components/Chat/ChatMessageList.vue` (end-of-window span + sticky top wrapper).
