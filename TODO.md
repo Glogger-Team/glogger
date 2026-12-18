@@ -228,7 +228,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/composables/useAutoSkillbookWatch.ts` (`AUTO_WATCH_SESSION_KEY`, `AutoWatchSessionState`).
 - [x] FIXED + PR #546 — Block-list matching drops skills by raw display name as well as internal name (case-insensitive). Intentional, but broad: two skills sharing a display name would be blocked together. No production collision observed; revisit if a CDN skill ever collides. **Related (distinct):** PR #509 fixed case-sensitive expansion of block-list entries in `apply_skill_block_list` (main `1aa84fac`, `main:TODO.md:254`) — that addressed lowercase display-name entries failing to expand to internal/numeric forms; the collision-breadth concern here is separate and remains open.
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`apply_skill_block_list`).
-- [ ] Accepted low (PR #546 Closeout): `suggest_inner` pipeline doc comment (`src-tauri/src/skillbook_watch.rs:299-301`) still says "cross-skill dedupe, level gate" but the implementation now gates each skill bucket before `merge_books` dedupe. Update the comment to describe gate-before-dedupe order. **Effort: Trivial | Impact: Low**
+- [x] FIXED + PR #550 — Accepted low (PR #546 Closeout): `suggest_inner` pipeline doc comment (`src-tauri/src/skillbook_watch.rs:299-301`) still says "cross-skill dedupe, level gate" but the implementation now gates each skill bucket before `merge_books` dedupe. Update the comment to describe gate-before-dedupe order. **Effort: Trivial | Impact: Low**
   - **Suspects:** `src-tauri/src/skillbook_watch.rs` (`suggest_inner` doc comment, ~lines 299-301).
 
 ## Review backlog (A-D 2026-12-07)
@@ -415,10 +415,12 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/stores/deathStore.ts:164-170`, `src/stores/gameStateStore.ts:1656-1657`, `src/components/Character/DeathsView.vue:242`. **Effort: Small | Impact: Low**
 - [x] FIXED + PR #545 — Update milking timer one-scan-per-session docs/comments for bounded LRU epoch semantics — useAbilityHistoryBackfill now evicts settled identities (cap 64), so revisiting an evicted identity rescans; docs/widget comment still say one scan per session.
   - **Suspects:** `docs/features/screens/dashboard/widget-milking-timers.md:71`, `src/components/Dashboard/widgets/MilkingTimersWidget.vue:169-170`, `src/composables/useAbilityHistoryBackfill.ts:56,92-96`, `docs/features/screens/character/character-stats.md:141`, `src/components/Character/ReportStatsSection.vue:234-235`. **Effort: Trivial | Impact: Low**
-- [ ] DeathsView expansion state not reset when `deathsGeneration` changes — an in-flight stale load returning `[]` can leave the expanded row showing a false empty damage list after an identity switch.
+- [x] FIXED + PR #550 — DeathsView expansion state not reset when `deathsGeneration` changes — an in-flight stale load returning `[]` can leave the expanded row showing a false empty damage list after an identity switch.
   - **Suspects:** `src/components/Character/DeathsView.vue:249`, `src/stores/deathStore.ts`, `src/stores/gameStateStore.ts`. **Effort: Small | Impact: Low**
-- [ ] Stale pre-existing comment `src-tauri/src/chat_commands.rs:296` still says one shot per session — update to bounded per-identity LRU epoch wording.
+- [x] FIXED + PR #550 — Stale pre-existing comment `src-tauri/src/chat_commands.rs:296` still says one shot per session — update to bounded per-identity LRU epoch wording.
   - **Suspects:** `src-tauri/src/chat_commands.rs:296`. **Effort: Trivial | Impact: Low**
+- [ ] Accepted low (PR #550 Closeout): Stale comment `src/components/Character/CharacterView.vue:159` says `Deaths: mount-load-only (no identity watcher); keep mount-only`, but DeathsView now watches `deathsGeneration` — update or remove the obsolete comment. **Effort: Trivial | Impact: Low**
+  - **Suspects:** `src/components/Character/CharacterView.vue:159`, `src/components/Character/DeathsView.vue:257-265`.
 
 ## Follow-ups from #547 review batch
 
