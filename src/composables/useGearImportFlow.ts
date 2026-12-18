@@ -276,7 +276,6 @@ export function useGearImportFlow(): GearImportFlow {
     store.installGearPromptReport({
       presetId: prompt.presetId,
       characterId: prompt.characterId,
-      token,
       skipped: prompt.skipped,
       slotSignature: JSON.stringify(store.slotItems),
       syntheticSatisfied: false,
