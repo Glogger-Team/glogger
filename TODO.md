@@ -213,6 +213,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 - [x] FIXED #473 — gate self-tests deepened: `setup-hooks.py --self-test` wired into `lint:authoring`; `release_notes.py --self-test` now uses synthetic commit records instead of `v1.11.0..HEAD`; `check-review-patterns.py` and `check-doc-orphans.py` gained red/green synthetic-tree probes for their main finding paths. All four exit 0 locally.
 - [x] FIXED #473 — zizmor `artipacked` ignore moved from the line-anchored config entry to an inline `# zizmor: ignore[artipacked]` on `release.yml`'s checkout step; `zizmor -o --config .github/zizmor.yml --min-severity medium .github/workflows/` is clean, and `--no-ignores` still reports the finding.
 - [x] FIXED #473 — `SECURITY.md:12` now links GitHub private vulnerability reporting; repo setting enabled and verified (`enabled:true`). Frozen review caught the dead-end contact and it was repaired before merge.
+- [ ] Verify Flatpak GNOME 51 bundle build after D3+D4 land — full Flatpak bundle build on GNOME 51 was not run locally; D3 bumps the CI builder image to gnome-51 and D4 bumps the manifest runtime to 51; verify offline flatpak-builder build/install and launch smoke. Suspects: `.github/workflows/flatpak.yml`, `flatpak/io.github.cprivitere.glogger.yml`, `docs/flatpak-build.md`. **Effort: Small | Impact: Low**
 
 ## Skillbook auto-watch review lows (PR #511, 2026-12-15 — B-round leftovers, none fix-now)
 

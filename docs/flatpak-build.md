@@ -11,12 +11,12 @@ CI builds and attaches the bundle to releases via
 
 The app is built from source inside the Flatpak sandbox:
 
-- **Runtime / SDK:** `org.gnome.Platform` / `org.gnome.Sdk` `50`
+- **Runtime / SDK:** `org.gnome.Platform` / `org.gnome.Sdk` `51`
   (GNOME runtimes EOL ~a year after release — 47 died 2025-10-15, 48 died
   2026-03-24; when the current one EOLs, bump the manifest, the CI container
   image in `flatpak.yml`, and the SDK-extension branches below together)
 - **SDK extensions:** `rust-stable` and `node24`, pinned to
-  `org.freedesktop.Sdk.Extension.node24//25.08` (which installs to
+  `org.freedesktop.Sdk.Extension.node24//26.08` (which installs to
   `/usr/lib/sdk/node24`); Node 24 matches `package.json`'s `engines.node >=24`.
   The npm sources are regenerated in CI from `package-lock.json`, so no
   generated file needs a version bump.
@@ -56,9 +56,9 @@ Add Flathub and install the runtime + SDKs:
 ```bash
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user -y flathub \
-  org.gnome.Platform//50 org.gnome.Sdk//50 \
-  org.freedesktop.Sdk.Extension.rust-stable//25.08 \
-  org.freedesktop.Sdk.Extension.node24//25.08
+  org.gnome.Platform//51 org.gnome.Sdk//51 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08 \
+  org.freedesktop.Sdk.Extension.node24//26.08
 ```
 
 Generate the offline caches and build:
