@@ -568,6 +568,35 @@ describe("useGearImportFlow store-owned skip report", () => {
     }
   });
 
+  it("preserves the current false pickerUnavailable when a same-build report installs with incoming true", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      assert.equal(store.gearPromptReport?.presetId, PRESET.id);
+      assert.equal(store.gearPromptReport?.characterId, "Alice@Dreva");
+      assert.equal(store.gearPromptReport?.pickerUnavailable, false);
+      const current = store.gearPromptReport!;
+
+      // Incoming true must not override the preserved current label.
+      store.installGearPromptReport({ ...current, pickerUnavailable: true });
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        false,
+        "same-build reinstall preserves the current label",
+      );
+
+      // A different build starts from its incoming flag (true stays true).
+      store.installGearPromptReport({
+        ...current,
+        presetId: PRESET.id + 1,
+        pickerUnavailable: true,
+      });
+      assert.equal(store.gearPromptReport?.pickerUnavailable, true);
+    } finally {
+      unmount();
+    }
+  });
+
   it("starts pickerUnavailable false when installing a fresh report for a different build or character", async () => {
     const { store, flow, unmount } = await setupFlow();
     try {

@@ -117,7 +117,8 @@ export interface RememberedGearReport {
   /** Latch for the synthetic apply-failed skip. */
   syntheticSatisfied: boolean;
   /** Picker-unavailable label; preserved across same-build report reinstalls
-   * and cleared only by a same-build fetch or ending the session. */
+   * (regardless of the incoming flag) and cleared only by a same-build fetch
+   * or ending the session. */
   pickerUnavailable: boolean;
 }
 
@@ -158,7 +159,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** A failed aggregate read leaves the children empty; block replace-all
    * writes until the build is reloaded so the empty arrays cannot wipe the DB. */
   const presetLoadError = ref(false);
-  /** True while an aggregate read is in flight; UI edits are disabled. */
+  /** True while the active preset's aggregate read is in flight or a
+   * create-flow remembered-gear apply holds the active preset; edits to that
+   * preset are disabled. Other presets stay editable while an apply runs. */
   const loadingFull = ref(false);
   /** Most recent write failure for the active build (or a null-preset list
    * refresh failure). Build errors clear on a successful write, preset or
@@ -198,10 +201,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   /** Install/replace the active skip report session (a newer report wins). A
-   * fresh report for the same preset + character carries forward an existing
-   * pickerUnavailable label so a same-build reinstall cannot transiently
-   * relabel a failing picker as available before the fetch re-derives it; a
-   * report for a different build or character starts from its incoming flag. */
+   * fresh report for the same preset + character preserves the current
+   * pickerUnavailable label (the incoming flag is ignored) so a same-build
+   * reinstall cannot transiently relabel a failing picker as available before
+   * the fetch re-derives it; a report for a different build or character
+   * starts from its incoming flag. */
   function installGearPromptReport(report: RememberedGearReport) {
     const current = gearPromptReport.value;
     const sameBuild =
@@ -209,11 +213,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       current.presetId === report.presetId &&
       current.characterId === report.characterId;
     gearPromptReport.value = sameBuild
-      ? {
-          ...report,
-          pickerUnavailable:
-            report.pickerUnavailable || current.pickerUnavailable,
-        }
+      ? { ...report, pickerUnavailable: current.pickerUnavailable }
       : report;
   }
 
@@ -399,6 +399,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   let writeChain: Promise<unknown> = Promise.resolve();
   let pendingWrites = 0;
   let fullLoads = 0;
+  /** Presets with a create-flow remembered-gear apply in flight. The apply
+   * writes directly (bypassing writeChain), so the edit/queued-write hold is
+   * per preset: the held preset blocks writes while another active preset
+   * stays editable. */
+  const gearApplyHolds = new Set<number>();
   /** Monotonic token so an older write outcome cannot replace/clear a newer message. */
   let writeSeq = 0;
   /** True while the projection holds cleared (not yet reloaded) children.
@@ -408,9 +413,25 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * again even while the reselect's own read is still in flight. */
   let projectionCleared = true;
 
+  function syncLoadingFull() {
+    const activeId = activePreset.value?.id;
+    loadingFull.value =
+      fullLoads > 0 || (activeId !== undefined && gearApplyHolds.has(activeId));
+  }
+
   function endFullLoad() {
     fullLoads--;
-    loadingFull.value = fullLoads > 0;
+    syncLoadingFull();
+  }
+
+  function beginGearApplyHold(presetId: number) {
+    gearApplyHolds.add(presetId);
+    syncLoadingFull();
+  }
+
+  function endGearApplyHold(presetId: number) {
+    gearApplyHolds.delete(presetId);
+    syncLoadingFull();
   }
 
   /**
@@ -532,10 +553,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // run-time bail is the only guard on that path. Keyed on the
         // cleared projection itself, not loadingFull: a predecessor write
         // that landed mid-reselect restored a valid projection, and a
-        // queued successor may build from it.
-        if (projectionCleared || presetLoadError.value) {
+        // queued successor may build from it. A preset held by an in-flight
+        // remembered-gear apply is dropped too: the direct backend apply
+        // would otherwise be overwritten by a queued replace-all built from
+        // the pre-apply projection.
+        if (
+          projectionCleared ||
+          presetLoadError.value ||
+          gearApplyHolds.has(presetId)
+        ) {
           console.warn(
-            "[buildPlanner] Queued write dropped: build is (re)loading.",
+            "[buildPlanner] Queued write dropped: build is (re)loading or applying remembered gear.",
           );
           return { status: "discarded", reason: "reloading" };
         }
@@ -857,6 +885,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     projectionCleared = true;
     writeError.value = null;
     activePreset.value = null;
+    syncLoadingFull();
     presetMods.value = [];
     slotItems.value = [];
     presetAbilities.value = [];
@@ -971,7 +1000,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Refresh the list regardless of a concurrent switch, then recheck before
     // selecting so a manual choice is never yanked back (S-M2). No early return
     // here: the remembered-gear apply below must still run for the new preset
-    // even if the user switched away during create/load (M2).
+    // after a same-character preset switch during create/load (M2); a
+    // character identity change is handled by the guard below.
     await loadPresets();
     if (
       isCurrent(generationAtStart) &&
@@ -991,49 +1021,77 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // The backend resolves and writes the remembered loadout in one
     // transaction; the frontend only consumes its report (CHANGE 2). A rejected
     // invoke is still surfaced as a report instead of an uncaught rejection.
-    let gear: RememberedGearApplyResult;
-    // Hold the load gate while the backend apply writes directly (it
-    // bypasses the store queue): a replace-all edit landing after it would
-    // rewrite children from the pre-apply projection and wipe the
-    // auto-filled gear with no skip report. Only needed while the new
-    // build is the active one.
-    const holdLoadGate = activePreset.value?.id === id;
-    if (holdLoadGate) {
-      fullLoads++;
-      loadingFull.value = true;
-    }
-    try {
-      gear = await invoke<RememberedGearApplyResult>("apply_remembered_gear", {
-        presetId: id,
-        character: characterId,
-      });
-    } catch (e) {
-      console.warn("[buildPlanner] Remembered gear apply failed:", e);
-      gear = { applied: 0, skipped: [{ slot: "", reason: "apply-failed" }] };
-    } finally {
-      if (holdLoadGate) endFullLoad();
-    }
-    // The backend wrote gear into the created preset; refresh the displayed
-    // aggregate so the newly created build is not shown empty (H1). A manual
-    // re-pick of the same build during apply must not discard this refresh:
-    // that load can snapshot pre-apply state, and gear.skipped may be empty
-    // so no prompt would cover the gap — preset identity is the guard.
-    if (
-      activePreset.value?.id === id &&
-      isCurrent(generationAtStart, id) &&
-      characterId === getCharacterId()
-    ) {
-      const refreshed =
-        presets.value.find((p) => p.id === id) ??
-        (activePreset.value?.id === id ? activePreset.value : null);
-      if (refreshed) await selectPreset(refreshed);
+    //
+    // Identity guard: a mid-create character switch (generation/character
+    // change) abandons the remembered-gear apply instead of writing under the
+    // captured identity for the new active character; no refresh, hold, or
+    // prompt is left for the switched-to identity. A same-character preset
+    // switch does not bump generation, so the apply still runs for the new
+    // build (M2).
+    let gear: RememberedGearApplyResult | null = null;
+    if (isCurrent(generationAtStart) && characterId === getCharacterId()) {
+      // Hold the edit/queued-write gate for the target preset while the
+      // backend apply writes directly (it bypasses the store queue): a
+      // replace-all edit landing after it would rewrite children from the
+      // pre-apply projection and wipe the auto-filled gear with no skip
+      // report. The hold is per preset (other presets stay editable) and
+      // remains held through the post-apply refresh so switching away and
+      // back during the apply cannot expose a pre-apply projection to edits.
+      beginGearApplyHold(id);
+      try {
+        // Drain any write queued before the hold; queued writes that have not
+        // started are dropped by commitFull's hold guard.
+        await writeChain;
+        if (isCurrent(generationAtStart) && characterId === getCharacterId()) {
+          try {
+            gear = await invoke<RememberedGearApplyResult>(
+              "apply_remembered_gear",
+              {
+                presetId: id,
+                character: characterId,
+              },
+            );
+          } catch (e) {
+            console.warn("[buildPlanner] Remembered gear apply failed:", e);
+            gear = {
+              applied: 0,
+              skipped: [{ slot: "", reason: "apply-failed" }],
+            };
+          }
+          // The backend wrote gear into the created preset; refresh the
+          // displayed aggregate so the newly created build is not shown empty
+          // (H1). A manual re-pick of the same build during apply must not
+          // discard this refresh: that load can snapshot pre-apply state, and
+          // gear.skipped may be empty so no prompt would cover the gap —
+          // preset + current-character identity is the guard.
+          if (
+            activePreset.value?.id === id &&
+            characterId === getCharacterId() &&
+            !deletedPresetIds.has(id)
+          ) {
+            const refreshed =
+              presets.value.find((p) => p.id === id) ??
+              (activePreset.value?.id === id ? activePreset.value : null);
+            if (refreshed) await selectPreset(refreshed);
+          }
+        }
+      } finally {
+        endGearApplyHold(id);
+      }
     }
     // Reports are queued, never replaced, and bound to the creating character
-    // rather than the volatile presets list: a switch during apply/select must
-    // not drop the report (M2). A delete that completed during the awaits is
-    // the one exception: recheck liveness at push time so no dead head is
-    // queued (M1). It stays queued until that build is active.
-    if (gear.skipped.length > 0 && !deletedPresetIds.has(id)) {
+    // rather than the volatile presets list: a same-character switch during
+    // apply/select must not drop the report (M2). A character change during
+    // apply drops the report with the abandoned identity so no stale prompt is
+    // queued for another character; a delete that completed during the awaits
+    // is the other exception (recheck liveness at push time so no dead head is
+    // queued) (M1). It stays queued until that build is active.
+    if (
+      gear !== null &&
+      gear.skipped.length > 0 &&
+      characterId === getCharacterId() &&
+      !deletedPresetIds.has(id)
+    ) {
       gearPromptQueue.value.push({
         presetId: id,
         characterId,
@@ -1129,8 +1187,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // Writes are blocked during the in-flight read, but the error banner is
     // only shown on a real failure (no flash on every normal switch).
     fullLoads++;
-    loadingFull.value = true;
     activePreset.value = preset;
+    syncLoadingFull();
     selectedSlot.value = null;
     activeBar.value = null;
     slotPowers.value = [];
