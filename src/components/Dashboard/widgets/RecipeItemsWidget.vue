@@ -172,6 +172,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
+import {
+  appendPendingOp,
+  applyHiddenOp,
+  applyPendingOps,
+  pendingEntryIdsForKey,
+  pendingOpsForKey,
+  rebasePendingOps,
+  removePendingOps,
+  type HiddenIdsOp,
+  type PendingHiddenOp,
+} from "../../../composables/recipeHiddenOps";
 import EmptyState from "../../Shared/EmptyState.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 import ItemInline from "../../Shared/Item/ItemInline.vue";
@@ -262,12 +273,11 @@ watch(saving, (busy) => {
 watch(loading, (busy) => {
   if (!busy) flushPendingFocus(["switch"]);
 });
-// Retry rebases a delta op on live optimistic ids — never a stale snapshot.
-type FailedHiddenOp = {
-  identity: Identity;
-  apply: (ids: number[]) => number[];
-};
-let lastFailedOp: FailedHiddenOp | null = null;
+// Ordered hide/restore ops not yet confirmed persisted. Entries span in-flight
+// and failed writes: a failure keeps them queued, every later write folds them
+// in, and a successful write removes only the entry ids it persisted. Identity
+// reset clears the queue so intents never leak across characters.
+let pendingHiddenOps: PendingHiddenOp<string>[] = [];
 
 function clearHiddenState() {
   ++loadSeq;
@@ -278,7 +288,7 @@ function clearHiddenState() {
   loadedIdentity.value = null;
   saveError.value = "";
   loadError.value = "";
-  lastFailedOp = null;
+  pendingHiddenOps = [];
   pendingFocus = null;
   // A switch invalidates the queued write; its seq-guarded finally will not
   // clear the busy flag, so release it here before the next character loads.
@@ -357,14 +367,12 @@ function isCurrentIdentity(identity: Identity): boolean {
   );
 }
 
-type HiddenIdsOp = (current: number[]) => number[];
-
 async function persistHiddenIds(
   identity: Identity,
   ids: number[],
   writeSeq: number,
   previousIds: number[],
-  apply: HiddenIdsOp,
+  persistedOpIds: readonly number[],
 ) {
   if (!isCurrentIdentity(identity)) return;
   try {
@@ -381,7 +389,9 @@ async function persistHiddenIds(
       writeSeq === hiddenWriteSeq && isCurrentIdentity(identity);
     if (stillCurrent()) {
       // Revert to DB truth, not the pre-click snapshot, which can itself hold
-      // optimistic ids from an earlier write that never persisted.
+      // optimistic ids from an earlier write that never persisted. The failed
+      // ops stay in pendingHiddenOps in order; Retry (or the next write)
+      // rebases them on these reverted live ids.
       try {
         const persisted = await invoke<number[]>("get_hidden_recipe_item_ids", {
           characterName: identity.character,
@@ -392,9 +402,8 @@ async function persistHiddenIds(
         if (stillCurrent()) hiddenItemIds.value = previousIds;
       }
       // The revert fetch can span a character switch — recheck before leaving
-      // a stale Retry that would apply the old op to the new character's ids.
+      // a stale Retry that would apply old ops to the new character's ids.
       if (stillCurrent()) {
-        lastFailedOp = { identity, apply };
         saveError.value = `Could not save hidden items: ${e instanceof Error ? e.message : String(e)}`;
         // The Show-all button may have just unmounted on the revert; queue
         // focus for the retry control once `saving` clears (it is disabled now).
@@ -408,16 +417,23 @@ async function persistHiddenIds(
   if (writeSeq !== hiddenWriteSeq || !isCurrentIdentity(identity)) return;
   ++hiddenCommitSeq; // a snapshot read before this commit must not land after it
   hiddenItemIds.value = ids;
-  lastFailedOp = null;
-  saveError.value = "";
-  pendingFocus = "restore";
+  // Remove exactly the queued entries this write's ids included; entries from
+  // a newer click cannot exist here (that click bumps hiddenWriteSeq and makes
+  // this write stale above), so anything left is unpersisted intent.
+  pendingHiddenOps = removePendingOps(pendingHiddenOps, persistedOpIds);
+  if (pendingOpsForKey(pendingHiddenOps, identityKey(identity)).length === 0) {
+    saveError.value = "";
+    pendingFocus = "restore";
+  } else {
+    pendingFocus = "retry";
+  }
 }
 
 /** Optimistic update + serialized writes: the Rust setter replaces all ids. */
 function queueHiddenIdsUpdate(
   identity: Identity,
   nextIds: number[],
-  apply: HiddenIdsOp = () => nextIds,
+  persistedOpIds: readonly number[],
 ) {
   const writeSeq = ++hiddenWriteSeq;
   const previousIds = hiddenItemIds.value;
@@ -435,7 +451,13 @@ function queueHiddenIdsUpdate(
   const link = hiddenWriteChain.then(async () => {
     try {
       if (writeSeq !== hiddenWriteSeq) return; // superseded by a later click
-      await persistHiddenIds(identity, nextIds, writeSeq, previousIds, apply);
+      await persistHiddenIds(
+        identity,
+        nextIds,
+        writeSeq,
+        previousIds,
+        persistedOpIds,
+      );
     } finally {
       if (hiddenWriteChain === tail || !loadedIdentity.value) {
         saving.value = false;
@@ -456,25 +478,43 @@ function queueHiddenIdsUpdate(
   hiddenWriteChain = tail;
 }
 
-/** Rebase the failed op on the live optimistic ids, never a stale snapshot. */
-function retryHiddenSave() {
-  const failed = lastFailedOp;
-  if (!failed) return;
-  lastFailedOp = null;
-  saveError.value = "";
+/**
+ * Fold pending intents onto live ids in order before applying a new user op,
+ * so a write after a revert still carries earlier failed ops. Ops are
+ * idempotent, so reapplying them when live ids already include them is safe.
+ */
+function queueUserHiddenOp(identity: Identity, op: HiddenIdsOp) {
+  const key = identityKey(identity);
+  const baseIds = applyPendingOps(hiddenItemIds.value, pendingHiddenOps, key);
+  const nextIds = applyHiddenOp(baseIds, op);
+  pendingHiddenOps = appendPendingOp(pendingHiddenOps, key, op);
   queueHiddenIdsUpdate(
-    failed.identity,
-    failed.apply(hiddenItemIds.value),
-    failed.apply,
+    identity,
+    nextIds,
+    pendingEntryIdsForKey(pendingHiddenOps, key),
   );
+}
+
+/**
+ * Rebase every pending op for the current identity onto the live ids, never a
+ * stale snapshot, and queue one write persisting the combined result. Pending
+ * entries stay queued until that write succeeds; a failure leaves them in
+ * order for the next retry (or the next user write, which folds them in).
+ */
+function retryHiddenSave() {
+  const identity = loadedIdentity.value;
+  if (!identity) return;
+  const key = identityKey(identity);
+  if (pendingOpsForKey(pendingHiddenOps, key).length === 0) return;
+  const plan = rebasePendingOps(pendingHiddenOps, key, hiddenItemIds.value);
+  saveError.value = "";
+  queueHiddenIdsUpdate(identity, plan.ids, plan.entryIds);
 }
 
 function hideKnownItem(itemId: number) {
   const identity = loadedIdentity.value;
   if (!identity || hiddenItemIds.value.includes(itemId)) return;
-  const apply: HiddenIdsOp = (current) =>
-    current.includes(itemId) ? current : [...current, itemId];
-  queueHiddenIdsUpdate(identity, apply(hiddenItemIds.value), apply);
+  queueUserHiddenOp(identity, { kind: "hide", itemId });
   // Focus waits for the write: on failure the optimistic row is reverted and
   // the Show-all button unmounts, so focusing it here would lose focus.
 }
@@ -482,8 +522,7 @@ function hideKnownItem(itemId: number) {
 function restoreHiddenKnown() {
   const identity = loadedIdentity.value;
   if (!identity) return;
-  const clearAll: HiddenIdsOp = () => [];
-  queueHiddenIdsUpdate(identity, [], clearAll);
+  queueUserHiddenOp(identity, { kind: "restore" });
   pendingFocus = "heading";
 }
 
