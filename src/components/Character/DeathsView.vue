@@ -217,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watch } from "vue";
 import { useDeathStore, type DeathDamageSource } from "../../stores/deathStore";
 import { formatAnyTimestamp as formatTs } from "../../composables/useTimestamp";
 import EmptyState from "../Shared/EmptyState.vue";
@@ -250,6 +250,20 @@ async function toggleExpand(deathId: number) {
   expandedSources.value = sources;
   loadingSources.value = false;
 }
+
+// Identity invalidation: clear any expansion state and supersede in-flight
+// damage-source loads so a stale response cannot land on the new character's
+// rows. Synchronous so a late microtask cannot observe the old request first.
+watch(
+  () => store.deathsGeneration,
+  () => {
+    expandRequest++;
+    expandedDeathId.value = null;
+    expandedSources.value = [];
+    loadingSources.value = false;
+  },
+  { flush: "sync" },
+);
 
 onMounted(() => {
   if (!store.loaded) {
