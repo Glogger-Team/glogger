@@ -4118,7 +4118,7 @@ mod remembered_gear_tests {
             }],
         )
         .unwrap();
-        // Simulate a pre-v109 row: an empty fingerprint still resolves by id.
+        // Simulate a pre-v110 row: an empty fingerprint still resolves by id.
         conn.execute(
             "UPDATE build_remembered_gear SET fingerprint = '' WHERE equip_slot = 'Head'",
             [],
