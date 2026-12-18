@@ -142,6 +142,7 @@ function createBackend(): BackendCommands {
   const commands: BackendCommands = {
     create_build_preset: () => PRESET.id,
     get_build_presets: () => [PRESET],
+    get_combat_skills: () => [],
     get_build_preset_full: () => full([]),
     apply_remembered_gear: () => ({
       applied: 0,
@@ -370,7 +371,7 @@ describe("useGearImportFlow confirmSelections unmount guard", () => {
 });
 
 describe("useGearImportFlow store-owned skip report", () => {
-  it("rehydrates a consumed prompt's skip report after unmount and remount", async () => {
+  it("preserves a consumed prompt's skip report across a same-character reload and remount", async () => {
     const { store, flow, unmount, remount } = await setupFlow();
     try {
       const expectedNotice = flow.notice.value;
@@ -385,6 +386,14 @@ describe("useGearImportFlow store-owned skip report", () => {
       unmount();
       const remounted = await remount();
       try {
+        // BuildPlannerScreen's onMounted reloadForCharacter path for the same
+        // character: clearForCharacter -> load -> auto-select.
+        store.clearForCharacter();
+        await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
+        if (!store.activePreset && store.presets.length > 0)
+          await store.selectPreset(store.presets[0]);
+        await nextTick();
+        assert.equal(store.activePreset?.id, PRESET.id);
         assert.equal(remounted.flow.notice.value, expectedNotice);
         assert.equal(remounted.flow.showPicker.value, false);
         assert.equal(store.pendingGearPrompt, null);
@@ -401,24 +410,24 @@ describe("useGearImportFlow store-owned skip report", () => {
     try {
       const settings = useSettingsStore();
       settings.installFromBackend(backendSettings("Bob"), true);
-      await nextTick();
-      assert.equal(flow.notice.value, "", "notice gated by active character");
-      assert.notEqual(
-        store.gearPromptReport,
-        null,
-        "report waits until the identity reset",
-      );
-
-      store.clearForCharacter();
       assert.equal(
         store.gearPromptReport,
         null,
-        "character reset clears report",
+        "identity change clears report",
       );
+      await nextTick();
+      assert.equal(flow.notice.value, "", "notice gated by active character");
+
+      // The screen's character watcher reload path for Bob leaves it empty.
+      store.clearForCharacter();
+      await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
+      assert.equal(store.gearPromptReport, null);
 
       settings.installFromBackend(backendSettings("Alice"), true);
-      store.activePreset = PRESET;
       await nextTick();
+      if (!store.activePreset) await store.selectPreset(PRESET);
+      await nextTick();
+      assert.equal(store.gearPromptReport, null);
       assert.equal(flow.notice.value, "", "stale report does not resurrect");
     } finally {
       unmount();

@@ -1,5 +1,5 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "./settingsStore";
 import type {
@@ -622,6 +622,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Reactive character identity, so UI prompts can be validated against it. */
   const characterId = computed(() => getCharacterId());
 
+  // The skip report belongs to one character identity: clear it only when the
+  // active character actually changes, not on a same-character planner reload
+  // (clearForCharacter runs on every BuildPlannerScreen mount).
+  watch(
+    characterId,
+    () => {
+      gearPromptReport.value = null;
+    },
+    { flush: "sync" },
+  );
+
   /** Mods for the currently selected slot */
   const selectedSlotMods = computed(() => {
     if (!selectedSlot.value) return [];
@@ -808,7 +819,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * Drop every piece of state tied to the active preset (not the preset list).
    * The prompt queue is owned by the caller: character switches retain it and
    * deletes remove only the deleted preset's entries. The active skip report
-   * is cleared by clearForCharacter and deletePreset.
+   * is cleared by the character-identity watcher and deletePreset.
    */
   function clearActivePresetState() {
     // Invalidate every in-flight load so a deleted preset's mods/items/powers
@@ -834,10 +845,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     presetLoadError.value = false;
   }
 
-  /** Drop all per-character state synchronously on a character switch. */
+  /** Drop all per-character state synchronously on a character switch/reload.
+   * The skip report is cleared by the character-identity watcher only on an
+   * actual character change, so same-character remounts preserve it. */
   function clearForCharacter() {
     presets.value = [];
-    gearPromptReport.value = null;
     clearActivePresetState();
   }
 
