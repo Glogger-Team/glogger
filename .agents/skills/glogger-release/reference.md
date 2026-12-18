@@ -126,7 +126,7 @@ Whichever you pick, dry-run the matrix first (command above).
 | Windows x86_64 | NSIS setup (default tauri-action name) | the daily driver; updater key `windows-x86_64` |
 | macOS aarch64 | `.dmg` + updater `.app.tar.gz` (default tauri-action names) | unsigned (no Apple cert) → right-click → Open; updater key `darwin-aarch64`; Intel Macs unsupported (upstream parity) |
 | Linux x86_64 | `.deb` + `.AppImage` (default tauri-action names) | AppImage is the self-updating one; updater key `linux-x86_64`; needs WebKitGTK 4.1 + `WEBKIT_DISABLE_DMABUF_RENDERER` (set automatically, see `lib.rs`) |
-| Linux Flatpak | `glogger.flatpak` | built by `.github/workflows/flatpak.yml` (gnome-50 builder image) and attached by the same release run; no updater entry |
+| Linux Flatpak | `glogger.flatpak` | built by `.github/workflows/flatpak.yml` (gnome-51 builder image) and attached by the same release run; no updater entry |
 | Windows ARM64 / other arches | — | not built |
 
 Local `npm run tauri:build` still produces only the Windows NSIS bundle
