@@ -204,7 +204,16 @@ apply that lands after a same-character preset switch still remembers its
 choices for the captured character and reports that the previous build was
 imported without altering the newly active build; a character switch unmounts
 the planner, so
-that local status message is not shown there.
+that local status message is not shown there. The create-flow
+`apply_remembered_gear` write runs under a per-preset edit gate: the target
+preset blocks edits and drops queued replace-all writes from the pre-apply
+projection until the backend apply and its post-apply refresh finish, while a
+different active preset stays editable. Switching away from the applying preset
+and back during the apply cannot accept a stale pre-apply edit. A mid-create
+character switch (identity/generation change) abandons the remembered-gear
+apply—no backend apply, refresh, or prompt is left for the switched-to
+character; a same-character preset switch still lets the apply finish for its
+new build.
 
 ---
 
@@ -255,9 +264,10 @@ that local status message is not shown there.
   same build and character remain active; a character switch or deleting the build clears it
   permanently. Switching builds suppresses an outstanding notice without dismissing it; the
   picker-unavailable label stays session-scoped to its build and character: a fresh report for the
-  same build/character preserves the current label until a picker load re-derives it, only a picker
-  load for that same build/character updates it (a later successful load clears it), and ending the
-  session or installing a report for a different build/character clears it.
+  same build/character preserves the current label (ignoring the incoming flag) until a picker load
+  re-derives it, only a picker load for that same build/character updates it (a later successful
+  load clears it), and ending the session or installing a report for a different build/character
+  clears it.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
   build selector for existing builds and a "+ New Build" button.

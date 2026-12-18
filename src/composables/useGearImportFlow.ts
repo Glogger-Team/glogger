@@ -481,7 +481,8 @@ export function useGearImportFlow(): GearImportFlow {
   // A manual slot-item edit can satisfy the synthetic apply-failed skip; latch
   // the edit so a later revert/clear cannot resurrect it. Re-evaluate on
   // loadingFull transitions too: a write applied during a same-preset reload
-  // changes slotItems while loadingFull is true and only latches on completion.
+  // or create-flow apply hold changes slotItems while loadingFull is true and
+  // only latches on completion.
   watch(
     [() => JSON.stringify(store.slotItems), () => store.loadingFull],
     ([signature]) => {
