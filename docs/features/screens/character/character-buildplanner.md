@@ -333,8 +333,14 @@ The planner enforces valid mod configurations using a constraint solver:
   - Click an item in the list to preview it, then click "Select [name]" to confirm
 
 - **Augment classification on import**: when no imbue field is present, an augmented item carries one
-  power beyond its slot's base capacity (Belt uses slot capacity 1/0); the last power is treated as the
-  augment (verified against live items). Belt/Racial rows cannot represent an augment: with no explicit
+  power beyond its slot's base capacity (Belt uses slot capacity 1/0). The report has no explicit
+  augment position (a post-augment transmute can leave a regular mod after the augment in
+  `TSysPowers`), so the augment is inferred using the game's crafted two-skill split: prefer the latest
+  power whose removal leaves a balanced regular distribution across two skill pools (3/2 Legendary,
+  2/2 Epic, 2/1 three-mod rarities; AnySkill and Endurance count as pools), then the latest removal
+  that satisfies validator skill caps (at most two skills, at most 3 regular mods per skill), and
+  finally fall back to the last power; the in-game tooltip's AUGMENT section remains authoritative
+  when the report shape is ambiguous. Belt/Racial rows cannot represent an augment: with no explicit
   imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
   stay visible/removable) and is flagged uncertain, while a Racial row clears all reported mods (no mod
   slots) and is flagged uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial

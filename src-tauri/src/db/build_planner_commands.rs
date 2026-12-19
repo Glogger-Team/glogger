@@ -1692,16 +1692,113 @@ fn infer_equipped_rarity(
     }
 }
 
+/// Skill pool used to check the crafted two-skill split for augment detection.
+/// Generic/Endurance pools count as pools here (unlike the validator's filler
+/// rule), matching how crafted items are balanced across their two crystals.
+fn augment_balance_pool(game_data: &GameData, power_name: &str) -> Option<String> {
+    let Some(Some(skill)) = resolve_power_skill(game_data, power_name) else {
+        return None;
+    };
+    let trimmed = skill.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("Unknown") {
+        None
+    } else if trimmed.eq_ignore_ascii_case("AnySkill") || trimmed.eq_ignore_ascii_case("Any Skill")
+    {
+        Some("AnySkill".to_string())
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Whether removing `augment_index` leaves the crafted two-pool balance the
+/// game generates for a regular mod set (3/2 on Legendary, 2/2 on Epic, 2/1
+/// on 3-mod rarities). Unresolved powers cannot prove balance.
+fn regular_mod_balance_valid(
+    game_data: &GameData,
+    mods: &[EquippedGearMod],
+    augment_index: usize,
+    base: usize,
+) -> bool {
+    if base == 0 || mods.len() != base + 1 {
+        return false;
+    }
+    let mut pools: BTreeMap<String, i64> = BTreeMap::new();
+    for (index, item) in mods.iter().enumerate() {
+        if index == augment_index {
+            continue;
+        }
+        let Some(pool) = augment_balance_pool(game_data, &item.power_name) else {
+            return false;
+        };
+        *pools.entry(pool).or_insert(0) += 1;
+    }
+    if pools.len() != 2 || pools.values().sum::<i64>() != base as i64 {
+        return false;
+    }
+    let max_side = base.div_ceil(2) as i64;
+    pools.values().all(|count| *count <= max_side) && pools.values().any(|count| *count == max_side)
+}
+
+/// Validator-level regular mod distribution check (max two combat skills,
+/// max `MAX_MODS_PER_SKILL` per skill; generic/unknown fillers ignored).
+fn regular_mod_distribution_valid(
+    game_data: &GameData,
+    mods: &[EquippedGearMod],
+    augment_index: usize,
+) -> bool {
+    let mut skill_counts: BTreeMap<String, i64> = BTreeMap::new();
+    for (index, item) in mods.iter().enumerate() {
+        if index == augment_index {
+            continue;
+        }
+        if let Some(Some(skill)) = resolve_power_skill(game_data, &item.power_name)
+            && !is_generic_skill_name(Some(&skill))
+        {
+            *skill_counts.entry(skill).or_insert(0) += 1;
+        }
+    }
+    skill_counts.len() <= 2
+        && skill_counts
+            .values()
+            .all(|count| *count <= MAX_MODS_PER_SKILL as i64)
+}
+
+/// Pick the power that represents the item's augment. The report has no
+/// explicit augment position (post-augment transmutes can leave a regular mod
+/// after the augment), so prefer the latest power whose removal leaves a
+/// game-balanced 3/2 (or 2/2 / 2/1) regular split, then the latest power whose
+/// removal satisfies validator skill caps, and finally fall back to the last
+/// power so odd/legacy shapes stay visible and flagged by the caller.
+fn choose_equipped_augment_index(
+    game_data: &GameData,
+    mods: &[EquippedGearMod],
+    base: usize,
+) -> usize {
+    let last = mods.len().saturating_sub(1);
+    for index in (0..mods.len()).rev() {
+        if regular_mod_balance_valid(game_data, mods, index, base) {
+            return index;
+        }
+    }
+    for index in (0..mods.len()).rev() {
+        if regular_mod_distribution_valid(game_data, mods, index) {
+            return index;
+        }
+    }
+    last
+}
+
 /// Translate one stored item row's power fields into planner mods.
 /// Returns `(mods, uncertain)`: uncertain means the report claims an augment
 /// but its position could not be proven, so the caller must flag the item.
-fn classify_equipped_mods(
+fn classify_equipped_mods_with_catalog(
     planner_slot: &str,
     is_augmented: bool,
     tsys_powers: Option<&str>,
     imbue_power: Option<&str>,
     imbue_tier: Option<i64>,
     rarity: &str,
+    game_data: &GameData,
 ) -> (Vec<EquippedGearMod>, bool) {
     use super::inventory_commands::TsysPower;
 
@@ -1752,13 +1849,32 @@ fn classify_equipped_mods(
     }
     match slot_mod_capacity(planner_slot, rarity) {
         Some(base) if base > 0 && mods.len() == base + 1 => {
-            if let Some(last) = mods.last_mut() {
-                last.is_augment = true;
-            }
+            let augment_index = choose_equipped_augment_index(game_data, &mods, base);
+            mods[augment_index].is_augment = true;
             (mods, false)
         }
         _ => (mods, true),
     }
+}
+
+#[cfg(test)]
+fn classify_equipped_mods(
+    planner_slot: &str,
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+    imbue_tier: Option<i64>,
+    rarity: &str,
+) -> (Vec<EquippedGearMod>, bool) {
+    classify_equipped_mods_with_catalog(
+        planner_slot,
+        is_augmented,
+        tsys_powers,
+        imbue_power,
+        imbue_tier,
+        rarity,
+        &GameData::empty(),
+    )
 }
 
 /// Strip mods a planner slot cannot display. Belts have no augment slot; Racial
@@ -1817,14 +1933,16 @@ fn classify_mods_for_rarity(
     tsys_powers: Option<&str>,
     imbue_power: Option<&str>,
     imbue_tier: Option<i64>,
+    game_data: &GameData,
 ) -> (Vec<EquippedGearMod>, bool) {
-    let (classified_mods, augment_uncertain) = classify_equipped_mods(
+    let (classified_mods, augment_uncertain) = classify_equipped_mods_with_catalog(
         planner_slot,
         is_augmented,
         tsys_powers,
         imbue_power,
         imbue_tier,
         rarity,
+        game_data,
     );
     mods_for_planner_slot(planner_slot, rarity, classified_mods, augment_uncertain)
 }
@@ -1905,6 +2023,7 @@ fn equipped_candidates_internal_from_conn(
     conn: &impl DbRead,
     character_name: &str,
     server_name: Option<&str>,
+    game_data: &GameData,
 ) -> Result<Vec<EquippedSlotCandidatesWithLegacy>, String> {
     use std::collections::HashMap;
 
@@ -2016,6 +2135,7 @@ fn equipped_candidates_internal_from_conn(
             row.tsys_powers.as_deref(),
             row.imbue_power.as_deref(),
             row.imbue_tier,
+            game_data,
         );
         // Reproduce the old Epic-default classification so remembered rows
         // confirmed before rarity inference still resolve.
@@ -2028,6 +2148,7 @@ fn equipped_candidates_internal_from_conn(
                 row.tsys_powers.as_deref(),
                 row.imbue_power.as_deref(),
                 row.imbue_tier,
+                game_data,
             );
             Some(gear_fingerprint(&EquippedCandidate {
                 item_id: row.type_id,
@@ -2089,13 +2210,28 @@ fn equipped_candidates_internal_from_conn(
     Ok(out)
 }
 
+#[cfg(test)]
 fn equipped_candidates_from_conn(
     conn: &impl DbRead,
     character_name: &str,
     server_name: Option<&str>,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
+    equipped_candidates_from_conn_with_catalog(
+        conn,
+        character_name,
+        server_name,
+        &GameData::empty(),
+    )
+}
+
+fn equipped_candidates_from_conn_with_catalog(
+    conn: &impl DbRead,
+    character_name: &str,
+    server_name: Option<&str>,
+    game_data: &GameData,
+) -> Result<Vec<EquippedSlotCandidates>, String> {
     Ok(
-        equipped_candidates_internal_from_conn(conn, character_name, server_name)?
+        equipped_candidates_internal_from_conn(conn, character_name, server_name, game_data)?
             .into_iter()
             .map(|slot| EquippedSlotCandidates {
                 equip_slot: slot.equip_slot,
@@ -2117,15 +2253,22 @@ fn equipped_candidates_from_conn(
 /// spares, so we return all candidates per slot ordered best-guess first
 /// (worn → attuned → level → rarity → mod count) and let the user confirm.
 #[tauri::command]
-pub fn get_equipped_gear_candidates(
+pub async fn get_equipped_gear_candidates(
     db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
+    let data = game_data.read().await;
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    equipped_candidates_from_conn(&conn, &character_name, server_name.as_deref())
+    equipped_candidates_from_conn_with_catalog(
+        &conn,
+        &character_name,
+        server_name.as_deref(),
+        &data,
+    )
 }
 
 // ── Ability bar / CP recipe persistence ────────────────────────────────────
@@ -2564,9 +2707,22 @@ fn remembered_gear_from_conn(
 /// Read remembered rows for the picker, substituting the current fingerprint
 /// when an inferred-rarity row matches only by its legacy fingerprint. The
 /// read path never writes; apply normalizes the stored row on success.
+#[cfg(test)]
 fn remembered_gear_with_current_fingerprints_from_conn(
     conn: &impl DbRead,
     character_id: &str,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    remembered_gear_with_current_fingerprints_from_conn_with_catalog(
+        conn,
+        character_id,
+        &GameData::empty(),
+    )
+}
+
+fn remembered_gear_with_current_fingerprints_from_conn_with_catalog(
+    conn: &impl DbRead,
+    character_id: &str,
+    game_data: &GameData,
 ) -> Result<Vec<RememberedGearSlot>, String> {
     let mut rows = remembered_gear_from_conn(conn, character_id)?;
     if rows.is_empty() {
@@ -2578,7 +2734,7 @@ fn remembered_gear_with_current_fingerprints_from_conn(
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_internal_from_conn(conn, name, server)?;
+    let candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
         by_slot.insert(slot.equip_slot.as_str(), slot);
@@ -2638,14 +2794,16 @@ fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, Stri
 
 /// Read the confirmed loadout so the picker pre-selects it instead of asking again.
 #[tauri::command]
-pub fn get_remembered_build_gear(
+pub async fn get_remembered_build_gear(
     db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
     character_id: String,
 ) -> Result<Vec<RememberedGearSlot>, String> {
+    let data = game_data.read().await;
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    remembered_gear_with_current_fingerprints_from_conn(&conn, &character_id)
+    remembered_gear_with_current_fingerprints_from_conn_with_catalog(&conn, &character_id, &data)
 }
 
 /// Persist a confirmed loadout. Called after the user accepts the picker.
@@ -2734,7 +2892,7 @@ fn apply_remembered_gear_in_conn_with_catalog(
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_internal_from_conn(conn, name, server)?;
+    let candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
 
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
@@ -4654,6 +4812,69 @@ mod remembered_gear_tests {
     }
 
     #[test]
+    fn equipped_candidates_use_game_data_to_pick_balanced_augment() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        let powers = powers_json(&[
+            ("WerewolfBoost", 18),
+            ("SeeRedCheaper", 18),
+            ("SanguineFangsBoost", 18),
+            ("UnarmedMeleeEvasion", 18),
+            ("PackAttackDmgMod", 18),
+            ("MambaStrikeEvasion", 18),
+        ]);
+        seed_rarity_item_raw(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Legendary"),
+            Some(&powers),
+            None,
+            Some(true),
+        );
+
+        let mut data = GameData::empty();
+        for (i, (name, skill)) in [
+            ("WerewolfBoost", "Werewolf"),
+            ("SeeRedCheaper", "Werewolf"),
+            ("SanguineFangsBoost", "Werewolf"),
+            ("UnarmedMeleeEvasion", "Unarmed"),
+            ("PackAttackDmgMod", "Werewolf"),
+            ("MambaStrikeEvasion", "Unarmed"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key = format!("power_{i}");
+            data.tsys.client_info.insert(
+                key.clone(),
+                TsysClientInfo {
+                    internal_name: Some(name.to_string()),
+                    skill: Some(skill.to_string()),
+                    slots: vec![],
+                    prefix: None,
+                    suffix: None,
+                    tiers: std::collections::HashMap::new(),
+                    is_unavailable: None,
+                    is_hidden_from_transmutation: None,
+                    raw_json: serde_json::Value::Null,
+                },
+            );
+            data.tsys_internal_name_index.insert(name.to_string(), key);
+        }
+
+        let candidates =
+            equipped_candidates_from_conn_with_catalog(&conn, "Alice", Some("Dreva"), &data)
+                .unwrap();
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.mods.len(), 6);
+        assert_eq!(head.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(head.mods[4].is_augment);
+        assert_eq!(head.mods[4].power_name, "PackAttackDmgMod");
+        assert!(!head.mods[5].is_augment);
+    }
+
+    #[test]
     fn apply_resolves_legacy_fingerprint_and_normalizes_it() {
         let conn = setup();
         seed_preset(&conn);
@@ -5411,6 +5632,30 @@ mod equipped_gear_tests {
         .unwrap()
     }
 
+    fn game_data_with_powers(powers: &[(&str, Option<&str>)]) -> GameData {
+        let mut data = GameData::empty();
+        for (i, (name, skill)) in powers.iter().enumerate() {
+            let key = format!("power_{i}");
+            data.tsys.client_info.insert(
+                key.clone(),
+                TsysClientInfo {
+                    internal_name: Some((*name).to_string()),
+                    skill: skill.map(|s| s.to_string()),
+                    slots: vec![],
+                    prefix: None,
+                    suffix: None,
+                    tiers: std::collections::HashMap::new(),
+                    is_unavailable: None,
+                    is_hidden_from_transmutation: None,
+                    raw_json: serde_json::Value::Null,
+                },
+            );
+            data.tsys_internal_name_index
+                .insert((*name).to_string(), key);
+        }
+        data
+    }
+
     #[test]
     fn maps_game_slots_to_planner_slots() {
         assert_eq!(planner_slot_for("Waist"), Some("Belt"));
@@ -5477,6 +5722,128 @@ mod equipped_gear_tests {
         assert!(mods[..5].iter().all(|m| !m.is_augment));
     }
 
+    /// Real row: "Incredible Werewolf Champron of Lycanthropy" (report
+    /// 2026-12-12). The in-game tooltip's AUGMENT is PackAttackDmgMod (index
+    /// 4), while a post-augment transmute left the regular Unarmed mod last
+    /// in TSysPowers — treating the last entry as augment creates 4
+    /// Lycanthropy regular mods and trips the max-3 skill cap.
+    #[test]
+    fn augmented_legendary_picks_balanced_augment_not_trailing_regular() {
+        let data = game_data_with_powers(&[
+            ("WerewolfBoost", Some("Werewolf")),
+            ("SeeRedCheaper", Some("Werewolf")),
+            ("SanguineFangsBoost", Some("Werewolf")),
+            ("UnarmedMeleeEvasion", Some("Unarmed")),
+            ("PackAttackDmgMod", Some("Werewolf")),
+            ("MambaStrikeEvasion", Some("Unarmed")),
+        ]);
+        let powers = powers_json(&[
+            ("WerewolfBoost", 18),
+            ("SeeRedCheaper", 18),
+            ("SanguineFangsBoost", 18),
+            ("UnarmedMeleeEvasion", 18),
+            ("PackAttackDmgMod", 18),
+            ("MambaStrikeEvasion", 18),
+        ]);
+
+        let (mods, uncertain) = classify_equipped_mods_with_catalog(
+            "Head",
+            true,
+            Some(&powers),
+            None,
+            None,
+            "Legendary",
+            &data,
+        );
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[4].is_augment);
+        assert_eq!(mods[4].power_name, "PackAttackDmgMod");
+        assert!(!mods[5].is_augment);
+        assert_eq!(mods[5].power_name, "MambaStrikeEvasion");
+    }
+
+    /// Real row: "Tamiq's Automated Puncherfist of Blood Geysers" (report
+    /// 2026-12-12). The in-game AUGMENT is GenericBoostTrauma (AnySkill,
+    /// index 4); the last report power UnarmedMeleeEvasion is regular.
+    #[test]
+    fn augmented_mainhand_picks_generic_augment_not_trailing_regular() {
+        let data = game_data_with_powers(&[
+            ("SeeRedBleed", Some("Werewolf")),
+            ("SanguineFangsBoost", Some("Werewolf")),
+            ("SlashingStrikeBleed", Some("Unarmed")),
+            ("WerewolfTraumaBoost", Some("Werewolf")),
+            ("GenericBoostTrauma", Some("AnySkill")),
+            ("UnarmedMeleeEvasion", Some("Unarmed")),
+        ]);
+        let powers = powers_json(&[
+            ("SeeRedBleed", 18),
+            ("SanguineFangsBoost", 18),
+            ("SlashingStrikeBleed", 18),
+            ("WerewolfTraumaBoost", 18),
+            ("GenericBoostTrauma", 18),
+            ("UnarmedMeleeEvasion", 18),
+        ]);
+
+        let (mods, uncertain) = classify_equipped_mods_with_catalog(
+            "MainHand",
+            true,
+            Some(&powers),
+            None,
+            None,
+            "Legendary",
+            &data,
+        );
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[4].is_augment);
+        assert_eq!(mods[4].power_name, "GenericBoostTrauma");
+        assert!(!mods[5].is_augment);
+        assert_eq!(mods[5].power_name, "UnarmedMeleeEvasion");
+    }
+
+    /// Real row: "Incredible Werewolf Barding of Sanguine Fangs" (report
+    /// 2026-12-12). AUGMENT AccuracyBoost (AnySkill) is also the last report
+    /// power; the balanced 3/2 split keeps it as the augment.
+    #[test]
+    fn augmented_chest_keeps_trailing_generic_augment() {
+        let data = game_data_with_powers(&[
+            ("SanguineFangsDelayedBoost", Some("Werewolf")),
+            ("PackAttackDebuffTrauma", Some("Werewolf")),
+            ("SerpentStrikeBoostNiceAndDebuffDmg", Some("Unarmed")),
+            ("InfuriatingFistEliteMitigation", Some("Unarmed")),
+            ("BiteBoost", Some("Werewolf")),
+            ("AccuracyBoost", Some("AnySkill")),
+        ]);
+        let powers = powers_json(&[
+            ("SanguineFangsDelayedBoost", 18),
+            ("PackAttackDebuffTrauma", 18),
+            ("SerpentStrikeBoostNiceAndDebuffDmg", 18),
+            ("InfuriatingFistEliteMitigation", 18),
+            ("BiteBoost", 18),
+            ("AccuracyBoost", 18),
+        ]);
+
+        let (mods, uncertain) = classify_equipped_mods_with_catalog(
+            "Chest",
+            true,
+            Some(&powers),
+            None,
+            None,
+            "Legendary",
+            &data,
+        );
+
+        assert!(!uncertain);
+        assert_eq!(mods.len(), 6);
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[5].is_augment);
+        assert_eq!(mods[5].power_name, "AccuracyBoost");
+    }
     /// Real row: "Cud-Toughened Fae Soldier Jumpsuit of Elite Fury" from the
     /// same report. Epic has 4 base slots; its 5th power is the augment.
     #[test]
