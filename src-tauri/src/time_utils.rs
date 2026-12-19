@@ -30,6 +30,7 @@ fn parse_canonical_timestamp(s: &str, separator: u8, format: &str) -> Option<civ
         || bytes[10] != separator
         || bytes[13] != b':'
         || bytes[16] != b':'
+        || bytes[17] > b'5'
         || !has_timestamp_digits(bytes)
     {
         return None;
@@ -59,6 +60,25 @@ pub(crate) fn has_strict_numeric_layout(s: &str) -> bool {
     let bytes = s.as_bytes();
     if bytes.is_empty() {
         return false;
+    }
+    let mut digit_run = 0;
+    for &byte in bytes {
+        if byte.is_ascii_digit() {
+            digit_run += 1;
+        } else {
+            if digit_run != 0 && digit_run != 2 && digit_run != 4 {
+                return false;
+            }
+            digit_run = 0;
+        }
+    }
+    if digit_run != 0 && digit_run != 2 && digit_run != 4 {
+        return false;
+    }
+    for window in bytes.windows(3) {
+        if window[0] == b':' && window[1] == b'6' && window[2] == b'0' {
+            return false;
+        }
     }
     for (index, &byte) in bytes.iter().enumerate() {
         let previous = index.checked_sub(1).and_then(|i| bytes.get(i)).copied();
@@ -105,6 +125,7 @@ fn has_rfc3339_shape(s: &str) -> bool {
         || bytes[10] != b'T'
         || bytes[13] != b':'
         || bytes[16] != b':'
+        || bytes[17] > b'5'
     {
         return false;
     }
@@ -178,6 +199,7 @@ mod tests {
             "2026-11-+1 12:10:00",
             "2026-11-18 +2:10:00",
             "2026-11-18 12:10:+0",
+            "2026-11-18 12:10:60",
         ] {
             assert!(
                 parse_db_timestamp(input).is_none(),
@@ -197,6 +219,9 @@ mod tests {
             "-2026-11-18 12:10:00",
             "2026-11-18  12:10:00",
             "2026-11-18\t12:10:00",
+            "2026-1-18 12:10:00",
+            "7/1/2026 2:30:00",
+            "2026-11-18 12:10:60",
         ] {
             assert!(
                 !has_strict_numeric_layout(input),
@@ -266,6 +291,7 @@ mod tests {
             "2026-11-18T12:10:00+05:60",
             "2026-11-18T12:10:00+24:00",
             "2026-11-18T12:10:00Zextra",
+            "2026-11-18T12:10:60Z",
         ] {
             assert!(
                 parse_rfc3339_utc(input).is_none(),
