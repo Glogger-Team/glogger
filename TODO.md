@@ -133,6 +133,10 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 ## Accepted review follow-ups
 
+- [ ] Recipe Items accepted backlog — category prefs interface/defaults are duplicated between `RecipeItemsWidget.vue` and `RecipeItemsWidgetConfig.vue`; dedupe into a shared module to prevent drift. **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue`, `src/components/Dashboard/widgets/RecipeItemsWidgetConfig.vue`. **Effort: Trivial | Impact: Low**
+- [ ] Recipe Items accepted backlog — `widgetRoot` programmatic focus fallback has no accessible name/visible focus indicator after restore/switch (follows existing programmatic-container convention; revisit if keyboard feedback warrants). **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue`. **Effort: Small | Impact: Low**
+- [ ] Recipe Items accepted backlog — legacy `dashboard.recipe-items-known` view-pref key remains orphaned in saved settings after collapse removal (unused, no user-visible effect); clean up opportunistically when preferences are touched. **Suspects:** saved view prefs / settings cleanup path; previously `RecipeItemsWidget.vue`. **Effort: Trivial | Impact: Low**
+
 - [x] FIXED + PR #573 — PR #509 backlog (deferred at `6b58816e` + `9eb3d348`, 2026-12-15 audit): widget `lastFailedOp` single slot — only the latest failed hide/restore keeps a Retry; older superseded failures are intentionally dropped (recorded trade-off, revisit if multi-failure retry is wanted).
   - **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue` (`lastFailedOp`, `retryHiddenSave`).
 - [ ] PR #510 accepted backlog — the end-of-window marker is click-through (`pointer-events-none` inherited from its sticky wrapper): clicks land on rows beneath it. Accepted as honest (the marker is a note, not a control), but if row-click day-log jumps ever conflict with marker placement, revisit the hit area.
