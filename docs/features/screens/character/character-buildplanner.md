@@ -238,7 +238,9 @@ new build.
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. For an augmented selected item, the picker shows an **Augment** selector listing
+  the user confirms. Item dropdowns show the regular mods' skill pair (e.g.
+  `Lycanthropy/Unarmed`, or a single skill when all regular mods share one) from resolved power
+  metadata. For an augmented selected item, the picker shows an **Augment** selector listing
   its powers with skill/effect labels, defaulted to the inferred augment; an ambiguous item is marked
   "⚠ review augment" and pre-selects the latest balanced guess, and the user's choice is applied and
   stored as the remembered `augment_power` override (matching candidates are re-flagged before

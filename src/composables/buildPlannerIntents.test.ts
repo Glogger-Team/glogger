@@ -13,6 +13,7 @@ import {
   addModIntent,
   applyEquippedGearIntent,
   blockedWriteDetail,
+  candidateSkillPairLabel,
   catalogModIntent,
   changeModTierIntent,
   clearAbilitySlotIntent,
@@ -58,6 +59,7 @@ import {
   isGenericModSkill,
   powerFitsSlot,
   type EquippedCandidate,
+  type EquippedGearMod,
   type SavePresetFullInput,
   type SlotTsysPower,
 } from "../types/buildPlanner.ts";
@@ -2583,6 +2585,81 @@ describe("write outcome/error surface helpers", () => {
     assert.equal(item.mods[1].is_augment, true, "input is not mutated");
     assert.equal(withAugmentChoice(item, "NotOnItem"), item);
     assert.equal(withAugmentChoice(item, undefined), item);
+  });
+
+  it("shows candidate skill pairs from regular mods only", () => {
+    const mods = (powers: Array<[string, boolean?]>): EquippedGearMod[] =>
+      powers.map(([power_name, is_augment = false]) => ({
+        power_name,
+        tier: 10,
+        is_augment,
+      }));
+    const skills: Record<string, string | null> = {
+      WerewolfBoost: "Lycanthropy",
+      SeeRedCheaper: "Lycanthropy",
+      PackAttackDmgMod: "Lycanthropy",
+      UnarmedMeleeEvasion: "Unarmed",
+      MambaStrikeEvasion: "Unarmed",
+      AccuracyBoost: "AnySkill",
+      UnknownPower: null,
+      UnknownSkill: "Unknown",
+    };
+    const lookup = (m: EquippedGearMod) => skills[m.power_name];
+    // Dominant skill first; ties follow first mod appearance.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["WerewolfBoost"],
+          ["UnarmedMeleeEvasion"],
+          ["SeeRedCheaper"],
+          ["MambaStrikeEvasion"],
+          ["PackAttackDmgMod"],
+        ]),
+        lookup,
+      ),
+      "Lycanthropy/Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["UnarmedMeleeEvasion"],
+          ["UnarmedMeleeEvasion"],
+          ["WerewolfBoost"],
+          ["WerewolfBoost"],
+        ]),
+        lookup,
+      ),
+      "Unarmed/Lycanthropy",
+    );
+    // Single-skill item stays a single skill; augments are excluded.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["AccuracyBoost", true]]),
+        lookup,
+      ),
+      "Unarmed",
+    );
+    // Generic filler does not create a fake second skill.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["AccuracyBoost"]]),
+        lookup,
+      ),
+      "Unarmed",
+    );
+    // Generic-only item falls back to its generic skill.
+    assert.equal(
+      candidateSkillPairLabel(mods([["AccuracyBoost"]]), lookup),
+      "AnySkill",
+    );
+    // Missing/unknown skill metadata never invents a skill.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnknownPower"], ["UnknownSkill"]]),
+        lookup,
+      ),
+      "",
+    );
   });
 
   it("sorts fingerprint mods by Unicode code point to mirror Rust", () => {

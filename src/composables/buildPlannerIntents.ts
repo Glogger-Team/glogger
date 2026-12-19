@@ -16,6 +16,7 @@ import type {
   BuildPresetModInput,
   BuildPresetSlotItem,
   EquippedCandidate,
+  EquippedGearMod,
   EquippedSelection,
   RememberedGearChoice,
   SavePresetFullInput,
@@ -158,6 +159,44 @@ export function gearFingerprint(item: EquippedCandidate): string {
     )
     .sort(compareCodePoints);
   return `${item.item_id}|${item.item_name ?? ""}|${item.slot_rarity}|${mods.join(",")}`;
+}
+
+/** Format the combat skills a candidate's regular mods belong to, e.g.
+ *  `Lycanthropy/Unarmed` (dominant skill first, ties in mod order). Augments
+ *  are excluded; generic skills only show when no combat skill exists. */
+export function candidateSkillPairLabel(
+  mods: readonly EquippedGearMod[],
+  skillFor: (mod: EquippedGearMod) => string | null | undefined,
+): string {
+  const combatCounts = new Map<string, number>();
+  const combatOrder: string[] = [];
+  const genericSkills: string[] = [];
+  const seenGeneric = new Set<string>();
+  for (const mod of mods) {
+    if (mod.is_augment) continue;
+    const skill = skillFor(mod)?.trim();
+    if (!skill || skill === "Unknown") continue;
+    if (isGenericModSkill(skill)) {
+      if (!seenGeneric.has(skill)) {
+        seenGeneric.add(skill);
+        genericSkills.push(skill);
+      }
+      continue;
+    }
+    if (!combatCounts.has(skill)) combatOrder.push(skill);
+    combatCounts.set(skill, (combatCounts.get(skill) ?? 0) + 1);
+  }
+  if (combatCounts.size > 0) {
+    return combatOrder
+      .slice()
+      .sort(
+        (a, b) =>
+          (combatCounts.get(b) ?? 0) - (combatCounts.get(a) ?? 0) ||
+          combatOrder.indexOf(a) - combatOrder.indexOf(b),
+      )
+      .join("/");
+  }
+  return genericSkills.join("/");
 }
 
 /** Apply the picker's user-chosen augment: flips `is_augment` to that power

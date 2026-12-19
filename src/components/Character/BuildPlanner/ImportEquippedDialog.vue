@@ -139,6 +139,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
 import { useClosingLatch } from "../../../composables/useClosingLatch";
 import {
+  candidateSkillPairLabel,
   rememberedCandidateIndex,
   withAugmentChoice,
 } from "../../../composables/buildPlannerIntents";
@@ -226,7 +227,7 @@ function seedSelection() {
   }
   selection.value = next;
   augmentChoice.value = nextAugment;
-  void ensurePowerLabels(Object.keys(selection.value));
+  void ensurePowerLabels(props.slots.map((s) => s.equip_slot));
 }
 
 watch(
@@ -254,7 +255,18 @@ watch(
 );
 
 function candidateLabel(c: EquippedCandidate): string {
-  const base = `${c.item_name ?? "Unknown"} — L${c.slot_level} ${c.slot_rarity} · ${modCountText(c)}${suffixFor(c)}`;
+  const skillPair = candidateSkillPairLabel(
+    c.mods,
+    (m) => powerInfo.value[modPowerKey(m)]?.skill,
+  );
+  const details = [
+    skillPair,
+    `L${c.slot_level} ${c.slot_rarity}`,
+    modCountText(c),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const base = `${c.item_name ?? "Unknown"} — ${details}${suffixFor(c)}`;
   if (c.augment_uncertain) return `⚠ augment unclear · ${base}`;
   if (c.augment_ambiguous) return `⚠ review augment · ${base}`;
   return base;
@@ -267,10 +279,11 @@ function modPowerKey(m: EquippedGearMod): string {
 async function ensurePowerLabels(slotIds: string[]) {
   const needed = new Map<string, [string, number]>();
   for (const slotId of slotIds) {
-    const cand = selectedCandidate(slotId);
-    for (const m of cand?.mods ?? []) {
-      const key = modPowerKey(m);
-      if (!powerInfo.value[key]) needed.set(key, [m.power_name, m.tier ?? 0]);
+    for (const cand of candidatesBySlot.value[slotId] ?? []) {
+      for (const m of cand.mods) {
+        const key = modPowerKey(m);
+        if (!powerInfo.value[key]) needed.set(key, [m.power_name, m.tier ?? 0]);
+      }
     }
   }
   if (needed.size === 0) return;
