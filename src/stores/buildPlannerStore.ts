@@ -672,7 +672,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   function getCharacterId(): string {
     const settings = useSettingsStore();
-    return `${settings.settings.activeCharacterName ?? "Unknown"}@${settings.settings.activeServerName ?? "Unknown"}`;
+    return `${settings.settings.activeCharacterName || "Unknown"}@${settings.settings.activeServerName || "Unknown"}`;
   }
 
   /** Reactive character identity, so UI prompts can be validated against it. */

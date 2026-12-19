@@ -1584,8 +1584,9 @@ pub struct EquippedCandidate {
     pub is_attuned: bool,
     pub mods: Vec<EquippedGearMod>,
     /// True when the mod list does not match the expected shape (missing augment
-    /// flag, imbue conflict, or powers a planner slot cannot display), so the
-    /// picker asks for manual review instead of guessing.
+    /// flag, imbue conflict, powers a planner slot cannot display, or no power
+    /// removal yields a valid regular split/skill-cap shape), so the picker asks
+    /// for manual review instead of guessing.
     pub augment_uncertain: bool,
     /// True when more than one power removal yields a legal crafted
     /// distribution or satisfies the validator caps. The picker keeps the
@@ -1773,29 +1774,28 @@ fn regular_mod_distribution_valid(
 /// explicit augment position (post-augment transmutes can leave a regular mod
 /// after the augment), so prefer the latest power whose removal leaves a
 /// game-balanced 3/2 (or 2/2 / 2/1) regular split, then the latest power whose
-/// removal satisfies validator skill caps, and finally fall back to the last
-/// power so odd/legacy shapes stay visible and flagged by the caller.
+/// removal satisfies validator skill caps. Returns `None` when no removal
+/// yields a legal shape so the caller flags the fallback for manual review.
 fn choose_equipped_augment_index(
     game_data: &GameData,
     mods: &[EquippedGearMod],
     base: usize,
-) -> (usize, bool) {
-    let last = mods.len().saturating_sub(1);
+) -> Option<(usize, bool)> {
     let balanced: Vec<usize> = (0..mods.len())
         .rev()
         .filter(|&index| regular_mod_balance_valid(game_data, mods, index, base))
         .collect();
     if !balanced.is_empty() {
-        return (balanced[0], balanced.len() > 1);
+        return Some((balanced[0], balanced.len() > 1));
     }
     let capped: Vec<usize> = (0..mods.len())
         .rev()
         .filter(|&index| regular_mod_distribution_valid(game_data, mods, index))
         .collect();
     if !capped.is_empty() {
-        return (capped[0], capped.len() > 1);
+        return Some((capped[0], capped.len() > 1));
     }
-    (last, false)
+    None
 }
 
 /// Translate one stored item row's power fields into planner mods.
@@ -1881,9 +1881,19 @@ fn classify_equipped_mods_detailed(
     }
     match slot_mod_capacity(planner_slot, rarity) {
         Some(base) if base > 0 && mods.len() == base + 1 => {
-            let (augment_index, ambiguous) = choose_equipped_augment_index(game_data, &mods, base);
-            mods[augment_index].is_augment = true;
-            (mods, false, ambiguous)
+            match choose_equipped_augment_index(game_data, &mods, base) {
+                Some((augment_index, ambiguous)) => {
+                    mods[augment_index].is_augment = true;
+                    (mods, false, ambiguous)
+                }
+                // Odd/legacy shapes stay visible with the last power marked,
+                // but are flagged uncertain so the picker asks for review.
+                None => {
+                    let last = mods.len().saturating_sub(1);
+                    mods[last].is_augment = true;
+                    (mods, true, false)
+                }
+            }
         }
         _ => (mods, true, false),
     }
@@ -2159,6 +2169,59 @@ fn equipped_candidates_from_conn(
         &GameData::empty(),
     )
 }
+
+/// Normalize an optional server name to the build planner's snapshot lookup
+/// scope: blank and the `Unknown` identity fallback both mean "no server
+/// scope", matching the unset active-server state.
+fn planner_server_scope(server_name: Option<&str>) -> Option<&str> {
+    match server_name {
+        Some(server) if !server.is_empty() && server != "Unknown" => Some(server),
+        _ => None,
+    }
+}
+
+/// Build a build-planner `Name@Server` character identity, mirroring the
+/// frontend `buildPlannerStore.getCharacterId()` (`Name@Unknown` when unset).
+fn planner_character_id(character_name: &str, server_name: Option<&str>) -> String {
+    format!(
+        "{}@{}",
+        character_name,
+        planner_server_scope(server_name).unwrap_or("Unknown")
+    )
+}
+
+/// Split a build-planner `Name@Server` identity back into its lookup parts,
+/// treating `Unknown` as no server scope so apply matches the picker query.
+fn split_planner_character_id(character_id: &str) -> (&str, Option<&str>) {
+    let (name, server) = character_id.rsplit_once('@').unwrap_or((character_id, ""));
+    (name, planner_server_scope(Some(server)))
+}
+
+fn equipped_gear_candidates_with_remembered(
+    conn: &impl DbRead,
+    character_name: &str,
+    server_name: Option<&str>,
+    game_data: &GameData,
+) -> Result<Vec<EquippedSlotCandidates>, String> {
+    let mut slot_candidates = equipped_candidates_from_conn_with_catalog(
+        conn,
+        character_name,
+        planner_server_scope(server_name),
+        game_data,
+    )?;
+    let character_id = planner_character_id(character_name, server_name);
+    let remembered = remembered_gear_from_conn(conn, &character_id)?;
+    for row in &remembered {
+        if let Some(slot) = slot_candidates
+            .iter_mut()
+            .find(|slot| slot.equip_slot == row.equip_slot)
+        {
+            apply_remembered_augment_override(&mut slot.candidates, row);
+        }
+    }
+    Ok(slot_candidates)
+}
+
 /// Collect every equippable item from the character's latest items snapshot,
 /// grouped by build-planner slot, for the "Import Equipped" loadout picker.
 ///
@@ -2177,27 +2240,7 @@ pub async fn get_equipped_gear_candidates(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    let mut slot_candidates = equipped_candidates_from_conn_with_catalog(
-        &conn,
-        &character_name,
-        server_name.as_deref(),
-        &data,
-    )?;
-    let character_id = format!(
-        "{}@{}",
-        character_name,
-        server_name.as_deref().unwrap_or("")
-    );
-    let remembered = remembered_gear_from_conn(&conn, &character_id)?;
-    for row in &remembered {
-        if let Some(slot) = slot_candidates
-            .iter_mut()
-            .find(|slot| slot.equip_slot == row.equip_slot)
-        {
-            apply_remembered_augment_override(&mut slot.candidates, row);
-        }
-    }
-    Ok(slot_candidates)
+    equipped_gear_candidates_with_remembered(&conn, &character_name, server_name.as_deref(), &data)
 }
 
 // ── Ability bar / CP recipe persistence ────────────────────────────────────
@@ -2607,10 +2650,13 @@ pub async fn import_build_preset(
 
 // ── Remembered gear ─────────────────────────────────────────────────────────
 
-/// Apply a remembered augment-power override to every matching candidate copy
-/// for one slot. The stored fingerprint was computed with this override, so it
-/// must be applied before matching/validation; a power that is no longer on the
-/// item leaves the candidate untouched (it simply won't match the fingerprint).
+/// Apply a remembered augment-power override to matching candidate copies for
+/// one slot. The stored fingerprint was computed with this override, so for
+/// each copy sharing the remembered item id try every mod index carrying the
+/// remembered power, marking only that index augment, and adopt the clone only
+/// when its recomputed fingerprint equals the remembered one. Trying each index
+/// preserves a legal same-power regular+augment shape; unmatched copies and
+/// powers no longer on the item stay untouched.
 fn apply_remembered_augment_override(
     candidates: &mut [EquippedCandidate],
     remembered: &RememberedGearSlot,
@@ -2626,22 +2672,25 @@ fn apply_remembered_augment_override(
         if candidate.item_id != remembered.item_id {
             continue;
         }
-        // A remembered slot can have several copies sharing one item id.
-        // Only rewrite a copy that actually carries the remembered power;
-        // otherwise leave its inferred augment flags intact so an alternate
-        // copy still exposes the augment selector.
-        if !candidate
-            .mods
-            .iter()
-            .any(|mod_row| mod_row.power_name == augment_power)
-        {
-            continue;
+        let mut adopted = None;
+        for augment_index in 0..candidate.mods.len() {
+            if candidate.mods[augment_index].power_name != augment_power {
+                continue;
+            }
+            let mut trial = candidate.clone();
+            for (index, mod_row) in trial.mods.iter_mut().enumerate() {
+                mod_row.is_augment = index == augment_index;
+            }
+            if gear_fingerprint(&trial) == remembered.fingerprint {
+                adopted = Some(trial);
+                break;
+            }
         }
-        for mod_row in &mut candidate.mods {
-            mod_row.is_augment = mod_row.power_name == augment_power;
+        if let Some(mut rewritten) = adopted {
+            rewritten.augment_uncertain = false;
+            rewritten.augment_ambiguous = false;
+            *candidate = rewritten;
         }
-        candidate.augment_uncertain = false;
-        candidate.augment_ambiguous = false;
     }
 }
 
@@ -2810,12 +2859,7 @@ fn apply_remembered_gear_in_conn_with_catalog(
     }
 
     let remembered = remembered_gear_from_conn(conn, character)?;
-    let (name, server) = character.rsplit_once('@').unwrap_or((character, ""));
-    let server = if server.is_empty() {
-        None
-    } else {
-        Some(server)
-    };
+    let (name, server) = split_planner_character_id(character);
     let mut candidates = equipped_candidates_from_conn_with_catalog(conn, name, server, game_data)?;
     for row in &remembered {
         if let Some(slot) = candidates
@@ -4334,6 +4378,22 @@ mod remembered_gear_tests {
                 is_augment: true,
             },
         ];
+        // Alternate copy sharing item_id + power but a different mod shape:
+        // rewriting it would change its fingerprint away from the remembered one.
+        let mut alternate_with_power = candidate(53029);
+        alternate_with_power.mods = vec![
+            EquippedGearMod {
+                power_name: "GenericBoostTrauma".to_string(),
+                tier: Some(12),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "UnarmedAccuracy".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+        ];
+        alternate_with_power.augment_ambiguous = true;
         let mut without_power = candidate(53029);
         without_power.mods = vec![
             EquippedGearMod {
@@ -4351,17 +4411,28 @@ mod remembered_gear_tests {
         let remembered = RememberedGearSlot {
             equip_slot: "MainHand".to_string(),
             item_id: 53029,
-            fingerprint: "stored".to_string(),
+            fingerprint: "53029|Item 53029|Epic|GenericBoostTrauma:20:1,SeeRedBleed:18:0"
+                .to_string(),
             augment_power: Some("GenericBoostTrauma".to_string()),
         };
-        let mut candidates = vec![with_power, without_power];
+        let mut candidates = vec![with_power, alternate_with_power, without_power];
         apply_remembered_augment_override(&mut candidates, &remembered);
         assert!(candidates[0].mods[1].is_augment);
         assert!(!candidates[0].mods[0].is_augment);
         assert!(!candidates[0].augment_ambiguous);
-        assert!(candidates[1].mods[0].is_augment);
+        assert_eq!(gear_fingerprint(&candidates[0]), remembered.fingerprint);
+        // The alternate copy's overridden fingerprint never matched, so its
+        // inferred flags and uncertainty stay untouched.
+        assert!(!candidates[1].mods[0].is_augment);
         assert!(!candidates[1].mods[1].is_augment);
         assert!(candidates[1].augment_ambiguous);
+        assert_eq!(
+            gear_fingerprint(&candidates[1]),
+            "53029|Item 53029|Epic|GenericBoostTrauma:12:0,UnarmedAccuracy:18:0"
+        );
+        assert!(candidates[2].mods[0].is_augment);
+        assert!(!candidates[2].mods[1].is_augment);
+        assert!(candidates[2].augment_ambiguous);
     }
 
     #[test]
@@ -4388,7 +4459,8 @@ mod remembered_gear_tests {
         let remembered = RememberedGearSlot {
             equip_slot: "Head".to_string(),
             item_id: 42096,
-            fingerprint: "stored".to_string(),
+            fingerprint: "42096|Item 42096|Epic|MambaStrikeEvasion:18:0,PackAttackDmgMod:18:0,WerewolfBoost:18:1"
+                .to_string(),
             augment_power: Some("WerewolfBoost".to_string()),
         };
         let mut candidates = vec![item];
@@ -4399,6 +4471,165 @@ mod remembered_gear_tests {
         assert!(!mods[2].is_augment);
         assert!(!candidates[0].augment_ambiguous);
         assert!(!candidates[0].augment_uncertain);
+        assert_eq!(gear_fingerprint(&candidates[0]), remembered.fingerprint);
+    }
+
+    #[test]
+    fn remembered_augment_override_keeps_same_power_regular_and_augment_shape() {
+        let mut item = candidate(42096);
+        item.mods = vec![
+            EquippedGearMod {
+                power_name: "WerewolfBoost".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "WerewolfBoost".to_string(),
+                tier: Some(12),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "MambaStrikeEvasion".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+        ];
+        item.augment_ambiguous = true;
+        item.augment_uncertain = true;
+        let remembered = RememberedGearSlot {
+            equip_slot: "Head".to_string(),
+            item_id: 42096,
+            fingerprint: "42096|Item 42096|Epic|MambaStrikeEvasion:18:0,WerewolfBoost:12:0,WerewolfBoost:18:1"
+                .to_string(),
+            augment_power: Some("WerewolfBoost".to_string()),
+        };
+        let mut candidates = vec![item];
+        apply_remembered_augment_override(&mut candidates, &remembered);
+        let mods = &candidates[0].mods;
+        assert_eq!(mods.len(), 3);
+        assert_eq!(
+            mods.iter().filter(|m| m.is_augment).count(),
+            1,
+            "only the matching same-power index becomes augment"
+        );
+        assert!(mods[0].is_augment);
+        assert!(!mods[1].is_augment);
+        assert_eq!(mods[0].power_name, "WerewolfBoost");
+        assert_eq!(mods[1].power_name, "WerewolfBoost");
+        assert!(!candidates[0].augment_ambiguous);
+        assert!(!candidates[0].augment_uncertain);
+        assert_eq!(gear_fingerprint(&candidates[0]), remembered.fingerprint);
+    }
+
+    #[test]
+    fn apply_with_unknown_server_identity_uses_latest_snapshot() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Unknown','manual')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Unknown', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        // The report carries a real server, while the frontend's unset active
+        // server still keys the character as Alice@Unknown.
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity,
+                 tsys_powers, is_augmented)
+             VALUES (?1, 42, 1, 'Helm', 'Head', 90, 'Epic', ?2, 1)",
+            rusqlite::params![
+                snapshot_id,
+                powers_json(&[("A", 1), ("B", 2), ("C", 3), ("D", 4), ("E", 5)])
+            ],
+        )
+        .unwrap();
+        assert!(character_exists(&conn, "Alice@Unknown").unwrap());
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", None).unwrap();
+        let head = candidate_for(&candidates, "Head");
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Unknown",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Unknown").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+    }
+
+    #[test]
+    fn picker_identity_and_remembered_override_use_unknown_server_fallback() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        assert_eq!(planner_character_id("Alice", None), "Alice@Unknown");
+        assert_eq!(planner_character_id("Alice", Some("")), "Alice@Unknown");
+        assert_eq!(
+            planner_character_id("Alice", Some("Unknown")),
+            "Alice@Unknown"
+        );
+        assert_eq!(planner_character_id("Alice", Some("Dreva")), "Alice@Dreva");
+        assert_eq!(split_planner_character_id("Alice@Unknown"), ("Alice", None));
+        assert_eq!(
+            split_planner_character_id("Alice@Dreva"),
+            ("Alice", Some("Dreva"))
+        );
+
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert!(
+            head.augment_ambiguous,
+            "unknown powers leave many valid removals"
+        );
+        let chosen_index = 0;
+        let mut chosen = head.clone();
+        for (index, mod_row) in chosen.mods.iter_mut().enumerate() {
+            mod_row.is_augment = index == chosen_index;
+        }
+        chosen.augment_ambiguous = false;
+        chosen.augment_uncertain = false;
+        let fingerprint = gear_fingerprint(&chosen);
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, augment_power)
+             VALUES ('Alice@Unknown', 'Head', 42, ?1, ?2)",
+            rusqlite::params![fingerprint, &chosen.mods[chosen_index].power_name],
+        )
+        .unwrap();
+
+        let overridden =
+            equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let picked = candidate_for(&overridden, "Head");
+        assert_eq!(picked.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(picked.mods[chosen_index].is_augment);
+        assert!(!picked.augment_ambiguous);
+        assert_eq!(gear_fingerprint(&picked), fingerprint);
     }
 
     #[test]
@@ -5908,6 +6139,36 @@ mod equipped_gear_tests {
             classify_equipped_mods("Head", false, Some(&powers), None, None, "Legendary");
         assert!(!uncertain);
         assert!(mods.iter().all(|m| !m.is_augment));
+    }
+
+    #[test]
+    fn augment_fallback_with_no_valid_removal_is_flagged_uncertain() {
+        let data = game_data_with_powers(&[
+            ("PowerA", Some("SkillA")),
+            ("PowerB", Some("SkillB")),
+            ("PowerC", Some("SkillC")),
+            ("PowerD", Some("SkillD")),
+            ("PowerE", Some("SkillE")),
+        ]);
+        let powers = powers_json(&[
+            ("PowerA", 1),
+            ("PowerB", 1),
+            ("PowerC", 1),
+            ("PowerD", 1),
+            ("PowerE", 1),
+        ]);
+
+        let (mods, uncertain, ambiguous) =
+            classify_mods_for_rarity("Head", "Epic", true, Some(&powers), None, None, &data);
+
+        assert!(
+            uncertain,
+            "no valid augment removal must be flagged for manual review"
+        );
+        assert!(!ambiguous);
+        assert_eq!(mods.len(), 5, "powers stay visible");
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[4].is_augment, "fallback candidate is the last power");
     }
 
     #[test]

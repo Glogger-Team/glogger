@@ -3,9 +3,7 @@
     <Transition name="modal">
       <div
         v-if="show"
-        ref="dialogRef"
-        tabindex="-1"
-        class="fixed inset-0 z-50 flex items-center justify-center outline-none"
+        class="fixed inset-0 z-50 flex items-center justify-center"
         @keydown.escape="cancel"
       >
         <!-- Backdrop -->
@@ -13,10 +11,12 @@
 
         <!-- Dialog -->
         <div
+          ref="dialogRef"
+          tabindex="-1"
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-equipped-title"
-          class="relative bg-surface-base border border-border-default rounded-lg shadow-xl w-[40rem] max-w-[92vw] flex flex-col max-h-[85vh]"
+          class="relative bg-surface-base border border-border-default rounded-lg shadow-xl w-[40rem] max-w-[92vw] flex flex-col max-h-[85vh] outline-none"
         >
           <!-- Header -->
           <div class="px-4 pt-4 pb-2 shrink-0">
@@ -176,8 +176,8 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
-/** slot id → chosen augment power override (initialized from the selected candidate) */
-const augmentChoice = ref<Record<string, string>>({});
+/** slot id → chosen augment mod index (initialized from the selected candidate) */
+const augmentChoice = ref<Record<string, number>>({});
 const powerInfo = ref<Record<string, ImportPowerInfo>>({});
 const labelError = ref(false);
 // Latched on confirm, cancel, or any close until the next open: the 150ms
@@ -211,7 +211,7 @@ const dialogRef = ref<HTMLElement | null>(null);
 // indices.
 function seedSelection() {
   const next: Record<string, number> = {};
-  const nextAugment: Record<string, string> = {};
+  const nextAugment: Record<string, number> = {};
   for (const s of props.slots) {
     const rememberedIndex = rememberedCandidateIndex(
       s.candidates,
@@ -222,8 +222,8 @@ function seedSelection() {
     next[s.equip_slot] =
       index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
     const chosen = index >= 0 ? s.candidates[index] : undefined;
-    const augment = candidateAugmentName(chosen);
-    if (augment) nextAugment[s.equip_slot] = augment;
+    const augment = candidateAugmentIndex(chosen);
+    if (augment !== undefined) nextAugment[s.equip_slot] = augment;
   }
   selection.value = next;
   augmentChoice.value = nextAugment;
@@ -254,9 +254,13 @@ watch(
   { immediate: true },
 );
 
-function candidateLabel(c: EquippedCandidate): string {
+function candidateLabel(c: EquippedCandidate, augmentIndex?: number): string {
+  const effectiveMods =
+    augmentIndex === undefined
+      ? c.mods
+      : withAugmentChoice(c, augmentIndex).mods;
   const skillPair = candidateSkillPairLabel(
-    c.mods,
+    effectiveMods,
     (m) => powerInfo.value[modPowerKey(m)]?.skill,
   );
   const details = [
@@ -313,12 +317,13 @@ function selectedCandidate(slotId: string): EquippedCandidate | null {
   return candidatesBySlot.value[slotId]?.[idx] ?? null;
 }
 
-function candidateAugmentName(
+function candidateAugmentIndex(
   cand: EquippedCandidate | null | undefined,
-): string {
-  const marked = cand?.mods.find((m) => m.is_augment)?.power_name;
-  if (marked) return marked;
-  return cand?.augment_ambiguous ? (cand.mods[0]?.power_name ?? "") : "";
+): number | undefined {
+  if (!cand) return undefined;
+  const marked = cand.mods.findIndex((m) => m.is_augment);
+  if (marked >= 0) return marked;
+  return cand.augment_ambiguous && cand.mods.length > 0 ? 0 : undefined;
 }
 
 function augmentOptionsForSlot(slotId: string) {
@@ -329,8 +334,8 @@ function augmentOptionsForSlot(slotId: string) {
   ) {
     return [];
   }
-  return cand.mods.map((m) => ({
-    value: m.power_name,
+  return cand.mods.map((m, index) => ({
+    value: String(index),
     label: powerOptionLabel(m),
   }));
 }
@@ -338,15 +343,22 @@ function augmentOptionsForSlot(slotId: string) {
 function currentAugment(slotId: string): string {
   const cand = selectedCandidate(slotId);
   const chosen = augmentChoice.value[slotId];
-  if (chosen && cand?.mods.some((m) => m.power_name === chosen)) return chosen;
-  return candidateAugmentName(cand);
+  if (
+    chosen !== undefined &&
+    chosen >= 0 &&
+    chosen < (cand?.mods.length ?? 0)
+  ) {
+    return String(chosen);
+  }
+  const inferred = candidateAugmentIndex(cand);
+  return inferred === undefined ? "" : String(inferred);
 }
 
 function selectCandidate(slotId: string, idx: number) {
   selection.value = { ...selection.value, [slotId]: idx };
   const cand = selectedCandidate(slotId);
-  const augment = candidateAugmentName(cand);
-  if (augment) {
+  const augment = candidateAugmentIndex(cand);
+  if (augment !== undefined) {
     augmentChoice.value = {
       ...augmentChoice.value,
       [slotId]: augment,
@@ -359,8 +371,18 @@ function selectCandidate(slotId: string, idx: number) {
   void ensurePowerLabels([slotId]);
 }
 
-function setAugment(slotId: string, powerName: string) {
-  augmentChoice.value = { ...augmentChoice.value, [slotId]: powerName };
+function setAugment(slotId: string, value: string) {
+  const index = Number(value);
+  const cand = selectedCandidate(slotId);
+  if (
+    !cand ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= cand.mods.length
+  ) {
+    return;
+  }
+  augmentChoice.value = { ...augmentChoice.value, [slotId]: index };
   void ensurePowerLabels([slotId]);
 }
 
@@ -379,9 +401,16 @@ function suffixFor(c: EquippedCandidate): string {
 
 function optionsForSlot(slotId: string) {
   const cands = candidatesBySlot.value[slotId] ?? [];
+  const selected = selection.value[slotId] ?? -1;
   return [
     { value: "-1", label: "(skip — leave slot unchanged)" },
-    ...cands.map((c, i) => ({ value: String(i), label: candidateLabel(c) })),
+    ...cands.map((c, i) => ({
+      value: String(i),
+      label: candidateLabel(
+        c,
+        i === selected ? augmentChoice.value[slotId] : undefined,
+      ),
+    })),
   ];
 }
 

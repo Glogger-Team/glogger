@@ -2577,14 +2577,102 @@ describe("write outcome/error surface helpers", () => {
       augment_uncertain: false,
       augment_ambiguous: true,
     };
-    const chosen = withAugmentChoice(item, "WerewolfBoost");
+    const chosen = withAugmentChoice(item, 0);
     assert.equal(chosen.mods[0].is_augment, true);
     assert.equal(chosen.mods[1].is_augment, false);
     assert.equal(chosen.mods[2].is_augment, false);
     assert.equal(chosen.augment_ambiguous, false);
     assert.equal(item.mods[1].is_augment, true, "input is not mutated");
-    assert.equal(withAugmentChoice(item, "NotOnItem"), item);
+    assert.equal(withAugmentChoice(item, 99), item);
+    assert.equal(withAugmentChoice(item, -1), item);
     assert.equal(withAugmentChoice(item, undefined), item);
+  });
+
+  it("preserves a same-power regular+augment shape when confirming an augment", () => {
+    const samePower: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: false,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 12, is_augment: true },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: true,
+    };
+    // Confirming the already-marked same-power augment keeps one regular and
+    // one augment row instead of turning both into duplicates.
+    const confirmed = withAugmentChoice(samePower, 1);
+    assert.equal(confirmed.mods.length, 3);
+    assert.equal(confirmed.mods.filter((m) => m.is_augment).length, 1);
+    assert.equal(confirmed.mods[0].is_augment, false);
+    assert.equal(confirmed.mods[1].is_augment, true);
+    assert.equal(confirmed.mods[0].power_name, "PackAttackDmgMod");
+    assert.equal(confirmed.mods[1].power_name, "PackAttackDmgMod");
+    assert.equal(confirmed.augment_ambiguous, false);
+    // Selecting the other same-power row as augment flips only that index and
+    // keeps both rows distinct (no collapse into duplicate/multiple augments).
+    const flipped = withAugmentChoice(samePower, 0);
+    assert.equal(flipped.mods.length, 3);
+    assert.equal(flipped.mods.filter((m) => m.is_augment).length, 1);
+    assert.equal(flipped.mods[0].is_augment, true);
+    assert.equal(flipped.mods[1].is_augment, false);
+    assert.equal(flipped.mods[2].is_augment, false);
+    // The imported aggregate validates without duplicate-mod or multiple-augments.
+    const intent = applyEquippedGearIntent(aggregate(), "Alice@Dreva", [
+      { equip_slot: "Head", item: confirmed },
+    ]);
+    const rejects = validatePresetInput(intent, {}).filter(
+      (issue) =>
+        issue.severity === "reject" &&
+        (issue.code === "duplicate-mod" || issue.code === "multiple-augments"),
+    );
+    assert.deepEqual(rejects, []);
+  });
+
+  it("recomputes the skill-pair label from the effective augment choice", () => {
+    const skills: Record<string, string | null> = {
+      WerewolfBoost: "Lycanthropy",
+      SeeRedCheaper: "Lycanthropy",
+      PackAttackDmgMod: "Lycanthropy",
+      UnarmedMeleeEvasion: "Unarmed",
+      MambaStrikeEvasion: "Unarmed",
+    };
+    const lookup = (m: EquippedGearMod) => skills[m.power_name];
+    const candidate: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: false,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "WerewolfBoost", tier: 18, is_augment: false },
+        { power_name: "UnarmedMeleeEvasion", tier: 18, is_augment: false },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+        { power_name: "SeeRedCheaper", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: true },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: false,
+    };
+    // The item dropdown label derives its skill pair from the effective mods:
+    // choosing WerewolfBoost as augment leaves Unarmed appearing first.
+    assert.equal(
+      candidateSkillPairLabel(candidate.mods, lookup),
+      "Lycanthropy/Unarmed",
+    );
+    const effective = withAugmentChoice(candidate, 0);
+    assert.equal(
+      candidateSkillPairLabel(effective.mods, lookup),
+      "Unarmed/Lycanthropy",
+    );
   });
 
   it("shows candidate skill pairs from regular mods only", () => {
@@ -2630,6 +2718,33 @@ describe("write outcome/error surface helpers", () => {
         lookup,
       ),
       "Unarmed/Lycanthropy",
+    );
+    // Later skill with more regular mods wins dominance even when it appears
+    // second (a sort-by-first-appearance mutant would keep Unarmed first).
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["UnarmedMeleeEvasion"],
+          ["WerewolfBoost"],
+          ["SeeRedCheaper"],
+          ["MambaStrikeEvasion"],
+          ["PackAttackDmgMod"],
+        ]),
+        lookup,
+      ),
+      "Lycanthropy/Unarmed",
+    );
+    // A combat-skill augment is excluded; counting it would add Lycanthropy.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["PackAttackDmgMod", true],
+          ["UnarmedMeleeEvasion"],
+          ["MambaStrikeEvasion"],
+        ]),
+        lookup,
+      ),
+      "Unarmed",
     );
     // Single-skill item stays a single skill; augments are excluded.
     assert.equal(

@@ -123,8 +123,9 @@ export type EquippedCandidate = {
 	mods: EquippedGearMod[],
 	/**
 	 *  True when the mod list does not match the expected shape (missing augment
-	 *  flag, imbue conflict, or powers a planner slot cannot display), so the
-	 *  picker asks for manual review instead of guessing.
+	 *  flag, imbue conflict, powers a planner slot cannot display, or no power
+	 *  removal yields a valid regular split/skill-cap shape), so the picker asks
+	 *  for manual review instead of guessing.
 	 */
 	augment_uncertain: boolean,
 	/**

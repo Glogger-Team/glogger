@@ -8,7 +8,7 @@
       type="button"
       class="flex items-center gap-1.5 rounded border cursor-pointer transition-colors text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
       :class="[sizeClasses.button, buttonColorClass, fullWidth ? 'w-full' : '']"
-      :aria-label="ariaLabel"
+      :aria-label="ariaLabel ? `${ariaLabel}: ${displayLabel}` : undefined"
       :title="displayLabel"
       @click="toggle"
       @keydown.escape="onButtonEscape"
@@ -57,7 +57,7 @@
             v-for="option in filteredOptions"
             :key="option.value"
             type="button"
-            class="w-full text-left cursor-pointer transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+            class="w-full text-left cursor-pointer transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
             :title="option.label"
             :class="[
               sizeClasses.option,

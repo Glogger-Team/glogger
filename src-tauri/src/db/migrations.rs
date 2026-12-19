@@ -5288,8 +5288,9 @@ fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
 
 /// Migration V110: disambiguate remembered gear by item identity + mod signature.
 /// A type id alone is not unique among owned copies, which left slots like Main
-/// Hand and Ring empty. Legacy rows keep an empty fingerprint and fall back to
-/// the old unambiguous-type rule until the user reconfirms the loadout.
+/// Hand and Ring empty. This migration carries an empty-fingerprint default;
+/// v111 clears pre-existing rows and rejects empty fingerprints, so no legacy
+/// empty-fingerprint fallback matching survives.
 fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "ALTER TABLE build_remembered_gear

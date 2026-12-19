@@ -199,21 +199,27 @@ export function candidateSkillPairLabel(
   return genericSkills.join("/");
 }
 
-/** Apply the picker's user-chosen augment: flips `is_augment` to that power
- * (clearing ambiguity once the user has confirmed it). Leaves the candidate
- * untouched when the power is not one of its mods. */
+/** Apply the picker's user-chosen augment by mod index: flips only that row's
+ * `is_augment` flag (preserving other rows, including same-power regular +
+ * augment pairs) and clears ambiguity once the user confirmed it. Leaves the
+ * candidate untouched when the index is absent or out of range. */
 export function withAugmentChoice(
   item: EquippedCandidate,
-  augmentPower: string | undefined,
+  augmentIndex: number | undefined,
 ): EquippedCandidate {
-  if (!augmentPower || !item.mods.some((m) => m.power_name === augmentPower)) {
+  if (
+    augmentIndex === undefined ||
+    !Number.isInteger(augmentIndex) ||
+    augmentIndex < 0 ||
+    augmentIndex >= item.mods.length
+  ) {
     return item;
   }
   return {
     ...item,
-    mods: item.mods.map((m) => ({
-      ...m,
-      is_augment: m.power_name === augmentPower,
+    mods: item.mods.map((mod, index) => ({
+      ...mod,
+      is_augment: index === augmentIndex,
     })),
     augment_ambiguous: false,
   };
