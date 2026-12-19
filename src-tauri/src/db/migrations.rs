@@ -596,6 +596,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 110)?;
     }
 
+    if current_version < 111 {
+        migration_v111_remembered_gear_augment_power(conn)?;
+        super::record_migration(conn, 111)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5292,6 +5297,15 @@ fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
     )
 }
 
+/// Migration V111: remember the user's chosen augment power for a remembered
+/// gear copy. The report has no explicit augment position (a post-augment
+/// transmute can leave a regular mod after the augment in `TSysPowers`), so
+/// the picker's override survives future pre-selection and auto-apply even
+/// when the inferred position changes or is ambiguous. NULL = use inference.
+fn migration_v111_remembered_gear_augment_power(conn: &Connection) -> Result<()> {
+    conn.execute_batch("ALTER TABLE build_remembered_gear ADD COLUMN augment_power TEXT;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5755,13 +5769,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            110,
+            111,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 110);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 111);
     }
 
     #[test]
@@ -5895,7 +5909,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 110) plus the purge itself on the three aggregate source tables.
+        // 111) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -5903,7 +5917,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 110, "migration chain head");
+        assert_eq!(head, 111, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5955,7 +5969,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 110. The dispatch
+        // Chain wiring: full run_migrations head must be 111. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -5966,7 +5980,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 110, "migration chain head");
+        assert_eq!(head, 111, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[

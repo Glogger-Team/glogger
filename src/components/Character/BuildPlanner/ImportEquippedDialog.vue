@@ -28,8 +28,10 @@
               item type is pre-selected only when it is still in the report,
               unambiguous, and unflagged; flagged picks start unselected.
               Unflagged slots without a usable remembered match show a best
-              guess (worn/attuned first, then level). Review each slot before
-              importing.
+              guess (worn/attuned first, then level). Augmented items whose
+              augment position is ambiguous are marked "review augment" and
+              expose an Augment selector; confirm the in-game tooltip's AUGMENT
+              section before importing.
             </div>
           </div>
 
@@ -43,15 +45,46 @@
               <label class="text-xs text-text-secondary text-right">{{
                 slot.label
               }}</label>
-              <StyledSelect
+              <div
                 v-if="candidatesBySlot[slot.id]?.length"
-                :model-value="String(selection[slot.id] ?? -1)"
-                :options="optionsForSlot(slot.id)"
-                :color-class="colorClassForSlot(slot.id)"
-                size="sm"
-                full-width
-                @update:model-value="(v) => (selection[slot.id] = Number(v))"
-              />
+                class="flex flex-col gap-1"
+              >
+                <StyledSelect
+                  :model-value="String(selection[slot.id] ?? -1)"
+                  :options="optionsForSlot(slot.id)"
+                  :color-class="colorClassForSlot(slot.id)"
+                  size="sm"
+                  full-width
+                  @update:model-value="
+                    (v) => selectCandidate(slot.id, Number(v))
+                  "
+                />
+                <div
+                  v-if="augmentOptionsForSlot(slot.id).length > 1"
+                  class="flex items-center gap-2"
+                >
+                  <span
+                    class="text-[10px] text-text-muted whitespace-nowrap text-right w-20"
+                    >{{
+                      selectedCandidate(slot.id)?.augment_ambiguous
+                        ? "Review augment:"
+                        : "Augment:"
+                    }}</span
+                  >
+                  <StyledSelect
+                    :model-value="currentAugment(slot.id)"
+                    :options="augmentOptionsForSlot(slot.id)"
+                    size="sm"
+                    full-width
+                    @update:model-value="(v) => setAugment(slot.id, String(v))"
+                  />
+                </div>
+                <span
+                  v-if="labelError && augmentOptionsForSlot(slot.id).length > 1"
+                  class="text-[10px] text-amber-300/80"
+                  >Power labels unavailable — showing raw power names</span
+                >
+              </div>
               <span v-else class="text-xs text-text-dim italic px-2 py-1"
                 >nothing equippable in report</span
               >
@@ -90,20 +123,32 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
 import { useClosingLatch } from "../../../composables/useClosingLatch";
-import { rememberedCandidateIndex } from "../../../composables/buildPlannerIntents";
+import {
+  rememberedCandidateIndex,
+  withAugmentChoice,
+} from "../../../composables/buildPlannerIntents";
 import {
   EQUIPMENT_SLOTS,
   getRarityTextColor,
 } from "../../../types/buildPlanner";
 import type {
+  EquippedGearMod,
   EquippedSlotCandidates,
   EquippedCandidate,
   EquippedSelection,
   RememberedGearChoice,
 } from "../../../types/buildPlanner";
 import StyledSelect from "../../Shared/StyledSelect.vue";
+
+interface ImportPowerInfo {
+  skill: string | null;
+  prefix: string | null;
+  suffix: string | null;
+  tier_effects: string[];
+}
 
 const props = defineProps<{
   show: boolean;
@@ -118,6 +163,10 @@ const emit = defineEmits<{
 
 /** slot id → chosen candidate index (-1 = skip) */
 const selection = ref<Record<string, number>>({});
+/** slot id → chosen augment power override (initialized from the selected candidate) */
+const augmentChoice = ref<Record<string, string>>({});
+const powerInfo = ref<Record<string, ImportPowerInfo>>({});
+const labelError = ref(false);
 // Latched on confirm, cancel, or any close until the next open: the 150ms
 // leave transition keeps buttons clickable — a second confirm emit would
 // repeat the apply+remember (losing prompt-session identity on the
@@ -150,6 +199,7 @@ const dialogRef = ref<HTMLElement | null>(null);
 // indices.
 function seedSelection() {
   const next: Record<string, number> = {};
+  const nextAugment: Record<string, string> = {};
   for (const s of props.slots) {
     const rememberedIndex = rememberedCandidateIndex(
       s.candidates,
@@ -159,8 +209,13 @@ function seedSelection() {
       rememberedIndex >= 0 ? rememberedIndex : s.candidates.length > 0 ? 0 : -1;
     next[s.equip_slot] =
       index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
+    const chosen = index >= 0 ? s.candidates[index] : undefined;
+    const augment = chosen?.mods.find((m) => m.is_augment);
+    if (augment) nextAugment[s.equip_slot] = augment.power_name;
   }
   selection.value = next;
+  augmentChoice.value = nextAugment;
+  void ensurePowerLabels(Object.keys(selection.value));
 }
 
 watch(
@@ -189,7 +244,87 @@ watch(
 
 function candidateLabel(c: EquippedCandidate): string {
   const base = `${c.item_name ?? "Unknown"} — L${c.slot_level} ${c.slot_rarity} · ${modCountText(c)}${suffixFor(c)}`;
-  return c.augment_uncertain ? `⚠ augment unclear · ${base}` : base;
+  if (c.augment_uncertain) return `⚠ augment unclear · ${base}`;
+  if (c.augment_ambiguous) return `⚠ review augment · ${base}`;
+  return base;
+}
+
+function modPowerKey(m: EquippedGearMod): string {
+  return `${m.power_name}:${m.tier ?? 0}`;
+}
+
+async function ensurePowerLabels(slotIds: string[]) {
+  const needed = new Map<string, [string, number]>();
+  for (const slotId of slotIds) {
+    const cand = selectedCandidate(slotId);
+    for (const m of cand?.mods ?? []) {
+      const key = modPowerKey(m);
+      if (!powerInfo.value[key]) needed.set(key, [m.power_name, m.tier ?? 0]);
+    }
+  }
+  if (needed.size === 0) return;
+  try {
+    const result = await invoke<Record<string, ImportPowerInfo>>(
+      "get_tsys_power_info_batch",
+      { powers: [...needed.values()] },
+    );
+    powerInfo.value = { ...powerInfo.value, ...result };
+    labelError.value = false;
+  } catch {
+    labelError.value = true;
+  }
+}
+
+function powerOptionLabel(m: EquippedGearMod): string {
+  const info = powerInfo.value[modPowerKey(m)];
+  const effect =
+    info?.tier_effects?.[0] ?? info?.prefix ?? info?.suffix ?? m.power_name;
+  const skill = info?.skill ? `${info.skill} · ` : "";
+  return `${skill}${effect}${m.tier != null ? ` (T${m.tier})` : ""}`;
+}
+
+function selectedCandidate(slotId: string): EquippedCandidate | null {
+  const idx = selection.value[slotId] ?? -1;
+  if (idx < 0) return null;
+  return candidatesBySlot.value[slotId]?.[idx] ?? null;
+}
+
+function augmentOptionsForSlot(slotId: string) {
+  const cand = selectedCandidate(slotId);
+  if (!cand || !cand.mods.some((m) => m.is_augment)) return [];
+  return cand.mods.map((m) => ({
+    value: m.power_name,
+    label: powerOptionLabel(m),
+  }));
+}
+
+function currentAugment(slotId: string): string {
+  const cand = selectedCandidate(slotId);
+  const chosen = augmentChoice.value[slotId];
+  if (chosen && cand?.mods.some((m) => m.power_name === chosen)) return chosen;
+  return cand?.mods.find((m) => m.is_augment)?.power_name ?? "";
+}
+
+function selectCandidate(slotId: string, idx: number) {
+  selection.value = { ...selection.value, [slotId]: idx };
+  const cand = selectedCandidate(slotId);
+  const augment = cand?.mods.find((m) => m.is_augment);
+  if (augment) {
+    augmentChoice.value = {
+      ...augmentChoice.value,
+      [slotId]: augment.power_name,
+    };
+  } else {
+    const next = { ...augmentChoice.value };
+    delete next[slotId];
+    augmentChoice.value = next;
+  }
+  void ensurePowerLabels([slotId]);
+}
+
+function setAugment(slotId: string, powerName: string) {
+  augmentChoice.value = { ...augmentChoice.value, [slotId]: powerName };
+  void ensurePowerLabels([slotId]);
 }
 
 function modCountText(c: EquippedCandidate): string {
@@ -238,7 +373,11 @@ function confirm() {
   for (const [slotId, idx] of Object.entries(selection.value)) {
     if (idx < 0) continue;
     const cand = candidatesBySlot.value[slotId]?.[idx];
-    if (cand) selections.push({ equip_slot: slotId, item: cand });
+    if (cand)
+      selections.push({
+        equip_slot: slotId,
+        item: withAugmentChoice(cand, augmentChoice.value[slotId]),
+      });
   }
   emit("confirm", selections);
   emit("update:show", false);

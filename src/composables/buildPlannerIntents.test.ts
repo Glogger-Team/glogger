@@ -42,6 +42,7 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   validatePresetInput,
+  withAugmentChoice,
   writeErrorOwnsCall,
   writeFailureMessage,
   type PresetAggregate,
@@ -459,6 +460,7 @@ describe("picker apply intent", () => {
           is_attuned: false,
           mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
           augment_uncertain: false,
+          augment_ambiguous: false,
         },
       },
     ]);
@@ -1997,6 +1999,7 @@ describe("remaining pure builder coverage", () => {
           is_attuned: false,
           mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
           augment_uncertain: true,
+          augment_ambiguous: false,
         },
       },
     ]);
@@ -2492,6 +2495,7 @@ describe("write outcome/error surface helpers", () => {
       is_attuned: false,
       mods: [],
       augment_uncertain: false,
+      augment_ambiguous: false,
       ...overrides,
     });
     const plain = candidate();
@@ -2553,6 +2557,33 @@ describe("write outcome/error surface helpers", () => {
     assert.equal(rememberedCandidateIndex(candidates, undefined), -1);
   });
 
+  it("switches the chosen augment and clears ambiguity", () => {
+    const item: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: true,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "WerewolfBoost", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: true },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: true,
+    };
+    const chosen = withAugmentChoice(item, "WerewolfBoost");
+    assert.equal(chosen.mods[0].is_augment, true);
+    assert.equal(chosen.mods[1].is_augment, false);
+    assert.equal(chosen.mods[2].is_augment, false);
+    assert.equal(chosen.augment_ambiguous, false);
+    assert.equal(item.mods[1].is_augment, true, "input is not mutated");
+    assert.equal(withAugmentChoice(item, "NotOnItem"), item);
+    assert.equal(withAugmentChoice(item, undefined), item);
+  });
+
   it("sorts fingerprint mods by Unicode code point to mirror Rust", () => {
     const candidate: EquippedCandidate = {
       item_id: 42,
@@ -2569,6 +2600,7 @@ describe("write outcome/error surface helpers", () => {
         { power_name: "Alpha", tier: 3, is_augment: false },
       ],
       augment_uncertain: false,
+      augment_ambiguous: false,
     };
     // mutant-killing: default UTF-16 Array.sort() places Alpha before the
     // astral surrogate pair (astral mod second, ahead of U+E000/U+FF01);

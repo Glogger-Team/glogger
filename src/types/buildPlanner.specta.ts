@@ -127,6 +127,12 @@ export type EquippedCandidate = {
 	 *  picker asks for manual review instead of guessing.
 	 */
 	augment_uncertain: boolean,
+	/**
+	 *  True when more than one power removal yields a legal crafted
+	 *  distribution or satisfies the validator caps. The picker keeps the
+	 *  item selectable and asks the user to confirm the pre-selected augment.
+	 */
+	augment_ambiguous: boolean,
 };
 
 /**  A mod pulled from an equipped item's TSys powers (or its imbued augment). */
@@ -168,6 +174,8 @@ export type RememberedGearSlot = {
 	item_id: number,
 	/**  Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
 	fingerprint: string,
+	/**  User-confirmed augment power override (NULL = infer from report). */
+	augment_power: string | null,
 };
 
 /**

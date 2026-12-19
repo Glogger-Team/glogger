@@ -159,7 +159,7 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
-| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
+| `build_remembered_gear` | v110, v111 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets. v111 adds the user-confirmed `augment_power` override (NULL = infer from report) |
 
 ### Data Flow
 
@@ -238,7 +238,12 @@ new build.
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. Confirmed slot→item choices are remembered per character with a fingerprint
+  the user confirms. For an augmented selected item, the picker shows an **Augment** selector listing
+  its powers with skill/effect labels, defaulted to the inferred augment; an ambiguous item is marked
+  "⚠ review augment" and pre-selects the latest balanced guess, and the user's choice is applied and
+  stored as the remembered `augment_power` override (matching candidates are re-flagged before
+  fingerprint matching so a confirmed choice survives later picker opens and auto-applies).
+  Confirmed slot→item choices are remembered per character with a fingerprint
   (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — matched by
@@ -332,15 +337,16 @@ The planner enforces valid mod configurations using a constraint solver:
   - **Right panel** (384px): Item preview showing full ItemTooltip (icon, name, price, description, keywords, resolved effects, vendors, stack size), skill requirements, armor type badge, CP info
   - Click an item in the list to preview it, then click "Select [name]" to confirm
 
-- **Augment classification on import**: when no imbue field is present, an augmented item carries one
+  - **Augment classification on import**: when no imbue field is present, an augmented item carries one
   power beyond its slot's base capacity (Belt uses slot capacity 1/0). The report has no explicit
   augment position (a post-augment transmute can leave a regular mod after the augment in
   `TSysPowers`), so the augment is inferred using the game's crafted two-skill split: prefer the latest
   power whose removal leaves a balanced regular distribution across two skill pools (3/2 Legendary,
   2/2 Epic, 2/1 three-mod rarities; AnySkill and Endurance count as pools), then the latest removal
   that satisfies validator skill caps (at most two skills, at most 3 regular mods per skill), and
-  finally fall back to the last power; the in-game tooltip's AUGMENT section remains authoritative
-  when the report shape is ambiguous. Belt/Racial rows cannot represent an augment: with no explicit
+  finally fall back to the last power; when more than one removal yields a legal split the item is
+  flagged `augment_ambiguous` ("review augment") while staying selectable, and the picker's selector
+  lets the user confirm the in-game tooltip's AUGMENT section. Belt/Racial rows cannot represent an augment: with no explicit
   imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
   stay visible/removable) and is flagged uncertain, while a Racial row clears all reported mods (no mod
   slots) and is flagged uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial

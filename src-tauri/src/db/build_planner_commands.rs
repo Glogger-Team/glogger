@@ -1068,6 +1068,8 @@ pub struct RememberedGearSlot {
     pub item_id: i64,
     /// Item name + rarity + sorted mod signature; empty for legacy v108 rows.
     pub fingerprint: String,
+    /// User-confirmed augment power override (NULL = infer from report).
+    pub augment_power: Option<String>,
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -1585,6 +1587,10 @@ pub struct EquippedCandidate {
     /// flag, imbue conflict, or powers a planner slot cannot display), so the
     /// picker asks for manual review instead of guessing.
     pub augment_uncertain: bool,
+    /// True when more than one power removal yields a legal crafted
+    /// distribution or satisfies the validator caps. The picker keeps the
+    /// item selectable and asks the user to confirm the pre-selected augment.
+    pub augment_ambiguous: bool,
 }
 
 /// All candidate items for one build-planner slot, ordered best-guess first.
@@ -1773,24 +1779,29 @@ fn choose_equipped_augment_index(
     game_data: &GameData,
     mods: &[EquippedGearMod],
     base: usize,
-) -> usize {
+) -> (usize, bool) {
     let last = mods.len().saturating_sub(1);
-    for index in (0..mods.len()).rev() {
-        if regular_mod_balance_valid(game_data, mods, index, base) {
-            return index;
-        }
+    let balanced: Vec<usize> = (0..mods.len())
+        .rev()
+        .filter(|&index| regular_mod_balance_valid(game_data, mods, index, base))
+        .collect();
+    if !balanced.is_empty() {
+        return (balanced[0], balanced.len() > 1);
     }
-    for index in (0..mods.len()).rev() {
-        if regular_mod_distribution_valid(game_data, mods, index) {
-            return index;
-        }
+    let capped: Vec<usize> = (0..mods.len())
+        .rev()
+        .filter(|&index| regular_mod_distribution_valid(game_data, mods, index))
+        .collect();
+    if !capped.is_empty() {
+        return (capped[0], capped.len() > 1);
     }
-    last
+    (last, false)
 }
 
 /// Translate one stored item row's power fields into planner mods.
 /// Returns `(mods, uncertain)`: uncertain means the report claims an augment
 /// but its position could not be proven, so the caller must flag the item.
+#[cfg(test)]
 fn classify_equipped_mods_with_catalog(
     planner_slot: &str,
     is_augmented: bool,
@@ -1800,6 +1811,27 @@ fn classify_equipped_mods_with_catalog(
     rarity: &str,
     game_data: &GameData,
 ) -> (Vec<EquippedGearMod>, bool) {
+    let (mods, uncertain, _) = classify_equipped_mods_detailed(
+        planner_slot,
+        is_augmented,
+        tsys_powers,
+        imbue_power,
+        imbue_tier,
+        rarity,
+        game_data,
+    );
+    (mods, uncertain)
+}
+
+fn classify_equipped_mods_detailed(
+    planner_slot: &str,
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+    imbue_tier: Option<i64>,
+    rarity: &str,
+    game_data: &GameData,
+) -> (Vec<EquippedGearMod>, bool, bool) {
     use super::inventory_commands::TsysPower;
 
     let mut mods = Vec::new();
@@ -1820,7 +1852,7 @@ fn classify_equipped_mods_with_catalog(
     if let Some(imbue) = imbue_power
         && !imbue.is_empty()
     {
-        let ambiguous = match slot_mod_capacity(planner_slot, rarity) {
+        let uncertain = match slot_mod_capacity(planner_slot, rarity) {
             Some(base) if base > 0 => mods.len() > base,
             // Common has zero mod slots in the planner; an imbue alone is not
             // a confidently displayable augment shape.
@@ -1831,7 +1863,7 @@ fn classify_equipped_mods_with_catalog(
             tier: imbue_tier.map(|t| t as i32),
             is_augment: true,
         });
-        return (mods, ambiguous);
+        return (mods, uncertain, false);
     }
 
     if !is_augmented {
@@ -1839,21 +1871,21 @@ fn classify_equipped_mods_with_catalog(
         // unaccounted augment, so flag it instead of importing a wrong mod list.
         let uncertain =
             slot_mod_capacity(planner_slot, rarity).is_some_and(|base| mods.len() > base);
-        return (mods, uncertain);
+        return (mods, uncertain, false);
     }
     // Belts and fixed-effect slots have no augment slot: keep every reported
     // power as a regular mod (legacy over-capacity rows stay visible/removable)
     // and flag the odd shape instead of inventing an augment.
     if planner_slot == "Belt" || planner_slot == "Racial" {
-        return (mods, true);
+        return (mods, true, false);
     }
     match slot_mod_capacity(planner_slot, rarity) {
         Some(base) if base > 0 && mods.len() == base + 1 => {
-            let augment_index = choose_equipped_augment_index(game_data, &mods, base);
+            let (augment_index, ambiguous) = choose_equipped_augment_index(game_data, &mods, base);
             mods[augment_index].is_augment = true;
-            (mods, false)
+            (mods, false, ambiguous)
         }
-        _ => (mods, true),
+        _ => (mods, true, false),
     }
 }
 
@@ -1886,7 +1918,8 @@ fn mods_for_planner_slot(
     rarity: &str,
     mut mods: Vec<EquippedGearMod>,
     mut uncertain: bool,
-) -> (Vec<EquippedGearMod>, bool) {
+    mut ambiguous: bool,
+) -> (Vec<EquippedGearMod>, bool, bool) {
     if planner_slot == "Belt" {
         let before = mods.len();
         mods.retain(|m| !m.is_augment);
@@ -1898,7 +1931,10 @@ fn mods_for_planner_slot(
     if !matches!(planner_slot, "Belt" | "Racial") && rarity == "Common" {
         uncertain = true;
     }
-    (mods, uncertain)
+    if uncertain {
+        ambiguous = false;
+    }
+    (mods, uncertain, ambiguous)
 }
 
 /// Stable identity for an owned copy: type id, name, rarity and a sorted mod
@@ -1934,8 +1970,8 @@ fn classify_mods_for_rarity(
     imbue_power: Option<&str>,
     imbue_tier: Option<i64>,
     game_data: &GameData,
-) -> (Vec<EquippedGearMod>, bool) {
-    let (classified_mods, augment_uncertain) = classify_equipped_mods_with_catalog(
+) -> (Vec<EquippedGearMod>, bool, bool) {
+    let (classified_mods, augment_uncertain, augment_ambiguous) = classify_equipped_mods_detailed(
         planner_slot,
         is_augmented,
         tsys_powers,
@@ -1944,7 +1980,13 @@ fn classify_mods_for_rarity(
         rarity,
         game_data,
     );
-    mods_for_planner_slot(planner_slot, rarity, classified_mods, augment_uncertain)
+    mods_for_planner_slot(
+        planner_slot,
+        rarity,
+        classified_mods,
+        augment_uncertain,
+        augment_ambiguous,
+    )
 }
 
 /// A generated candidate together with the fingerprint it produced before
@@ -2128,7 +2170,7 @@ fn equipped_candidates_internal_from_conn(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(character_name));
 
-        let (mods, augment_uncertain) = classify_mods_for_rarity(
+        let (mods, augment_uncertain, augment_ambiguous) = classify_mods_for_rarity(
             planner_slot,
             &slot_rarity,
             row.is_augmented,
@@ -2141,15 +2183,16 @@ fn equipped_candidates_internal_from_conn(
         // confirmed before rarity inference still resolve.
         let legacy_fingerprint = if rarity_inferred {
             let legacy_rarity = row.rarity.clone().unwrap_or_else(|| "Epic".to_string());
-            let (legacy_mods, legacy_augment_uncertain) = classify_mods_for_rarity(
-                planner_slot,
-                &legacy_rarity,
-                row.is_augmented,
-                row.tsys_powers.as_deref(),
-                row.imbue_power.as_deref(),
-                row.imbue_tier,
-                game_data,
-            );
+            let (legacy_mods, legacy_augment_uncertain, legacy_augment_ambiguous) =
+                classify_mods_for_rarity(
+                    planner_slot,
+                    &legacy_rarity,
+                    row.is_augmented,
+                    row.tsys_powers.as_deref(),
+                    row.imbue_power.as_deref(),
+                    row.imbue_tier,
+                    game_data,
+                );
             Some(gear_fingerprint(&EquippedCandidate {
                 item_id: row.type_id,
                 item_name: row.item_name.clone(),
@@ -2160,6 +2203,7 @@ fn equipped_candidates_internal_from_conn(
                 is_attuned,
                 mods: legacy_mods,
                 augment_uncertain: legacy_augment_uncertain,
+                augment_ambiguous: legacy_augment_ambiguous,
             }))
         } else {
             None
@@ -2179,6 +2223,7 @@ fn equipped_candidates_internal_from_conn(
                     is_attuned,
                     mods,
                     augment_uncertain,
+                    augment_ambiguous,
                 },
                 legacy_fingerprint,
             });
@@ -2263,12 +2308,37 @@ pub async fn get_equipped_gear_candidates(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    equipped_candidates_from_conn_with_catalog(
+    let mut slot_candidates = equipped_candidates_internal_from_conn(
         &conn,
         &character_name,
         server_name.as_deref(),
         &data,
-    )
+    )?;
+    let character_id = format!(
+        "{}@{}",
+        character_name,
+        server_name.as_deref().unwrap_or("")
+    );
+    let remembered = remembered_gear_from_conn(&conn, &character_id)?;
+    for row in &remembered {
+        if let Some(slot) = slot_candidates
+            .iter_mut()
+            .find(|slot| slot.equip_slot == row.equip_slot)
+        {
+            apply_remembered_augment_override(&mut slot.candidates, row);
+        }
+    }
+    Ok(slot_candidates
+        .into_iter()
+        .map(|slot| EquippedSlotCandidates {
+            equip_slot: slot.equip_slot,
+            candidates: slot
+                .candidates
+                .into_iter()
+                .map(|entry| entry.candidate)
+                .collect(),
+        })
+        .collect())
 }
 
 // ── Ability bar / CP recipe persistence ────────────────────────────────────
@@ -2678,13 +2748,48 @@ pub async fn import_build_preset(
 
 // ── Remembered gear ─────────────────────────────────────────────────────────
 
+/// Apply a remembered augment-power override to every matching candidate copy
+/// for one slot. The stored fingerprint was computed with this override, so it
+/// must be applied before matching/validation; a power that is no longer on the
+/// item leaves the candidate untouched (it simply won't match the fingerprint).
+fn apply_remembered_augment_override(
+    candidates: &mut [CandidateWithLegacy],
+    remembered: &RememberedGearSlot,
+) {
+    let Some(augment_power) = remembered
+        .augment_power
+        .as_deref()
+        .filter(|power| !power.is_empty())
+    else {
+        return;
+    };
+    for entry in candidates {
+        if entry.candidate.item_id != remembered.item_id {
+            continue;
+        }
+        let mut found = false;
+        for mod_row in &mut entry.candidate.mods {
+            if mod_row.power_name == augment_power {
+                mod_row.is_augment = true;
+                found = true;
+            } else {
+                mod_row.is_augment = false;
+            }
+        }
+        if found {
+            entry.candidate.augment_uncertain = false;
+            entry.candidate.augment_ambiguous = false;
+        }
+    }
+}
+
 fn remembered_gear_from_conn(
     conn: &impl DbRead,
     character_id: &str,
 ) -> Result<Vec<RememberedGearSlot>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT equip_slot, item_id, fingerprint FROM build_remembered_gear
+            "SELECT equip_slot, item_id, fingerprint, augment_power FROM build_remembered_gear
              WHERE character_id = ?1 ORDER BY equip_slot",
         )
         .map_err(|e| format!("Failed to prepare remembered gear query: {e}"))?;
@@ -2694,6 +2799,7 @@ fn remembered_gear_from_conn(
                 equip_slot: row.get(0)?,
                 item_id: row.get(1)?,
                 fingerprint: row.get(2)?,
+                augment_power: row.get(3)?,
             })
         })
         .map_err(|e| format!("Query failed: {e}"))?;
@@ -2734,7 +2840,15 @@ fn remembered_gear_with_current_fingerprints_from_conn_with_catalog(
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
+    let mut candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
+    for row in &rows {
+        if let Some(slot) = candidates
+            .iter_mut()
+            .find(|slot| slot.equip_slot == row.equip_slot)
+        {
+            apply_remembered_augment_override(&mut slot.candidates, row);
+        }
+    }
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
         by_slot.insert(slot.equip_slot.as_str(), slot);
@@ -2761,20 +2875,29 @@ fn remember_gear_in_conn(
 ) -> Result<(), String> {
     let mut stmt = conn
         .prepare(
-            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id, fingerprint)
-             VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, augment_power)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(character_id, equip_slot)
              DO UPDATE SET item_id = excluded.item_id,
                            fingerprint = excluded.fingerprint,
+                           augment_power = excluded.augment_power,
                            updated_at = datetime('now')",
         )
         .map_err(|e| format!("Failed to prepare remembered gear upsert: {e}"))?;
     for selection in selections {
+        let augment_power = selection
+            .item
+            .mods
+            .iter()
+            .find(|mod_row| mod_row.is_augment)
+            .map(|mod_row| mod_row.power_name.as_str());
         stmt.execute(rusqlite::params![
             character_id,
             selection.equip_slot,
             selection.item.item_id,
-            gear_fingerprint(&selection.item)
+            gear_fingerprint(&selection.item),
+            augment_power
         ])
         .map_err(|e| format!("Failed to remember gear: {e}"))?;
     }
@@ -2892,7 +3015,15 @@ fn apply_remembered_gear_in_conn_with_catalog(
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
+    let mut candidates = equipped_candidates_internal_from_conn(conn, name, server, game_data)?;
+    for row in &remembered {
+        if let Some(slot) = candidates
+            .iter_mut()
+            .find(|slot| slot.equip_slot == row.equip_slot)
+        {
+            apply_remembered_augment_override(&mut slot.candidates, row);
+        }
+    }
 
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
@@ -4236,6 +4367,7 @@ mod remembered_gear_tests {
             is_attuned: false,
             mods: Vec::new(),
             augment_uncertain: false,
+            augment_ambiguous: false,
         }
     }
 
@@ -4356,6 +4488,141 @@ mod remembered_gear_tests {
                 .fingerprint,
             "41344|Item 41344|Epic|"
         );
+    }
+
+    #[test]
+    fn remember_stores_augment_power_from_selected_mod_flags() {
+        let conn = setup();
+        let mut item = candidate(42096);
+        item.mods = vec![
+            EquippedGearMod {
+                power_name: "WerewolfBoost".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "PackAttackDmgMod".to_string(),
+                tier: Some(18),
+                is_augment: true,
+            },
+            EquippedGearMod {
+                power_name: "MambaStrikeEvasion".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+        ];
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item,
+            }],
+        )
+        .unwrap();
+        let rows = remembered_gear_from_conn(&conn, "Alice@Dreva").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].augment_power.as_deref(), Some("PackAttackDmgMod"));
+    }
+
+    #[test]
+    fn remembered_augment_override_rewrites_candidate_flags_for_matching() {
+        let mut item = candidate(42096);
+        item.mods = vec![
+            EquippedGearMod {
+                power_name: "WerewolfBoost".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "PackAttackDmgMod".to_string(),
+                tier: Some(18),
+                is_augment: true,
+            },
+            EquippedGearMod {
+                power_name: "MambaStrikeEvasion".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+        ];
+        item.augment_ambiguous = true;
+        let remembered = RememberedGearSlot {
+            equip_slot: "Head".to_string(),
+            item_id: 42096,
+            fingerprint: "stored".to_string(),
+            augment_power: Some("WerewolfBoost".to_string()),
+        };
+        let mut candidates = vec![CandidateWithLegacy {
+            candidate: item,
+            legacy_fingerprint: None,
+        }];
+        apply_remembered_augment_override(&mut candidates, &remembered);
+        let mods = &candidates[0].candidate.mods;
+        assert!(mods[0].is_augment);
+        assert!(!mods[1].is_augment);
+        assert!(!mods[2].is_augment);
+        assert!(!candidates[0].candidate.augment_ambiguous);
+        assert!(!candidates[0].candidate.augment_uncertain);
+    }
+
+    #[test]
+    fn apply_uses_remembered_augment_override_for_matching_and_mods() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Legendary"),
+            6,
+            None,
+            Some(true),
+        );
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let mut head = candidate_for(&candidates, "Head");
+        let inferred = head
+            .mods
+            .iter()
+            .position(|m| m.is_augment)
+            .expect("inference marks one augment");
+        let chosen_index = if inferred == 0 { 1 } else { 0 };
+        let chosen_name = head.mods[chosen_index].power_name.clone();
+        for m in &mut head.mods {
+            m.is_augment = m.power_name == chosen_name;
+        }
+        head.augment_ambiguous = false;
+        remember_gear_in_conn(
+            &conn,
+            "Alice@Dreva",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let mut stmt = conn
+            .prepare(
+                "SELECT power_name, is_augment FROM build_preset_mods
+                 WHERE preset_id = 1 AND equip_slot = 'Head' ORDER BY sort_order",
+            )
+            .unwrap();
+        let rows: Vec<(String, i32)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 6);
+        let augment_names: Vec<&str> = rows
+            .iter()
+            .filter(|(_, is_aug)| *is_aug != 0)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(augment_names, vec![chosen_name.as_str()]);
     }
 
     #[test]
@@ -5765,6 +6032,34 @@ mod equipped_gear_tests {
         assert_eq!(mods[5].power_name, "MambaStrikeEvasion");
     }
 
+    #[test]
+    fn multiple_balanced_augment_choices_are_flagged_ambiguous() {
+        let data = game_data_with_powers(&[
+            ("WolfA", Some("Werewolf")),
+            ("WolfB", Some("Werewolf")),
+            ("WolfC", Some("Werewolf")),
+            ("WolfD", Some("Werewolf")),
+            ("UnarmedA", Some("Unarmed")),
+            ("UnarmedB", Some("Unarmed")),
+        ]);
+        let powers = powers_json(&[
+            ("WolfA", 18),
+            ("WolfB", 18),
+            ("WolfC", 18),
+            ("WolfD", 18),
+            ("UnarmedA", 18),
+            ("UnarmedB", 18),
+        ]);
+
+        let (mods, uncertain, ambiguous) =
+            classify_mods_for_rarity("Head", "Legendary", true, Some(&powers), None, None, &data);
+
+        assert!(!uncertain);
+        assert!(ambiguous, "any werewolf mod can be the augment");
+        assert_eq!(mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(mods[3].is_augment, "prefers latest balanced candidate");
+    }
+
     /// Real row: "Tamiq's Automated Puncherfist of Blood Geysers" (report
     /// 2026-12-12). The in-game AUGMENT is GenericBoostTrauma (AnySkill,
     /// index 4); the last report power UnarmedMeleeEvasion is regular.
@@ -5963,7 +6258,7 @@ mod equipped_gear_tests {
                 is_augment: true,
             },
         ];
-        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", belt, false);
+        let (mods, uncertain, _) = mods_for_planner_slot("Belt", "Uncommon", belt, false, false);
         assert_eq!(mods.len(), 1);
         assert_eq!(mods[0].power_name, "Generic");
         assert!(uncertain);
@@ -5973,7 +6268,8 @@ mod equipped_gear_tests {
             tier: Some(1),
             is_augment: false,
         }];
-        let (mods, uncertain) = mods_for_planner_slot("Belt", "Uncommon", plain_belt, false);
+        let (mods, uncertain, _) =
+            mods_for_planner_slot("Belt", "Uncommon", plain_belt, false, false);
         assert_eq!(mods.len(), 1);
         assert!(!uncertain);
 
@@ -5982,7 +6278,7 @@ mod equipped_gear_tests {
             tier: Some(3),
             is_augment: false,
         }];
-        let (mods, uncertain) = mods_for_planner_slot("Racial", "Common", racial, false);
+        let (mods, uncertain, _) = mods_for_planner_slot("Racial", "Common", racial, false, false);
         assert!(mods.is_empty());
         assert!(uncertain);
 
@@ -5991,7 +6287,7 @@ mod equipped_gear_tests {
             tier: Some(4),
             is_augment: true,
         }];
-        let (mods, uncertain) = mods_for_planner_slot("Head", "Epic", head, false);
+        let (mods, uncertain, _) = mods_for_planner_slot("Head", "Epic", head, false, false);
         assert_eq!(mods.len(), 1);
         assert!(!uncertain);
 
@@ -6000,7 +6296,7 @@ mod equipped_gear_tests {
             tier: Some(1),
             is_augment: false,
         }];
-        let (_, uncertain) = mods_for_planner_slot("Head", "Common", common_head, false);
+        let (_, uncertain, _) = mods_for_planner_slot("Head", "Common", common_head, false, false);
         assert!(uncertain);
     }
 
@@ -6028,7 +6324,7 @@ mod equipped_gear_tests {
         assert!(uncertain, "2 powers exceed a 1-slot Belt");
         assert_eq!(mods.len(), 2);
         assert!(mods.iter().all(|m| !m.is_augment));
-        let (kept, flagged) = mods_for_planner_slot("Belt", "Uncommon", mods, uncertain);
+        let (kept, flagged, _) = mods_for_planner_slot("Belt", "Uncommon", mods, uncertain, false);
         assert_eq!(kept.len(), 2);
         assert!(flagged);
 

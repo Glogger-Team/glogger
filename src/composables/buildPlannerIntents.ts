@@ -162,6 +162,26 @@ export function gearFingerprint(item: EquippedCandidate): string {
   return `${item.item_id}|${item.item_name ?? ""}|${item.slot_rarity}|${mods.join(",")}`;
 }
 
+/** Apply the picker's user-chosen augment: flips `is_augment` to that power
+ * (clearing ambiguity once the user has confirmed it). Leaves the candidate
+ * untouched when the power is not one of its mods. */
+export function withAugmentChoice(
+  item: EquippedCandidate,
+  augmentPower: string | undefined,
+): EquippedCandidate {
+  if (!augmentPower || !item.mods.some((m) => m.power_name === augmentPower)) {
+    return item;
+  }
+  return {
+    ...item,
+    mods: item.mods.map((m) => ({
+      ...m,
+      is_augment: m.power_name === augmentPower,
+    })),
+    augment_ambiguous: false,
+  };
+}
+
 /** Picker preselection: match a remembered fingerprint to exactly one candidate;
  * legacy empty-fingerprint rows fall back to an unambiguous item_id match.
  * Returns -1 when no usable remembered match exists. */

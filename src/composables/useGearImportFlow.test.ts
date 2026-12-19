@@ -124,6 +124,7 @@ const SELECTION: EquippedSelection = {
     is_attuned: true,
     mods: [],
     augment_uncertain: false,
+    augment_ambiguous: false,
   },
 };
 
