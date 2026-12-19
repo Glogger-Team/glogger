@@ -685,11 +685,29 @@ def cmd_type(args: list[str]) -> None:
     session = require_session()
     session_id = session["sessionId"]
     element_id = find_element(session_id, selector)
-    wd("POST", f"/session/{session_id}/element/{element_id}/clear", {})
+    # WebKitWebDriver's element/clear returns success but leaves the value
+    # intact, so typing into a prefilled input concatenates. Clear through the
+    # native value setter and fire an input event so Vue's v-model sees it.
+    cleared = exec_sync(
+        session_id,
+        "var el = document.querySelector(arguments[0]);\n"
+        "if (!el) return false;\n"
+        "el.focus();\n"
+        "var proto = el.tagName === 'TEXTAREA' "
+        "? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;\n"
+        "var desc = Object.getOwnPropertyDescriptor(proto, 'value');\n"
+        "if (desc && desc.set) desc.set.call(el, ''); "
+        "else el.value = '';\n"
+        "el.dispatchEvent(new Event('input', { bubbles: true }));\n"
+        "return true;",
+        [selector],
+    )
+    if cleared is not True:
+        raise HeadlessError(f"input not found for clear: {selector!r}")
     wd(
         "POST",
         f"/session/{session_id}/element/{element_id}/value",
-        {"text": text, "value": list(text)},
+        {"text": text},
     )
     print_value({"typed": text, "into": selector})
 
