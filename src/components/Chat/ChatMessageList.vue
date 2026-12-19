@@ -266,9 +266,11 @@
           </div>
         </template>
       </template>
-      <!-- Pinned bottom status: the trailing affordance used to sit a whole
+      <!-- Pinned bottom status: the trailing status used to sit a whole
              page below the fold (the loader fires 200px from the bottom), so
-             there was no sign that another page was coming or available -->
+             there was no sign that another page was coming or available. The
+             "more below" pill is a non-interactive indicator (clicks are
+             absorbed so they do not hit rows underneath; scrolling auto-loads). -->
       <div
         v-if="hasMore || showEnd"
         class="sticky bottom-0 z-10 flex justify-center pt-2 pointer-events-none"
@@ -282,14 +284,12 @@
           ></span>
           Loading messages&#8230;{{ progress }}
         </span>
-        <button
+        <span
           v-else-if="hasMore && !appendPending"
-          @click="requestLoadMore"
-          class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary cursor-pointer hover:bg-surface-hover hover:text-text-primary transition-all shadow-lg"
-          title="More rows below — click, keep scrolling, or hold PageDown"
+          class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated/95 border border-border-light text-xs text-text-secondary shadow-lg"
         >
           &#9660; More messages below{{ progress }}
-        </button>
+        </span>
         <span
           v-else-if="!appendPending"
           class="bg-surface-base px-2 py-0.5 text-xs text-text-dim"
@@ -328,7 +328,7 @@ const props = defineProps<{
   loading: boolean;
   showChannel?: boolean;
   hasMore?: boolean;
-  /** An insert is pending and appends are gated: hide the inert More button */
+  /** An insert is pending and appends are gated: hide the inert More status indicator */
   appendPending?: boolean;
   /** The current load failed: the empty branch shows an error state instead
    *  of "No messages found", and its Retry is offered regardless of hasMore. */
@@ -464,8 +464,8 @@ const showEnd = computed(
 /** Plain boundary note. A total is a fetch-time snapshot: bulk import/purge
  *  and other non-live mutations need not emit an insert event, so no caller
  *  can vouch that "All N loaded" is still true. Never claim completeness. */
-const endLabel = "End of the loaded window";
-/** The end marker uses the same suppressed readout as button and spinner. */
+const endLabel = "End of message log";
+/** The end marker uses the same suppressed readout as the indicator and spinner. */
 const bottomProgress = computed(() => progress.value);
 
 function requestLoadMore() {
