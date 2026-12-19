@@ -361,4 +361,53 @@ describe("useViewPrefs shared ref re-seed", () => {
     await nextTick();
     assert.equal(prefs.value.collapsed, false);
   });
+
+  it("prunes retired view-pref keys on load and drops them from the next write", async () => {
+    const untouchedKey = `untouched-${++keySeq}`;
+    const newKey = `test-key-${++keySeq}`;
+    const tauri = createFakeTauri(
+      makeBackend({
+        view_preferences: {
+          "dashboard.recipe-items-known": { collapsed: true },
+          [untouchedKey]: { collapsed: false },
+        },
+      }),
+    );
+    setActivePinia(createPinia());
+    const store = useSettingsStore();
+
+    assert.equal(await store.initialize(), true);
+    assert.equal(
+      "dashboard.recipe-items-known" in store.settings.viewPreferences,
+      false,
+    );
+    assert.deepEqual(store.settings.viewPreferences[untouchedKey], {
+      collapsed: false,
+    });
+    // Loading alone does not write; the orphan persists until the next save.
+    assert.ok("dashboard.recipe-items-known" in tauri.current.view_preferences);
+
+    const result = await store.updateViewPrefs(newKey, { collapsed: true });
+    assert.equal(result.ok, true);
+    assert.equal(
+      "dashboard.recipe-items-known" in store.settings.viewPreferences,
+      false,
+    );
+    assert.deepEqual(store.settings.viewPreferences[untouchedKey], {
+      collapsed: false,
+    });
+    assert.deepEqual(store.settings.viewPreferences[newKey], {
+      collapsed: true,
+    });
+    assert.equal(
+      "dashboard.recipe-items-known" in tauri.current.view_preferences,
+      false,
+    );
+    assert.deepEqual(tauri.current.view_preferences[untouchedKey], {
+      collapsed: false,
+    });
+    assert.deepEqual(tauri.current.view_preferences[newKey], {
+      collapsed: true,
+    });
+  });
 });

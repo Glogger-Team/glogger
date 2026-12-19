@@ -1,8 +1,10 @@
 <template>
   <div
     ref="widgetRoot"
+    role="group"
     tabindex="-1"
-    class="flex flex-col gap-3 text-sm focus:outline-none"
+    aria-label="Recipe Items"
+    class="flex flex-col gap-3 text-sm rounded focus:outline-none focus:ring-2 focus:ring-accent-gold/60"
   >
     <div
       v-if="saveError"
@@ -154,6 +156,11 @@ import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import {
+  RECIPE_ITEM_SECTION_DEFAULTS,
+  RECIPE_ITEMS_PREFS_KEY,
+  type RecipeItemsPrefs,
+} from "./recipeItemsPrefs";
+import {
   appendPendingOp,
   applyHiddenOp,
   applyPendingOps,
@@ -282,19 +289,11 @@ function clearHiddenState() {
   loading.value = false;
 }
 
-interface RecipeItemsPrefs {
-  [key: string]: unknown;
-  showKnown: boolean;
-  showReady: boolean;
-  showMissing: boolean;
-}
-
 // Category visibility, persisted app-wide and shared with the config popover.
-const { prefs } = useViewPrefs<RecipeItemsPrefs>("widget.recipe-items", {
-  showKnown: true,
-  showReady: true,
-  showMissing: true,
-});
+const { prefs } = useViewPrefs<RecipeItemsPrefs>(
+  RECIPE_ITEMS_PREFS_KEY,
+  RECIPE_ITEM_SECTION_DEFAULTS,
+);
 
 const knownDuplicates = computed(() =>
   recipeItems.value.filter((i) => i.all_known),

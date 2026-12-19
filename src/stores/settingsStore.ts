@@ -247,6 +247,25 @@ export function applyUiScale(percent: number) {
   ).zoom = `${clamped / 100}`;
 }
 
+/** View-pref keys whose UI features were removed. They are pruned when
+ *  backend settings load so the next whole-map view_preferences patch drops
+ *  them; loading itself never issues an extra write. */
+const RETIRED_VIEW_PREF_KEYS = ["dashboard.recipe-items-known"] as const;
+
+/** Drop retired keys from a loaded view_preferences map (returns the original
+ *  map when none are present). */
+function pruneRetiredViewPrefs(
+  viewPreferences: Record<string, Record<string, unknown>>,
+): Record<string, Record<string, unknown>> {
+  let pruned: Record<string, Record<string, unknown>> | null = null;
+  for (const key of RETIRED_VIEW_PREF_KEYS) {
+    if (!(key in viewPreferences)) continue;
+    pruned ??= { ...viewPreferences };
+    delete pruned[key];
+  }
+  return pruned ?? viewPreferences;
+}
+
 // Convert backend format to frontend format
 function fromBackendSettings(settings: BackendSettings): AppSettings {
   return {
@@ -298,7 +317,7 @@ function fromBackendSettings(settings: BackendSettings): AppSettings {
     farmingAutosaveMinutes: settings.farming_autosave_minutes ?? 5,
     autoStartFarmingSessions: settings.auto_start_farming_sessions ?? false,
     farmingSessionCapMinutes: settings.farming_session_cap_minutes ?? 120,
-    viewPreferences: settings.view_preferences ?? {},
+    viewPreferences: pruneRetiredViewPrefs(settings.view_preferences ?? {}),
   };
 }
 

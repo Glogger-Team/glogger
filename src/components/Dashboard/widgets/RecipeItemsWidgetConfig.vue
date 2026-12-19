@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-2">
     <div class="section-heading mb-1">Sections</div>
     <label
-      v-for="opt in sectionOptions"
+      v-for="opt in RECIPE_ITEM_SECTION_OPTIONS"
       :key="opt.key"
       class="flex items-center gap-2 cursor-pointer"
     >
@@ -21,30 +21,15 @@
 
 <script setup lang="ts">
 import { useViewPrefs } from "../../../composables/useViewPrefs";
-
-interface RecipeItemsPrefs {
-  [key: string]: unknown;
-  showKnown: boolean;
-  showReady: boolean;
-  showMissing: boolean;
-}
-
-const RECIPE_ITEM_SECTION_DEFAULTS: RecipeItemsPrefs = {
-  showKnown: true,
-  showReady: true,
-  showMissing: true,
-};
-
-type SectionPrefKey = "showKnown" | "showReady" | "showMissing";
-
-const sectionOptions: { key: SectionPrefKey; label: string }[] = [
-  { key: "showKnown", label: "Already Known" },
-  { key: "showReady", label: "Ready to Learn" },
-  { key: "showMissing", label: "Missing Requirements" },
-];
+import {
+  RECIPE_ITEM_SECTION_DEFAULTS,
+  RECIPE_ITEM_SECTION_OPTIONS,
+  RECIPE_ITEMS_PREFS_KEY,
+  type RecipeItemsPrefs,
+} from "./recipeItemsPrefs";
 
 const { prefs, update } = useViewPrefs<RecipeItemsPrefs>(
-  "widget.recipe-items",
+  RECIPE_ITEMS_PREFS_KEY,
   RECIPE_ITEM_SECTION_DEFAULTS,
 );
 </script>
