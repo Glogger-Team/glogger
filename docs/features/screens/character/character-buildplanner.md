@@ -254,11 +254,11 @@ new build.
   Legacy snapshot rows with no reported rarity infer candidate rarity from the mod shape
   (5+ regular mods → Legendary, 4 → Epic, ≤3 → Uncommon; Belt → Uncommon, Racial → Common)
   instead of defaulting to Epic, so imported Legendary gear keeps its 5 mod slots; explicit
-  report rarity is preserved unchanged. Remembered fingerprints recorded under the old Epic
-  default for legacy no-rarity rows are re-matched via the legacy fingerprint until reconfirmed;
-  the read result (picker) reports the current fingerprint in memory, while only a successful
-  apply persists the normalized fingerprint (read never rewrites the stored row), so existing
-  saved choices are not dropped.
+  non-empty report rarity is preserved unchanged, while missing or blank rarity is inferred.
+  Remembered fingerprints recorded under the old Epic default for legacy no-rarity rows are
+  re-matched via the legacy fingerprint until reconfirmed; the read result (picker) reports the
+  current fingerprint in memory, while only a successful apply persists the normalized
+  fingerprint (read never rewrites the stored row), so existing saved choices are not dropped.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
