@@ -707,6 +707,8 @@ def cmd_type(args: list[str]) -> None:
         "if (el.disabled) return { ok: false, reason: 'element is disabled' };\n"
         "if (el.readOnly) return { ok: false, reason: 'element is readonly' };\n"
         "el.focus();\n"
+        "if (document.activeElement !== el) "
+        "return { ok: false, reason: 'element cannot take focus' };\n"
         "var proto = tag === 'TEXTAREA' "
         "? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;\n"
         "var desc = Object.getOwnPropertyDescriptor(proto, 'value');\n"
