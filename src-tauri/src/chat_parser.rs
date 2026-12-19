@@ -409,6 +409,13 @@ pub fn extract_item_links(message: &str) -> Vec<ItemLink> {
     links
 }
 
+fn parse_two_digit_year(part: &str) -> Option<i16> {
+    if part.len() != 2 || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    part.parse::<i16>().ok()?.checked_add(2000)
+}
+
 /// Parse timestamp in format YY-MM-DD HH:MM:SS
 fn parse_timestamp(s: &str) -> Option<DateTime> {
     let parts: Vec<&str> = s.split(' ').collect();
@@ -421,7 +428,7 @@ fn parse_timestamp(s: &str) -> Option<DateTime> {
         return None;
     }
 
-    let year = date_parts[0].parse::<i16>().ok()?.checked_add(2000)?;
+    let year = parse_two_digit_year(date_parts[0])?;
     let month = date_parts[1].parse::<i8>().ok()?;
     let day = date_parts[2].parse::<i8>().ok()?;
 
@@ -482,7 +489,7 @@ pub fn parse_chat_log_filename(filename: &str) -> Option<Date> {
         return None;
     }
 
-    let year = parts[0].parse::<i16>().ok()?.checked_add(2000)?;
+    let year = parse_two_digit_year(parts[0])?;
     let month = parts[1].parse::<i8>().ok()?;
     let day = parts[2].parse::<i8>().ok()?;
 
@@ -714,6 +721,19 @@ mod tests {
         assert_eq!(date.year(), 2026);
         assert_eq!(date.month(), 3);
         assert_eq!(date.day(), 9);
+    }
+
+    #[test]
+    fn test_parse_rejects_noncanonical_year_tokens() {
+        assert!(parse_timestamp("+26-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("026-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("6-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("26-03-09 05:00:14").is_some());
+
+        assert!(parse_chat_log_filename("Chat-+26-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-026-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-6-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-26-03-09.log").is_some());
     }
 
     #[test]

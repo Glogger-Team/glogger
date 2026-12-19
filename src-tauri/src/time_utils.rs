@@ -37,10 +37,64 @@ pub(crate) fn format_utc_rfc3339_seconds(dt: civil::DateTime) -> String {
     format!("{}+00:00", dt.strftime("%Y-%m-%dT%H:%M:%S"))
 }
 
+/// Validate the strict RFC3339 field layout before handing the value to Jiff.
+///
+/// Jiff's `Timestamp` parser accepts shortened times and other ISO-8601
+/// shapes (for example `12:10` with no seconds), while stored contract
+/// inputs require full `YYYY-MM-DDTHH:MM:SS[.frac](Z|+HH:MM|-HH:MM)`.
+fn has_rfc3339_shape(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return false;
+    }
+
+    for index in [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18] {
+        if !bytes[index].is_ascii_digit() {
+            return false;
+        }
+    }
+
+    let mut index = 19;
+    if bytes.get(index) == Some(&b'.') {
+        index += 1;
+        let fraction_start = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        if index == fraction_start {
+            return false;
+        }
+    }
+
+    let offset = &bytes[index..];
+    if offset.len() == 1 {
+        return matches!(offset[0], b'Z' | b'z');
+    }
+    if offset.len() != 6
+        || !matches!(offset[0], b'+' | b'-')
+        || offset[3] != b':'
+        || !offset[1].is_ascii_digit()
+        || !offset[2].is_ascii_digit()
+        || !offset[4].is_ascii_digit()
+        || !offset[5].is_ascii_digit()
+    {
+        return false;
+    }
+    let hours = (offset[1] - b'0') * 10 + (offset[2] - b'0');
+    let minutes = (offset[4] - b'0') * 10 + (offset[5] - b'0');
+    hours <= 23 && minutes <= 59
+}
+
 /// Parse an RFC3339 timestamp requiring the canonical `T` separator, returning
 /// its UTC civil datetime (fractional seconds are compared via the timestamp).
 pub(crate) fn parse_rfc3339_utc(s: &str) -> Option<civil::DateTime> {
-    if s.as_bytes().get(10) != Some(&b'T') {
+    if !has_rfc3339_shape(s) {
         return None;
     }
     let ts = s.parse::<jiff::Timestamp>().ok()?;
@@ -87,8 +141,33 @@ mod tests {
     }
 
     #[test]
+    fn rfc3339_utc_accepts_z_and_fractional_seconds() {
+        let dt = parse_rfc3339_utc("2026-11-18T12:10:00.250Z").expect("RFC3339 Z stamp parses");
+        assert_eq!(format_db_timestamp(dt), "2026-11-18 12:10:00");
+        assert_eq!(dt.subsec_nanosecond(), 250_000_000);
+    }
+
+    #[test]
     fn rfc3339_utc_rejects_space_or_missing_offset() {
         assert!(parse_rfc3339_utc("2026-11-18 12:10:00+00:00").is_none());
         assert!(parse_rfc3339_utc("2026-11-18T12:10:00").is_none());
+    }
+
+    #[test]
+    fn rfc3339_utc_rejects_malformed_shapes() {
+        for input in [
+            "2026-11-18T12:10+00:00",
+            "2026-11-18T12:10:00.+00:00",
+            "2026-11-18T12:10:00,5+00:00",
+            "2026-11-18T12:10:00+0500",
+            "2026-11-18T12:10:00+05:60",
+            "2026-11-18T12:10:00+24:00",
+            "2026-11-18T12:10:00Zextra",
+        ] {
+            assert!(
+                parse_rfc3339_utc(input).is_none(),
+                "expected reject: {input:?}"
+            );
+        }
     }
 }
