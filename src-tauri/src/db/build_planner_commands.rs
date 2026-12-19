@@ -1652,6 +1652,46 @@ fn slot_mod_capacity(slot: &str, rarity: &str) -> Option<usize> {
     base_mod_count(rarity)
 }
 
+/// Infer a candidate's rarity when a legacy/partial snapshot row has no
+/// reported rarity. The report rarity is authoritative when present; assuming
+/// Epic for a missing value would give Legendary items only 4 mod slots and
+/// flag their 5 regular mods as over-capacity, so recover the minimum rarity
+/// consistent with the row's mod shape instead.
+fn infer_equipped_rarity(
+    planner_slot: &str,
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+) -> &'static str {
+    if planner_slot == "Belt" {
+        return "Uncommon";
+    }
+    if planner_slot == "Racial" {
+        return "Common";
+    }
+    use super::inventory_commands::TsysPower;
+    let power_count = tsys_powers
+        .and_then(|json| serde_json::from_str::<Vec<TsysPower>>(json).ok())
+        .map_or(0, |powers| powers.len());
+    let has_imbue = imbue_power.is_some_and(|power| !power.is_empty());
+    let regular_mods = if has_imbue {
+        // An explicit imbue is a separate augment on top of the regular mods.
+        power_count
+    } else if is_augmented && power_count > 0 {
+        // `IsAugmented` items include their augment in `TSysPowers`.
+        power_count - 1
+    } else {
+        power_count
+    };
+    if regular_mods >= 5 {
+        "Legendary"
+    } else if regular_mods == 4 {
+        "Epic"
+    } else {
+        "Uncommon"
+    }
+}
+
 /// Translate one stored item row's power fields into planner mods.
 /// Returns `(mods, uncertain)`: uncertain means the report claims an augment
 /// but its position could not be proven, so the caller must flag the item.
@@ -1859,7 +1899,16 @@ fn equipped_candidates_from_conn(
             continue;
         };
 
-        let slot_rarity = row.rarity.clone().unwrap_or_else(|| "Epic".to_string());
+        let slot_rarity = match row.rarity.as_deref() {
+            Some(rarity) if !rarity.is_empty() => rarity.to_string(),
+            _ => infer_equipped_rarity(
+                planner_slot,
+                row.is_augmented,
+                row.tsys_powers.as_deref(),
+                row.imbue_power.as_deref(),
+            )
+            .to_string(),
+        };
         let slot_level = row.level.unwrap_or(90) as i32;
         let is_attuned = row
             .attuned_to
@@ -4027,6 +4076,194 @@ mod remembered_gear_tests {
             [],
         )
         .unwrap();
+    }
+
+    fn seed_rarity_snapshot(conn: &Connection) -> i64 {
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 1, '{}')",
+            [],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    fn seed_rarity_item(
+        conn: &Connection,
+        snapshot_id: i64,
+        slot: &str,
+        rarity: Option<&str>,
+        power_count: usize,
+        imbue: Option<&str>,
+        is_augmented: Option<bool>,
+    ) {
+        let powers = serde_json::to_string(
+            &(0..power_count)
+                .map(|i| TsysPower {
+                    power: format!("Power{i}"),
+                    tier: i as i64 + 1,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity,
+                 tsys_powers, tsys_imbue_power, is_augmented)
+             VALUES (?1, 42, 1, 'Item', ?2, 90, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                snapshot_id,
+                slot,
+                rarity,
+                powers,
+                imbue,
+                is_augmented.map(|v| v as i32),
+            ],
+        )
+        .unwrap();
+    }
+
+    fn candidate_for(candidates: &[EquippedSlotCandidates], slot: &str) -> EquippedCandidate {
+        candidates
+            .iter()
+            .find(|entry| entry.equip_slot == slot)
+            .unwrap_or_else(|| panic!("missing candidate slot {slot}"))
+            .candidates[0]
+            .clone()
+    }
+
+    #[test]
+    fn missing_rarity_infers_from_mod_shape() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        // 5 regular mods, unaugmented -> Legendary.
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        seed_rarity_item(&conn, snapshot_id, "Ring", None, 5, None, None);
+        // 4 regular mods -> Epic (IsAugmented null).
+        seed_rarity_item(&conn, snapshot_id, "Chest", None, 4, None, None);
+        // 3 regular mods -> Uncommon.
+        seed_rarity_item(&conn, snapshot_id, "Legs", None, 3, None, Some(false));
+        // 6 powers with IsAugmented true -> 5 regular + augment, Legendary.
+        seed_rarity_item(&conn, snapshot_id, "Feet", None, 6, None, Some(true));
+        // 5 powers with IsAugmented true -> 4 regular + augment, Epic.
+        seed_rarity_item(&conn, snapshot_id, "Hands", None, 5, None, Some(true));
+        // 6 powers with missing IsAugmented -> Legendary, still flagged.
+        seed_rarity_item(&conn, snapshot_id, "MainHand", None, 6, None, None);
+        // Explicit imbue is separate from the regular mods.
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "OffHand",
+            None,
+            5,
+            Some("ImbuePower"),
+            None,
+        );
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.slot_rarity, "Legendary");
+        assert_eq!(head.mods.len(), 5);
+        assert!(!head.augment_uncertain);
+        assert!(!head.mods.iter().any(|m| m.is_augment));
+
+        let ring = candidate_for(&candidates, "Ring");
+        assert_eq!(ring.slot_rarity, "Legendary");
+        assert_eq!(ring.mods.len(), 5);
+        assert!(!ring.augment_uncertain);
+        assert!(!ring.mods.iter().any(|m| m.is_augment));
+
+        let chest = candidate_for(&candidates, "Chest");
+        assert_eq!(chest.slot_rarity, "Epic");
+        assert_eq!(chest.mods.len(), 4);
+        assert!(!chest.augment_uncertain);
+
+        let legs = candidate_for(&candidates, "Legs");
+        assert_eq!(legs.slot_rarity, "Uncommon");
+        assert_eq!(legs.mods.len(), 3);
+        assert!(!legs.augment_uncertain);
+
+        let feet = candidate_for(&candidates, "Feet");
+        assert_eq!(feet.slot_rarity, "Legendary");
+        assert_eq!(feet.mods.len(), 6);
+        assert_eq!(feet.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!feet.augment_uncertain);
+
+        let hands = candidate_for(&candidates, "Hands");
+        assert_eq!(hands.slot_rarity, "Epic");
+        assert_eq!(hands.mods.len(), 5);
+        assert_eq!(hands.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!hands.augment_uncertain);
+
+        let main_hand = candidate_for(&candidates, "MainHand");
+        assert_eq!(main_hand.slot_rarity, "Legendary");
+        assert_eq!(main_hand.mods.len(), 6);
+        assert!(!main_hand.mods.iter().any(|m| m.is_augment));
+        assert!(
+            main_hand.augment_uncertain,
+            "missing IsAugmented still flags the over-capacity shape"
+        );
+
+        let off_hand = candidate_for(&candidates, "OffHand");
+        assert_eq!(off_hand.slot_rarity, "Legendary");
+        assert_eq!(off_hand.mods.len(), 6);
+        assert_eq!(off_hand.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!off_hand.augment_uncertain);
+    }
+
+    #[test]
+    fn missing_rarity_belt_and_racial_use_slot_defaults() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Waist", None, 1, None, Some(false));
+        seed_rarity_item(&conn, snapshot_id, "Racial", None, 0, None, Some(false));
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+
+        let belt = candidate_for(&candidates, "Belt");
+        assert_eq!(belt.slot_rarity, "Uncommon");
+        assert_eq!(belt.mods.len(), 1);
+        assert!(!belt.augment_uncertain);
+
+        let racial = candidate_for(&candidates, "Racial");
+        assert_eq!(racial.slot_rarity, "Common");
+        assert!(racial.mods.is_empty());
+    }
+
+    #[test]
+    fn explicit_rarity_is_preserved_even_with_fewer_powers() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Legendary"),
+            2,
+            None,
+            Some(false),
+        );
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Chest",
+            Some("ReportRarity"),
+            0,
+            None,
+            None,
+        );
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.slot_rarity, "Legendary");
+        assert_eq!(head.mods.len(), 2);
+        assert!(!head.augment_uncertain);
+
+        let chest = candidate_for(&candidates, "Chest");
+        assert_eq!(chest.slot_rarity, "ReportRarity");
     }
 
     #[test]

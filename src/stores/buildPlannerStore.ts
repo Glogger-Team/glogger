@@ -1008,7 +1008,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       isCurrent(generationAtStart) &&
       characterId === getCharacterId() &&
       selectSeqAtStart === selectSeq &&
-      activePreset.value?.id === activeAtStart
+      (activePreset.value?.id ?? null) === activeAtStart
     ) {
       const preset =
         presets.value.find((p) => p.id === id) ??
@@ -1131,7 +1131,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       !isCurrent(generationAtStart) ||
       selectSeqAtStart !== selectSeq ||
       characterId !== getCharacterId() ||
-      activePreset.value?.id !== activeAtStart
+      (activePreset.value?.id ?? null) !== activeAtStart
     )
       return id;
     const preset =
@@ -1155,7 +1155,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       !isCurrent(generationAtStart) ||
       selectSeqAtStart !== selectSeq ||
       characterId !== getCharacterId() ||
-      activePreset.value?.id !== activeAtStart
+      (activePreset.value?.id ?? null) !== activeAtStart
     )
       return id;
     const source = presets.value.find((p) => p.id === sourceId);
