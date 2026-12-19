@@ -251,6 +251,14 @@ new build.
   apply succeeds but the separate best-effort remember step fails, the picker keeps the
   successful apply count and reports "Imported N slots, but could not remember gear choices:
   …" instead of the plain success message.
+  Legacy snapshot rows with no reported rarity infer candidate rarity from the mod shape
+  (5+ regular mods → Legendary, 4 → Epic, ≤3 → Uncommon; Belt → Uncommon, Racial → Common)
+  instead of defaulting to Epic, so imported Legendary gear keeps its 5 mod slots; explicit
+  non-empty report rarity is preserved unchanged, while missing or blank rarity is inferred.
+  Remembered fingerprints recorded under the old Epic default for legacy no-rarity rows are
+  re-matched via the legacy fingerprint until reconfirmed; the read result (picker) reports the
+  current fingerprint in memory, while only a successful apply persists the normalized
+  fingerprint (read never rewrites the stored row), so existing saved choices are not dropped.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
@@ -270,7 +278,8 @@ new build.
   incoming flag instead of preserving the old label, and ending the session clears it.
 - Deleting the active build clears all of that build's state and auto-selects the next remaining
   build (or its predecessor, or the first). With no build selected, the empty state offers both a
-  build selector for existing builds and a "+ New Build" button.
+  build selector for existing builds and a "+ New Build" button; creating a build from that empty
+  state selects and opens the newly created build.
 
 ### Slot Detail Panel (Center Panel)
 
