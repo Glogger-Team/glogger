@@ -114,7 +114,7 @@ pub(crate) fn has_strict_date_iso(s: &str) -> bool {
     pos == bytes.len()
 }
 
-/// Validate a strict `H[H]:MM:SS` time token (seconds <= 59).
+/// Validate a strict `H[H]:M[M]:S[S]` time token (seconds <= 59).
 pub(crate) fn has_strict_time_hms(s: &str) -> bool {
     let bytes = s.as_bytes();
     let Some((_, pos)) = take_one_or_two_digits(bytes, 0) else {
