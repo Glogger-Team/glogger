@@ -172,7 +172,7 @@ export type RememberedGearSkip = {
 export type RememberedGearSlot = {
 	equip_slot: string,
 	item_id: number,
-	/**  Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+	/**  Item name + rarity + sorted mod signature (non-empty). */
 	fingerprint: string,
 	/**  User-confirmed augment power override (NULL = infer from report). */
 	augment_power: string | null,

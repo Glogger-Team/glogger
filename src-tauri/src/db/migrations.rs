@@ -597,7 +597,7 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
     }
 
     if current_version < 111 {
-        migration_v111_remembered_gear_augment_power(conn)?;
+        migration_v111_remembered_gear_cache_reset(conn)?;
         super::record_migration(conn, 111)?;
     }
 
@@ -5297,13 +5297,34 @@ fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
     )
 }
 
-/// Migration V111: remember the user's chosen augment power for a remembered
-/// gear copy. The report has no explicit augment position (a post-augment
-/// transmute can leave a regular mod after the augment in `TSysPowers`), so
-/// the picker's override survives future pre-selection and auto-apply even
-/// when the inferred position changes or is ambiguous. NULL = use inference.
-fn migration_v111_remembered_gear_augment_power(conn: &Connection) -> Result<()> {
-    conn.execute_batch("ALTER TABLE build_remembered_gear ADD COLUMN augment_power TEXT;")
+/// Migration V111: reset remembered gear to the current schema and clear
+/// pre-existing rows.
+///
+/// Remembered gear is a per-character convenience cache, not user-authored
+/// data. Rows written before v110 carry an empty fingerprint, and rows written
+/// before rarity inference was fixed can carry stale old-Epic fingerprints;
+/// neither is compatible with the current candidate rarity/fingerprint identity.
+/// Instead of carrying compatibility matching, drop every existing row once so
+/// the user reconfirms the loadout and the next remember writes a current
+/// fingerprint. Rebuilding also removes v110's temporary empty-string default,
+/// rejects empty fingerprints at the schema boundary, and adds the user's
+/// confirmed `augment_power` override (NULL = infer from report; the report
+/// has no explicit augment position because a post-augment transmute can leave
+/// a regular mod after the augment in `TSysPowers`).
+fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE build_remembered_gear_v111 (
+            character_id TEXT NOT NULL,
+            equip_slot TEXT NOT NULL,
+            item_id INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL CHECK (fingerprint <> ''),
+            augment_power TEXT,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (character_id, equip_slot)
+         );
+         DROP TABLE build_remembered_gear;
+         ALTER TABLE build_remembered_gear_v111 RENAME TO build_remembered_gear;",
+    )
 }
 
 #[cfg(test)]
@@ -7962,39 +7983,93 @@ mod tests {
     }
 
     #[test]
-    fn migration_v110_preserves_legacy_rows_with_empty_fingerprint() {
+    fn migration_v111_drops_legacy_remembered_gear_and_rejects_empty_fingerprints() {
         let c = Connection::open_in_memory().unwrap();
-        // Recreate a v108 database: the remembered-gear table predates the
-        // fingerprint column and already holds a user's confirmed choice.
+        // Recreate a v110 database: remembered gear exists with the v110 empty
+        // default and holds both pre-fingerprint and old-Epic rows.
         c.execute_batch(
             "CREATE TABLE schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
              );
-             INSERT INTO schema_migrations (version) VALUES (108);
+             INSERT INTO schema_migrations (version) VALUES (110);
              CREATE TABLE build_remembered_gear (
                 character_id TEXT NOT NULL,
                 equip_slot TEXT NOT NULL,
                 item_id INTEGER NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                fingerprint TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (character_id, equip_slot)
              );
              INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
-              VALUES ('A@Dreva', 'Head', 42);",
+              VALUES ('A@Dreva', 'Head', 42);
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+              VALUES ('A@Dreva', 'Chest', 43, '43|Item|Epic|OldPower:1:0');",
         )
         .unwrap();
         run_migrations(&c, None).unwrap();
-        // The existing row survives the ALTER with the legacy sentinel, which
-        // the apply path resolves by the old unambiguous-id rule.
-        let (item_id, fingerprint): (i64, String) = c
-            .query_row(
-                "SELECT item_id, fingerprint FROM build_remembered_gear
-                 WHERE character_id = 'A@Dreva' AND equip_slot = 'Head'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+
+        let remaining: i64 = c
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
             .unwrap();
-        assert_eq!(item_id, 42);
-        assert_eq!(fingerprint, "");
+        assert_eq!(remaining, 0, "v111 clears all pre-existing cache rows");
+
+        // The rebuilt schema has no default and rejects empty fingerprints.
+        let missing_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+                 VALUES ('A@Dreva', 'Head', 42)",
+                [],
+            )
+            .unwrap_err();
+        assert!(
+            missing_fp.to_string().contains("NOT NULL"),
+            "fingerprint has no default: {missing_fp}"
+        );
+        let empty_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES ('A@Dreva', 'Head', 42, '')",
+                [],
+            )
+            .unwrap_err();
+        assert!(
+            empty_fp.to_string().contains("CHECK"),
+            "empty fingerprint rejected by CHECK: {empty_fp}"
+        );
+        c.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn fresh_db_runs_remembered_gear_migrations_to_v111() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        let empty_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES ('A@Dreva', 'Head', 42, '')",
+                [],
+            )
+            .unwrap_err();
+        assert!(empty_fp.to_string().contains("CHECK"));
+        c.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
+            [],
+        )
+        .unwrap();
     }
 }

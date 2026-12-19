@@ -192,8 +192,7 @@ const candidatesBySlot = computed<Record<string, EquippedCandidate[]>>(() => {
 let previouslyFocused: HTMLElement | null = null;
 const dialogRef = ref<HTMLElement | null>(null);
 
-// Prefer the last confirmed item per slot, matched by fingerprint (legacy
-// empty-fingerprint rows fall back to an unambiguous item_id match); fall back
+// Prefer the last confirmed item per slot, matched by fingerprint; fall back
 // to the best guess (index 0, ordered worn/attuned/level-first by the backend).
 // Also re-run by the latch heal so a collapsed open-watcher cannot leave stale
 // indices.

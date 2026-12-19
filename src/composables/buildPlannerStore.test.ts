@@ -726,4 +726,129 @@ describe("build planner empty-state selection", () => {
     assert.equal(store.activePreset?.id, cloned.id);
     assert.deepEqual(store.slotItems, []);
   });
+
+  it("keeps a manual selection made while an empty-state create loads the list", async () => {
+    const { store } = setupStore();
+    const created = makePreset(10, "New");
+    const slotItem: BuildPresetSlotItem = {
+      ...AUTO_ITEM,
+      preset_id: created.id,
+      item_name: "New Helm",
+    };
+    const full = makeFull(created, [slotItem]);
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === created.id ? full : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      create_build_preset: () => {
+        presets.push(created);
+        return created.id;
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id],
+    );
+    assert.equal(store.activePreset, null);
+
+    deferList = true;
+    const creating = store.createPreset("New");
+    await listRequested.promise;
+
+    // A manual pick while the post-create list refresh is still pending owns
+    // activePreset; createPreset must not yank it to the new preset.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "create_build_preset").length,
+      1,
+    );
+
+    listGate.resolve(presets);
+    assert.equal(await creating, created.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "manual selection wins over create auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id, created.id],
+    );
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === created.id,
+      ).length,
+      0,
+      "auto-select did not read the created preset",
+    );
+  });
+});
+
+describe("build planner create selection guard", () => {
+  it("keeps an active preset re-selected while create loads the list", async () => {
+    const { store } = setupStore();
+    const created = makePreset(10, "New");
+    const full = makeFull(created, [AUTO_ITEM]);
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === created.id ? full : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      create_build_preset: () => {
+        presets.push(created);
+        return created.id;
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+    await store.loadPresets();
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    deferList = true;
+    const creating = store.createPreset("New");
+    await listRequested.promise;
+
+    // Re-picking the same preset bumps selectSeq without changing the active
+    // preset id; the sequence guard alone must stop the create auto-select.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await creating, created.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "same-preset manual pick wins over create auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+  });
 });

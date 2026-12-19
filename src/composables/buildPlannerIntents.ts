@@ -149,9 +149,7 @@ function compareCodePoints(a: string, b: string): number {
 }
 
 /** Stable identity for an owned gear copy, mirroring backend `gear_fingerprint`:
- * item id + name + rarity + sorted mod signature (Unicode code-point order).
- * Legacy remembered rows carry an empty fingerprint and fall back to item_id
- * matching. */
+ * item id + name + rarity + sorted mod signature (Unicode code-point order). */
 export function gearFingerprint(item: EquippedCandidate): string {
   const mods = item.mods
     .map(
@@ -182,18 +180,15 @@ export function withAugmentChoice(
   };
 }
 
-/** Picker preselection: match a remembered fingerprint to exactly one candidate;
- * legacy empty-fingerprint rows fall back to an unambiguous item_id match.
+/** Picker preselection: match a remembered fingerprint to exactly one candidate.
  * Returns -1 when no usable remembered match exists. */
 export function rememberedCandidateIndex(
   candidates: readonly EquippedCandidate[],
   remembered: RememberedGearChoice | undefined,
 ): number {
   if (!remembered) return -1;
-  const matches = candidates.filter((c) =>
-    remembered.fingerprint !== ""
-      ? gearFingerprint(c) === remembered.fingerprint
-      : c.item_id === remembered.item_id,
+  const matches = candidates.filter(
+    (c) => gearFingerprint(c) === remembered.fingerprint,
   );
   return matches.length === 1 ? candidates.indexOf(matches[0]) : -1;
 }
