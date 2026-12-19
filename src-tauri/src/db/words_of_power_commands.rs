@@ -388,7 +388,13 @@ pub fn backfill_used_words_from_chat_logs(
 
     let min_date = saved
         .iter()
-        .filter_map(|d| jiff::civil::Date::strptime("%Y-%m-%d", d.get(..10)?).ok())
+        .filter_map(|d| {
+            let date = d.get(..10)?;
+            if !has_strict_numeric_layout(date) {
+                return None;
+            }
+            jiff::civil::Date::strptime("%Y-%m-%d", date).ok()
+        })
         .min()
         .and_then(|d| d.yesterday().ok());
 

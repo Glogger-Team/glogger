@@ -417,7 +417,7 @@ fn parse_two_digit_year(part: &str) -> Option<i16> {
 }
 
 fn parse_canonical_component(part: &str) -> Option<i8> {
-    if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+    if part.len() != 2 || !part.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     i8::try_from(part.parse::<u8>().ok()?).ok()
@@ -740,6 +740,12 @@ mod tests {
             "-0-03-09 05:00:14",
             "26-+3-09 05:00:14",
             "26-03-+9 05:00:14",
+            "26-003-09 05:00:14",
+            "26-3-09 05:00:14",
+            "26-03-9 05:00:14",
+            "26-03-09 5:00:14",
+            "26-03-09 05:0:14",
+            "26-03-09 05:00:4",
             "26-03-09 -0:00:14",
             "26-03-09 05:+0:14",
             "26-03-09 05:00:-0",
@@ -755,7 +761,13 @@ mod tests {
         assert!(parse_chat_log_filename("Chat-026-03-09.log").is_none());
         assert!(parse_chat_log_filename("Chat-6-03-09.log").is_none());
         assert!(parse_chat_log_filename("Chat-26-03-09.log").is_some());
-        for malformed in ["Chat-26-+3-09.log", "Chat-26-03-+9.log"] {
+        for malformed in [
+            "Chat-26-+3-09.log",
+            "Chat-26-03-+9.log",
+            "Chat-26-3-09.log",
+            "Chat-26-03-9.log",
+            "Chat-26-003-09.log",
+        ] {
             assert!(
                 parse_chat_log_filename(malformed).is_none(),
                 "expected reject: {malformed:?}"
