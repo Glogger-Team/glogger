@@ -122,9 +122,10 @@ DB rather than deleting it if you care about the data).
    for UI interactions and `invoke` for command-level checks.
 3. Inputs validate on blur/Enter (backend validation is async): after `type`,
    send `keys Enter` (or `eval 'document.activeElement.blur()'`), then poll
-   with `eval` (validation rows, or the `disabled` state of `button.btn-primary`
-   — the Next label switches to `Saving…` while validating) before clicking a
-   button whose enabled state depends on the value.
+   with `eval` (validation rows, or the `disabled` state of
+   `button.btn-primary` — not its label: the Next label stays `Next` during
+   path validation and only shows `Saving…` after it is clicked) before
+   clicking a button whose enabled state depends on the value.
 4. Assert render → interaction → state with `eval`/`invoke`, then a `shot`,
    and check `logs` for forwarded console errors and backend errors.
 5. `goto /dev-panel.html` for the dev panel; `goto /` to return.

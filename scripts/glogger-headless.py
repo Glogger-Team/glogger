@@ -688,22 +688,31 @@ def cmd_type(args: list[str]) -> None:
     # WebKitWebDriver's element/clear returns success but leaves the value
     # intact, so typing into a prefilled input concatenates. Clear through the
     # native value setter and fire an input event so Vue's v-model sees it.
+    # Reject non-text controls and disabled/readonly inputs before mutating:
+    # the setter would still change state even though the following Send Keys
+    # fails (or is ignored), leaving a failed `type` partially applied.
     cleared = exec_sync(
         session_id,
         "var el = document.querySelector(arguments[0]);\n"
-        "if (!el) return false;\n"
+        "if (!el) return { ok: false, reason: 'not found' };\n"
+        "var tag = el.tagName;\n"
+        "if (tag !== 'INPUT' && tag !== 'TEXTAREA') "
+        "return { ok: false, reason: 'not an input or textarea: ' + tag };\n"
+        "if (el.disabled) return { ok: false, reason: 'element is disabled' };\n"
+        "if (el.readOnly) return { ok: false, reason: 'element is readonly' };\n"
         "el.focus();\n"
-        "var proto = el.tagName === 'TEXTAREA' "
+        "var proto = tag === 'TEXTAREA' "
         "? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;\n"
         "var desc = Object.getOwnPropertyDescriptor(proto, 'value');\n"
         "if (desc && desc.set) desc.set.call(el, ''); "
         "else el.value = '';\n"
         "el.dispatchEvent(new Event('input', { bubbles: true }));\n"
-        "return true;",
+        "return { ok: true };",
         [selector],
     )
-    if cleared is not True:
-        raise HeadlessError(f"input not found for clear: {selector!r}")
+    if not isinstance(cleared, dict) or not cleared.get("ok"):
+        reason = cleared.get("reason") if isinstance(cleared, dict) else "unknown error"
+        raise HeadlessError(f"cannot clear {selector!r}: {reason}")
     wd(
         "POST",
         f"/session/{session_id}/element/{element_id}/value",
