@@ -47,54 +47,35 @@
     />
 
     <template v-else>
-      <!-- Known duplicates (safe to sell/trade) — collapsible, with per-item keep/hide -->
-      <div v-if="knownDuplicates.length > 0">
+      <!-- Known duplicates (safe to sell/trade), with per-item keep/hide -->
+      <div v-if="prefs.showKnown && knownDuplicates.length > 0">
         <h3 class="section-heading mb-1.5">
-          <button
-            ref="headingButton"
-            type="button"
-            class="w-full flex items-center gap-1 text-left cursor-pointer select-none hover:text-text-primary rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
-            :aria-expanded="!knownCollapsed"
-            aria-controls="known-items-list"
-            @click="toggleKnownCollapsed"
-          >
-            <span
-              class="text-[10px] text-text-dim w-3 inline-block"
-              aria-hidden="true"
-              >{{ knownCollapsed ? "▶" : "▼" }}</span
-            >
-            Already Known ({{ visibleKnownDuplicates.length }})
-          </button>
+          Already Known ({{ visibleKnownDuplicates.length }})
         </h3>
-        <div v-show="!knownCollapsed">
+        <div class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1">
           <div
-            id="known-items-list"
-            class="flex flex-col gap-0.5 overflow-y-auto max-h-40 pr-1"
+            v-for="item in visibleKnownDuplicates"
+            :key="item.item_id"
+            class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
           >
-            <div
-              v-for="item in visibleKnownDuplicates"
-              :key="item.item_id"
-              class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
+            <ItemInline :reference="item.item_name" />
+            <span
+              v-if="item.stack_size > 1"
+              class="text-text-muted font-mono shrink-0"
             >
-              <ItemInline :reference="item.item_name" />
-              <span
-                v-if="item.stack_size > 1"
-                class="text-text-muted font-mono shrink-0"
-              >
-                x{{ item.stack_size }}
-              </span>
-              <button
-                type="button"
-                class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
-                :disabled="saving"
-                :title="`Hide ${item.item_name} from this list`"
-                :aria-label="`Hide ${item.item_name} from Already Known`"
-                @click="hideKnownItem(item.item_id)"
-              >
-                hide
-              </button>
-              <span class="text-green-400 text-xs shrink-0">safe to sell</span>
-            </div>
+              x{{ item.stack_size }}
+            </span>
+            <button
+              type="button"
+              class="ml-auto text-text-dim hover:text-text-primary cursor-pointer shrink-0 text-[11px] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+              :disabled="saving"
+              :title="`Hide ${item.item_name} from this list`"
+              :aria-label="`Hide ${item.item_name} from Already Known`"
+              @click="hideKnownItem(item.item_id)"
+            >
+              hide
+            </button>
+            <span class="text-green-400 text-xs shrink-0">safe to sell</span>
           </div>
         </div>
         <button
@@ -110,7 +91,7 @@
       </div>
 
       <!-- Ready to learn (meets requirements, not yet known) -->
-      <div v-if="readyToLearn.length > 0">
+      <div v-if="prefs.showReady && readyToLearn.length > 0">
         <h3 class="section-heading mb-1.5">
           Ready to Learn ({{ readyToLearn.length }})
         </h3>
@@ -129,7 +110,7 @@
       </div>
 
       <!-- Not yet learnable (missing skill requirements) -->
-      <div v-if="notYetLearnable.length > 0">
+      <div v-if="prefs.showMissing && notYetLearnable.length > 0">
         <h3 class="section-heading mb-1.5">
           Missing Requirements ({{ notYetLearnable.length }})
         </h3>
@@ -210,11 +191,6 @@ interface RecipeItemsPayload {
   hidden_item_ids: number[];
 }
 
-interface KnownSectionPrefs {
-  [key: string]: unknown;
-  collapsed: boolean;
-}
-
 interface Identity {
   character: string;
   server: string;
@@ -247,26 +223,39 @@ let hiddenWriteSeq = 0;
 let hiddenCommitSeq = 0;
 const saveError = ref("");
 const saving = ref(false);
-type PendingFocus = "retry" | "restore" | "heading" | "switch";
+type PendingFocus = "retry" | "restore" | "switch";
 let pendingFocus: PendingFocus | null = null;
+
+function focusInWidgetFallback() {
+  const root = widgetRoot.value;
+  if (!root) return;
+  const focusable = root.querySelector<HTMLElement>(
+    'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  );
+  focusControl(focusable ?? root);
+}
 
 function flushPendingFocus(kinds: readonly PendingFocus[]) {
   const target = pendingFocus;
   if (!target || !kinds.includes(target)) return;
   pendingFocus = null;
   void nextTick(() => {
-    if (target === "retry") focusControl(retryButton.value);
-    else if (target === "heading") focusControl(headingButton.value);
-    else if (target === "restore")
-      focusControl(restoreButton.value ?? headingButton.value);
-    else focusControl(headingButton.value ?? widgetRoot.value);
+    if (target === "retry") {
+      if (retryButton.value) focusControl(retryButton.value);
+      else focusInWidgetFallback();
+    } else if (target === "restore") {
+      if (restoreButton.value) focusControl(restoreButton.value);
+      else focusInWidgetFallback();
+    } else {
+      focusInWidgetFallback();
+    }
   });
 }
 
 // Focus only after the busy flag clears: the target button is disabled while
 // saving, and Chromium drops focus to body if we focus a disabled element.
 watch(saving, (busy) => {
-  if (!busy) flushPendingFocus(["retry", "restore", "heading"]);
+  if (!busy) flushPendingFocus(["retry", "restore"]);
 });
 // After a switch/skeleton transition, settle focus inside the widget once the
 // skeleton is gone (outside-widget focus is guarded in focusControl).
@@ -296,21 +285,19 @@ function clearHiddenState() {
   loading.value = false;
 }
 
-// Collapsed state of the "Already Known" section, persisted app-wide.
-const { prefs: sectionPrefs, update: updateSectionPrefs } =
-  useViewPrefs<KnownSectionPrefs>("dashboard.recipe-items-known", {
-    collapsed: false,
-  });
-const knownCollapsed = computed({
-  get: () =>
-    typeof sectionPrefs.value.collapsed === "boolean"
-      ? sectionPrefs.value.collapsed
-      : false,
-  set: (collapsed: boolean) => updateSectionPrefs({ collapsed }),
-});
-function toggleKnownCollapsed() {
-  knownCollapsed.value = !knownCollapsed.value;
+interface RecipeItemsPrefs {
+  [key: string]: unknown;
+  showKnown: boolean;
+  showReady: boolean;
+  showMissing: boolean;
 }
+
+// Category visibility, persisted app-wide and shared with the config popover.
+const { prefs } = useViewPrefs<RecipeItemsPrefs>("widget.recipe-items", {
+  showKnown: true,
+  showReady: true,
+  showMissing: true,
+});
 
 const knownDuplicates = computed(() =>
   recipeItems.value.filter((i) => i.all_known),
@@ -330,7 +317,6 @@ const notYetLearnable = computed(() =>
 );
 
 const restoreButton = ref<HTMLButtonElement | null>(null);
-const headingButton = ref<HTMLButtonElement | null>(null);
 const retryButton = ref<HTMLButtonElement | null>(null);
 const loadRetryButton = ref<HTMLButtonElement | null>(null);
 
@@ -523,7 +509,7 @@ function restoreHiddenKnown() {
   const identity = loadedIdentity.value;
   if (!identity) return;
   queueUserHiddenOp(identity, { kind: "restore" });
-  pendingFocus = "heading";
+  pendingFocus = "restore";
 }
 
 async function load(showLoading = true) {
