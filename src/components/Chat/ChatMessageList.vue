@@ -328,7 +328,7 @@ const props = defineProps<{
   loading: boolean;
   showChannel?: boolean;
   hasMore?: boolean;
-  /** An insert is pending and appends are gated: hide the inert More button */
+  /** An insert is pending and appends are gated: hide the inert More status indicator */
   appendPending?: boolean;
   /** The current load failed: the empty branch shows an error state instead
    *  of "No messages found", and its Retry is offered regardless of hasMore. */
@@ -465,7 +465,7 @@ const showEnd = computed(
  *  and other non-live mutations need not emit an insert event, so no caller
  *  can vouch that "All N loaded" is still true. Never claim completeness. */
 const endLabel = "End of message log";
-/** The end marker uses the same suppressed readout as button and spinner. */
+/** The end marker uses the same suppressed readout as the indicator and spinner. */
 const bottomProgress = computed(() => progress.value);
 
 function requestLoadMore() {
