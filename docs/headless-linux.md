@@ -73,7 +73,7 @@ python scripts/glogger-headless.py stop
 | `shot [path]` | Screenshot the X display (`import -window root`), default under the state dir. |
 | `click <css>` | WebDriver click on a CSS selector. |
 | `clicktext <text>` | Click a button/link by exact visible text (disabled elements are skipped and candidates are listed on a miss). |
-| `type <css> <text>` | Replace the input's existing value and type into it. |
+| `type <css> <text>` | Replace the value of a text input or textarea and type into it. |
 | `keys <key...>` | Send keys (`Enter`, `Tab`, `Escape`, arrows, single characters). |
 | `goto <url\|/path>` | Navigate the page; `/dev-panel.html` opens the dev panel, `/` restores the app. |
 | `logs [--lines N]` | Tail the Vite, driver, and Xvfb logs. |
