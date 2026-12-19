@@ -2757,14 +2757,26 @@ fn remember_gear_in_conn(
     Ok(())
 }
 
+/// Check that a planner `Name@Server` identity has a known character. When the
+/// server scope is unset (`None` / blank / `Unknown`), match any known server
+/// for that character name, mirroring picker/apply snapshot lookup.
 fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, String> {
-    let exists: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM user_characters WHERE character_name || '@' || server_name = ?1",
-            rusqlite::params![character_id],
+    let (character_name, server) = split_planner_character_id(character_id);
+    let exists: i64 = if let Some(server) = server {
+        conn.query_row(
+            "SELECT COUNT(*) FROM user_characters
+             WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![character_name, server],
             |row| row.get(0),
         )
-        .map_err(|e| format!("Failed to check character identity: {e}"))?;
+    } else {
+        conn.query_row(
+            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1",
+            rusqlite::params![character_name],
+            |row| row.get(0),
+        )
+    }
+    .map_err(|e| format!("Failed to check character identity: {e}"))?;
     Ok(exists > 0)
 }
 
@@ -2780,6 +2792,26 @@ pub fn get_remembered_build_gear(
     remembered_gear_from_conn(&conn, &character_id)
 }
 
+fn remember_build_gear_in_conn(
+    conn: &mut Connection,
+    character_id: &str,
+    selections: &[RememberedGearInput],
+) -> Result<(), String> {
+    let (name, server) = split_planner_character_id(character_id);
+    let character_id = planner_character_id(name, server);
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
+    if !character_exists(&*tx, &character_id)? {
+        return Err(format!(
+            "cannot remember gear for unknown character {character_id}"
+        ));
+    }
+    remember_gear_in_conn(&tx, &character_id, selections)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit remembered gear: {e}"))
+}
+
 /// Persist a confirmed loadout. Called after the user accepts the picker.
 #[tauri::command]
 pub fn remember_build_gear(
@@ -2790,17 +2822,7 @@ pub fn remember_build_gear(
     let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
-    if !character_exists(&*tx, &character_id)? {
-        return Err(format!(
-            "cannot remember gear for unknown character {character_id}"
-        ));
-    }
-    remember_gear_in_conn(&tx, &character_id, &selections)?;
-    tx.commit()
-        .map_err(|e| format!("Failed to commit remembered gear: {e}"))
+    remember_build_gear_in_conn(&mut conn, &character_id, &selections)
 }
 
 /// Resolve the remembered loadout against the latest snapshot and apply every
@@ -4267,6 +4289,74 @@ mod remembered_gear_tests {
     }
 
     #[test]
+    fn remember_build_gear_accepts_unknown_server_identity() {
+        let mut conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Unknown', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert!(character_exists(&conn, "Alice@Unknown").unwrap());
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+        assert!(!character_exists(&conn, "Alice@Other").unwrap());
+        assert!(!character_exists(&conn, "Bob@Unknown").unwrap());
+
+        remember_build_gear_in_conn(
+            &mut conn,
+            "Alice@Unknown",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head.clone(),
+            }],
+        )
+        .unwrap();
+        let rows = remembered_gear_from_conn(&conn, "Alice@Unknown").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].equip_slot, "Head");
+        assert_eq!(rows[0].item_id, 42);
+        assert_eq!(rows[0].fingerprint, gear_fingerprint(&head));
+
+        let overridden =
+            equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let picked = candidate_for(&overridden, "Head");
+        assert_eq!(picked.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!picked.augment_ambiguous);
+        assert_eq!(gear_fingerprint(&picked), rows[0].fingerprint);
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Unknown").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let applied_item_id: i64 = conn
+            .query_row(
+                "SELECT item_id FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied_item_id, 42);
+    }
+
+    #[test]
     fn remembers_and_replaces_a_slot_choice() {
         let conn = setup();
         remember_gear_in_conn(
@@ -4523,9 +4613,9 @@ mod remembered_gear_tests {
 
     #[test]
     fn apply_with_unknown_server_identity_uses_latest_snapshot() {
-        let conn = setup();
+        let mut conn = setup();
         conn.execute(
-            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Unknown','manual')",
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
             [],
         )
         .unwrap();
@@ -4559,8 +4649,8 @@ mod remembered_gear_tests {
         assert!(character_exists(&conn, "Alice@Unknown").unwrap());
         let candidates = equipped_candidates_from_conn(&conn, "Alice", None).unwrap();
         let head = candidate_for(&candidates, "Head");
-        remember_gear_in_conn(
-            &conn,
+        remember_build_gear_in_conn(
+            &mut conn,
             "Alice@Unknown",
             &[RememberedGearInput {
                 equip_slot: "Head".to_string(),
