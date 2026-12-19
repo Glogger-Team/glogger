@@ -1,5 +1,10 @@
 // Pure parsing logic — no Tauri dependencies here
 
+use crate::time_utils::{format_db_timestamp, has_strict_date_mdy, has_strict_time_hms};
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+
 // Parses "[HH:MM:SS] " from the start of a line, returns "HH:MM:SS"
 pub fn parse_timestamp(line: &str) -> Option<String> {
     let line = line.trim_start();
@@ -21,20 +26,22 @@ pub fn parse_timestamp(line: &str) -> Option<String> {
 /// midnight boundary is stamped with the *ingest* date — up to ~24 h in the future of
 /// the line it describes (observed: a 23:31 note logged 2026-10-14 read during a
 /// 01:27 catch-up on 2026-10-15 came out as `2026-10-15 23:31:26`).
-pub fn to_utc_datetime_with_base(time_str: &str, base_date: Option<chrono::NaiveDate>) -> String {
-    to_utc_datetime_at(time_str, base_date, chrono::Utc::now())
+pub fn to_utc_datetime_with_base(time_str: &str, base_date: Option<Date>) -> String {
+    to_utc_datetime_at(time_str, base_date, Timestamp::now())
 }
 
 /// [`to_utc_datetime_with_base`] against a fixed clock (test seam).
 pub(crate) fn to_utc_datetime_at(
     time_str: &str,
-    base_date: Option<chrono::NaiveDate>,
-    now: chrono::DateTime<chrono::Utc>,
+    base_date: Option<Date>,
+    now: Timestamp,
 ) -> String {
-    use chrono::{Duration, NaiveTime};
-
-    let Ok(time_of_day) = NaiveTime::parse_from_str(time_str, "%H:%M:%S") else {
-        return now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let now_utc = now.to_zoned_datetime(TimeZone::UTC).datetime();
+    if !has_strict_time_hms(time_str) {
+        return format_db_timestamp(now_utc);
+    }
+    let Ok(time_of_day) = Time::strptime("%H:%M:%S", time_str) else {
+        return format_db_timestamp(now_utc);
     };
 
     let date = match base_date {
@@ -43,18 +50,17 @@ pub(crate) fn to_utc_datetime_at(
             // Slack absorbs rounding/sub-second skew between the game's clock and ours
             // while still catching a genuine rollover (a line logged seconds before UTC
             // midnight and read seconds after it).
-            let line_at = now.date_naive().and_time(time_of_day);
-            if line_at - now.naive_utc() > Duration::seconds(5) {
-                now.date_naive() - Duration::days(1)
+            let today = now_utc.date();
+            let line_at = today.to_datetime(time_of_day);
+            if line_at.duration_since(now_utc) > SignedDuration::from_secs(5) {
+                today.yesterday().unwrap_or(today)
             } else {
-                now.date_naive()
+                today
             }
         }
     };
 
-    date.and_time(time_of_day)
-        .format("%Y-%m-%d %H:%M:%S")
-        .to_string()
+    format_db_timestamp(date.to_datetime(time_of_day))
 }
 
 /// Parse a `Player.log` login line, returning `(character_name, utc_instant)`.
@@ -66,7 +72,7 @@ pub(crate) fn to_utc_datetime_at(
 /// authoritative date anchor for the session that follows it. The coordinator
 /// adopts the session's character on catch-up and re-arms a missing live
 /// identity from it.
-pub fn parse_player_log_login_line(line: &str) -> Option<(String, chrono::NaiveDateTime)> {
+pub fn parse_player_log_login_line(line: &str) -> Option<(String, DateTime)> {
     let marker = "Logged in as character ";
     let start = line.find(marker)? + marker.len();
     let rest = &line[start..];
@@ -83,35 +89,29 @@ pub fn parse_player_log_login_line(line: &str) -> Option<(String, chrono::NaiveD
     let date_token = tokens.next()?;
     // The time token ends with the sentence's period: "22:43:41."
     let time_token = tokens.next()?.trim_end_matches('.');
-    let date = chrono::NaiveDate::parse_from_str(date_token, "%m/%d/%Y").ok()?;
-    let time = chrono::NaiveTime::parse_from_str(time_token, "%H:%M:%S").ok()?;
-    Some((character_name, date.and_time(time)))
+    if !has_strict_date_mdy(date_token) || !has_strict_time_hms(time_token) {
+        return None;
+    }
+    let date = Date::strptime("%m/%d/%Y", date_token).ok()?;
+    let time = Time::strptime("%H:%M:%S", time_token).ok()?;
+    Some((character_name, date.to_datetime(time)))
 }
 
-/// Convert a Chat.log local-time NaiveDateTime to UTC by subtracting the timezone offset.
+/// Convert a Chat.log local-time civil DateTime to UTC by subtracting the timezone offset.
 ///
 /// Chat.log timestamps are in the player's local timezone. The offset (seconds east of UTC)
 /// is parsed from the chat login line's "Timezone Offset" field.
-pub fn chat_local_to_utc(
-    local_dt: chrono::NaiveDateTime,
-    tz_offset_seconds: i32,
-) -> chrono::NaiveDateTime {
-    use chrono::Duration;
-    local_dt - Duration::seconds(tz_offset_seconds as i64)
+pub fn chat_local_to_utc(local_dt: DateTime, tz_offset_seconds: i32) -> DateTime {
+    local_dt - SignedDuration::from_secs(tz_offset_seconds as i64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time_utils::parse_db_timestamp;
 
     fn stamp_at(instant: &str, time_of_day: &str) -> String {
-        to_utc_datetime_at(
-            time_of_day,
-            None,
-            chrono::DateTime::parse_from_rfc3339(instant)
-                .unwrap()
-                .with_timezone(&chrono::Utc),
-        )
+        to_utc_datetime_at(time_of_day, None, instant.parse::<Timestamp>().unwrap())
     }
 
     /// A lagging read must not stamp the log line with the ingest date: the line's own
@@ -167,10 +167,8 @@ mod tests {
         assert_eq!(
             to_utc_datetime_at(
                 "23:31:26",
-                Some(chrono::NaiveDate::from_ymd_opt(2026, 10, 12).unwrap()),
-                chrono::DateTime::parse_from_rfc3339("2026-10-15T01:27:00Z")
-                    .unwrap()
-                    .with_timezone(&chrono::Utc),
+                Some(Date::new(2026, 10, 12).unwrap()),
+                "2026-10-15T01:27:00Z".parse::<Timestamp>().unwrap(),
             ),
             "2026-10-12 23:31:26"
         );
@@ -183,10 +181,17 @@ mod tests {
             stamp_at("2026-10-15T01:27:00Z", "not a time"),
             "2026-10-15 01:27:00"
         );
+        for padded in [" 2:10:00", "+2:10:00", "12: 10:00", "12:10:+0"] {
+            assert_eq!(
+                stamp_at("2026-10-15T12:10:00Z", padded),
+                "2026-10-15 12:10:00",
+                "padded time must fall back to the clock: {padded:?}"
+            );
+        }
     }
 
-    fn naive(s: &str) -> chrono::NaiveDateTime {
-        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
+    fn naive(s: &str) -> DateTime {
+        parse_db_timestamp(s).unwrap()
     }
 
     /// The real login line, including the one that crosses UTC midnight.
@@ -204,6 +209,12 @@ mod tests {
             ),
             Some(("TwinkleofToes".to_string(), naive("2026-10-15 00:22:51")))
         );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[2:03:04] Logged in as character TwinkleofToes. Time UTC=7/1/2026 2:03:04. Timezone Offset -05:00:00"
+            ),
+            Some(("TwinkleofToes".to_string(), naive("2026-07-01 02:03:04")))
+        );
         // Bracketed name (the older form `log_watchers` matches) has no UTC time.
         assert_eq!(
             parse_player_log_login_line("[12:00:00] Logged in as character [Zenith]"),
@@ -213,6 +224,25 @@ mod tests {
         assert_eq!(parse_player_log_login_line("Time UTC=10/14/2026"), None);
         assert_eq!(
             parse_player_log_login_line("Logged in as character TwinkleofToes. Time UTC="),
+            None
+        );
+        // Signed or whitespace-padded numeric fields are not canonical login stamps.
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=+10/14/2026 22:43:41. Timezone Offset -05:00:00"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=10/14/2026 +22:43:41. Timezone Offset -05:00:00"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=10/14/26 22:43:41. Timezone Offset -05:00:00"
+            ),
             None
         );
     }

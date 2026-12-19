@@ -32,14 +32,15 @@ mod stall_aggregations;
 mod stall_year_resolver;
 mod startup_profile;
 mod survey;
+mod time_utils;
 mod trip_router;
 mod unified_search;
 mod watch_rules;
 mod zone_graph;
 
-use chrono::Local;
 use db::DbPool;
 use db::backfill_cursors::BackfillKind;
+use jiff::ZonedDateTime;
 use startup_profile::StartupTimer;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -256,7 +257,7 @@ use unified_search::unified_search;
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*));
     };
 }
 

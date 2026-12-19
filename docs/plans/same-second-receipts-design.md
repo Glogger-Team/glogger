@@ -15,7 +15,7 @@ visibility. See §5.)
 
 Root cause: log timestamps are second-granularity
 (`chat_parser.rs:48` — `YY-MM-DD HH:MM:SS`; `ChatMessage.timestamp` is a
-`NaiveDateTime` with no sub-second component, and both guards format it as
+`civil::DateTime` with no sub-second component, and both guards format it as
 `"%Y-%m-%d %H:%M:%S"`). Two genuine same-second receipts are byte-identical
 on every column the guards compare, i.e. indistinguishable from a
 replay/resend on content alone. No pure-predicate change on the current key
@@ -83,7 +83,7 @@ key. This is the reported defect on the JSON side.
 |---|---|---|
 | English guard | **None.** Line carries no entity; `from_entity_id` always `None` in production. Caller could only know the entity via out-of-band correlation (not available in `dispatch_chat_message`). | Second-granularity `timestamp` only. |
 | JSON guard | `from_entity_id` (`Some` for loot) + `from_name`. `None` only for non-loot/unsourced receipts. | Same second-granularity `timestamp`. Arrival order exists as `rowid` but records arrival, not event order. |
-| `ChatMessage` (both) | No line identity at all: `{timestamp, channel, sender, message, is_system, from_player, item_links, json_type, json_body}` (`chat_parser.rs:21-33`). No file/offset/rowid. Rescan re-parses the same bytes into an identical struct. | `NaiveDateTime`, second granularity. |
+| `ChatMessage` (both) | No line identity at all: `{timestamp, channel, sender, message, is_system, from_player, item_links, json_type, json_body}` (`chat_parser.rs:21-33`). No file/offset/rowid. Rescan re-parses the same bytes into an identical struct. | `civil::DateTime`, second granularity. |
 
 Consequence: at the guard layer a genuine duplicate is *provably*
 indistinguishable from a replay today. The design must introduce identity,

@@ -12,6 +12,7 @@
 ///
 /// Stateless parser: each message maps to 0 or 1 events.
 use crate::chat_parser::ChatMessage;
+use crate::time_utils::format_db_timestamp;
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 #[serde(tag = "kind")]
@@ -37,7 +38,7 @@ pub fn parse_resuscitate_message(msg: &ChatMessage) -> Option<ChatResuscitateEve
         return None;
     }
 
-    let ts = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+    let ts = format_db_timestamp(msg.timestamp);
     let text = msg.message.trim();
 
     // Try "CasterName futilely attempts to resuscitate TargetName" first (more specific)

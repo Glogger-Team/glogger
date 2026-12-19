@@ -7,7 +7,7 @@ use crate::stall_aggregations::{
     SalesTimeseriesResult, TimeseriesEvent, TimeseriesMode, TimeseriesPeriod, aggregate_revenue,
     aggregate_sales_timeseries,
 };
-use chrono::{Datelike, Local};
+use jiff::{SignedDuration, ZonedDateTime};
 use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1165,7 +1165,7 @@ pub(crate) fn year_from_filename(path: &Path) -> i32 {
         }
         i += 1;
     }
-    Local::now().year()
+    ZonedDateTime::now().year() as i32
 }
 
 /// Base year for the recount preview: probe-parse the book and use the live
@@ -1217,7 +1217,7 @@ fn import_base_year(path_buf: &std::path::Path, content: &str) -> i32 {
         }
     }
     match year_from_filename(path_buf) {
-        y if y != Local::now().year() => y,
+        y if y != ZonedDateTime::now().year() as i32 => y,
         _ => book_base_year(path_buf, content),
     }
 }
@@ -1272,7 +1272,9 @@ pub fn import_shop_log_file(
         .filter(|s| !s.is_empty())
         .unwrap_or("Imported")
         .to_string();
-    let import_stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let import_stamp = ZonedDateTime::now()
+        .strftime("%Y-%m-%d %H:%M:%S")
+        .to_string();
     let shop_log: ShopLog = parse_shop_log(&import_title, &content, &import_stamp, base_year);
     let total_entries = shop_log.entries.len();
 
@@ -1894,16 +1896,16 @@ pub fn seed_stall_events_dev(
         "Galadwen",
     ];
 
-    let now = chrono::Local::now();
+    let now = ZonedDateTime::now();
     let mut inputs: Vec<StallEventInput> = Vec::with_capacity(count);
 
     for i in 0..count {
         // Spread events across the past 365 days, ~once every few minutes
         // so a 100k seed lands a single event roughly every 5 minutes.
         let minutes_ago = (i as i64) * 5;
-        let dt = now - chrono::Duration::minutes(minutes_ago);
-        let event_at = dt.format("%Y-%m-%d %H:%M:%S").to_string();
-        let event_timestamp = dt.format("%a %b %-d %H:%M").to_string();
+        let dt = now.saturating_sub(SignedDuration::from_secs(minutes_ago * 60));
+        let event_at = dt.strftime("%Y-%m-%d %H:%M:%S").to_string();
+        let event_timestamp = dt.strftime("%a %b %-d %H:%M").to_string();
 
         let (item_name, base_price) = ITEMS[i % ITEMS.len()];
         let buyer = BUYERS[i % BUYERS.len()];
@@ -2252,7 +2254,6 @@ fn delete_all_stall_baselines_internal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Local;
     use std::path::Path;
 
     #[test]
@@ -2265,20 +2266,20 @@ mod tests {
 
     #[test]
     fn year_from_filename_falls_back_to_current_year() {
-        let now = Local::now().year();
+        let now = ZonedDateTime::now().year() as i32;
         assert_eq!(year_from_filename(Path::new("nodate.txt")), now);
     }
 
     #[test]
     fn year_from_filename_rejects_bare_5_digit_runs() {
         // 12026 should not be read as 2026 — it's part of a longer number.
-        let now = Local::now().year();
+        let now = ZonedDateTime::now().year() as i32;
         assert_eq!(year_from_filename(Path::new("export-12026.txt")), now);
     }
 
     #[test]
     fn year_from_filename_rejects_year_outside_2000_2099() {
-        let now = Local::now().year();
+        let now = ZonedDateTime::now().year() as i32;
         assert_eq!(year_from_filename(Path::new("file-1999.txt")), now);
         assert_eq!(year_from_filename(Path::new("file-2100.txt")), now);
     }
@@ -2406,7 +2407,7 @@ mod tests {
         );
         // Game book without a year: resolver decides, never the filename.
         let game_path = std::path::Path::new("PlayerShopLog_260413_090000.txt");
-        let now_year = Local::now().year();
+        let now_year = ZonedDateTime::now().year() as i32;
         let resolved = book_base_year(game_path, body);
         assert!(resolved == now_year || resolved == now_year - 1);
     }

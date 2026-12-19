@@ -9,6 +9,9 @@ use crate::db::queries::log_positions;
 use crate::db::{DbPool, chat_commands};
 use crate::parsers::chat_local_to_utc;
 use crate::settings::SettingsManager;
+use crate::time_utils::{format_db_timestamp, format_utc_rfc3339_seconds};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -120,7 +123,7 @@ pub async fn scan_chat_logs(
                 Some(&{
                     serde_json::json!({
                         "file_name": log_file.file_name,
-                        "file_date": log_file.file_date.format("%Y-%m-%d").to_string()
+                        "file_date": log_file.file_date.strftime("%Y-%m-%d").to_string()
                     })
                     .to_string()
                 }),
@@ -147,7 +150,7 @@ pub async fn scan_chat_logs(
                 Some(&{
                     serde_json::json!({
                         "file_name": log_file.file_name,
-                        "file_date": log_file.file_date.format("%Y-%m-%d").to_string()
+                        "file_date": log_file.file_date.strftime("%Y-%m-%d").to_string()
                     })
                     .to_string()
                 }),
@@ -393,7 +396,7 @@ const MILKED_BY_LINE_MARKER: &str = " has milked you.";
 ///
 /// The backfill sweeps every archived log (~100 files, hundreds of MB) for a
 /// handful of ability lines, so scan the raw text first and hand the chat parser
-/// only candidate lines: full parsing (a `chrono` parse per line) is ~10x the
+/// only candidate lines: full parsing (a Jiff parse per line) is ~10x the
 /// cost and these lines are far rarer than one per file.
 ///
 /// The login line is picked up in the same pass because it carries the file's own
@@ -445,10 +448,7 @@ fn poop_events_in_messages(
                 &msg.message,
                 character_name,
             )?;
-            Some((
-                target,
-                msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
-            ))
+            Some((target, format_db_timestamp(msg.timestamp)))
         })
         .collect()
 }
@@ -482,9 +482,7 @@ fn self_milk_events_in_messages(
                 return None;
             }
             let utc = crate::parsers::chat_local_to_utc(msg.timestamp, tz_offset_seconds);
-            let milked_at =
-                chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(utc, chrono::Utc)
-                    .to_rfc3339();
+            let milked_at = format_utc_rfc3339_seconds(utc);
             Some((target, milked_at))
         })
         .collect()
@@ -512,9 +510,7 @@ fn milked_by_events_in_messages(
             }
             let milker = crate::chat_status_parser::strip_milked_by_suffix(&msg.message)?;
             let utc = crate::parsers::chat_local_to_utc(msg.timestamp, tz_offset_seconds);
-            let milked_at =
-                chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(utc, chrono::Utc)
-                    .to_rfc3339();
+            let milked_at = format_utc_rfc3339_seconds(utc);
             Some((milker, milked_at))
         })
         .collect()
@@ -569,7 +565,7 @@ fn run_scan_dispatch(
                     None => None,
                 },
             };
-        let local_ts = local_msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+        let local_ts = format_db_timestamp(local_msg.timestamp);
         // Per-occurrence identity built by the caller from the same byte
         // window (`scan_source_line_ids`): a rescan computes the same id
         // for the same line, so replays collapse; genuine same-second
@@ -892,7 +888,7 @@ pub async fn scan_chat_log_file(
         let metadata = file_date.map(|d| {
             serde_json::json!({
                 "file_name": file_name,
-                "file_date": d.format("%Y-%m-%d").to_string()
+                "file_date": d.strftime("%Y-%m-%d").to_string()
             })
             .to_string()
         });
@@ -1198,7 +1194,7 @@ pub async fn tail_chat_log(
 
         let metadata = serde_json::json!({
             "file_name": file_name,
-            "file_date": file_date.format("%Y-%m-%d").to_string()
+            "file_date": file_date.strftime("%Y-%m-%d").to_string()
         })
         .to_string();
 
@@ -1241,7 +1237,7 @@ pub async fn tail_chat_log(
         .enumerate()
         .map(|(i, msg)| chat_commands::ChatMessageRow {
             id: i as i64, // Temporary ID
-            timestamp: msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
+            timestamp: format_db_timestamp(msg.timestamp),
             channel: msg.channel.clone(),
             sender: msg.sender.clone(),
             message: msg.message.clone(),
@@ -1292,8 +1288,11 @@ pub async fn purge_chat_messages(days: u32, db_pool: State<'_, DbPool>) -> Resul
         .get_write()
         .map_err(|e| format!("Database error: {e}"))?;
 
-    let cutoff_date = chrono::Utc::now() - chrono::Duration::days(days as i64);
-    let cutoff_str = cutoff_date.format("%Y-%m-%d %H:%M:%S").to_string();
+    let cutoff_secs = i64::from(days).saturating_mul(86_400);
+    let cutoff = Timestamp::now()
+        .saturating_sub(SignedDuration::from_secs(cutoff_secs))
+        .expect("signed duration subtraction is always valid");
+    let cutoff_str = format_db_timestamp(cutoff.to_zoned_datetime(TimeZone::UTC).datetime());
 
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1585,10 +1584,7 @@ mod tests {
         assert_eq!(messages[0].sender.as_deref(), Some("TwinkleofToes"));
         assert_eq!(messages[0].message, "Collect Milk on TwinkleofToes!");
         assert_eq!(
-            messages[0]
-                .timestamp
-                .format("%Y-%m-%d %H:%M:%S")
-                .to_string(),
+            format_db_timestamp(messages[0].timestamp),
             "2026-10-12 20:14:16"
         );
         assert_eq!(messages[1].message, "Poop on TwinkleofToes!");
@@ -1830,7 +1826,11 @@ mod tests {
         ));
         // Fresh timestamp: scan paths skip provisional rows already past
         // the link-up window, so a pinned old date would write nothing.
-        let ts = chrono::Utc::now().format("%y-%m-%d %H:%M:%S").to_string();
+        let ts = Timestamp::now()
+            .to_zoned_datetime(TimeZone::UTC)
+            .datetime()
+            .strftime("%y-%m-%d %H:%M:%S")
+            .to_string();
         let line = format!("{ts}\t[Status] Toxic Sludge added to inventory.");
         let raw_text = format!("{line}\n{line}\n");
         let local_messages = crate::chat_parser::parse_chat_lines(&raw_text);

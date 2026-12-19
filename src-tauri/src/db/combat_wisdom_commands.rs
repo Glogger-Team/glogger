@@ -14,7 +14,7 @@
 //! NOT persisted — they have no cooldown and a NULL `source_name` can't dedup
 //! under the unique index. They still count in the live session on the frontend.
 
-use chrono::{Local, NaiveDateTime, TimeZone};
+use jiff::tz::{AmbiguousOffset, TimeZone};
 use serde::Serialize;
 use std::fs;
 use std::sync::Arc;
@@ -25,6 +25,7 @@ use super::{DbPool, DbRead};
 use crate::chat_parser::parse_chat_line;
 use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
+use crate::time_utils::parse_db_timestamp;
 
 /// Per-monster aggregate for the Combat Wisdom widget's cooldown list.
 #[derive(Debug, Serialize, Clone, specta::Type)]
@@ -43,14 +44,21 @@ pub struct CombatWisdomMonster {
     pub min_gap_secs: Option<i64>,
 }
 
+/// Parse a "YYYY-MM-DD HH:MM:SS" timestamp in `tz` into epoch milliseconds.
+/// Gap times return `None`; folds resolve to the earlier instant.
+fn local_ts_to_epoch_ms_in(ts: &str, tz: &TimeZone) -> Option<i64> {
+    let dt = parse_db_timestamp(ts)?;
+    let ambiguous = tz.to_ambiguous_timestamp(dt);
+    match ambiguous.offset() {
+        AmbiguousOffset::Gap { .. } => return None,
+        AmbiguousOffset::Fold { .. } | AmbiguousOffset::Unambiguous { .. } => {}
+    }
+    ambiguous.compatible().ok().map(|t| t.as_millisecond())
+}
+
 /// Parse a "YYYY-MM-DD HH:MM:SS" local timestamp into epoch milliseconds.
 fn local_ts_to_epoch_ms(ts: &str) -> Option<i64> {
-    let naive = NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S").ok()?;
-    match Local.from_local_datetime(&naive) {
-        chrono::LocalResult::Single(dt) => Some(dt.timestamp_millis()),
-        chrono::LocalResult::Ambiguous(dt, _) => Some(dt.timestamp_millis()),
-        chrono::LocalResult::None => None,
-    }
+    local_ts_to_epoch_ms_in(ts, &TimeZone::system())
 }
 
 /// Persist a single Combat Wisdom *monster* award. No-op for non-monster awards
@@ -408,6 +416,25 @@ mod tests {
         // Sub-60s gap (9s, 10:59:42→10:59:51) is excluded; the remaining
         // consecutive gap (10:59:51→16:59:42 = 21591s) is the min observed.
         assert_eq!(guard.min_gap_secs, Some(21591));
+    }
+
+    #[test]
+    fn local_ts_uses_zone_fold_earlier_and_rejects_gap() {
+        let ny = TimeZone::get("America/New_York").expect("tzdb");
+        let epoch_ms = |s: &str| {
+            s.parse::<jiff::Timestamp>()
+                .expect("valid instant")
+                .as_millisecond()
+        };
+        assert_eq!(local_ts_to_epoch_ms_in("2026-03-08 02:30:00", &ny), None);
+        assert_eq!(
+            local_ts_to_epoch_ms_in("2026-11-01 01:30:00", &ny),
+            Some(epoch_ms("2026-11-01T05:30:00Z"))
+        );
+        assert_eq!(
+            local_ts_to_epoch_ms_in("2026-07-01 12:00:00", &ny),
+            Some(epoch_ms("2026-07-01T16:00:00Z"))
+        );
     }
 
     #[test]

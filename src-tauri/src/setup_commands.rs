@@ -1,4 +1,4 @@
-use chrono::Local;
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for first-time setup and character management
 ///
@@ -16,7 +16,7 @@ use crate::settings::{AppSettings, SettingsManager};
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*));
     };
 }
 

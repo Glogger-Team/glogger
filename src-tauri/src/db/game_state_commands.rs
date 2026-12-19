@@ -1,4 +1,9 @@
 use super::{DbPool, DbRead};
+use crate::time_utils::{
+    format_db_timestamp, parse_bare_t_timestamp, parse_db_timestamp, parse_rfc3339_utc,
+};
+use jiff::civil::DateTime;
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for querying persisted game state
@@ -1145,7 +1150,7 @@ pub fn add_manual_gift(
     // the weekly cutoff compares these stamps lexicographically, and an ISO stamp
     // sorts after every same-date row ('T' > ' '), which would tally an
     // early-Monday gift into the new week.
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     conn.execute(
         "INSERT INTO game_state_gift_log (character_name, server_name, npc_key, npc_name, gifted_at, favor_delta)
          VALUES (?1, ?2, ?3, ?4, ?5, 0.0)",
@@ -1242,16 +1247,18 @@ pub fn set_manual_vendor_gold(
     reset_hours_remaining: Option<f64>,
 ) -> Result<(), String> {
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
-    let now = chrono::Utc::now();
-    let now_str = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now = Timestamp::now();
+    let now_str = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     let timer_start: Option<String> = if gold_available >= gold_max {
         None // at cap, no timer needed
     } else if let Some(hours) = reset_hours_remaining {
         // Back-calculate timer start: if N hours remain, timer started at (now - (168 - N) hours)
         let elapsed_hours = 168.0 - hours.clamp(0.0, 168.0);
         let elapsed_secs = (elapsed_hours * 3600.0) as i64;
-        let start = now - chrono::Duration::seconds(elapsed_secs);
-        Some(start.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        let start = now
+            .saturating_sub(SignedDuration::from_secs(elapsed_secs))
+            .expect("bounded vendor timer subtraction");
+        Some(start.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
     } else {
         Some(now_str.clone()) // default: timer starts now
     };
@@ -1584,10 +1591,10 @@ pub fn get_pooping_stats_for<C: crate::db::DbRead + ?Sized>(
 /// Every timestamp this module writes or compares is `"YYYY-MM-DD HH:MM:SS"`
 /// naive UTC (the chat pipeline's shape — what all SQL predicates assume).
 /// Two legacy families reach these writers: RFC3339 (`2026-05-02T03:59:25.322`
-/// `+00:00`, chrono convenience in later modules) and time-only (`19:29:10`,
+/// `+00:00`, written by later modules) and time-only (`19:29:10`,
 /// Player.log era). `normalize_contract_ts` maps the T-family onto the
 /// contract (fraction + offset truncated — the contract is
-/// second-granularity and every RFC3339 writer is chrono-`Utc`, so the
+/// second-granularity and every RFC3339 writer is UTC, so the
 /// offset is always `+00:00`/`Z`); anything else falls back to the legacy
 /// seeder string ops (`trim_end_matches('Z')` + `T`→space) rather than being
 /// dropped or invented — a time-only stamp has no recoverable date, and
@@ -1598,17 +1605,17 @@ pub fn get_pooping_stats_for<C: crate::db::DbRead + ?Sized>(
 ///
 /// `parse_contract_ts` is the read side: fixed-format Rust parses must
 /// accept both live families explicitly — never silently drop the other one.
-pub(crate) fn parse_contract_ts(s: &str) -> Option<chrono::NaiveDateTime> {
-    if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S") {
+pub(crate) fn parse_contract_ts(s: &str) -> Option<DateTime> {
+    if let Some(dt) = parse_db_timestamp(s) {
         return Some(dt);
     }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-        return Some(dt.naive_utc());
+    if let Some(dt) = parse_rfc3339_utc(s) {
+        return Some(dt);
     }
-    chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").ok()
+    parse_bare_t_timestamp(s)
 }
 
-/// Forward path for every new writer: chrono re-parse → `"%Y-%m-%d %H:%M:%S"`
+/// Forward path for every new writer: Jiff re-parse → `"%Y-%m-%d %H:%M:%S"`
 /// UTC space format. Byte-identical to the legacy
 /// `trim_end_matches('Z').replace('T', " ")` string ops on every evidenced
 /// export shape (second-granularity Zulu, bare-`T`, already-space); fractional
@@ -1620,7 +1627,7 @@ pub(crate) fn parse_contract_ts(s: &str) -> Option<chrono::NaiveDateTime> {
 /// inline twins stored); the character-report seeders call this directly.
 pub(crate) fn normalize_contract_ts(s: &str) -> String {
     match parse_contract_ts(s) {
-        Some(dt) => dt.format("%Y-%m-%d %H:%M:%S").to_string(),
+        Some(dt) => format_db_timestamp(dt),
         // Fallback, never fail: the legacy seeder string ops. A malformed
         // stamp stores exactly what the inline twins stored — never a new
         // error, never a different anchor than today.
@@ -1655,7 +1662,7 @@ pub fn get_harvest_almanac(
     server_name: String,
 ) -> Result<Vec<HarvestAlmanacEntry>, String> {
     let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     get_harvest_almanac_for(&conn, &character_name, &server_name, &now)
 }
 
@@ -1995,7 +2002,7 @@ pub fn parse_garden_almanac_body(body: &str, captured_at: &str) -> Vec<GardenSea
 /// `base` is the contract-family parse of the capture stamp (`None` when the
 /// capture itself is unparseable — the callers then yield NULL event bounds,
 /// never a silently wrong absolute time).
-fn relative_to(base: Option<chrono::NaiveDateTime>, rel: &str) -> Option<String> {
+fn relative_to(base: Option<DateTime>, rel: &str) -> Option<String> {
     let base = base?;
     let mut secs: i64 = 0;
     let mut num: Option<i64> = None;
@@ -2022,8 +2029,8 @@ fn relative_to(base: Option<chrono::NaiveDateTime>, rel: &str) -> Option<String>
     if secs <= 0 {
         return None;
     }
-    let dt = base.checked_add_signed(chrono::Duration::try_seconds(secs)?)?;
-    Some(dt.format("%Y-%m-%d %H:%M:%S").to_string())
+    let dt = base.checked_add(SignedDuration::from_secs(secs)).ok()?;
+    Some(format_db_timestamp(dt))
 }
 
 /// Replace a character's garden snapshot from an almanac body. Returns the
@@ -2178,7 +2185,7 @@ pub fn get_garden_almanac(
     server_name: String,
 ) -> Result<Vec<GardenAlmanacEntry>, String> {
     let conn = db.get().map_err(|e| format!("Database error: {e}"))?;
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     get_garden_almanac_for(&conn, &character_name, &server_name, &now)
 }
 
@@ -2608,7 +2615,9 @@ pub async fn set_mushroom_circles(
     db: State<'_, DbPool>,
 ) -> Result<(), String> {
     let conn = db.get_write().map_err(|e| e.to_string())?;
-    let dt = chrono::Utc::now().to_rfc3339();
+    let dt = Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     conn.execute(
         "INSERT INTO game_state_teleportation
             (character_name, server_name, mushroom_circle_1, mushroom_circle_2, last_updated)
@@ -3942,8 +3951,8 @@ mod tests {
         // Absurd inputs return None instead of panicking on overflow.
         assert_eq!(relative_to(base, "1000000000 days"), None);
         assert_eq!(relative_to(base, "999999999999 hours"), None);
-        // chrono stores millis: 7.8e17 s passes i64 seconds math but exceeds
-        // i64::MAX/1000, so Duration::seconds would panic — try_seconds wins.
+        // Jiff's checked civil-duration arithmetic rejects values beyond its
+        // representable calendar range instead of panicking on overflow.
         assert_eq!(relative_to(base, "9000000000000 days"), None);
     }
 
@@ -3999,6 +4008,12 @@ mod tests {
             normalize_contract_ts("2026-05-02T03:59:25"),
             "2026-05-02 03:59:25"
         );
+        // Malformed numeric fields in the bare-T fallback are not canonical.
+        assert!(parse_contract_ts("2026- 5-02T03:59:25").is_none());
+        assert_eq!(
+            normalize_contract_ts("2026- 5-02T03:59:25"),
+            "2026- 5-02 03:59:25"
+        );
         // Time-only has no recoverable date: pass through, never invent one.
         assert_eq!(normalize_contract_ts("19:29:10"), "19:29:10");
         // Unparseable input passes through rather than becoming NULL/empty —
@@ -4033,7 +4048,7 @@ mod tests {
             "2026-10-21 12:00:00"
         );
         // `+00:00` offsets collapse to the same contract seconds (the legacy
-        // op kept the offset suffix); every RFC3339 writer is chrono-`Utc`.
+        // op kept the offset suffix); every RFC3339 writer is UTC.
         assert_eq!(
             normalize_contract_ts("2026-10-21T12:00:00+00:00"),
             "2026-10-21 12:00:00"

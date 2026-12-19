@@ -16,7 +16,7 @@
 //!    away captured data without saving.
 
 use crate::db::{DbPool, DbRead};
-use chrono::{Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -187,7 +187,11 @@ impl DebugCaptureState {
 
         self.active = true;
         self.pending_save = false;
-        self.started_at = Some(Utc::now().to_rfc3339());
+        self.started_at = Some(
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
+        );
         self.stopped_at = None;
         self.player_line_count = 0;
         self.chat_line_count = 0;
@@ -213,7 +217,11 @@ impl DebugCaptureState {
 
         self.active = false;
         self.pending_save = true;
-        self.stopped_at = Some(Utc::now().to_rfc3339());
+        self.stopped_at = Some(
+            Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
+        );
         self.state_at_stop = Some(snapshot);
         self.app_version = Some(app_version);
 
@@ -360,7 +368,7 @@ impl DebugCaptureState {
             _ => {}
         }
         if let Some(writer) = &mut self.temp_writer {
-            let ts = Local::now().format("%H:%M:%S%.3f");
+            let ts = ZonedDateTime::now().strftime("%H:%M:%S%.3f");
             // Tab-separated: source \t timestamp \t line
             let _ = writeln!(writer, "{}\t{}\t{}", source, ts, line);
         }
@@ -539,7 +547,9 @@ pub fn snapshot_game_state(
     }
 
     Ok(GameStateSnapshot {
-        taken_at: Utc::now().to_rfc3339(),
+        taken_at: Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
         character: character.map(String::from),
         server: server.map(String::from),
         skills,

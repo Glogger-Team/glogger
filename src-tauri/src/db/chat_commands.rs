@@ -2,6 +2,7 @@ use super::{DbRead, WriteConn};
 /// Database commands for chat message operations
 use crate::chat_parser::ChatMessage;
 use crate::settings::{ConditionMatch, WatchCondition, WatchRule};
+use crate::time_utils::format_db_timestamp;
 use rusqlite::{OptionalExtension, Result, params};
 
 /// Filter-relevant metadata for one row actually inserted into `chat_messages`.
@@ -61,7 +62,7 @@ pub fn insert_chat_messages_with_meta(
             continue;
         }
 
-        let timestamp = msg.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+        let timestamp = format_db_timestamp(msg.timestamp);
 
         // Insert the message - use INSERT OR IGNORE to handle duplicates gracefully
         let rows_affected = tx.execute(

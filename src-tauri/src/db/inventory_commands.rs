@@ -461,7 +461,9 @@ pub fn import_inventory_report_internal(
             .collect::<rusqlite::Result<_>>()
             .map_err(|e| format!("Failed to read storage item rows: {e}"))?;
 
-        let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let now = jiff::Timestamp::now()
+            .strftime("%Y-%m-%d %H:%M:%S")
+            .to_string();
         for (i, (vault_key, type_id, item_name, stack_size, rarity)) in
             storage_rows.iter().enumerate()
         {

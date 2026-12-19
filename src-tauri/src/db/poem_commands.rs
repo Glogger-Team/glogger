@@ -76,7 +76,11 @@ fn parse_poems_from_path(path: &PathBuf) -> Vec<(String, String, String, String)
     let base_date = std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-        .map(|mtime| chrono::DateTime::<chrono::Utc>::from(mtime).date_naive());
+        .and_then(|mtime| {
+            jiff::Timestamp::try_from(mtime)
+                .ok()
+                .map(|ts| ts.to_zoned_datetime(jiff::tz::TimeZone::UTC).date())
+        });
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };

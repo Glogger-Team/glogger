@@ -118,7 +118,7 @@ The deleted Player.log item pipeline no longer writes these tables — Chat.log 
 
 ### Timestamp Handling
 
-Log events have `"HH:MM:SS"` timestamps. `GameStateManager` normalizes these to `"YYYY-MM-DD HH:MM:SS"` using `chrono::Local::now()`. Game-state timestamps are stored UTC; the one deliberate exception is `player_pooping_log.pooped_at`, which keeps the chat log's **local** wall clock so the live tail and the Chat.log backfill derive the identical dedup key (`MIN`/`MAX`/`substr(...,1,10)` in `get_pooping_stats` operate on that local value). The frontend's `useTimestamp` composable converts UTC to the user's preferred display timezone (local, server, or UTC) based on the `timestamp_display_mode` setting.
+Log events have `"HH:MM:SS"` timestamps. `GameStateManager::set_active_character` stores the caller-provided UTC login timestamp when supplied and otherwise falls back to `jiff::Timestamp::now()` in space-format UTC; log-derived UTC stamping helpers use `to_utc_datetime_with_base`. Game-state timestamps are stored UTC; the one deliberate exception is `player_pooping_log.pooped_at`, which keeps the chat log's **local** wall clock so the live tail and the Chat.log backfill derive the identical dedup key (`MIN`/`MAX`/`substr(...,1,10)` in `get_pooping_stats` operate on that local value). The frontend's `useTimestamp` composable converts UTC to the user's preferred display timezone (local, server, or UTC) based on the `timestamp_display_mode` setting.
 
 ### Login Behavior
 

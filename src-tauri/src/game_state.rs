@@ -4,12 +4,12 @@ use crate::db::DbPool;
 /// Follows the SurveySessionTracker pattern: lightweight struct that receives
 /// &DbPool per call, called synchronously from the coordinator's event loop.
 /// Maintains "last known value" tables, not event logs.
-use chrono::{Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 
 /// Timestamped log line for startup diagnostics.
 macro_rules! startup_log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", Local::now().format("%H:%M:%S%.3f"), format!($($arg)*));
+        eprintln!("[{}] {}", ZonedDateTime::now().strftime("%H:%M:%S%.3f"), format!($($arg)*));
     };
 }
 
@@ -107,7 +107,7 @@ impl GameStateManager {
 
         let now = login_at
             .map(|s| s.to_string())
-            .unwrap_or_else(|| Utc::now().format("%Y-%m-%d %H:%M:%S").to_string());
+            .unwrap_or_else(|| Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string());
         let live_mode = self.live_mode;
 
         let tx = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {

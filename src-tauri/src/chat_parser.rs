@@ -1,5 +1,5 @@
 /// Chat log parser for Project Gorgon
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -19,7 +19,7 @@ pub struct ChatSessionTag {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
-    pub timestamp: NaiveDateTime,
+    pub timestamp: DateTime,
     pub channel: Option<String>,
     pub sender: Option<String>,
     pub message: String,
@@ -42,7 +42,7 @@ pub struct ItemLink {
 pub struct ChatLogFile {
     pub file_path: PathBuf,
     pub file_name: String,
-    pub file_date: NaiveDate,
+    pub file_date: Date,
 }
 
 /// Check if a line starts with a timestamp pattern (YY-MM-DD HH:MM:SS\t)
@@ -409,8 +409,22 @@ pub fn extract_item_links(message: &str) -> Vec<ItemLink> {
     links
 }
 
+fn parse_two_digit_year(part: &str) -> Option<i16> {
+    if part.len() != 2 || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    part.parse::<i16>().ok()?.checked_add(2000)
+}
+
+fn parse_canonical_component(part: &str) -> Option<i8> {
+    if part.len() != 2 || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    i8::try_from(part.parse::<u8>().ok()?).ok()
+}
+
 /// Parse timestamp in format YY-MM-DD HH:MM:SS
-fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
+fn parse_timestamp(s: &str) -> Option<DateTime> {
     let parts: Vec<&str> = s.split(' ').collect();
     if parts.len() != 2 {
         return None;
@@ -421,23 +435,23 @@ fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
         return None;
     }
 
-    let year = format!("20{}", date_parts[0]).parse::<i32>().ok()?;
-    let month = date_parts[1].parse::<u32>().ok()?;
-    let day = date_parts[2].parse::<u32>().ok()?;
+    let year = parse_two_digit_year(date_parts[0])?;
+    let month = parse_canonical_component(date_parts[1])?;
+    let day = parse_canonical_component(date_parts[2])?;
 
     let time_parts: Vec<&str> = parts[1].split(':').collect();
     if time_parts.len() != 3 {
         return None;
     }
 
-    let hour = time_parts[0].parse::<u32>().ok()?;
-    let minute = time_parts[1].parse::<u32>().ok()?;
-    let second = time_parts[2].parse::<u32>().ok()?;
+    let hour = parse_canonical_component(time_parts[0])?;
+    let minute = parse_canonical_component(time_parts[1])?;
+    let second = parse_canonical_component(time_parts[2])?;
 
-    let date = NaiveDate::from_ymd_opt(year, month, day)?;
-    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
+    let date = Date::new(year, month, day).ok()?;
+    let time = Time::new(hour, minute, second, 0).ok()?;
 
-    Some(NaiveDateTime::new(date, time))
+    Some(date.to_datetime(time))
 }
 
 /// Get all chat log files from the ChatLogs directory
@@ -474,7 +488,7 @@ pub fn get_chat_log_files(chat_logs_dir: &Path) -> std::io::Result<Vec<ChatLogFi
 
 /// Parse chat log filename to extract date
 /// Format: Chat-YY-MM-DD.log
-pub fn parse_chat_log_filename(filename: &str) -> Option<NaiveDate> {
+pub fn parse_chat_log_filename(filename: &str) -> Option<Date> {
     let date_str = filename.strip_prefix("Chat-")?.strip_suffix(".log")?;
 
     let parts: Vec<&str> = date_str.split('-').collect();
@@ -482,11 +496,11 @@ pub fn parse_chat_log_filename(filename: &str) -> Option<NaiveDate> {
         return None;
     }
 
-    let year = format!("20{}", parts[0]).parse::<i32>().ok()?;
-    let month = parts[1].parse::<u32>().ok()?;
-    let day = parts[2].parse::<u32>().ok()?;
+    let year = parse_two_digit_year(parts[0])?;
+    let month = parse_canonical_component(parts[1])?;
+    let day = parse_canonical_component(parts[2])?;
 
-    NaiveDate::from_ymd_opt(year, month, day)
+    Date::new(year, month, day).ok()
 }
 
 /// Result of parsing a chat log login line
@@ -632,7 +646,6 @@ pub fn read_chat_log_raw(file_path: &Path, start_position: u64) -> std::io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Datelike;
 
     #[test]
     fn test_parse_global_chat() {
@@ -715,6 +728,51 @@ mod tests {
         assert_eq!(date.year(), 2026);
         assert_eq!(date.month(), 3);
         assert_eq!(date.day(), 9);
+    }
+
+    #[test]
+    fn test_parse_rejects_noncanonical_year_tokens() {
+        assert!(parse_timestamp("+26-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("026-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("6-03-09 05:00:14").is_none());
+        assert!(parse_timestamp("26-03-09 05:00:14").is_some());
+        for malformed in [
+            "-0-03-09 05:00:14",
+            "26-+3-09 05:00:14",
+            "26-03-+9 05:00:14",
+            "26-003-09 05:00:14",
+            "26-3-09 05:00:14",
+            "26-03-9 05:00:14",
+            "26-03-09 5:00:14",
+            "26-03-09 05:0:14",
+            "26-03-09 05:00:4",
+            "26-03-09 -0:00:14",
+            "26-03-09 05:+0:14",
+            "26-03-09 05:00:-0",
+            "26-03-09 05:00:+0",
+        ] {
+            assert!(
+                parse_timestamp(malformed).is_none(),
+                "expected reject: {malformed:?}"
+            );
+        }
+
+        assert!(parse_chat_log_filename("Chat-+26-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-026-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-6-03-09.log").is_none());
+        assert!(parse_chat_log_filename("Chat-26-03-09.log").is_some());
+        for malformed in [
+            "Chat-26-+3-09.log",
+            "Chat-26-03-+9.log",
+            "Chat-26-3-09.log",
+            "Chat-26-03-9.log",
+            "Chat-26-003-09.log",
+        ] {
+            assert!(
+                parse_chat_log_filename(malformed).is_none(),
+                "expected reject: {malformed:?}"
+            );
+        }
     }
 
     #[test]
