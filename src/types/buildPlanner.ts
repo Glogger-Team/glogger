@@ -60,7 +60,7 @@ export interface CpRecipeOption {
 /** A remembered slot→item choice from the user's last confirmed loadout. */
 export interface RememberedGearChoice {
   item_id: number;
-  /** Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+  /** Item name + rarity + sorted mod signature (non-empty). */
   fingerprint: string;
 }
 

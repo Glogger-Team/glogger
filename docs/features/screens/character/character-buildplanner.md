@@ -159,7 +159,7 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
-| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
+| `build_remembered_gear` | v110, v111 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets. v111 clears pre-existing rows once and enforces non-empty fingerprints |
 
 ### Data Flow
 
@@ -242,23 +242,21 @@ new build.
   (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — matched by
-  fingerprint, with a legacy empty-fingerprint row falling back to an unambiguous item_id
-  match; a best guess otherwise, and flagged picks stay unselected); reselecting a cleared or
-  edited preset never restores gear automatically.
+  current fingerprint; a best guess otherwise, and flagged picks stay unselected); reselecting
+  a cleared or edited preset never restores gear automatically.
   Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
   (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
   rules is reported with skip reason `invalid-state` and left untouched. If the live gear
   apply succeeds but the separate best-effort remember step fails, the picker keeps the
   successful apply count and reports "Imported N slots, but could not remember gear choices:
   …" instead of the plain success message.
-  Legacy snapshot rows with no reported rarity infer candidate rarity from the mod shape
+  Snapshot rows with missing or blank reported rarity infer candidate rarity from the mod shape
   (5+ regular mods → Legendary, 4 → Epic, ≤3 → Uncommon; Belt → Uncommon, Racial → Common)
   instead of defaulting to Epic, so imported Legendary gear keeps its 5 mod slots; explicit
   non-empty report rarity is preserved unchanged, while missing or blank rarity is inferred.
-  Remembered fingerprints recorded under the old Epic default for legacy no-rarity rows are
-  re-matched via the legacy fingerprint until reconfirmed; the read result (picker) reports the
-  current fingerprint in memory, while only a successful apply persists the normalized
-  fingerprint (read never rewrites the stored row), so existing saved choices are not dropped.
+  Remembered choices require the current fingerprint identity. Migration v111 clears pre-existing
+  remembered-gear rows once (pre-fingerprint and old-Epic-inferred rows are incompatible), so the
+  user reconfirms the loadout once and later creates remember gear again.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear

@@ -2479,7 +2479,7 @@ describe("write outcome/error surface helpers", () => {
     });
   });
 
-  it("matches remembered gear by fingerprint before item_id", () => {
+  it("matches remembered gear by exact fingerprint", () => {
     const candidate = (
       overrides: Partial<EquippedCandidate> = {},
     ): EquippedCandidate => ({
@@ -2524,8 +2524,8 @@ describe("write outcome/error surface helpers", () => {
       }),
       1,
     );
-    // mutant-killing: a present-but-missing fingerprint must NOT fall back to
-    // item_id matching.
+    // mutant-killing: a mismatched fingerprint must NOT fall back to item_id
+    // matching.
     assert.equal(
       rememberedCandidateIndex(candidates, {
         item_id: 42,
@@ -2533,14 +2533,15 @@ describe("write outcome/error surface helpers", () => {
       }),
       -1,
     );
-    // Legacy empty fingerprint falls back to item_id only when unambiguous.
+    // An empty fingerprint is incompatible with current identity and never
+    // falls back to item_id, even for an unambiguous copy.
     assert.equal(
       rememberedCandidateIndex(candidates, { item_id: 42, fingerprint: "" }),
       -1,
     );
     assert.equal(
       rememberedCandidateIndex([plain], { item_id: 42, fingerprint: "" }),
-      0,
+      -1,
     );
     // Duplicate identical copies collide by fingerprint and stay ambiguous.
     assert.equal(

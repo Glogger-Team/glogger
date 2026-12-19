@@ -1748,8 +1748,10 @@ mod tests {
             (format!("{OTHER}@{SERVER}"), 2),
         ] {
             conn.execute(
-                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', ?2)",
-                rusqlite::params![id, item_id],
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
             )
             .unwrap();
         }
@@ -1830,8 +1832,10 @@ mod tests {
             (format!("{OTHER}@{SERVER}"), 2),
         ] {
             conn.execute(
-                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', ?2)",
-                rusqlite::params![id, item_id],
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
             )
             .unwrap();
         }
@@ -1959,7 +1963,9 @@ mod tests {
         let mut conn = fresh_db();
         seed_character(&conn, CHAR);
         conn.execute(
-            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', 9)",
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
             rusqlite::params![format!("NewName@{SERVER}")],
         )
         .unwrap();
