@@ -1810,11 +1810,102 @@ fn gear_fingerprint(item: &EquippedCandidate) -> String {
     )
 }
 
-fn equipped_candidates_from_conn(
+fn classify_mods_for_rarity(
+    planner_slot: &str,
+    rarity: &str,
+    is_augmented: bool,
+    tsys_powers: Option<&str>,
+    imbue_power: Option<&str>,
+    imbue_tier: Option<i64>,
+) -> (Vec<EquippedGearMod>, bool) {
+    let (classified_mods, augment_uncertain) = classify_equipped_mods(
+        planner_slot,
+        is_augmented,
+        tsys_powers,
+        imbue_power,
+        imbue_tier,
+        rarity,
+    );
+    mods_for_planner_slot(planner_slot, rarity, classified_mods, augment_uncertain)
+}
+
+/// A generated candidate together with the fingerprint it produced before
+/// rarity inference. Only rows whose report rarity was absent/empty carry a
+/// legacy fingerprint; explicit-rarity rows match by their current shape.
+struct CandidateWithLegacy {
+    candidate: EquippedCandidate,
+    legacy_fingerprint: Option<String>,
+}
+
+struct EquippedSlotCandidatesWithLegacy {
+    equip_slot: String,
+    candidates: Vec<CandidateWithLegacy>,
+}
+
+enum RememberedCandidateMatch<'a> {
+    Unique {
+        candidate: &'a EquippedCandidate,
+        legacy: bool,
+    },
+    Ambiguous,
+    None,
+}
+
+fn unique_remembered_match<'a>(
+    mut matches: impl Iterator<Item = &'a CandidateWithLegacy>,
+    legacy: bool,
+) -> RememberedCandidateMatch<'a> {
+    let Some(first) = matches.next() else {
+        return RememberedCandidateMatch::None;
+    };
+    if matches.next().is_some() {
+        RememberedCandidateMatch::Ambiguous
+    } else {
+        RememberedCandidateMatch::Unique {
+            candidate: &first.candidate,
+            legacy,
+        }
+    }
+}
+
+/// Resolve a remembered row against a slot's candidates. Current fingerprints
+/// win; only when none match, inferred-rarity candidates may match by the
+/// legacy fingerprint stored before the old Epic default was replaced.
+fn resolve_remembered_candidate<'a>(
+    candidates: &'a [CandidateWithLegacy],
+    remembered: &RememberedGearSlot,
+) -> RememberedCandidateMatch<'a> {
+    if remembered.fingerprint.is_empty() {
+        return unique_remembered_match(
+            candidates
+                .iter()
+                .filter(|entry| entry.candidate.item_id == remembered.item_id),
+            false,
+        );
+    }
+    let current_match = unique_remembered_match(
+        candidates
+            .iter()
+            .filter(|entry| gear_fingerprint(&entry.candidate) == remembered.fingerprint),
+        false,
+    );
+    match current_match {
+        RememberedCandidateMatch::None => {}
+        other => return other,
+    }
+    unique_remembered_match(
+        candidates.iter().filter(|entry| {
+            entry.legacy_fingerprint.as_deref() == Some(remembered.fingerprint.as_str())
+        }),
+        true,
+    )
+}
+
+fn equipped_candidates_internal_from_conn(
     conn: &impl DbRead,
     character_name: &str,
     server_name: Option<&str>,
-) -> Result<Vec<EquippedSlotCandidates>, String> {
+) -> Result<Vec<EquippedSlotCandidatesWithLegacy>, String> {
     use std::collections::HashMap;
 
     // Latest snapshot id for this character (optionally scoped to a server).
@@ -1891,7 +1982,7 @@ fn equipped_candidates_from_conn(
         })
         .map_err(|e| format!("Query failed: {e}"))?;
 
-    let mut by_slot: HashMap<&'static str, Vec<EquippedCandidate>> = HashMap::new();
+    let mut by_slot: HashMap<&'static str, Vec<CandidateWithLegacy>> = HashMap::new();
 
     for row in rows {
         let row = row.map_err(|e| format!("Row parse error: {e}"))?;
@@ -1899,15 +1990,18 @@ fn equipped_candidates_from_conn(
             continue;
         };
 
-        let slot_rarity = match row.rarity.as_deref() {
-            Some(rarity) if !rarity.is_empty() => rarity.to_string(),
-            _ => infer_equipped_rarity(
-                planner_slot,
-                row.is_augmented,
-                row.tsys_powers.as_deref(),
-                row.imbue_power.as_deref(),
-            )
-            .to_string(),
+        let (slot_rarity, rarity_inferred) = match row.rarity.as_deref() {
+            Some(rarity) if !rarity.is_empty() => (rarity.to_string(), false),
+            _ => (
+                infer_equipped_rarity(
+                    planner_slot,
+                    row.is_augmented,
+                    row.tsys_powers.as_deref(),
+                    row.imbue_power.as_deref(),
+                )
+                .to_string(),
+                true,
+            ),
         };
         let slot_level = row.level.unwrap_or(90) as i32;
         let is_attuned = row
@@ -1915,42 +2009,66 @@ fn equipped_candidates_from_conn(
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(character_name));
 
-        let (classified_mods, augment_uncertain) = classify_equipped_mods(
+        let (mods, augment_uncertain) = classify_mods_for_rarity(
             planner_slot,
+            &slot_rarity,
             row.is_augmented,
             row.tsys_powers.as_deref(),
             row.imbue_power.as_deref(),
             row.imbue_tier,
-            &slot_rarity,
         );
-        let (mods, augment_uncertain) = mods_for_planner_slot(
-            planner_slot,
-            &slot_rarity,
-            classified_mods,
-            augment_uncertain,
-        );
+        // Reproduce the old Epic-default classification so remembered rows
+        // confirmed before rarity inference still resolve.
+        let legacy_fingerprint = if rarity_inferred {
+            let legacy_rarity = row.rarity.clone().unwrap_or_else(|| "Epic".to_string());
+            let (legacy_mods, legacy_augment_uncertain) = classify_mods_for_rarity(
+                planner_slot,
+                &legacy_rarity,
+                row.is_augmented,
+                row.tsys_powers.as_deref(),
+                row.imbue_power.as_deref(),
+                row.imbue_tier,
+            );
+            Some(gear_fingerprint(&EquippedCandidate {
+                item_id: row.type_id,
+                item_name: row.item_name.clone(),
+                slot_level,
+                slot_rarity: legacy_rarity,
+                is_crafted: row.is_crafted,
+                is_worn: row.durability.is_some(),
+                is_attuned,
+                mods: legacy_mods,
+                augment_uncertain: legacy_augment_uncertain,
+            }))
+        } else {
+            None
+        };
 
         by_slot
             .entry(planner_slot)
             .or_default()
-            .push(EquippedCandidate {
-                item_id: row.type_id,
-                item_name: row.item_name,
-                slot_level,
-                slot_rarity,
-                is_crafted: row.is_crafted,
-                is_worn: row.durability.is_some(),
-                is_attuned,
-                mods,
-                augment_uncertain,
+            .push(CandidateWithLegacy {
+                candidate: EquippedCandidate {
+                    item_id: row.type_id,
+                    item_name: row.item_name,
+                    slot_level,
+                    slot_rarity,
+                    is_crafted: row.is_crafted,
+                    is_worn: row.durability.is_some(),
+                    is_attuned,
+                    mods,
+                    augment_uncertain,
+                },
+                legacy_fingerprint,
             });
     }
 
-    let mut out: Vec<EquippedSlotCandidates> = by_slot
+    let mut out: Vec<EquippedSlotCandidatesWithLegacy> = by_slot
         .into_iter()
         .map(|(slot, mut candidates)| {
             candidates.sort_by(|a, b| {
-                let key = |c: &EquippedCandidate| {
+                let key = |entry: &CandidateWithLegacy| {
+                    let c = &entry.candidate;
                     (
                         c.is_worn,
                         c.is_attuned,
@@ -1961,7 +2079,7 @@ fn equipped_candidates_from_conn(
                 };
                 key(b).cmp(&key(a))
             });
-            EquippedSlotCandidates {
+            EquippedSlotCandidatesWithLegacy {
                 equip_slot: slot.to_string(),
                 candidates,
             }
@@ -1969,6 +2087,26 @@ fn equipped_candidates_from_conn(
         .collect();
     out.sort_by(|a, b| a.equip_slot.cmp(&b.equip_slot));
     Ok(out)
+}
+
+fn equipped_candidates_from_conn(
+    conn: &impl DbRead,
+    character_name: &str,
+    server_name: Option<&str>,
+) -> Result<Vec<EquippedSlotCandidates>, String> {
+    Ok(
+        equipped_candidates_internal_from_conn(conn, character_name, server_name)?
+            .into_iter()
+            .map(|slot| EquippedSlotCandidates {
+                equip_slot: slot.equip_slot,
+                candidates: slot
+                    .candidates
+                    .into_iter()
+                    .map(|entry| entry.candidate)
+                    .collect(),
+            })
+            .collect(),
+    )
 }
 
 /// Collect every equippable item from the character's latest items snapshot,
@@ -2423,6 +2561,43 @@ fn remembered_gear_from_conn(
     Ok(out)
 }
 
+/// Read remembered rows for the picker, substituting the current fingerprint
+/// when an inferred-rarity row matches only by its legacy fingerprint. The
+/// read path never writes; apply normalizes the stored row on success.
+fn remembered_gear_with_current_fingerprints_from_conn(
+    conn: &impl DbRead,
+    character_id: &str,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let mut rows = remembered_gear_from_conn(conn, character_id)?;
+    if rows.is_empty() {
+        return Ok(rows);
+    }
+    let (name, server) = character_id.rsplit_once('@').unwrap_or((character_id, ""));
+    let server = if server.is_empty() {
+        None
+    } else {
+        Some(server)
+    };
+    let candidates = equipped_candidates_internal_from_conn(conn, name, server)?;
+    let mut by_slot = std::collections::HashMap::new();
+    for slot in &candidates {
+        by_slot.insert(slot.equip_slot.as_str(), slot);
+    }
+    for row in &mut rows {
+        let Some(slot) = by_slot.get(row.equip_slot.as_str()) else {
+            continue;
+        };
+        if let RememberedCandidateMatch::Unique {
+            candidate,
+            legacy: true,
+        } = resolve_remembered_candidate(&slot.candidates, row)
+        {
+            row.fingerprint = gear_fingerprint(candidate);
+        }
+    }
+    Ok(rows)
+}
+
 fn remember_gear_in_conn(
     conn: &Connection,
     character_id: &str,
@@ -2470,7 +2645,7 @@ pub fn get_remembered_build_gear(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    remembered_gear_from_conn(&conn, &character_id)
+    remembered_gear_with_current_fingerprints_from_conn(&conn, &character_id)
 }
 
 /// Persist a confirmed loadout. Called after the user accepts the picker.
@@ -2559,14 +2734,14 @@ fn apply_remembered_gear_in_conn_with_catalog(
     } else {
         Some(server)
     };
-    let candidates = equipped_candidates_from_conn(conn, name, server)?;
+    let candidates = equipped_candidates_internal_from_conn(conn, name, server)?;
 
     let mut by_slot = std::collections::HashMap::new();
     for slot in &candidates {
         by_slot.insert(slot.equip_slot.as_str(), slot);
     }
 
-    let mut selections: Vec<(String, EquippedCandidate)> = Vec::new();
+    let mut selections: Vec<(String, EquippedCandidate, Option<String>)> = Vec::new();
     let mut skipped: Vec<RememberedGearSkip> = Vec::new();
     for row in remembered {
         let Some(slot) = by_slot.get(row.equip_slot.as_str()) else {
@@ -2576,34 +2751,33 @@ fn apply_remembered_gear_in_conn_with_catalog(
             });
             continue;
         };
-        let matches: Vec<&EquippedCandidate> = if row.fingerprint.is_empty() {
-            slot.candidates
-                .iter()
-                .filter(|c| c.item_id == row.item_id)
-                .collect()
-        } else {
-            slot.candidates
-                .iter()
-                .filter(|c| gear_fingerprint(c) == row.fingerprint)
-                .collect()
-        };
-        let reason = if matches.is_empty() {
-            Some("no-candidate")
-        } else if matches.len() > 1 {
-            Some("ambiguous-type")
-        } else if matches[0].augment_uncertain {
-            Some("augment-uncertain")
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
+        let (candidate, used_legacy_fingerprint) =
+            match resolve_remembered_candidate(&slot.candidates, &row) {
+                RememberedCandidateMatch::Unique { candidate, legacy } => (candidate, legacy),
+                RememberedCandidateMatch::Ambiguous => {
+                    skipped.push(RememberedGearSkip {
+                        slot: row.equip_slot,
+                        reason: "ambiguous-type".to_string(),
+                    });
+                    continue;
+                }
+                RememberedCandidateMatch::None => {
+                    skipped.push(RememberedGearSkip {
+                        slot: row.equip_slot,
+                        reason: "no-candidate".to_string(),
+                    });
+                    continue;
+                }
+            };
+        if candidate.augment_uncertain {
             skipped.push(RememberedGearSkip {
                 slot: row.equip_slot,
-                reason: reason.to_string(),
+                reason: "augment-uncertain".to_string(),
             });
             continue;
         }
-        selections.push((row.equip_slot, (*matches[0]).clone()));
+        let normalize_fingerprint = used_legacy_fingerprint.then(|| gear_fingerprint(candidate));
+        selections.push((row.equip_slot, candidate.clone(), normalize_fingerprint));
     }
 
     // Validate each new slot row before writing; an invalid candidate is
@@ -2613,8 +2787,8 @@ fn apply_remembered_gear_in_conn_with_catalog(
     } else {
         "Epic"
     };
-    let mut valid_selections: Vec<(String, EquippedCandidate)> = Vec::new();
-    for (slot, item) in selections {
+    let mut valid_selections: Vec<(String, EquippedCandidate, Option<String>)> = Vec::new();
+    for (slot, item, normalize_fingerprint) in selections {
         let slot_item = SlotItemRow {
             equip_slot: &slot,
             item_id: item.item_id,
@@ -2647,10 +2821,10 @@ fn apply_remembered_gear_in_conn_with_catalog(
             });
             continue;
         }
-        valid_selections.push((slot, item));
+        valid_selections.push((slot, item, normalize_fingerprint));
     }
 
-    for (slot, item) in &valid_selections {
+    for (slot, item, normalize_fingerprint) in &valid_selections {
         conn.execute(
             "INSERT INTO build_preset_slot_items
                 (preset_id, equip_slot, item_id, item_name, slot_level, slot_rarity, is_crafted, is_masterwork)
@@ -2674,9 +2848,18 @@ fn apply_remembered_gear_in_conn_with_catalog(
             rusqlite::params![preset_id, slot],
         )
         .map_err(|e| format!("Failed to clear slot CP recipes: {e}"))?;
+        if let Some(fingerprint) = normalize_fingerprint {
+            conn.execute(
+                "UPDATE build_remembered_gear
+                 SET fingerprint = ?1, updated_at = datetime('now')
+                 WHERE character_id = ?2 AND equip_slot = ?3",
+                rusqlite::params![fingerprint, character, slot],
+            )
+            .map_err(|e| format!("Failed to normalize remembered gear fingerprint: {e}"))?;
+        }
     }
 
-    for (slot, item) in &valid_selections {
+    for (slot, item, _) in &valid_selections {
         conn.execute(
             "DELETE FROM build_preset_mods WHERE preset_id = ?1 AND equip_slot = ?2",
             rusqlite::params![preset_id, slot],
@@ -4089,6 +4272,32 @@ mod remembered_gear_tests {
         conn.last_insert_rowid()
     }
 
+    fn seed_rarity_item_raw(
+        conn: &Connection,
+        snapshot_id: i64,
+        slot: &str,
+        rarity: Option<&str>,
+        tsys_powers: Option<&str>,
+        imbue: Option<&str>,
+        is_augmented: Option<bool>,
+    ) {
+        conn.execute(
+            "INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity,
+                 tsys_powers, tsys_imbue_power, is_augmented)
+             VALUES (?1, 42, 1, 'Item', ?2, 90, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                snapshot_id,
+                slot,
+                rarity,
+                tsys_powers,
+                imbue,
+                is_augmented.map(|v| v as i32),
+            ],
+        )
+        .unwrap();
+    }
+
     fn seed_rarity_item(
         conn: &Connection,
         snapshot_id: i64,
@@ -4107,21 +4316,15 @@ mod remembered_gear_tests {
                 .collect::<Vec<_>>(),
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO character_snapshot_items
-                (item_snapshot_id, type_id, stack_size, item_name, slot, level, rarity,
-                 tsys_powers, tsys_imbue_power, is_augmented)
-             VALUES (?1, 42, 1, 'Item', ?2, 90, ?3, ?4, ?5, ?6)",
-            rusqlite::params![
-                snapshot_id,
-                slot,
-                rarity,
-                powers,
-                imbue,
-                is_augmented.map(|v| v as i32),
-            ],
-        )
-        .unwrap();
+        seed_rarity_item_raw(
+            conn,
+            snapshot_id,
+            slot,
+            rarity,
+            Some(&powers),
+            imbue,
+            is_augmented,
+        );
     }
 
     fn candidate_for(candidates: &[EquippedSlotCandidates], slot: &str) -> EquippedCandidate {
@@ -4131,6 +4334,40 @@ mod remembered_gear_tests {
             .unwrap_or_else(|| panic!("missing candidate slot {slot}"))
             .candidates[0]
             .clone()
+    }
+
+    const LEGACY_EPIC_HEAD_FP: &str =
+        "42|Item|Epic|Power0:1:0,Power1:2:0,Power2:3:0,Power3:4:0,Power4:5:0";
+    const CURRENT_LEGENDARY_HEAD_FP: &str =
+        "42|Item|Legendary|Power0:1:0,Power1:2:0,Power2:3:0,Power3:4:0,Power4:5:0";
+
+    fn remember_fingerprint(
+        conn: &Connection,
+        character_id: &str,
+        equip_slot: &str,
+        item_id: i64,
+        fingerprint: &str,
+    ) {
+        conn.execute(
+            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(character_id, equip_slot) DO UPDATE SET
+                item_id = excluded.item_id,
+                fingerprint = excluded.fingerprint,
+                updated_at = datetime('now')",
+            rusqlite::params![character_id, equip_slot, item_id, fingerprint],
+        )
+        .unwrap();
+    }
+
+    fn stored_fingerprint(conn: &Connection, character_id: &str, equip_slot: &str) -> String {
+        conn.query_row(
+            "SELECT fingerprint FROM build_remembered_gear
+             WHERE character_id = ?1 AND equip_slot = ?2",
+            rusqlite::params![character_id, equip_slot],
+            |row| row.get(0),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -4159,6 +4396,16 @@ mod remembered_gear_tests {
             5,
             Some("ImbuePower"),
             None,
+        );
+        // Empty-string rarity is missing, not a rarity to keep verbatim.
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Necklace",
+            Some(""),
+            5,
+            None,
+            Some(false),
         );
 
         let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
@@ -4211,6 +4458,11 @@ mod remembered_gear_tests {
         assert_eq!(off_hand.mods.len(), 6);
         assert_eq!(off_hand.mods.iter().filter(|m| m.is_augment).count(), 1);
         assert!(!off_hand.augment_uncertain);
+
+        let necklace = candidate_for(&candidates, "Necklace");
+        assert_eq!(necklace.slot_rarity, "Legendary");
+        assert_eq!(necklace.mods.len(), 5);
+        assert!(!necklace.augment_uncertain);
     }
 
     #[test]
@@ -4264,6 +4516,277 @@ mod remembered_gear_tests {
 
         let chest = candidate_for(&candidates, "Chest");
         assert_eq!(chest.slot_rarity, "ReportRarity");
+    }
+
+    #[test]
+    fn missing_rarity_belt_with_many_powers_stays_uncommon() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Waist",
+            None,
+            4,
+            Some("BeltImbue"),
+            Some(false),
+        );
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let belt = candidate_for(&candidates, "Belt");
+        assert_eq!(belt.slot_rarity, "Uncommon");
+        assert_eq!(belt.mods.len(), 4, "imbue augment is stripped on Belt");
+        assert!(!belt.mods.iter().any(|m| m.is_augment));
+        assert!(belt.augment_uncertain);
+    }
+
+    #[test]
+    fn missing_rarity_imbue_takes_precedence_over_is_augmented() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            None,
+            5,
+            Some("ImbuePower"),
+            Some(true),
+        );
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Chest",
+            None,
+            4,
+            Some("ImbuePower"),
+            Some(true),
+        );
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.slot_rarity, "Legendary");
+        assert_eq!(head.mods.len(), 6);
+        assert_eq!(head.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!head.augment_uncertain);
+
+        let chest = candidate_for(&candidates, "Chest");
+        assert_eq!(chest.slot_rarity, "Epic");
+        assert_eq!(chest.mods.len(), 5);
+        assert_eq!(chest.mods.iter().filter(|m| m.is_augment).count(), 1);
+        assert!(!chest.augment_uncertain);
+    }
+
+    #[test]
+    fn missing_rarity_handles_empty_and_malformed_power_json() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item_raw(&conn, snapshot_id, "Head", None, Some(""), None, Some(true));
+        seed_rarity_item_raw(
+            &conn,
+            snapshot_id,
+            "Chest",
+            None,
+            Some("not-json"),
+            None,
+            Some(true),
+        );
+        seed_rarity_item_raw(
+            &conn,
+            snapshot_id,
+            "Legs",
+            None,
+            Some("[]"),
+            None,
+            Some(true),
+        );
+        seed_rarity_item_raw(
+            &conn,
+            snapshot_id,
+            "Feet",
+            None,
+            Some(""),
+            None,
+            Some(false),
+        );
+        seed_rarity_item_raw(
+            &conn,
+            snapshot_id,
+            "Hands",
+            None,
+            Some("not-json"),
+            None,
+            Some(false),
+        );
+        seed_rarity_item_raw(&conn, snapshot_id, "Necklace", None, None, None, Some(true));
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+
+        for slot in ["Head", "Chest", "Legs", "Necklace"] {
+            let candidate = candidate_for(&candidates, slot);
+            assert_eq!(candidate.slot_rarity, "Uncommon", "{slot}");
+            assert!(candidate.mods.is_empty(), "{slot}");
+            assert!(
+                candidate.augment_uncertain,
+                "{slot}: augmented row with unreadable powers stays flagged"
+            );
+        }
+        for slot in ["Feet", "Hands"] {
+            let candidate = candidate_for(&candidates, slot);
+            assert_eq!(candidate.slot_rarity, "Uncommon", "{slot}");
+            assert!(candidate.mods.is_empty(), "{slot}");
+            assert!(!candidate.augment_uncertain, "{slot}");
+        }
+    }
+
+    #[test]
+    fn missing_rarity_zero_powers_augmented_is_uncommon_and_flagged() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 0, None, Some(true));
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.slot_rarity, "Uncommon");
+        assert!(head.mods.is_empty());
+        assert!(head.augment_uncertain);
+    }
+
+    #[test]
+    fn apply_resolves_legacy_fingerprint_and_normalizes_it() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, LEGACY_EPIC_HEAD_FP);
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let (slot_rarity, mod_count): (String, i64) = conn
+            .query_row(
+                "SELECT si.slot_rarity,
+                        (SELECT COUNT(*) FROM build_preset_mods m
+                         WHERE m.preset_id = si.preset_id AND m.equip_slot = si.equip_slot)
+                 FROM build_preset_slot_items si
+                 WHERE si.preset_id = 1 AND si.equip_slot = 'Head'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(slot_rarity, "Legendary");
+        assert_eq!(mod_count, 5);
+        assert_eq!(
+            stored_fingerprint(&conn, "Alice@Dreva", "Head"),
+            CURRENT_LEGENDARY_HEAD_FP
+        );
+    }
+
+    #[test]
+    fn remembered_gear_read_normalizes_legacy_fingerprint() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, LEGACY_EPIC_HEAD_FP);
+
+        let rows =
+            remembered_gear_with_current_fingerprints_from_conn(&conn, "Alice@Dreva").unwrap();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].equip_slot, "Head");
+        assert_eq!(rows[0].fingerprint, CURRENT_LEGENDARY_HEAD_FP);
+        assert_eq!(
+            stored_fingerprint(&conn, "Alice@Dreva", "Head"),
+            LEGACY_EPIC_HEAD_FP,
+            "read path must not rewrite the stored row"
+        );
+    }
+
+    #[test]
+    fn apply_stale_fingerprint_without_current_or_legacy_match_is_no_candidate() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        remember_fingerprint(
+            &conn,
+            "Alice@Dreva",
+            "Head",
+            42,
+            "42|Item|Epic|OtherPower:1:0",
+        );
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, "no-candidate");
+        assert_eq!(
+            stored_fingerprint(&conn, "Alice@Dreva", "Head"),
+            "42|Item|Epic|OtherPower:1:0"
+        );
+        let rows =
+            remembered_gear_with_current_fingerprints_from_conn(&conn, "Alice@Dreva").unwrap();
+        assert_eq!(rows[0].fingerprint, "42|Item|Epic|OtherPower:1:0");
+    }
+
+    #[test]
+    fn apply_ambiguous_legacy_fingerprint_reports_ambiguous_type() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        seed_rarity_item(&conn, snapshot_id, "Head", None, 5, None, Some(false));
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, LEGACY_EPIC_HEAD_FP);
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, "ambiguous-type");
+        assert_eq!(
+            stored_fingerprint(&conn, "Alice@Dreva", "Head"),
+            LEGACY_EPIC_HEAD_FP
+        );
+        let rows =
+            remembered_gear_with_current_fingerprints_from_conn(&conn, "Alice@Dreva").unwrap();
+        assert_eq!(rows[0].fingerprint, LEGACY_EPIC_HEAD_FP);
+    }
+
+    #[test]
+    fn explicit_rarity_fingerprint_match_stays_unchanged() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Legendary"),
+            5,
+            None,
+            Some(false),
+        );
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidate_for(&candidates, "Head");
+        let fingerprint = gear_fingerprint(&head);
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, &fingerprint);
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        assert_eq!(
+            stored_fingerprint(&conn, "Alice@Dreva", "Head"),
+            fingerprint
+        );
+
+        // Explicit-rarity rows carry no legacy fallback for a spoofed shape.
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, LEGACY_EPIC_HEAD_FP);
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped[0].reason, "no-candidate");
     }
 
     #[test]
