@@ -227,12 +227,9 @@ type PendingFocus = "retry" | "restore" | "switch";
 let pendingFocus: PendingFocus | null = null;
 
 function focusInWidgetFallback() {
-  const root = widgetRoot.value;
-  if (!root) return;
-  const focusable = root.querySelector<HTMLElement>(
-    'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-  );
-  focusControl(focusable ?? root);
+  // widgetRoot has tabindex="-1"; focus it directly so restore/switch fallback
+  // never lands on a destructive per-row Hide button that is first in DOM order.
+  focusControl(widgetRoot.value);
 }
 
 function flushPendingFocus(kinds: readonly PendingFocus[]) {
