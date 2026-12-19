@@ -643,3 +643,87 @@ describe("build planner create-flow writeChain and hold guards", () => {
     );
   });
 });
+
+describe("build planner empty-state selection", () => {
+  it("selects a newly created preset when no preset is active", async () => {
+    const { store } = setupStore();
+    const created = makePreset(10, "New");
+    const slotItem: BuildPresetSlotItem = {
+      ...AUTO_ITEM,
+      preset_id: created.id,
+      item_name: "New Helm",
+    };
+    const full = makeFull(created, [slotItem]);
+    const presets: BuildPreset[] = [];
+    const handlers = {
+      ...baseHandlers(presets, () => full),
+      create_build_preset: () => {
+        presets.push(created);
+        return created.id;
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+    await store.loadPresets();
+    assert.equal(store.presets.length, 0);
+    assert.equal(store.activePreset, null);
+
+    const id = await store.createPreset("New");
+
+    assert.equal(id, created.id);
+    assert.equal(store.activePreset?.id, created.id);
+    assert.deepEqual(store.slotItems, [slotItem]);
+  });
+
+  it("selects an imported preset when no preset is active", async () => {
+    const { store } = setupStore();
+    const imported = makePreset(11, "Imported build");
+    const slotItem: BuildPresetSlotItem = {
+      ...AUTO_ITEM,
+      preset_id: imported.id,
+      item_name: "Imported Helm",
+    };
+    const full = makeFull(imported, [slotItem]);
+    const presets: BuildPreset[] = [];
+    const handlers = {
+      ...baseHandlers(presets, () => full),
+      import_build_preset: () => {
+        presets.push(imported);
+        return imported.id;
+      },
+    };
+    installBackend(handlers);
+    await store.loadPresets();
+    assert.equal(store.activePreset, null);
+
+    const id = await store.importPreset("encoded-build");
+
+    assert.equal(id, imported.id);
+    assert.equal(store.activePreset?.id, imported.id);
+    assert.deepEqual(store.slotItems, [slotItem]);
+  });
+
+  it("selects a cloned preset when no preset is active", async () => {
+    const { store } = setupStore();
+    const source = makePreset(1, "Source");
+    const cloned = makePreset(12, "Cloned");
+    const full = makeFull(cloned, []);
+    const presets: BuildPreset[] = [];
+    const handlers = {
+      ...baseHandlers(presets, () => full),
+      clone_build_preset: () => {
+        presets.push(source, cloned);
+        return cloned.id;
+      },
+    };
+    installBackend(handlers);
+    await store.loadPresets();
+    assert.equal(store.activePreset, null);
+
+    const id = await store.clonePreset(source.id, "Cloned");
+
+    assert.equal(id, cloned.id);
+    assert.equal(store.activePreset?.id, cloned.id);
+    assert.deepEqual(store.slotItems, []);
+  });
+});
