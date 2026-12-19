@@ -4,7 +4,7 @@ use super::word_of_power_catalog;
 use crate::chat_parser::{parse_chat_line, parse_chat_log_filename};
 use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
-use crate::time_utils::format_db_timestamp;
+use crate::time_utils::{format_db_timestamp, has_strict_numeric_layout};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
@@ -293,6 +293,9 @@ fn find_header_opt(headers: &csv::StringRecord, candidates: &[&str]) -> Option<u
 /// ("YYYY-MM-DDTHH:MM:SSZ", normalized), etc.
 fn parse_csv_datetime(s: &str) -> Option<String> {
     let s = s.trim();
+    if !has_strict_numeric_layout(s) {
+        return None;
+    }
 
     // Try common formats in order
     let formats = &[
@@ -317,6 +320,9 @@ fn parse_csv_datetime(s: &str) -> Option<String> {
     if s.contains('T') {
         let normalized = s.replace('T', " ");
         let normalized = normalized.trim_end_matches('Z').trim();
+        if !has_strict_numeric_layout(normalized) {
+            return None;
+        }
         for fmt in &["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
             if let Ok(dt) = DateTime::strptime(fmt, normalized) {
                 return Some(format_db_timestamp(dt));
@@ -670,6 +676,19 @@ mod tests {
             assert_eq!(out, "2026-07-01 14:30:00", "wrong normalization of {input}");
         }
         assert_eq!(parse_csv_datetime("not a date"), None);
+        for malformed in [
+            "2026- 07-01 14:30:00",
+            "+2026-07-01 14:30:00",
+            "07/01/2026 02: 30:00 PM",
+            "2026-07-01  14:30:00",
+            "2026-07-01T14: 30:00Z",
+        ] {
+            assert_eq!(
+                parse_csv_datetime(malformed),
+                None,
+                "malformed padded stamp must be rejected: {malformed:?}"
+            );
+        }
     }
 
     /// Written-row pin: rows stamped as the writers bind them (manual `now`

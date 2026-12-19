@@ -1,6 +1,6 @@
 // Pure parsing logic — no Tauri dependencies here
 
-use crate::time_utils::format_db_timestamp;
+use crate::time_utils::{format_db_timestamp, has_strict_numeric_layout};
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -37,6 +37,9 @@ pub(crate) fn to_utc_datetime_at(
     now: Timestamp,
 ) -> String {
     let now_utc = now.to_zoned_datetime(TimeZone::UTC).datetime();
+    if !has_strict_numeric_layout(time_str) {
+        return format_db_timestamp(now_utc);
+    }
     let Ok(time_of_day) = Time::strptime("%H:%M:%S", time_str) else {
         return format_db_timestamp(now_utc);
     };
@@ -86,6 +89,9 @@ pub fn parse_player_log_login_line(line: &str) -> Option<(String, DateTime)> {
     let date_token = tokens.next()?;
     // The time token ends with the sentence's period: "22:43:41."
     let time_token = tokens.next()?.trim_end_matches('.');
+    if !has_strict_numeric_layout(date_token) || !has_strict_numeric_layout(time_token) {
+        return None;
+    }
     let date = Date::strptime("%m/%d/%Y", date_token).ok()?;
     let time = Time::strptime("%H:%M:%S", time_token).ok()?;
     Some((character_name, date.to_datetime(time)))
@@ -175,6 +181,13 @@ mod tests {
             stamp_at("2026-10-15T01:27:00Z", "not a time"),
             "2026-10-15 01:27:00"
         );
+        for padded in [" 2:10:00", "+2:10:00", "12: 10:00", "12:10:+0"] {
+            assert_eq!(
+                stamp_at("2026-10-15T12:10:00Z", padded),
+                "2026-10-15 12:10:00",
+                "padded time must fall back to the clock: {padded:?}"
+            );
+        }
     }
 
     fn naive(s: &str) -> DateTime {
@@ -205,6 +218,19 @@ mod tests {
         assert_eq!(parse_player_log_login_line("Time UTC=10/14/2026"), None);
         assert_eq!(
             parse_player_log_login_line("Logged in as character TwinkleofToes. Time UTC="),
+            None
+        );
+        // Signed or whitespace-padded numeric fields are not canonical login stamps.
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=+10/14/2026 22:43:41. Timezone Offset -05:00:00"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=10/14/2026 +22:43:41. Timezone Offset -05:00:00"
+            ),
             None
         );
     }

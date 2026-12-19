@@ -51,6 +51,42 @@ pub(crate) fn parse_bare_t_timestamp(s: &str) -> Option<civil::DateTime> {
     parse_canonical_timestamp(s, b'T', BARE_T_TS_FORMAT)
 }
 
+/// Reject layouts where Jiff's numeric directives would silently skip padded
+/// whitespace or optional signs (for example `2026- 1-18 12:10:00` or
+/// `+026-11-18 12:10:00`). Separators must sit directly between ASCII digits;
+/// a literal space is allowed only as a single date/time or meridian separator.
+pub(crate) fn has_strict_numeric_layout(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    for (index, &byte) in bytes.iter().enumerate() {
+        let previous = index.checked_sub(1).and_then(|i| bytes.get(i)).copied();
+        let next = bytes.get(index + 1).copied();
+        match byte {
+            b'+' => return false,
+            b' ' => {
+                if !previous.is_some_and(|value| value.is_ascii_digit())
+                    || !next
+                        .is_some_and(|value| value.is_ascii_digit() || value.is_ascii_alphabetic())
+                {
+                    return false;
+                }
+            }
+            b'-' | b'/' | b':' | b'.' | b'T' => {
+                if !previous.is_some_and(|value| value.is_ascii_digit())
+                    || !next.is_some_and(|value| value.is_ascii_digit())
+                {
+                    return false;
+                }
+            }
+            _ if byte.is_ascii_whitespace() => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 /// Format a naive whole-second UTC datetime as RFC3339 with a `+00:00` offset.
 pub(crate) fn format_utc_rfc3339_seconds(dt: civil::DateTime) -> String {
     format!("{}+00:00", dt.strftime("%Y-%m-%dT%H:%M:%S"))
@@ -146,6 +182,35 @@ mod tests {
             assert!(
                 parse_db_timestamp(input).is_none(),
                 "expected reject: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_numeric_layout_rejects_padding_and_signs() {
+        for input in [
+            "",
+            "2026- 1-18 12:10:00",
+            "+026-11-18 12:10:00",
+            "2026-11-18 12: 10:00",
+            "2026-11-18 12:10:+0",
+            "-2026-11-18 12:10:00",
+            "2026-11-18  12:10:00",
+            "2026-11-18\t12:10:00",
+        ] {
+            assert!(
+                !has_strict_numeric_layout(input),
+                "expected strict layout reject: {input:?}"
+            );
+        }
+        for input in [
+            "2026-11-18 12:10:00",
+            "07/01/2026 02:30:00 PM",
+            "2026-07-01T14:30:00",
+        ] {
+            assert!(
+                has_strict_numeric_layout(input),
+                "expected strict layout accept: {input:?}"
             );
         }
     }
