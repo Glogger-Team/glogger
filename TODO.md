@@ -141,6 +141,8 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
   - **Suspects:** `src/components/Chat/ChatMessageList.vue` (`onScroll`, `captureVisibleAnchor`, `measureRows`).
 - [ ] PR #510 accepted backlog — pre-existing highlight re-centre in main-originated `ChatMessageList` code (jump-highlight consumption via `ResizeObserver`/`scrollIntoView`) predates the #510 pager extraction and was left untouched; re-verify live before touching that path (see `docs/plans/deferred-tuning.md` §3).
   - **Suspects:** `src/components/Chat/ChatMessageList.vue` (`tryConsumeHighlight`, highlight `ResizeObserver`).
+- [ ] PR #575 accepted backlog — Chat Logs bottom "More messages below" indicator click-absorption and the "End of message log" marker have no automated component test (repo convention runs no frontend component tests); live-smoke in a browser if chat list affordances change.
+  - **Suspects:** `src/components/Chat/ChatMessageList.vue:266-292`, `:460-470`. **Effort: Trivial | Impact: Low**
 - [x] FIXED + PR #568 — fetch-error state also renders the "Waiting for an active character and server…" fallback beneath the inline error in `CombatSessionSummaryPanel.vue` because the trailing `v-else` is not guarded by `!error`; guard fallback on `!error`.
   - **Suspects:** `src/components/Combat/CombatSessionSummaryPanel.vue:55-58` (error / fallback `v-if`/`v-else` chain). **Effort: Trivial | Impact: Low**
 - [x] FIXED + PR #568 — plan claims the panel "shows the session window" but it only renders "Loot attribution (this session)" and the bucket cards while the `CombatView` header shows Live since/Elapsed; either show the window in the panel or reword the plan.
