@@ -1,6 +1,6 @@
 ---
 name: glogger-smoke
-description: Live-smoke the glogger desktop app over WebView2 CDP — launch with remote debugging, attach, drive navigateToView, assert render → sort → drill → silence on the real Dev profile.
+description: Live-smoke the glogger desktop app over WebView2 CDP on Windows — launch with remote debugging, attach, drive navigateToView, assert render → sort → drill → silence on the real Dev profile. Headless Linux drives WebKitGTK over WebDriver instead (see the Linux section).
 ---
 
 # Glogger Live Smoke
@@ -30,6 +30,16 @@ Owns the verbatim in-window visual-QA recipe. For release build/install routine 
 - **Native file/folder dialogs** (`@tauri-apps/plugin-dialog` `open`) are OS windows owned by the WebView2 host process: CDP keyboard/mouse goes to the page, not the dialog. Ask the user to pick the path in the dialog, then observe the result in-window. Never leave a hijacked second tab on `dev-panel.html` — both CDP tabs share the one WebView2 page, so navigating one steals the user's main window; restore it to `/` when done.
 - **Tauri IPC is invisible from CDP eval:** `window.__TAURI_INTERNALS__` is `undefined` in the CDP JS context (bridge is injected per-isolated-world), so backend commands cannot be invoked through the page. Drive the real UI instead; for command-level verification without a dialog, use the dev-panel entry (`/dev-panel.html` in a second CDP tab, restored after) whose bundle context holds working `invoke`/`listen` imports via `/node_modules/.vite/deps/@tauri-apps_api_{core,event}.js`.
 - **Stale-renderer reuse:** force-killed `glogger.exe` instances leave `msedgewebview2.exe` renderers alive; a relaunched app may attach to the OLD renderer (no CDP flag, old page). Symptom: port 9222 not listening despite the flag. Fix: kill the renderers, restart the app process.
+
+## Headless Linux (WebKitGTK — WebDriver, not CDP)
+
+Linux Tauri uses WebKitGTK, which has no CDP endpoint; the `browser` CDP tools cannot attach. Drive the real app with `scripts/glogger-headless.py` (Xvfb + tauri-driver + WebKitWebDriver). Full recipe, profile/data setup, and gotchas: `docs/headless-linux.md`.
+
+- Quick shape: `python scripts/glogger-headless.py start` → `shot <png>` / `eval '<js>'` / `invoke <cmd> [json]` / `click <css>` / `clicktext <text>` / `type <css> <text>` / `keys Enter` / `goto /dev-panel.html` / `logs` / `stop`.
+- `eval` runs in the main world, so `window.__TAURI_INTERNALS__.invoke` works directly (unlike Windows CDP where it is invisible).
+- The script runs an isolated profile (`~/.local/share/glogger-headless/glogger.Dev`); no game logs there — point `game_data_path` at a fixture folder.
+- Session creation blocks ~30s inside WebKitWebDriver; prefer Vite HMR and `relaunch` only for Rust rebuilds.
+- Native GTK file dialogs are OS windows, not page DOM (same blind spot as Windows): type paths instead of clicking Browse.
 
 ## Dev-DB wipe (clean-room retest)
 

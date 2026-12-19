@@ -8,6 +8,10 @@ Open backlog only, not a merge log — the official backlog tracker for all AI w
 
 Building and running glogger as a Linux Flatpak: offline source generation, the manifest fixes that got it rendering, and runtime notes.
 
+## [headless-linux.md](headless-linux.md)
+
+Building and driving glogger on headless Linux (SSH / no desktop session): Xvfb + tauri-driver + WebKitWebDriver via `scripts/glogger-headless.py`, why CDP does not apply on Linux, profile/data setup, and gotchas.
+
 ---
 
 ## Architecture
@@ -189,6 +193,7 @@ Completed plans are moved to `archive/plans/` for reference. Historical files ma
 Utility scripts in `scripts/`.
 
 - `analyze_capture.py` — Analyze a debug capture JSON file: ProcessXxx type inventory, noise classification, combat summary, chat extraction, state diff. Run `python scripts/analyze_capture.py --help` for options.
+- `glogger-headless.py` — Run and drive the real Tauri app headlessly on Linux (Xvfb + tauri-driver + WebKitWebDriver). See [headless-linux.md](headless-linux.md).
 - `extract_cdn_schemas.py` — Extract field schemas from CDN JSON files.
 - `bump-version.py` — Bump app version across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `tauri.release.conf.json`, `tauri.experimental.conf.json`, `src-tauri/Cargo.toml` and (best-effort) `Cargo.lock`.
 - `minimize-player-log.py` — Strip noise lines from a raw Player.log for smaller test fixtures.

@@ -20,6 +20,26 @@ npm run tauri dev
 
 This starts the app in development mode with hot-reload for the Vue frontend.
 
+### Headless Linux (SSH / no desktop)
+
+On a Linux box without a GNOME/Wayland session, Tauri uses WebKitGTK — there is
+no CDP endpoint; automation runs over WebDriver (Xvfb + `tauri-driver` +
+`WebKitWebDriver`). Install the prerequisites and drive the real app with:
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+  patchelf xvfb imagemagick webkitgtk-webdriver   # Ubuntu 24.04: webkit2gtk-driver
+cargo install tauri-driver --locked
+
+python scripts/glogger-headless.py start --build
+python scripts/glogger-headless.py shot /tmp/glogger.png
+python scripts/glogger-headless.py eval 'document.title'
+python scripts/glogger-headless.py stop
+```
+
+See [docs/headless-linux.md](docs/headless-linux.md) for the command list, dev
+loop, profile setup, and limitations.
+
 ## Project Structure
 
 - `src/` — Vue 3 frontend (TypeScript, Tailwind CSS)

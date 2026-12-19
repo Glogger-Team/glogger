@@ -45,7 +45,8 @@ Vue 3 + Pinia frontend (src/)  ◄────────  lib.rs generate_hand
 | Action | Command | Notes |
 |---|---|---|
 | Dev server (CDP-ready) | `export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222; npm run tauri dev` | Default for any session that may need to see the app: flag MUST be exported in the same command (does not carry across calls). WebView2 listens on 9222; attach via `skill://glogger-smoke` recipe. Without the flag there is no CDP endpoint. |
-| Dev server (headless) | `npm run tauri dev` | Vite HMR on :1420, auto-rebuilds Rust. Only when no visual verification is planned. |
+| Dev server (headless)| `npm run tauri dev`| Vite HMR on :1420, auto-rebuilds Rust. Only when no visual verification is planned. |
+| Headless Linux (SSH/no desktop)| `python scripts/glogger-headless.py start [--build]`| Xvfb + Vite + tauri-driver + WebKitWebDriver (no CDP on Linux). Commands: `status`/`eval`/`invoke`/`shot`/`click`/`clicktext`/`type`/`keys`/`goto`/`logs`/`build`/`relaunch`/`stop`. See `docs/headless-linux.md`. |
 | Frontend build + typecheck | `npm run build` | `vue-tsc --noEmit && vite build` |
 | Rust check | `cd src-tauri && cargo check` | Faster feedback |
 | Rust tests | `cd src-tauri && cargo test --lib` | Count reported per run; all fast except `#[ignore]`-gated suites |
@@ -173,6 +174,7 @@ Frozen-review + CodeRabbit rounds on the `todo-burndown` series (22 commits, ~ha
   - Drive `navigateToView({ view, subTab })` off `Symbol(view-navigation)` — never click labels.
   - `tab.evaluate` for DOM (`tab.run` has none); prefer MutationObserver over round trips. In evaluated strings avoid arrow-IIFEs and regex literals (CDP rejects them); use `function(){}` + `indexOf`.
   - Assert render → sort → drill, then `tab.errors()` empty; in-window only (external `localhost:1420` has no Tauri IPC). Native file dialogs and Tauri IPC are invisible from CDP eval — user picks the path, or use the dev-panel bundle context for `invoke`/`listen`.
+- **Headless Linux (SSH / no desktop):** Tauri on Linux is WebKitGTK (no CDP) — drive the real app with `scripts/glogger-headless.py` (Xvfb + tauri-driver + WebKitWebDriver); recipe and gotchas in `docs/headless-linux.md`.
 - Replay fixtures live **outside the crate** (`test_data/`, `docs/CDN-full-examples/`), reached via relative paths from `src-tauri` — breaks if run from another CWD.
 - The release workflow gates releases with `npm run build` + `cargo test --lib` before bundling; ignored replay tests never run in CI.
 
