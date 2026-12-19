@@ -1,5 +1,7 @@
 use super::{DbPool, DbRead};
-use crate::time_utils::{format_db_timestamp, parse_db_timestamp, parse_rfc3339_utc};
+use crate::time_utils::{
+    format_db_timestamp, parse_bare_t_timestamp, parse_db_timestamp, parse_rfc3339_utc,
+};
 use jiff::civil::DateTime;
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::OptionalExtension;
@@ -1610,7 +1612,7 @@ pub(crate) fn parse_contract_ts(s: &str) -> Option<DateTime> {
     if let Some(dt) = parse_rfc3339_utc(s) {
         return Some(dt);
     }
-    DateTime::strptime("%Y-%m-%dT%H:%M:%S", s).ok()
+    parse_bare_t_timestamp(s)
 }
 
 /// Forward path for every new writer: Jiff re-parse → `"%Y-%m-%d %H:%M:%S"`
@@ -4005,6 +4007,12 @@ mod tests {
         assert_eq!(
             normalize_contract_ts("2026-05-02T03:59:25"),
             "2026-05-02 03:59:25"
+        );
+        // Malformed numeric fields in the bare-T fallback are not canonical.
+        assert!(parse_contract_ts("2026- 5-02T03:59:25").is_none());
+        assert_eq!(
+            normalize_contract_ts("2026- 5-02T03:59:25"),
+            "2026- 5-02 03:59:25"
         );
         // Time-only has no recoverable date: pass through, never invent one.
         assert_eq!(normalize_contract_ts("19:29:10"), "19:29:10");

@@ -8,28 +8,47 @@ use jiff::civil;
 use jiff::tz::TimeZone;
 
 const DB_TS_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
+const BARE_T_TS_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
+const TIMESTAMP_DIGIT_POSITIONS: [usize; 14] = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
+
+fn has_timestamp_digits(bytes: &[u8]) -> bool {
+    TIMESTAMP_DIGIT_POSITIONS
+        .iter()
+        .all(|&index| bytes[index].is_ascii_digit())
+}
 
 /// Format a civil datetime for canonical database storage (`YYYY-MM-DD HH:MM:SS`).
 pub(crate) fn format_db_timestamp(dt: civil::DateTime) -> String {
     dt.strftime(DB_TS_FORMAT).to_string()
 }
 
-/// Parse a canonical database timestamp (`YYYY-MM-DD HH:MM:SS`).
-///
-/// Jiff's `%H`/`%M`/`%S` and separators tolerate whitespace, so the exact
-/// byte layout is checked first to keep malformed strings rejected.
-pub(crate) fn parse_db_timestamp(s: &str) -> Option<civil::DateTime> {
+fn parse_canonical_timestamp(s: &str, separator: u8, format: &str) -> Option<civil::DateTime> {
     let bytes = s.as_bytes();
     if s.len() != 19
         || bytes[4] != b'-'
         || bytes[7] != b'-'
-        || bytes[10] != b' '
+        || bytes[10] != separator
         || bytes[13] != b':'
         || bytes[16] != b':'
+        || !has_timestamp_digits(bytes)
     {
         return None;
     }
-    civil::DateTime::strptime(DB_TS_FORMAT, s).ok()
+    civil::DateTime::strptime(format, s).ok()
+}
+
+/// Parse a canonical database timestamp (`YYYY-MM-DD HH:MM:SS`).
+///
+/// Jiff's numeric directives tolerate leading whitespace/signs and literal
+/// separators tolerate whitespace, so the exact byte layout and ASCII digits
+/// are checked first to keep malformed strings rejected.
+pub(crate) fn parse_db_timestamp(s: &str) -> Option<civil::DateTime> {
+    parse_canonical_timestamp(s, b' ', DB_TS_FORMAT)
+}
+
+/// Parse a legacy bare-T contract timestamp (`YYYY-MM-DDTHH:MM:SS`).
+pub(crate) fn parse_bare_t_timestamp(s: &str) -> Option<civil::DateTime> {
+    parse_canonical_timestamp(s, b'T', BARE_T_TS_FORMAT)
 }
 
 /// Format a naive whole-second UTC datetime as RFC3339 with a `+00:00` offset.
@@ -54,10 +73,8 @@ fn has_rfc3339_shape(s: &str) -> bool {
         return false;
     }
 
-    for index in [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18] {
-        if !bytes[index].is_ascii_digit() {
-            return false;
-        }
+    if !has_timestamp_digits(bytes) {
+        return false;
     }
 
     let mut index = 19;
@@ -120,9 +137,30 @@ mod tests {
             "2026-02-30 12:10:00",
             "2026-11-18  12:10:00",
             "2026-11-18 12:10:0",
+            "2026- 1-18 12:10:00",
+            "+026-11-18 12:10:00",
+            "2026-11-+1 12:10:00",
+            "2026-11-18 +2:10:00",
+            "2026-11-18 12:10:+0",
         ] {
             assert!(
                 parse_db_timestamp(input).is_none(),
+                "expected reject: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_t_timestamp_requires_canonical_digits() {
+        let dt = parse_bare_t_timestamp("2026-11-18T12:10:00").expect("bare-T stamp parses");
+        assert_eq!(format_db_timestamp(dt), "2026-11-18 12:10:00");
+        for input in [
+            "2026- 1-18T12:10:00",
+            "+026-11-18T12:10:00",
+            "2026-11-18T+2:10:00",
+        ] {
+            assert!(
+                parse_bare_t_timestamp(input).is_none(),
                 "expected reject: {input:?}"
             );
         }
