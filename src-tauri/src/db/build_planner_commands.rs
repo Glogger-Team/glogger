@@ -2269,6 +2269,7 @@ fn equipped_candidates_from_conn(
     )
 }
 
+#[cfg(test)]
 fn equipped_candidates_from_conn_with_catalog(
     conn: &impl DbRead,
     character_name: &str,
