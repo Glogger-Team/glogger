@@ -13,46 +13,53 @@
 
         <!-- Dialog -->
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-equipped-title"
           class="relative bg-surface-base border border-border-default rounded-lg shadow-xl w-[40rem] max-w-[92vw] flex flex-col max-h-[85vh]"
         >
           <!-- Header -->
           <div class="px-4 pt-4 pb-2 shrink-0">
-            <h3 class="dialog-title">Import Equipped Gear</h3>
+            <h3 id="import-equipped-title" class="dialog-title">
+              Import Equipped Gear
+            </h3>
             <!-- Work-in-progress warning banner -->
             <div
-              class="mt-2 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2 leading-snug"
+              class="mt-2 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-1.5 leading-snug"
             >
-              <span class="font-semibold">⚠ Work in progress —</span>
-              gear import isn't fully automatic yet. The game's report can't
-              tell which item is worn when you own several per slot. A confirmed
-              item type is pre-selected only when it is still in the report,
-              unambiguous, and unflagged; flagged picks start unselected.
-              Unflagged slots without a usable remembered match show a best
-              guess (worn/attuned first, then level). Augmented items whose
-              augment position is ambiguous are marked "review augment" and
-              expose an Augment selector; confirm the in-game tooltip's AUGMENT
-              section before importing.
+              <span class="font-semibold">Review before importing —</span>
+              the report can't tell which item is worn when you own several per
+              slot; pre-selected rows are best guesses. Items marked
+              <span class="text-amber-100">⚠ review augment</span> have an
+              ambiguous augment — check the item's AUGMENT section in game and
+              adjust the Augment selector. Items marked
+              <span class="text-amber-100">⚠ augment unclear</span> start
+              unselected.
             </div>
           </div>
 
           <!-- Slot rows -->
-          <div class="px-4 py-2 overflow-y-auto flex flex-col gap-1.5">
+          <div
+            class="px-4 py-2 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col gap-2"
+          >
             <div
               v-for="slot in EQUIPMENT_SLOTS"
               :key="slot.id"
-              class="grid grid-cols-[5rem_1fr] items-center gap-3"
+              class="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3"
             >
-              <label class="text-xs text-text-secondary text-right">{{
-                slot.label
-              }}</label>
+              <span
+                class="pt-1.5 text-xs text-text-secondary text-right leading-tight"
+                >{{ slot.label }}</span
+              >
               <div
                 v-if="candidatesBySlot[slot.id]?.length"
-                class="flex flex-col gap-1"
+                class="min-w-0 flex flex-col gap-1"
               >
                 <StyledSelect
                   :model-value="String(selection[slot.id] ?? -1)"
                   :options="optionsForSlot(slot.id)"
                   :color-class="colorClassForSlot(slot.id)"
+                  :aria-label="'Item for ' + slot.label"
                   size="sm"
                   full-width
                   @update:model-value="
@@ -61,23 +68,28 @@
                 />
                 <div
                   v-if="augmentOptionsForSlot(slot.id).length > 1"
-                  class="flex items-center gap-2"
+                  class="flex items-start gap-2 min-w-0 pl-1"
                 >
                   <span
-                    class="text-[10px] text-text-muted whitespace-nowrap text-right w-20"
-                    >{{
-                      selectedCandidate(slot.id)?.augment_ambiguous
-                        ? "Review augment:"
-                        : "Augment:"
-                    }}</span
+                    class="w-24 shrink-0 pt-1 text-[10px] leading-tight text-text-muted text-right whitespace-nowrap"
+                    ><span
+                      v-if="selectedCandidate(slot.id)?.augment_ambiguous"
+                      class="text-amber-300/90"
+                      >⚠ Review augment</span
+                    ><span v-else>Augment</span></span
                   >
-                  <StyledSelect
-                    :model-value="currentAugment(slot.id)"
-                    :options="augmentOptionsForSlot(slot.id)"
-                    size="sm"
-                    full-width
-                    @update:model-value="(v) => setAugment(slot.id, String(v))"
-                  />
+                  <div class="min-w-0 flex-1">
+                    <StyledSelect
+                      :model-value="currentAugment(slot.id)"
+                      :options="augmentOptionsForSlot(slot.id)"
+                      :aria-label="'Augment for ' + slot.label"
+                      size="sm"
+                      full-width
+                      @update:model-value="
+                        (v) => setAugment(slot.id, String(v))
+                      "
+                    />
+                  </div>
                 </div>
                 <span
                   v-if="labelError && augmentOptionsForSlot(slot.id).length > 1"
@@ -85,7 +97,7 @@
                   >Power labels unavailable — showing raw power names</span
                 >
               </div>
-              <span v-else class="text-xs text-text-dim italic px-2 py-1"
+              <span v-else class="mt-0.5 text-xs text-text-dim italic px-2 py-1"
                 >nothing equippable in report</span
               >
             </div>
