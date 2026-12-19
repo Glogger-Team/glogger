@@ -141,4 +141,4 @@ When a report import and a log event conflict on the same row, **the most recent
 - Do not use `toLocaleTimeString()` or similar browser APIs — they bypass the display mode setting.
 - Do not add external date libraries (dayjs, date-fns, moment). The app uses native `Date` plus the custom composable intentionally.
 - Do not parse Player.log timestamps directly in feature code — let the backend convert them to UTC before they reach the database.
-- Do not stamp session `started_at` / `ended_at` from `Utc::now()` and leave them — survey sessions recompute both from the first/last attributed event timestamp at end time (see [`recompute_session_bounds_and_end`](../../src-tauri/src/survey/persistence.rs)), which makes replayed and live bounds equally accurate.
+- Do not stamp session `started_at` / `ended_at` from `Timestamp::now()` and leave them — survey sessions recompute both from the first/last attributed event timestamp at end time (see [`recompute_session_bounds_and_end`](../../src-tauri/src/survey/persistence.rs)), which makes replayed and live bounds equally accurate.
