@@ -52,38 +52,87 @@ pub(crate) fn parse_bare_t_timestamp(s: &str) -> Option<civil::DateTime> {
     parse_canonical_timestamp(s, b'T', BARE_T_TS_FORMAT)
 }
 
-/// Validate a strict `MM/DD/YYYY` date token (four-digit year required).
+fn take_one_or_two_digits(bytes: &[u8], pos: usize) -> Option<(u32, usize)> {
+    let mut count = 0;
+    let mut value = 0;
+    while count < 2 {
+        let Some(&byte) = bytes.get(pos + count) else {
+            break;
+        };
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        value = value * 10 + u32::from(byte - b'0');
+        count += 1;
+    }
+    (count > 0).then_some((value, pos + count))
+}
+
+fn take_four_digits(bytes: &[u8], pos: usize) -> Option<usize> {
+    if pos + 4 > bytes.len() || !bytes[pos..pos + 4].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(pos + 4)
+}
+
+/// Validate a strict `M[M]/D[D]/YYYY` date token (four-digit year required).
 pub(crate) fn has_strict_date_mdy(s: &str) -> bool {
     let bytes = s.as_bytes();
-    s.len() == 10
-        && bytes[2] == b'/'
-        && bytes[5] == b'/'
-        && [0, 1, 3, 4, 6, 7, 8, 9]
-            .iter()
-            .all(|&index| bytes[index].is_ascii_digit())
+    let Some((_, pos)) = take_one_or_two_digits(bytes, 0) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b'/') {
+        return false;
+    }
+    let Some((_, pos)) = take_one_or_two_digits(bytes, pos + 1) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b'/') {
+        return false;
+    }
+    take_four_digits(bytes, pos + 1) == Some(bytes.len())
 }
 
-/// Validate a strict `YYYY-MM-DD` date token (four-digit year required).
+/// Validate a strict `YYYY-M[M]-D[D]` date token (four-digit year required).
 pub(crate) fn has_strict_date_iso(s: &str) -> bool {
     let bytes = s.as_bytes();
-    s.len() == 10
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && [0, 1, 2, 3, 5, 6, 8, 9]
-            .iter()
-            .all(|&index| bytes[index].is_ascii_digit())
+    let Some(pos) = take_four_digits(bytes, 0) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b'-') {
+        return false;
+    }
+    let Some((_, pos)) = take_one_or_two_digits(bytes, pos + 1) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b'-') {
+        return false;
+    }
+    let Some((_, pos)) = take_one_or_two_digits(bytes, pos + 1) else {
+        return false;
+    };
+    pos == bytes.len()
 }
 
-/// Validate a strict `HH:MM:SS` time token (two-digit fields, seconds <= 59).
+/// Validate a strict `H[H]:MM:SS` time token (seconds <= 59).
 pub(crate) fn has_strict_time_hms(s: &str) -> bool {
     let bytes = s.as_bytes();
-    s.len() == 8
-        && bytes[2] == b':'
-        && bytes[5] == b':'
-        && bytes[6] <= b'5'
-        && [0, 1, 3, 4, 6, 7]
-            .iter()
-            .all(|&index| bytes[index].is_ascii_digit())
+    let Some((_, pos)) = take_one_or_two_digits(bytes, 0) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b':') {
+        return false;
+    }
+    let Some((_, pos)) = take_one_or_two_digits(bytes, pos + 1) else {
+        return false;
+    };
+    if bytes.get(pos) != Some(&b':') {
+        return false;
+    }
+    let Some((second, pos)) = take_one_or_two_digits(bytes, pos + 1) else {
+        return false;
+    };
+    pos == bytes.len() && second <= 59
 }
 
 /// Reject layouts where Jiff's numeric directives would silently skip padded
@@ -100,13 +149,13 @@ pub(crate) fn has_strict_numeric_layout(s: &str) -> bool {
         if byte.is_ascii_digit() {
             digit_run += 1;
         } else {
-            if digit_run != 0 && digit_run != 2 && digit_run != 4 {
+            if digit_run != 0 && digit_run != 1 && digit_run != 2 && digit_run != 4 {
                 return false;
             }
             digit_run = 0;
         }
     }
-    if digit_run != 0 && digit_run != 2 && digit_run != 4 {
+    if digit_run != 0 && digit_run != 1 && digit_run != 2 && digit_run != 4 {
         return false;
     }
     for window in bytes.windows(3) {
@@ -253,8 +302,6 @@ mod tests {
             "-2026-11-18 12:10:00",
             "2026-11-18  12:10:00",
             "2026-11-18\t12:10:00",
-            "2026-1-18 12:10:00",
-            "7/1/2026 2:30:00",
             "2026-11-18 12:10:60",
         ] {
             assert!(
@@ -264,7 +311,9 @@ mod tests {
         }
         for input in [
             "2026-11-18 12:10:00",
+            "2026-1-18 12:10:00",
             "07/01/2026 02:30:00 PM",
+            "7/1/2026 2:30:00",
             "2026-07-01T14:30:00",
         ] {
             assert!(
@@ -277,15 +326,24 @@ mod tests {
     #[test]
     fn strict_date_and_time_tokens_require_four_digit_year_and_seconds() {
         assert!(has_strict_date_mdy("07/01/2026"));
+        assert!(has_strict_date_mdy("7/1/2026"));
         assert!(has_strict_date_iso("2026-07-01"));
+        assert!(has_strict_date_iso("2026-7-1"));
         assert!(has_strict_time_hms("22:43:41"));
-        for input in ["07/01/26", "7/01/2026", "07/1/2026", "07/01/2026 "] {
+        assert!(has_strict_time_hms("2:3:4"));
+        for input in [
+            "07/01/26",
+            "07/001/2026",
+            "007/1/2026",
+            "07/01/2026 ",
+            "07/ 1/2026",
+        ] {
             assert!(!has_strict_date_mdy(input), "expected reject: {input:?}");
         }
-        for input in ["2026-7-01", "26-07-01", "2026-07-01 "] {
+        for input in ["26-07-01", "2026-007-1", "2026-07-01 "] {
             assert!(!has_strict_date_iso(input), "expected reject: {input:?}");
         }
-        for input in ["2:43:41", "22:43:4", "22:43:60", "22: 43:41"] {
+        for input in ["2:43:60", "22:43:600", "22: 43:41", "22:43:4x"] {
             assert!(!has_strict_time_hms(input), "expected reject: {input:?}");
         }
     }

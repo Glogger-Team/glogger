@@ -295,9 +295,10 @@ fn find_header_opt(headers: &csv::StringRecord, candidates: &[&str]) -> Option<u
 /// ("YYYY-MM-DDTHH:MM:SSZ", normalized), etc.
 fn parse_csv_datetime(s: &str) -> Option<String> {
     let s = s.trim();
-    let date_prefix = s.get(..10)?;
+    let date_token = s.split_whitespace().next().unwrap_or_default();
+    let date_token = date_token.split('T').next().unwrap_or_default();
     if !has_strict_numeric_layout(s)
-        || !(has_strict_date_mdy(date_prefix) || has_strict_date_iso(date_prefix))
+        || !(has_strict_date_mdy(date_token) || has_strict_date_iso(date_token))
     {
         return None;
     }
@@ -325,10 +326,8 @@ fn parse_csv_datetime(s: &str) -> Option<String> {
     if s.contains('T') {
         let normalized = s.replace('T', " ");
         let normalized = normalized.trim_end_matches('Z').trim();
-        let date_prefix = normalized.get(..10)?;
-        if !has_strict_numeric_layout(normalized)
-            || !(has_strict_date_mdy(date_prefix) || has_strict_date_iso(date_prefix))
-        {
+        let date_token = normalized.split_whitespace().next().unwrap_or_default();
+        if !has_strict_numeric_layout(normalized) || !has_strict_date_iso(date_token) {
             return None;
         }
         for fmt in &["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
@@ -682,6 +681,8 @@ mod tests {
             "07/01/2026 02:30 PM",
             "07/01/2026 14:30:00",
             "07/01/2026 14:30",
+            "7/1/2026 2:30:00 PM",
+            "2026-7-1 14:30:00",
             "2026-07-01 14:30:00",
             "2026-07-01 14:30",
             "2026-07-01T14:30:00Z",

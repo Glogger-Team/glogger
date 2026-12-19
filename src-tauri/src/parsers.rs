@@ -209,6 +209,12 @@ mod tests {
             ),
             Some(("TwinkleofToes".to_string(), naive("2026-10-15 00:22:51")))
         );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[2:03:04] Logged in as character TwinkleofToes. Time UTC=7/1/2026 2:03:04. Timezone Offset -05:00:00"
+            ),
+            Some(("TwinkleofToes".to_string(), naive("2026-07-01 02:03:04")))
+        );
         // Bracketed name (the older form `log_watchers` matches) has no UTC time.
         assert_eq!(
             parse_player_log_login_line("[12:00:00] Logged in as character [Zenith]"),
