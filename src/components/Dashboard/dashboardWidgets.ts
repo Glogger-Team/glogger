@@ -13,6 +13,7 @@ import WatchwordDetectionsWidget from "./widgets/WatchwordDetectionsWidget.vue";
 import DeathTrackerWidget from "./widgets/DeathTrackerWidget.vue";
 import BossKillTimersWidget from "./widgets/BossKillTimersWidget.vue";
 import RecipeItemsWidget from "./widgets/RecipeItemsWidget.vue";
+import RecipeItemsWidgetConfig from "./widgets/RecipeItemsWidgetConfig.vue";
 import ZoneNpcsWidget from "./widgets/ZoneNpcsWidget.vue";
 import GiftWatcherWidget from "./widgets/GiftWatcherWidget.vue";
 import TeleportCodesWidget from "./widgets/TeleportCodesWidget.vue";
@@ -149,6 +150,7 @@ export const DASHBOARD_WIDGETS: DashboardWidget[] = [
     id: "recipe-items",
     name: "Recipe Items",
     component: RecipeItemsWidget,
+    configComponent: RecipeItemsWidgetConfig,
     defaultSize: "medium",
   },
   {
