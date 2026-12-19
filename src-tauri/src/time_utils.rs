@@ -52,6 +52,40 @@ pub(crate) fn parse_bare_t_timestamp(s: &str) -> Option<civil::DateTime> {
     parse_canonical_timestamp(s, b'T', BARE_T_TS_FORMAT)
 }
 
+/// Validate a strict `MM/DD/YYYY` date token (four-digit year required).
+pub(crate) fn has_strict_date_mdy(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    s.len() == 10
+        && bytes[2] == b'/'
+        && bytes[5] == b'/'
+        && [0, 1, 3, 4, 6, 7, 8, 9]
+            .iter()
+            .all(|&index| bytes[index].is_ascii_digit())
+}
+
+/// Validate a strict `YYYY-MM-DD` date token (four-digit year required).
+pub(crate) fn has_strict_date_iso(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    s.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && [0, 1, 2, 3, 5, 6, 8, 9]
+            .iter()
+            .all(|&index| bytes[index].is_ascii_digit())
+}
+
+/// Validate a strict `HH:MM:SS` time token (two-digit fields, seconds <= 59).
+pub(crate) fn has_strict_time_hms(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    s.len() == 8
+        && bytes[2] == b':'
+        && bytes[5] == b':'
+        && bytes[6] <= b'5'
+        && [0, 1, 3, 4, 6, 7]
+            .iter()
+            .all(|&index| bytes[index].is_ascii_digit())
+}
+
 /// Reject layouts where Jiff's numeric directives would silently skip padded
 /// whitespace or optional signs (for example `2026- 1-18 12:10:00` or
 /// `+026-11-18 12:10:00`). Separators must sit directly between ASCII digits;
@@ -237,6 +271,22 @@ mod tests {
                 has_strict_numeric_layout(input),
                 "expected strict layout accept: {input:?}"
             );
+        }
+    }
+
+    #[test]
+    fn strict_date_and_time_tokens_require_four_digit_year_and_seconds() {
+        assert!(has_strict_date_mdy("07/01/2026"));
+        assert!(has_strict_date_iso("2026-07-01"));
+        assert!(has_strict_time_hms("22:43:41"));
+        for input in ["07/01/26", "7/01/2026", "07/1/2026", "07/01/2026 "] {
+            assert!(!has_strict_date_mdy(input), "expected reject: {input:?}");
+        }
+        for input in ["2026-7-01", "26-07-01", "2026-07-01 "] {
+            assert!(!has_strict_date_iso(input), "expected reject: {input:?}");
+        }
+        for input in ["2:43:41", "22:43:4", "22:43:60", "22: 43:41"] {
+            assert!(!has_strict_time_hms(input), "expected reject: {input:?}");
         }
     }
 

@@ -4,7 +4,9 @@ use super::word_of_power_catalog;
 use crate::chat_parser::{parse_chat_line, parse_chat_log_filename};
 use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
 use crate::settings::SettingsManager;
-use crate::time_utils::{format_db_timestamp, has_strict_numeric_layout};
+use crate::time_utils::{
+    format_db_timestamp, has_strict_date_iso, has_strict_date_mdy, has_strict_numeric_layout,
+};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
@@ -293,7 +295,10 @@ fn find_header_opt(headers: &csv::StringRecord, candidates: &[&str]) -> Option<u
 /// ("YYYY-MM-DDTHH:MM:SSZ", normalized), etc.
 fn parse_csv_datetime(s: &str) -> Option<String> {
     let s = s.trim();
-    if !has_strict_numeric_layout(s) {
+    let date_prefix = s.get(..10)?;
+    if !has_strict_numeric_layout(s)
+        || !(has_strict_date_mdy(date_prefix) || has_strict_date_iso(date_prefix))
+    {
         return None;
     }
 
@@ -320,7 +325,10 @@ fn parse_csv_datetime(s: &str) -> Option<String> {
     if s.contains('T') {
         let normalized = s.replace('T', " ");
         let normalized = normalized.trim_end_matches('Z').trim();
-        if !has_strict_numeric_layout(normalized) {
+        let date_prefix = normalized.get(..10)?;
+        if !has_strict_numeric_layout(normalized)
+            || !(has_strict_date_mdy(date_prefix) || has_strict_date_iso(date_prefix))
+        {
             return None;
         }
         for fmt in &["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
@@ -390,7 +398,7 @@ pub fn backfill_used_words_from_chat_logs(
         .iter()
         .filter_map(|d| {
             let date = d.get(..10)?;
-            if !has_strict_numeric_layout(date) {
+            if !has_strict_date_iso(date) {
                 return None;
             }
             jiff::civil::Date::strptime("%Y-%m-%d", date).ok()
@@ -688,6 +696,8 @@ mod tests {
             "07/01/2026 02: 30:00 PM",
             "2026-07-01  14:30:00",
             "2026-07-01T14: 30:00Z",
+            "07/01/26 14:30:00",
+            "2026-07-01 14:30:60",
         ] {
             assert_eq!(
                 parse_csv_datetime(malformed),

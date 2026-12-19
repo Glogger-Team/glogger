@@ -1,6 +1,6 @@
 // Pure parsing logic — no Tauri dependencies here
 
-use crate::time_utils::{format_db_timestamp, has_strict_numeric_layout};
+use crate::time_utils::{format_db_timestamp, has_strict_date_mdy, has_strict_time_hms};
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -37,7 +37,7 @@ pub(crate) fn to_utc_datetime_at(
     now: Timestamp,
 ) -> String {
     let now_utc = now.to_zoned_datetime(TimeZone::UTC).datetime();
-    if !has_strict_numeric_layout(time_str) {
+    if !has_strict_time_hms(time_str) {
         return format_db_timestamp(now_utc);
     }
     let Ok(time_of_day) = Time::strptime("%H:%M:%S", time_str) else {
@@ -89,7 +89,7 @@ pub fn parse_player_log_login_line(line: &str) -> Option<(String, DateTime)> {
     let date_token = tokens.next()?;
     // The time token ends with the sentence's period: "22:43:41."
     let time_token = tokens.next()?.trim_end_matches('.');
-    if !has_strict_numeric_layout(date_token) || !has_strict_numeric_layout(time_token) {
+    if !has_strict_date_mdy(date_token) || !has_strict_time_hms(time_token) {
         return None;
     }
     let date = Date::strptime("%m/%d/%Y", date_token).ok()?;
@@ -230,6 +230,12 @@ mod tests {
         assert_eq!(
             parse_player_log_login_line(
                 "[22:43:41] Logged in as character TwinkleofToes. Time UTC=10/14/2026 +22:43:41. Timezone Offset -05:00:00"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_player_log_login_line(
+                "[22:43:41] Logged in as character TwinkleofToes. Time UTC=10/14/26 22:43:41. Timezone Offset -05:00:00"
             ),
             None
         );
