@@ -2626,19 +2626,22 @@ fn apply_remembered_augment_override(
         if candidate.item_id != remembered.item_id {
             continue;
         }
-        let mut found = false;
+        // A remembered slot can have several copies sharing one item id.
+        // Only rewrite a copy that actually carries the remembered power;
+        // otherwise leave its inferred augment flags intact so an alternate
+        // copy still exposes the augment selector.
+        if !candidate
+            .mods
+            .iter()
+            .any(|mod_row| mod_row.power_name == augment_power)
+        {
+            continue;
+        }
         for mod_row in &mut candidate.mods {
-            if mod_row.power_name == augment_power {
-                mod_row.is_augment = true;
-                found = true;
-            } else {
-                mod_row.is_augment = false;
-            }
+            mod_row.is_augment = mod_row.power_name == augment_power;
         }
-        if found {
-            candidate.augment_uncertain = false;
-            candidate.augment_ambiguous = false;
-        }
+        candidate.augment_uncertain = false;
+        candidate.augment_ambiguous = false;
     }
 }
 
@@ -4314,6 +4317,51 @@ mod remembered_gear_tests {
         let rows = remembered_gear_from_conn(&conn, "Alice@Dreva").unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].augment_power.as_deref(), Some("PackAttackDmgMod"));
+    }
+
+    #[test]
+    fn remembered_augment_override_leaves_other_copies_untouched() {
+        let mut with_power = candidate(53029);
+        with_power.mods = vec![
+            EquippedGearMod {
+                power_name: "SeeRedBleed".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "GenericBoostTrauma".to_string(),
+                tier: Some(20),
+                is_augment: true,
+            },
+        ];
+        let mut without_power = candidate(53029);
+        without_power.mods = vec![
+            EquippedGearMod {
+                power_name: "UnarmedAccuracy".to_string(),
+                tier: Some(18),
+                is_augment: true,
+            },
+            EquippedGearMod {
+                power_name: "UnarmedMeleeEvasion".to_string(),
+                tier: Some(18),
+                is_augment: false,
+            },
+        ];
+        without_power.augment_ambiguous = true;
+        let remembered = RememberedGearSlot {
+            equip_slot: "MainHand".to_string(),
+            item_id: 53029,
+            fingerprint: "stored".to_string(),
+            augment_power: Some("GenericBoostTrauma".to_string()),
+        };
+        let mut candidates = vec![with_power, without_power];
+        apply_remembered_augment_override(&mut candidates, &remembered);
+        assert!(candidates[0].mods[1].is_augment);
+        assert!(!candidates[0].mods[0].is_augment);
+        assert!(!candidates[0].augment_ambiguous);
+        assert!(candidates[1].mods[0].is_augment);
+        assert!(!candidates[1].mods[1].is_augment);
+        assert!(candidates[1].augment_ambiguous);
     }
 
     #[test]

@@ -222,8 +222,8 @@ function seedSelection() {
     next[s.equip_slot] =
       index >= 0 && s.candidates[index]?.augment_uncertain ? -1 : index;
     const chosen = index >= 0 ? s.candidates[index] : undefined;
-    const augment = chosen?.mods.find((m) => m.is_augment);
-    if (augment) nextAugment[s.equip_slot] = augment.power_name;
+    const augment = candidateAugmentName(chosen);
+    if (augment) nextAugment[s.equip_slot] = augment;
   }
   selection.value = next;
   augmentChoice.value = nextAugment;
@@ -313,9 +313,22 @@ function selectedCandidate(slotId: string): EquippedCandidate | null {
   return candidatesBySlot.value[slotId]?.[idx] ?? null;
 }
 
+function candidateAugmentName(
+  cand: EquippedCandidate | null | undefined,
+): string {
+  const marked = cand?.mods.find((m) => m.is_augment)?.power_name;
+  if (marked) return marked;
+  return cand?.augment_ambiguous ? (cand.mods[0]?.power_name ?? "") : "";
+}
+
 function augmentOptionsForSlot(slotId: string) {
   const cand = selectedCandidate(slotId);
-  if (!cand || !cand.mods.some((m) => m.is_augment)) return [];
+  if (
+    !cand ||
+    (!cand.mods.some((m) => m.is_augment) && !cand.augment_ambiguous)
+  ) {
+    return [];
+  }
   return cand.mods.map((m) => ({
     value: m.power_name,
     label: powerOptionLabel(m),
@@ -326,17 +339,17 @@ function currentAugment(slotId: string): string {
   const cand = selectedCandidate(slotId);
   const chosen = augmentChoice.value[slotId];
   if (chosen && cand?.mods.some((m) => m.power_name === chosen)) return chosen;
-  return cand?.mods.find((m) => m.is_augment)?.power_name ?? "";
+  return candidateAugmentName(cand);
 }
 
 function selectCandidate(slotId: string, idx: number) {
   selection.value = { ...selection.value, [slotId]: idx };
   const cand = selectedCandidate(slotId);
-  const augment = cand?.mods.find((m) => m.is_augment);
+  const augment = candidateAugmentName(cand);
   if (augment) {
     augmentChoice.value = {
       ...augmentChoice.value,
-      [slotId]: augment.power_name,
+      [slotId]: augment,
     };
   } else {
     const next = { ...augmentChoice.value };
