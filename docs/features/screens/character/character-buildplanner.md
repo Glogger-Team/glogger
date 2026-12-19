@@ -221,7 +221,7 @@ new build.
 
 ### Build Management
 
-- Multiple named builds per character (scoped by `characterName@serverName`)
+- Multiple named builds per character (scoped by `characterName@serverName`; `Name@Unknown` when the active server is unset, shared by picker, apply, remember, and store)
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
@@ -240,11 +240,16 @@ new build.
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
   the user confirms. Item dropdowns show the regular mods' skill pair (e.g.
   `Lycanthropy/Unarmed`, or a single skill when all regular mods share one) from resolved power
-  metadata. For an augmented selected item, the picker shows an **Augment** selector listing
-  its powers with skill/effect labels, defaulted to the inferred augment; an ambiguous item is marked
-  "⚠ review augment" and pre-selects the latest balanced guess, and the user's choice is applied and
-  stored as the remembered `augment_power` override (matching candidates are re-flagged before
-  fingerprint matching so a confirmed choice survives later picker opens and auto-applies).
+  metadata (recomputed from the effective mods after an Augment choice). For an augmented selected
+  item, the picker shows an **Augment** selector whose options are keyed by mod index (unique per
+  candidate, so same-power regular+augment rows stay distinct), listing its powers with skill/effect
+  labels and defaulted to the inferred augment; an ambiguous item is marked "⚠ review augment" and
+  pre-selects the latest balanced guess; an item whose augment position could not be inferred at all
+  is marked "⚠ augment unclear" (fallback last power, starts unselected). The user's choice flips
+  only the chosen mod index and is applied and stored as the remembered `augment_power` override (a
+  candidate copy adopts the override only when marking one same-power mod as augment reproduces the
+  remembered fingerprint, so a confirmed choice survives later picker opens and auto-applies without
+  rewriting alternate copies or same-power shapes).
   Confirmed slot→item choices are remembered per character with a fingerprint
   (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
@@ -344,7 +349,8 @@ The planner enforces valid mod configurations using a constraint solver:
   power whose removal leaves a balanced regular distribution across two skill pools (3/2 Legendary,
   2/2 Epic, 2/1 three-mod rarities; AnySkill and Endurance count as pools), then the latest removal
   that satisfies validator skill caps (at most two skills, at most 3 regular mods per skill), and
-  finally fall back to the last power; when more than one removal yields a legal split the item is
+  finally fall back to the last power flagged `augment_uncertain` ("augment unclear", starting
+  unselected for manual review); when more than one removal yields a legal split the item is
   flagged `augment_ambiguous` ("review augment") while staying selectable, and the picker's selector
   lets the user confirm the in-game tooltip's AUGMENT section. Belt/Racial rows cannot represent an augment: with no explicit
   imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
