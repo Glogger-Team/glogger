@@ -1816,24 +1816,22 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                                     updated_at = CURRENT_TIMESTAMP",
                                 rusqlite::params![character_name, login_server],
                             ) {
-                                Ok(_) => {
-                                    if let Err(error) =
-                                        crate::db::character_identity::reconcile_planner_character(
-                                            &tx,
-                                            &character_name,
-                                            None,
-                                        )
-                                    {
-                                        startup_log!(
-                                            "[coordinator] planner identity reconcile failed for {character_name}: {error}"
-                                        );
+                                Ok(_) => match crate::db::character_identity::reconcile_planner_character(
+                                    &tx,
+                                    &character_name,
+                                    None,
+                                ) {
+                                    Ok(_) => {
+                                        if let Err(error) = tx.commit() {
+                                            startup_log!(
+                                                "[coordinator] login character commit failed for {character_name}: {error}"
+                                            );
+                                        }
                                     }
-                                    if let Err(error) = tx.commit() {
-                                        startup_log!(
-                                            "[coordinator] login character commit failed for {character_name}: {error}"
-                                        );
-                                    }
-                                }
+                                    Err(error) => startup_log!(
+                                        "[coordinator] planner identity reconcile failed for {character_name}, rolling back login registration: {error}"
+                                    ),
+                                },
                                 Err(error) => startup_log!(
                                     "[coordinator] login character registration failed for {character_name}: {error}"
                                 ),

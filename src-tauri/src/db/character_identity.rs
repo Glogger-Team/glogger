@@ -230,10 +230,6 @@ pub fn canonicalize_planner_identities(conn: &Connection) -> rusqlite::Result<()
         }
     }
     for raw in raw_keys {
-        let (name, _) = split_character_id(&raw);
-        if name.trim().is_empty() {
-            continue;
-        }
         let canonical = CanonicalCharacterIdentity::from_character_id(conn, &raw)?;
         if canonical.character_id != raw {
             rekey_planner_rows(conn, &raw, &canonical.character_id)?;

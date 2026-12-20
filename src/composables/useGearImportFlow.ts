@@ -13,6 +13,7 @@ import {
   type RememberedGearSkipReason,
 } from "../stores/buildPlannerStore";
 import {
+  characterIdentityMatches,
   noticeBelongsToConfirmedBuild,
   outstandingRememberedSkips,
   shouldLatchSyntheticSkip,
@@ -88,7 +89,8 @@ export function useGearImportFlow(): GearImportFlow {
    * never displays or latches a report while a character switch settles. */
   const report = computed(() => {
     const current = store.gearPromptReport;
-    return current && current.characterId === store.characterId
+    return current &&
+      characterIdentityMatches(current.characterId, store.characterId)
       ? current
       : null;
   });
@@ -207,7 +209,7 @@ export function useGearImportFlow(): GearImportFlow {
       // A manual picker opened for one build must not survive a switch (LOW).
       if (
         store.activePreset?.id !== presetId ||
-        store.characterId !== characterId
+        !characterIdentityMatches(store.characterId, characterId)
       ) {
         showPicker.value = false;
         error.value = true;
@@ -231,7 +233,8 @@ export function useGearImportFlow(): GearImportFlow {
   function reportOwnedBy(presetId: number, characterId: string): boolean {
     const current = store.gearPromptReport;
     return (
-      current?.presetId === presetId && current.characterId === characterId
+      current?.presetId === presetId &&
+      characterIdentityMatches(current.characterId, characterId)
     );
   }
 
@@ -244,7 +247,8 @@ export function useGearImportFlow(): GearImportFlow {
     };
     // A report for another character stays queued until that character is
     // active again; dropping it would contradict "every slot is reported".
-    if (prompt.characterId !== store.characterId) return;
+    if (!characterIdentityMatches(prompt.characterId, store.characterId))
+      return;
     if (prompt.skipped.length === 0 || !stillOurs()) {
       consume();
       return;
@@ -318,7 +322,7 @@ export function useGearImportFlow(): GearImportFlow {
     if (
       !stillOurs() ||
       prompt.presetId !== store.activePreset?.id ||
-      prompt.characterId !== store.characterId
+      !characterIdentityMatches(prompt.characterId, store.characterId)
     ) {
       // The build changed during the fetch: close any stale picker but keep
       // the prompt armed for when the user returns to its build (M1).
@@ -380,7 +384,7 @@ export function useGearImportFlow(): GearImportFlow {
     if (session) {
       if (
         session.presetId !== store.activePreset?.id ||
-        session.characterId !== store.characterId
+        !characterIdentityMatches(session.characterId, store.characterId)
       ) {
         error.value = true;
         message.value =

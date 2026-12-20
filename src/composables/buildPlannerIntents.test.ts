@@ -14,6 +14,7 @@ import {
   applyEquippedGearIntent,
   blockedWriteDetail,
   candidateSkillPairLabel,
+  characterIdentityMatches,
   catalogModIntent,
   changeModTierIntent,
   clearAbilitySlotIntent,
@@ -3060,6 +3061,45 @@ function canonicalIssues(
       return left < right ? -1 : left > right ? 1 : 0;
     });
 }
+
+describe("canonical character identity matching", () => {
+  it("matches fallback aliases and trimmed servers but keeps real servers distinct", () => {
+    assert.equal(
+      characterIdentityMatches("Alice@Unknown", "Alice@Dreva"),
+      true,
+    );
+    assert.equal(
+      characterIdentityMatches("Alice@ Dreva ", "Alice@Dreva"),
+      true,
+    );
+    assert.equal(
+      characterIdentityMatches("Alice@Dreva", "Alice@Zoltan"),
+      false,
+    );
+    assert.equal(characterIdentityMatches("Alice@Dreva", "Bob@Dreva"), false);
+    assert.equal(characterIdentityMatches("", ""), true);
+    assert.equal(characterIdentityMatches("", "Alice@Dreva"), false);
+  });
+
+  it("clears uncertainty when the user confirms an augment", () => {
+    const candidate = {
+      item_id: 1,
+      item_name: "Item",
+      slot: "Head",
+      slot_rarity: "Epic",
+      slot_level: 90,
+      mods: [
+        { power_name: "A", tier_id: 1, is_augment: false },
+        { power_name: "B", tier_id: 1, is_augment: false },
+      ],
+      augment_uncertain: true,
+      augment_ambiguous: true,
+    } as unknown as EquippedCandidate;
+    const confirmed = withAugmentChoice(candidate, 1);
+    assert.equal(confirmed.augment_uncertain, false);
+    assert.equal(confirmed.augment_ambiguous, false);
+  });
+});
 
 describe("shared Rust/TS validator parity", () => {
   it("matches the shared parity fixture for every case", () => {

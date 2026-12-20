@@ -201,8 +201,8 @@ export function candidateSkillPairLabel(
 
 /** Apply the picker's user-chosen augment by mod index: flips only that row's
  * `is_augment` flag (preserving other rows, including same-power regular +
- * augment pairs) and clears ambiguity once the user confirmed it. Leaves the
- * candidate untouched when the index is absent or out of range. */
+ * augment pairs) and clears ambiguity/uncertainty once the user confirmed it.
+ * Leaves the candidate untouched when the index is absent or out of range. */
 export function withAugmentChoice(
   item: EquippedCandidate,
   augmentIndex: number | undefined,
@@ -221,6 +221,7 @@ export function withAugmentChoice(
       ...mod,
       is_augment: index === augmentIndex,
     })),
+    augment_uncertain: false,
     augment_ambiguous: false,
   };
 }
@@ -287,6 +288,34 @@ export function noticeBelongsToConfirmedBuild(
     currentNoticePresetId === confirmedPresetId &&
     activePresetId === confirmedPresetId
   );
+}
+
+/** Whether two frontend-visible planner character ids denote the same
+ * character identity. Exact ids match; the deterministic `Name@Unknown` (or
+ * blank-server) fallback matches that name's resolved real server while the
+ * backend canonicalization is in flight. Different real servers with the same
+ * name stay distinct. Never constructs or rewrites an id. */
+export function characterIdentityMatches(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  if (!left || !right) return left === right;
+  if (left === right) return true;
+  const split = (id: string) => {
+    const at = id.lastIndexOf("@");
+    if (at < 0) return { name: id, server: "", fallback: true };
+    const server = id.slice(at + 1).trim();
+    return {
+      name: id.slice(0, at),
+      server,
+      fallback: !server || server.toLowerCase() === "unknown",
+    };
+  };
+  const a = split(left);
+  const b = split(right);
+  if (a.name !== b.name) return false;
+  if (a.fallback || b.fallback) return true;
+  return a.server === b.server;
 }
 
 export function writeFailureMessage(action: string, detail?: string): string {

@@ -73,7 +73,9 @@
                   <span
                     class="w-24 shrink-0 pt-1 text-[10px] leading-tight text-text-muted text-right whitespace-nowrap"
                     ><span
-                      v-if="selectedCandidate(slot.id)?.augment_ambiguous"
+                      v-if="
+                        effectiveSelectedCandidate(slot.id)?.augment_ambiguous
+                      "
                       class="text-amber-300/90"
                       >⚠ Review augment</span
                     ><span v-else>Augment</span></span
@@ -91,9 +93,7 @@
                     />
                   </div>
                 </div>
-                <span
-                  v-if="labelError && augmentOptionsForSlot(slot.id).length > 1"
-                  class="text-[10px] text-amber-300/80"
+                <span v-if="labelError" class="text-[10px] text-amber-300/80"
                   >Power labels unavailable — showing raw power names</span
                 >
               </div>
@@ -178,6 +178,8 @@ const emit = defineEmits<{
 const selection = ref<Record<string, number>>({});
 /** slot id → chosen augment mod index (initialized from the selected candidate) */
 const augmentChoice = ref<Record<string, number>>({});
+/** slot id → whether the user explicitly adjusted its Augment selector */
+const augmentTouched = ref<Record<string, boolean>>({});
 const powerInfo = ref<Record<string, ImportPowerInfo>>({});
 const labelError = ref(false);
 // Latched on confirm, cancel, or any close until the next open: the 150ms
@@ -212,6 +214,7 @@ const dialogRef = ref<HTMLElement | null>(null);
 function seedSelection() {
   const next: Record<string, number> = {};
   const nextAugment: Record<string, number> = {};
+  const nextTouched: Record<string, boolean> = {};
   for (const s of props.slots) {
     const rememberedIndex = rememberedCandidateIndex(
       s.candidates,
@@ -227,6 +230,7 @@ function seedSelection() {
   }
   selection.value = next;
   augmentChoice.value = nextAugment;
+  augmentTouched.value = nextTouched;
   void ensurePowerLabels(props.slots.map((s) => s.equip_slot));
 }
 
@@ -254,25 +258,29 @@ watch(
   { immediate: true },
 );
 
+function effectiveCandidate(
+  c: EquippedCandidate,
+  augmentIndex?: number,
+): EquippedCandidate {
+  return augmentIndex === undefined ? c : withAugmentChoice(c, augmentIndex);
+}
+
 function candidateLabel(c: EquippedCandidate, augmentIndex?: number): string {
-  const effectiveMods =
-    augmentIndex === undefined
-      ? c.mods
-      : withAugmentChoice(c, augmentIndex).mods;
+  const effective = effectiveCandidate(c, augmentIndex);
   const skillPair = candidateSkillPairLabel(
-    effectiveMods,
+    effective.mods,
     (m) => powerInfo.value[modPowerKey(m)]?.skill,
   );
   const details = [
     skillPair,
-    `L${c.slot_level} ${c.slot_rarity}`,
-    modCountText(c),
+    `L${effective.slot_level} ${effective.slot_rarity}`,
+    modCountText(effective),
   ]
     .filter(Boolean)
     .join(" · ");
-  const base = `${c.item_name ?? "Unknown"} — ${details}${suffixFor(c)}`;
-  if (c.augment_uncertain) return `⚠ augment unclear · ${base}`;
-  if (c.augment_ambiguous) return `⚠ review augment · ${base}`;
+  const base = `${effective.item_name ?? "Unknown"} — ${details}${suffixFor(effective)}`;
+  if (effective.augment_uncertain) return `⚠ augment unclear · ${base}`;
+  if (effective.augment_ambiguous) return `⚠ review augment · ${base}`;
   return base;
 }
 
@@ -317,6 +325,12 @@ function selectedCandidate(slotId: string): EquippedCandidate | null {
   return candidatesBySlot.value[slotId]?.[idx] ?? null;
 }
 
+function effectiveSelectedCandidate(slotId: string): EquippedCandidate | null {
+  const cand = selectedCandidate(slotId);
+  if (!cand || !augmentTouched.value[slotId]) return cand;
+  return withAugmentChoice(cand, augmentChoice.value[slotId]);
+}
+
 function candidateAugmentIndex(
   cand: EquippedCandidate | null | undefined,
 ): number | undefined {
@@ -356,6 +370,9 @@ function currentAugment(slotId: string): string {
 
 function selectCandidate(slotId: string, idx: number) {
   selection.value = { ...selection.value, [slotId]: idx };
+  const touched = { ...augmentTouched.value };
+  delete touched[slotId];
+  augmentTouched.value = touched;
   const cand = selectedCandidate(slotId);
   const augment = candidateAugmentIndex(cand);
   if (augment !== undefined) {
@@ -383,6 +400,7 @@ function setAugment(slotId: string, value: string) {
     return;
   }
   augmentChoice.value = { ...augmentChoice.value, [slotId]: index };
+  augmentTouched.value = { ...augmentTouched.value, [slotId]: true };
   void ensurePowerLabels([slotId]);
 }
 
@@ -408,7 +426,9 @@ function optionsForSlot(slotId: string) {
       value: String(i),
       label: candidateLabel(
         c,
-        i === selected ? augmentChoice.value[slotId] : undefined,
+        i === selected && augmentTouched.value[slotId]
+          ? augmentChoice.value[slotId]
+          : undefined,
       ),
     })),
   ];

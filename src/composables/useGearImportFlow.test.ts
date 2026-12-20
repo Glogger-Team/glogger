@@ -749,4 +749,34 @@ describe("useGearImportFlow store-owned skip report", () => {
       unmount();
     }
   });
+
+  it("matches a report by canonical character across a fallback alias", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      const current = store.gearPromptReport;
+      if (!current) throw new Error("expected a gear prompt report");
+      store.gearPromptReport = {
+        ...current,
+        characterId: "Alice@Unknown",
+      };
+      await nextTick();
+      assert.ok(
+        flow.notice.value.includes("Review in the picker."),
+        "fallback report still belongs to the active canonical character",
+      );
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        current.presetId,
+        "Alice@Unknown",
+      );
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        true,
+        "availability update matches through canonical character identity",
+      );
+    } finally {
+      unmount();
+    }
+  });
 });

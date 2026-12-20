@@ -48,6 +48,7 @@ import {
   updateSlotPropsIntent,
   addCpRecipeIntent,
   blockedWriteDetail,
+  characterIdentityMatches,
   describeWriteError,
   equippedGearApplyOutcome,
   intentRejectionMessage,
@@ -78,7 +79,6 @@ export type RememberedGearSkipReason =
 let gearPromptSeq = 0;
 /** Deleted ids are remembered so a create whose apply outlives a delete cannot
  * re-arm a prompt for a preset no build can activate (B10 M1). */
-const deletedPresetIds = new Set<number>();
 
 export interface RememberedGearSkip {
   slotId: string;
@@ -186,6 +186,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Configurable sidebar slot count (default 6, max 12) */
   const sidebarSlotCount = ref(6);
   /** Queued create-flow reports: a second create must not drop the first (M1). */
+  /** Preset ids deleted during this store's lifetime, so a stale auto-select
+   * or create/apply continuation cannot resurrect them. */
+  const deletedPresetIds = new Set<number>();
   const gearPromptQueue = ref<RememberedGearPrompt[]>([]);
   /** Active consumed-prompt skip report; survives planner unmount/remount for
    * the same preset/character (cleared on identity reset or preset delete). */
@@ -198,7 +201,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return (
       gearPromptQueue.value.find(
         (p) =>
-          p.characterId === character &&
+          characterIdentityMatches(p.characterId, character) &&
           (presetId === undefined || p.presetId === presetId),
       ) ?? null
     );
@@ -208,6 +211,38 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     gearPromptQueue.value = gearPromptQueue.value.filter(
       (p) => p.token !== token,
     );
+  }
+
+  /** Re-key queued prompts/report when the same character's cached fallback
+   * identity becomes its canonical real server (or a trimmed legacy alias). */
+  function rekeyCharacterScopedState(fromId: string, toId: string) {
+    if (
+      !fromId ||
+      !toId ||
+      fromId === toId ||
+      !characterIdentityMatches(fromId, toId)
+    )
+      return;
+    gearPromptQueue.value = gearPromptQueue.value.map((p) =>
+      p.characterId !== toId && characterIdentityMatches(p.characterId, toId)
+        ? { ...p, characterId: toId }
+        : p,
+    );
+    const report = gearPromptReport.value;
+    if (
+      report &&
+      report.characterId !== toId &&
+      characterIdentityMatches(report.characterId, toId)
+    ) {
+      gearPromptReport.value = { ...report, characterId: toId };
+    }
+  }
+
+  function canonicalCurrentCharacterId(characterId: string): string {
+    const current = getCharacterId();
+    return current && characterIdentityMatches(characterId, current)
+      ? current
+      : characterId;
   }
 
   /** Install/replace the active skip report session (a newer report wins). A
@@ -221,10 +256,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const sameBuild =
       current !== null &&
       current.presetId === report.presetId &&
-      current.characterId === report.characterId;
+      characterIdentityMatches(current.characterId, report.characterId);
+    const canonicalReport = {
+      ...report,
+      characterId: canonicalCurrentCharacterId(report.characterId),
+    };
     gearPromptReport.value = sameBuild
-      ? { ...report, pickerUnavailable: current.pickerUnavailable }
-      : report;
+      ? {
+          ...canonicalReport,
+          characterId: canonicalCurrentCharacterId(current.characterId),
+          pickerUnavailable: current.pickerUnavailable,
+        }
+      : canonicalReport;
   }
 
   function clearGearPromptReport() {
@@ -242,11 +285,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       !report ||
       report.presetId !== presetId ||
-      report.characterId !== characterId ||
+      !characterIdentityMatches(report.characterId, characterId) ||
       report.pickerUnavailable === pickerUnavailable
     )
       return;
-    gearPromptReport.value = { ...report, pickerUnavailable };
+    gearPromptReport.value = {
+      ...report,
+      characterId: canonicalCurrentCharacterId(report.characterId),
+      pickerUnavailable,
+    };
   }
 
   function markGearPromptReportSyntheticSatisfied() {
@@ -474,12 +521,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const activeCharacterId = getCharacterId();
     const identityMatches =
       isCurrent(generationAtStart, presetId) &&
-      characterAtStart === activeCharacterId;
+      characterIdentityMatches(characterAtStart, activeCharacterId);
     if (!identityMatches) return resolveIdentityOutcome(outcome, false);
     writeError.value = nextWriteError(writeError.value, {
       outcome,
       presetId,
-      characterId: characterAtStart,
+      characterId: activeCharacterId,
       seq,
       activePresetId: activePreset.value?.id ?? null,
       activeCharacterId,
@@ -623,6 +670,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           presetId,
           input,
         });
+        // A canonicalizing save may re-key legacy fallback planner rows; pick
+        // up the backend's canonical identity before recording/applying.
+        const refresh = refreshCharacterIdentityIfFallback();
+        if (refresh) await refresh;
         // Generation + preset id are the response guards: an A→B→A interlude
         // still names this preset, and discarding the response would leave a
         // stale projection the next replace-all write could clobber with. A
@@ -741,6 +792,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         if (stamp !== settingsIdentityStamp()) {
           return { status: "superseded" };
         }
+        const previousId = getCharacterId();
+        if (previousId && previousId !== identity.character_id) {
+          rekeyCharacterScopedState(previousId, identity.character_id);
+        }
         identityStamp = stamp;
         characterIdentity.value = identity;
         return { status: "resolved", identity };
@@ -784,6 +839,25 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return await resolveCharacterIdentitySettled();
   }
 
+  /** Ask the backend to re-resolve a cached `Name@Unknown` identity after an
+   * operation that canonicalizes planner rows. Real cached identities are
+   * already canonical and skip the extra round-trip; null means no await is
+   * needed so non-fallback callers keep their existing microtask flow. */
+  function refreshCharacterIdentityIfFallback(): Promise<void> | null {
+    const cached = characterIdentity.value;
+    if (!cached || identityStamp !== settingsIdentityStamp()) return null;
+    const at = cached.character_id.lastIndexOf("@");
+    const server =
+      at < 0
+        ? ""
+        : cached.character_id
+            .slice(at + 1)
+            .trim()
+            .toLowerCase();
+    if (server && server !== "unknown") return null;
+    return resolveCharacterIdentityOutcome().then(() => undefined);
+  }
+
   async function currentCharacterId(): Promise<string> {
     const current = getCharacterId();
     if (current) return current;
@@ -797,10 +871,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   // The skip report belongs to one character identity: clear it only when the
   // active character actually changes, not on a same-character planner reload
-  // (clearForCharacter runs on every BuildPlannerScreen mount).
+  // or fallback-to-real canonicalization (clearForCharacter runs on every
+  // BuildPlannerScreen mount).
   watch(
     characterId,
-    () => {
+    (newId, oldId) => {
+      if (!newId) {
+        gearPromptReport.value = null;
+        return;
+      }
+      if (oldId && characterIdentityMatches(oldId, newId)) return;
       gearPromptReport.value = null;
     },
     { flush: "sync" },
@@ -1047,7 +1127,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await Promise.all([loadCombatSkills(), loadPresets()]);
     if (requestSeq !== reloadSeq) return;
     if (stamp !== settingsIdentityStamp()) return;
-    if (getCharacterId() !== identity.character_id) return;
+    if (!characterIdentityMatches(getCharacterId(), identity.character_id))
+      return;
     if (!activePreset.value && presets.value.length > 0) {
       await selectPreset(presets.value[0]);
     }
@@ -1079,7 +1160,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       if (
         generationAtStart !== generation ||
         presetsSeqAtStart !== presetsSeq ||
-        characterId !== getCharacterId()
+        !characterIdentityMatches(characterId, getCharacterId())
       )
         return;
       recordPresetListFailure(describeWriteError(e));
@@ -1088,7 +1169,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       generationAtStart !== generation ||
       presetsSeqAtStart !== presetsSeq ||
-      characterId !== getCharacterId()
+      !characterIdentityMatches(characterId, getCharacterId())
     )
       return;
     presets.value = result;
@@ -1134,7 +1215,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   ) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = await currentCharacterId();
+    let characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("create_build_preset", {
       input: {
@@ -1146,6 +1227,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         target_rarity: "Epic",
       },
     });
+    const refresh = refreshCharacterIdentityIfFallback();
+    if (refresh) await refresh;
+    const refreshedCharacterId = getCharacterId();
+    if (
+      refreshedCharacterId &&
+      characterIdentityMatches(characterId, refreshedCharacterId)
+    )
+      characterId = refreshedCharacterId;
     // Refresh the list regardless of a concurrent switch, then recheck before
     // selecting so a manual choice is never yanked back (S-M2). No early return
     // here: the remembered-gear apply below must still run for the new preset
@@ -1154,7 +1243,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await loadPresets();
     if (
       isCurrent(generationAtStart) &&
-      characterId === getCharacterId() &&
+      characterIdentityMatches(characterId, getCharacterId()) &&
       selectSeqAtStart === selectSeq &&
       (activePreset.value?.id ?? null) === activeAtStart
     ) {
@@ -1178,7 +1267,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // switch does not bump generation, so the apply still runs for the new
     // build (M2).
     let gear: RememberedGearApplyResult | null = null;
-    if (isCurrent(generationAtStart) && characterId === getCharacterId()) {
+    if (
+      isCurrent(generationAtStart) &&
+      characterIdentityMatches(characterId, getCharacterId())
+    ) {
       // Hold the edit/queued-write gate for the target preset while the
       // backend apply writes directly (it bypasses the store queue): a
       // replace-all edit landing after it would rewrite children from the
@@ -1191,7 +1283,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // Drain any write queued before the hold; queued writes that have not
         // started are dropped by commitFull's hold guard.
         await writeChain;
-        if (isCurrent(generationAtStart) && characterId === getCharacterId()) {
+        if (
+          isCurrent(generationAtStart) &&
+          characterIdentityMatches(characterId, getCharacterId())
+        ) {
           try {
             gear = await invoke<RememberedGearApplyResult>(
               "apply_remembered_gear",
@@ -1215,7 +1310,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           // preset + current-character identity is the guard.
           if (
             activePreset.value?.id === id &&
-            characterId === getCharacterId() &&
+            characterIdentityMatches(characterId, getCharacterId()) &&
             !deletedPresetIds.has(id)
           ) {
             const refreshed =
@@ -1238,7 +1333,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       gear !== null &&
       gear.skipped.length > 0 &&
-      characterId === getCharacterId() &&
+      characterIdentityMatches(characterId, getCharacterId()) &&
       !deletedPresetIds.has(id)
     ) {
       gearPromptQueue.value.push({
@@ -1266,19 +1361,27 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function importPreset(encoded: string) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = await currentCharacterId();
+    let characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("import_build_preset", {
       characterId,
       encoded,
     });
+    const refresh = refreshCharacterIdentityIfFallback();
+    if (refresh) await refresh;
+    const refreshedCharacterId = getCharacterId();
+    if (
+      refreshedCharacterId &&
+      characterIdentityMatches(characterId, refreshedCharacterId)
+    )
+      characterId = refreshedCharacterId;
     // Refresh even if the character changed during the invoke (S-M2/B10 LOW):
     // the list must not stay stale just because this import is no longer ours.
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
       selectSeqAtStart !== selectSeq ||
-      characterId !== getCharacterId() ||
+      !characterIdentityMatches(characterId, getCharacterId()) ||
       (activePreset.value?.id ?? null) !== activeAtStart
     )
       return id;
@@ -1292,17 +1395,25 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function clonePreset(sourceId: number, newName: string) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = await currentCharacterId();
+    let characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("clone_build_preset", {
       presetId: sourceId,
       newName,
     });
+    const refresh = refreshCharacterIdentityIfFallback();
+    if (refresh) await refresh;
+    const refreshedCharacterId = getCharacterId();
+    if (
+      refreshedCharacterId &&
+      characterIdentityMatches(characterId, refreshedCharacterId)
+    )
+      characterId = refreshedCharacterId;
     await loadPresets();
     if (
       !isCurrent(generationAtStart) ||
       selectSeqAtStart !== selectSeq ||
-      characterId !== getCharacterId() ||
+      !characterIdentityMatches(characterId, getCharacterId()) ||
       (activePreset.value?.id ?? null) !== activeAtStart
     )
       return id;
@@ -1498,7 +1609,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     gearPromptQueue.value = gearPromptQueue.value.filter(
       (p) => p.presetId !== id,
     );
-    if (!isCurrent(generationAtStart) || characterAtStart !== getCharacterId())
+    if (
+      !isCurrent(generationAtStart) ||
+      !characterIdentityMatches(characterAtStart, getCharacterId())
+    )
       return;
     // A manual switch during the invoke wins; never clear the newly selected
     // build's state (M1). Drop the deleted id from the selector immediately so
@@ -1511,7 +1625,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     await loadPresets();
     if (
       !isCurrent(generationAfterClear) ||
-      characterAtStart !== getCharacterId()
+      !characterIdentityMatches(characterAtStart, getCharacterId())
     )
       return;
     // Fill only the void we created; a selection made in flight wins (L1/M1).
@@ -1977,6 +2091,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       characterId,
       selections: remember,
     });
+    const refresh = refreshCharacterIdentityIfFallback();
+    if (refresh) await refresh;
   }
 
   /**
@@ -2007,7 +2123,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       expectedIdentity &&
       (expectedIdentity.presetId !== presetId ||
-        expectedIdentity.characterId !== characterAtStart)
+        !characterIdentityMatches(
+          expectedIdentity.characterId,
+          characterAtStart,
+        ))
     )
       return equippedGearApplyOutcome(0);
 
@@ -2025,8 +2144,14 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // captured character, not the current one: a switch during the remember
     // invoke must not silently un-remember a confirmed pick. The failure is
     // returned to the picker so the success message is honest.
+    const refreshedCharacterId = getCharacterId();
+    const rememberCharacterId =
+      refreshedCharacterId &&
+      characterIdentityMatches(characterAtStart, refreshedCharacterId)
+        ? refreshedCharacterId
+        : characterAtStart;
     try {
-      await rememberEquippedGear(selections, characterAtStart);
+      await rememberEquippedGear(selections, rememberCharacterId);
     } catch (e) {
       console.warn("[buildPlanner] Could not save gear choices:", e);
       return equippedGearApplyOutcome(

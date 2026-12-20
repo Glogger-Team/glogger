@@ -188,11 +188,12 @@ pub fn scan_reports_for_characters(path: String) -> Result<Vec<DiscoveredCharact
         }
 
         // Skip the game's placeholder extra report (??? name / error race)
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let character = header.character.trim();
+        if is_placeholder_report(character, header.race.as_deref()) {
             continue;
         }
 
-        let key = (header.character.clone(), header.server_name.clone());
+        let key = (character.to_string(), header.server_name.trim().to_string());
         let entry = char_map.entry(key).or_insert((0, None));
         entry.0 += 1;
 
@@ -563,12 +564,21 @@ fn delete_character_on_write_conn(
     }
     // Remembered gear is keyed by canonical identity. A real server row clears
     // its requested-server canonical key. The literal `Unknown` fallback row
-    // never owns a sibling's real-server canonical key; when this delete
-    // removes the name's last user_characters row, clear both the resolved
-    // canonical key and the deterministic fallback key.
-    let other_server_rows: i64 = conn
+    // never owns a sibling's real-server canonical key; clear both the
+    // resolved canonical key and the deterministic fallback key only when this
+    // delete removes the name's last identity source across BOTH
+    // user_characters and snapshot rows. Snapshot-only servers are live
+    // identities too: counting only user_characters would resolve canonical to
+    // a remaining snapshot server and wipe its remembered gear.
+    let other_identity_sources: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1 AND server_name <> ?2",
+            "SELECT
+                (SELECT COUNT(*) FROM user_characters
+                 WHERE character_name = ?1
+                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))
+              + (SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name = ?1
+                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))",
             rusqlite::params![character_name, server_name],
             |row| row.get(0),
         )
@@ -583,7 +593,7 @@ fn delete_character_on_write_conn(
         )
         .map_err(|e| format!("Delete failed: {e}"))?;
     }
-    if other_server_rows == 0 {
+    if other_identity_sources == 0 {
         let canonical = CanonicalCharacterIdentity::resolve(&*conn, character_name, None)
             .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
         let fallback = CanonicalCharacterIdentity::fallback(character_name);
@@ -1491,6 +1501,30 @@ mod tests {
 
     /// Report import reseeds `game_state_skills`; the auto-watch listener
     /// needs the `skills` domain or its level gate stays stale after a poll.
+    #[test]
+    fn scan_reports_for_characters_trims_character_and_server_names() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-scan-trim-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reports = dir.join("Reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        std::fs::write(
+            reports.join("Character_Trim.json"),
+            r#"{"Character":"  Alice  ","ServerName":" Dreva ","Timestamp":"2026-01-01T00:00:00Z","Report":"CharacterSheet","Race":"Human"}"#,
+        )
+        .unwrap();
+        let found = scan_reports_for_characters(dir.to_string_lossy().to_string()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].character_name, "Alice");
+        assert_eq!(found[0].server_name, "Dreva");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn report_import_emits_skills_domain() {
         let app = tauri::test::mock_app();
@@ -2548,7 +2582,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_last_literal_unknown_row_clears_resolved_canonical_remembered_gear() {
+    fn delete_literal_unknown_row_keeps_snapshot_only_server_remembered_gear() {
         let mut conn = fresh_db();
         conn.execute(
             "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
@@ -2573,8 +2607,63 @@ mod tests {
         }
 
         delete_character_on_write_conn(&mut conn, CHAR, "Unknown").unwrap();
-        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Dreva")), 0);
-        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 0);
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Dreva")),
+            1,
+            "deleting Unknown must not wipe a live snapshot-only server identity"
+        );
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "shared fallback survives while another identity source remains"
+        );
+    }
+
+    #[test]
+    fn delete_character_keeps_snapshot_only_other_server_remembered_gear() {
+        const ALT_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (?1, ?2, 1, '{}')",
+            rusqlite::params![CHAR, ALT_SERVER],
+        )
+        .unwrap();
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{CHAR}@{ALT_SERVER}"), 2),
+            (format!("{CHAR}@Unknown"), 9),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+
+        delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@{ALT_SERVER}")),
+            1,
+            "live snapshot-only other server keeps its remembered gear"
+        );
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "shared fallback survives while another source remains"
+        );
+
+        delete_character_on_write_conn(&mut conn, CHAR, ALT_SERVER).unwrap();
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            0,
+            "deleting the last identity source clears the fallback alias"
+        );
     }
 
     #[test]

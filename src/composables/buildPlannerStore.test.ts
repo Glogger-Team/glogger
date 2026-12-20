@@ -1038,4 +1038,104 @@ describe("build planner canonical identity resolution", () => {
       "superseded resolution retries the current settings identity",
     );
   });
+
+  it("rekeys queued prompts and the skip report when canonical resolution moves fallback to real", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallback = {
+      character_name: "Alice",
+      server_name: "Unknown",
+      character_id: "Alice@Unknown",
+      source: "unknown_fallback",
+    };
+    const real = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    let identity = fallback;
+    const createdPreset: BuildPreset = {
+      ...makePreset(10, "New"),
+      character_id: "Alice@Unknown",
+    };
+    let presets: BuildPreset[] = [];
+    const handlers = {
+      ...baseHandlers([createdPreset], () => makeFull(createdPreset)),
+      resolve_build_planner_character_identity: () => identity,
+      get_build_presets: () => presets,
+      get_build_preset_full: () => makeFull(createdPreset),
+      create_build_preset: () => {
+        presets = [createdPreset];
+        return createdPreset.id;
+      },
+      apply_remembered_gear: () => ({
+        applied: 0,
+        skipped: [{ slot: "Head", reason: "no-candidate" }],
+      }),
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.createPreset("New");
+    assert.equal(store.characterId, "Alice@Unknown");
+    assert.equal(store.pendingGearPrompt?.characterId, "Alice@Unknown");
+    store.installGearPromptReport({
+      presetId: createdPreset.id,
+      characterId: "Alice@Unknown",
+      skipped: [{ slotId: "Head", reason: "no-candidate" }],
+      slotSignature: JSON.stringify(store.slotItems),
+      syntheticSatisfied: false,
+      pickerUnavailable: false,
+    });
+
+    identity = real;
+    await store.reloadForCharacter();
+    assert.equal(store.characterId, "Alice@Dreva");
+    assert.equal(store.gearPromptReport?.characterId, "Alice@Dreva");
+    assert.equal(store.pendingGearPrompt?.characterId, "Alice@Dreva");
+    assert.equal(store.pendingGearPrompt?.presetId, createdPreset.id);
+  });
+
+  it("refreshes a cached fallback identity after a canonicalizing write", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallback = {
+      character_name: "Alice",
+      server_name: "Unknown",
+      character_id: "Alice@Unknown",
+      source: "unknown_fallback",
+    };
+    const real = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    let identity = fallback;
+    const preset: BuildPreset = {
+      ...PRESET_A,
+      character_id: "Alice@Unknown",
+    };
+    const handlers = {
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => identity,
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    identity = real;
+    await store.updatePreset({ name: "Renamed" });
+    assert.equal(store.characterId, "Alice@Dreva");
+  });
 });
