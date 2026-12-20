@@ -194,6 +194,43 @@ describe("combat store live damage buffer", () => {
       scope.window = previousWindow;
     }
   });
+
+  it("formats kill event-log details through the shared damage formatter", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:01",
+      enemy_name: "Rat",
+      enemy_entity_id: "1",
+      killing_ability: "Sword Strike",
+      health_damage: 120,
+      armor_damage: 20,
+    });
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:02",
+      enemy_name: "Boar",
+      enemy_entity_id: "2",
+      killing_ability: "Charge",
+      health_damage: 500,
+      armor_damage: 0,
+    });
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:03",
+      enemy_name: "Troll",
+      enemy_entity_id: "3",
+      killing_ability: "Bash",
+      health_damage: 3790,
+      armor_damage: 1741,
+    });
+    assert.deepEqual(
+      store.log.map((entry) => entry.detail),
+      [
+        "Bash · 3,790 health, 1,741 armor",
+        "Charge · 500 health",
+        "Sword Strike · 120 health, 20 armor",
+      ],
+    );
+  });
 });
 
 describe("combat live damage display helpers", () => {
@@ -212,8 +249,9 @@ describe("combat live damage display helpers", () => {
       quiet.includes("a quiet chat log is not proof of no damage"),
       "a quiet log must not be read as no damage",
     );
-    assert.ok(notStarted.includes("turn on chat log watching"));
-    assert.ok(notStarted.includes("saved history is not loaded"));
+    assert.ok(notStarted.includes("while chat log watching is on"));
+    assert.ok(notStarted.toLowerCase().includes("saved history is not loaded"));
+    assert.ok(!notStarted.includes("turn on chat log watching"));
     assert.ok(!notStarted.includes("past hits are not loaded"));
   });
 

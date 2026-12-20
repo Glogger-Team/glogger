@@ -22,5 +22,5 @@ export function formatDamageAmount(
 export function liveDamageEmptyMessage(hasLiveSession: boolean): string {
   return hasLiveSession
     ? "No incoming non-fatal hits this session yet — a quiet chat log is not proof of no damage. Fatal blows are listed under Recent deaths instead."
-    : "No live combat events yet — turn on chat log watching and start fighting. Incoming non-fatal damage appears here from live chat lines seen while watching; saved history is not loaded.";
+    : "No live combat events yet — incoming non-fatal hits on you appear here while chat log watching is on. Saved history is not loaded.";
 }

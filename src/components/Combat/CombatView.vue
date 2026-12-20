@@ -406,6 +406,12 @@ import {
   liveDamageEmptyMessage,
   LIVE_DAMAGE_SCOPE_NOTE,
 } from "../../composables/combatLiveDamage";
+import {
+  eventLogEmptyMessage,
+  formatLevelUps,
+  resetCombatSession,
+  type CombatLogFilter,
+} from "../../composables/combatSessionView";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import EmptyState from "../Shared/EmptyState.vue";
 import EnemyInline from "../Shared/Enemy/EnemyInline.vue";
@@ -440,9 +446,8 @@ const combat = useCombatStore();
 const deathStore = useDeathStore();
 const gameState = useGameStateStore();
 
-type LogFilter = "all" | CombatLogKind;
-const logFilter = ref<LogFilter>("all");
-const filterOptions: Array<{ value: LogFilter; label: string }> = [
+const logFilter = ref<CombatLogFilter>("all");
+const filterOptions: Array<{ value: CombatLogFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "kill", label: "Kills" },
   { value: "death", label: "Deaths" },
@@ -481,32 +486,15 @@ const filteredLog = computed(() =>
     : combat.log.filter((e) => e.kind === logFilter.value),
 );
 
-const filteredLogEmptyMessage = computed(() => {
-  switch (logFilter.value) {
-    case "kill":
-      return "No kills logged this session.";
-    case "death":
-      return "No deaths logged this session.";
-    case "level":
-      return "No level-ups logged this session.";
-    case "wisdom":
-      return "No Combat Wisdom earned this session.";
-    default:
-      return "No events yet — fight something with chat log watching on.";
-  }
-});
+const filteredLogEmptyMessage = computed(() =>
+  eventLogEmptyMessage(logFilter.value),
+);
 
 function resetSession() {
-  combat.reset();
-  gameState.resetCombatWisdomSession();
+  resetCombatSession(combat, gameState);
 }
 
 const deathRows = computed(() => deathStore.deaths.slice(0, 20));
-
-function formatLevelUps(levels: number, lastLevel: number | null): string {
-  if (levels === 0) return "--";
-  return lastLevel != null ? `${levels} → Lv ${lastLevel}` : String(levels);
-}
 
 function kindClass(kind: CombatLogKind): string {
   switch (kind) {

@@ -3,9 +3,10 @@
 ## Problem Statement
 
 The Combat view shows a live session's kills, deaths, XP, Combat Wisdom and event
-log, plus a time-window activity panel. It has no view of what was looted
-during that live session, and the item ledger (`item_transactions`) cannot be
-naively folded into kills: receipts may carry no corpse entity (English
+log. The arbitrary-time-window Activity panel lives under Economics → Farming →
+Activity. The Combat view has no view of what was looted during that live
+session, and the item ledger (`item_transactions`) cannot be naively folded
+into kills: receipts may carry no corpse entity (English
 `[Status]` lines), may belong to group kills (which emit no `FATALITY` kill
 row), or may arrive from non-kill loot sources. The old `enemy_kill_loot` link
 table was dropped in v99 in favour of the read-time `kill_receipt_join_on`
@@ -16,14 +17,14 @@ predicate in `kill_tracking_commands.rs`.
 ### Session definition
 
 The summary follows the existing live session in `combatStore`:
-`startedAt` is the first live combat event, cleared by the "Reset live" button.
-The backend read uses the inclusive UTC window `[startedAt, now]` supplied by
-the frontend, reusing the space-format naive UTC contract the chat pipeline
-stores. It is a live read-only view with no persisted session history; the
-existing Activity panel remains the arbitrary-time-window reader. When
-`startedAt` is absent (before the first live event or after reset) the summary
-is hidden. Legacy NULL-identity rows and time-only legacy stamps fall outside
-the explicit character/server and dated window filters.
+`startedAt` is the first live combat event, cleared by the "Reset session"
+button. The backend read uses the inclusive UTC window `[startedAt, now]`
+supplied by the frontend, reusing the space-format naive UTC contract the chat
+pipeline stores. It is a live read-only view with no persisted session history;
+the Economics → Farming → Activity panel remains the arbitrary-time-window
+reader. When `startedAt` is absent (before the first live event or after reset)
+the summary is hidden. Legacy NULL-identity rows and time-only legacy stamps
+fall outside the explicit character/server and dated window filters.
 
 ### Commands and attribution
 
@@ -65,17 +66,18 @@ Inverted windows return an empty summary; empty bounds or identity are errors.
 ### UI and existing data
 
 A new `CombatSessionSummaryPanel` is rendered inside `CombatView` when a live
-session exists. It renders the heading "Loot attribution (this session)",
-counts (total, with loot, nothing attributed, death-vetoed) and three
-side-by-side bucket cards with list rows (no new data tables or raw `<table>`
-elements); the session window itself is carried by the enclosing `CombatView`
-header (`Live since` / `Elapsed`). It refreshes on `startedAt` or active
-character/server changes, on live kill, death and loot status events, and on
-the dedicated `loot-receipt-updated` signal emitted when a JSON `AddItem`
+session exists. It renders the heading "Loot this session", counts (Kills, With
+matched loot, No matched loot, Died soon after, Unmatched drops) and three
+side-by-side bucket cards ("Loot from your kills", "Loot not tied to a session
+kill", "Kills with no matched loot") with list rows (no new data tables or raw
+`<table>` elements); the session window itself is carried by the enclosing
+`CombatView` "Live session" card (started/elapsed). It refreshes on `startedAt`
+or active character/server changes, on live kill, death and loot status events,
+and on the dedicated `loot-receipt-updated` signal emitted when a JSON `AddItem`
 receipt inserts a ledger row or stamps/enriches an existing English twin row.
 It ignores replay-preview envelopes, guards stale responses with a monotonic
 sequence and surfaces fetch errors inline. Existing XP, kills/hr, XP/hr and
-history cards stay unchanged; no XP/rates or loot-value claims are added to
+enemy/skill breakdowns remain; no XP/rates or loot-value claims are added to
 this summary.
 
 ## Out of Scope
@@ -88,7 +90,7 @@ this summary.
 - Loot valuation, price joins, XP inclusion in the new summary, and session
   history browsing.
 - Changing existing kill-tracking commands, import/export shapes or the
-  Activity time-window panel.
+  Economics → Farming → Activity time-window panel.
 
 ## Testing Decisions
 

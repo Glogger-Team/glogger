@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { CombatLogEntry, DamageOnPlayerPayload } from "../types/combat";
 import { useSettingsStore } from "./settingsStore";
+import { formatDamageAmount } from "../composables/combatLiveDamage";
 import type { ReplayChatStatusEnvelope } from "./gameStateStore";
 import type { HistoricalFarmingSession } from "../types/farming";
 
@@ -154,7 +155,7 @@ export const useCombatStore = defineStore("combat", () => {
       kind: "kill",
       timestamp: payload.timestamp,
       label: `Killed ${payload.enemy_name}`,
-      detail: `${payload.killing_ability} · ${payload.health_damage} health, ${payload.armor_damage} armor`,
+      detail: `${payload.killing_ability} · ${formatDamageAmount(payload.health_damage, payload.armor_damage)}`,
     });
   }
 
