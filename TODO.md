@@ -137,7 +137,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 
 ## Accepted review follow-ups
 
-- [ ] Combat Activity removal accepted backlog — `docs/plans/combat-session-summary.md` still describes a Combat time-window Activity panel (lines ~6, 23, 91) after `CombatView.vue` stopped rendering `TimeboxedPanel`; update or retire those claims (the panel now lives only under Economics → Farming → Activity).
+- [x] FIXED + PR #586 — Combat Activity removal accepted backlog — `docs/plans/combat-session-summary.md` still describes a Combat time-window Activity panel (lines ~6, 23, 91) after `CombatView.vue` stopped rendering `TimeboxedPanel`; update or retire those claims (the panel now lives only under Economics → Farming → Activity).
   - **Suspects:** `docs/plans/combat-session-summary.md:6,23,91`. **Effort: Trivial | Impact: Low**
 - [x] FIXED + PR #581 — Recipe Items accepted backlog — category prefs interface/defaults are duplicated between `RecipeItemsWidget.vue` and `RecipeItemsWidgetConfig.vue`; dedupe into a shared module to prevent drift. **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue`, `src/components/Dashboard/widgets/RecipeItemsWidgetConfig.vue`. **Effort: Trivial | Impact: Low**
 - [x] FIXED + PR #581 — Recipe Items accepted backlog — `widgetRoot` programmatic focus fallback has no accessible name/visible focus indicator after restore/switch (follows existing programmatic-container convention; revisit if keyboard feedback warrants). **Suspects:** `src/components/Dashboard/widgets/RecipeItemsWidget.vue`. **Effort: Small | Impact: Low**
