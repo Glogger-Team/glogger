@@ -1,12 +1,12 @@
 /**
- * Display copy and formatting for the live-only incoming damage view.
- * The scope note and empty states must keep the view honest: only incoming
- * damage on the active player from the live `[Combat]` stream is shown — no
- * backfill, no persisted history, and no claim about damage dealt to enemies.
+ * Display copy and formatting for the live incoming damage view.
+ * The scope note and empty states keep the view honest: only incoming
+ * non-fatal damage on the active player from live combat lines is shown —
+ * no past history, and no claim about damage dealt to enemies.
  */
 
 export const LIVE_DAMAGE_SCOPE_NOTE =
-  "Incoming damage on you only (non-fatal hits), from live chat combat lines since chat tailing started or Reset live. Enabling chat tailing mid-session can include earlier lines from today's chat log; fatal killing blows are recorded as deaths, not here. No backfill or persisted history; cleared on Reset live, character switch, or restart. Per-attacker damage you deal to enemies is not parsed from Chat.log.";
+  "Non-fatal hits on you only, captured live since chat log watching started (not app start). If watching started mid-session, earlier combat lines from today may appear. Not saved — cleared on Reset session, character switch, or restart. Fatal blows are listed under Recent deaths, not here. Damage you deal to enemies is not tracked.";
 
 export function formatDamageAmount(
   healthDamage: number,
@@ -20,6 +20,6 @@ export function formatDamageAmount(
 
 export function liveDamageEmptyMessage(hasLiveSession: boolean): string {
   return hasLiveSession
-    ? "No incoming non-fatal damage captured in this live session yet — a quiet chat log is not proof of no damage. Only live hits since chat tailing started or Reset live appear here (no backfill; fatal killing blows are recorded as deaths, not here)."
-    : "No live combat events yet — incoming non-fatal damage appears only from live chat lines since chat tailing started or Reset live (fatal killing blows are recorded as deaths, not here). Nothing is backfilled or persisted.";
+    ? "No incoming non-fatal hits this session yet — a quiet chat log is not proof of no damage. Fatal blows are listed under Recent deaths instead."
+    : "No live combat events yet — turn on chat log watching and start fighting. Incoming non-fatal damage appears only from live chat lines since chat log watching started; past hits are not loaded.";
 }
