@@ -175,7 +175,7 @@ export function candidateSkillPairLabel(
   for (const mod of mods) {
     if (mod.is_augment) continue;
     const skill = skillFor(mod)?.trim();
-    if (!skill || skill === "Unknown") continue;
+    if (!skill || skill.toLowerCase() === "unknown") continue;
     if (isGenericModSkill(skill)) {
       if (!seenGeneric.has(skill)) {
         seenGeneric.add(skill);

@@ -486,6 +486,10 @@ describe("picker apply intent", () => {
 describe("remaining pure builder coverage", () => {
   it("keeps Endurance out of the Generic display bucket while treating it as generic filler", () => {
     assert.equal(isGenericModSkill("Endurance"), true);
+    assert.equal(isGenericModSkill("  any skill "), true);
+    assert.equal(isGenericModSkill("anyskill"), true);
+    assert.equal(isGenericModSkill(" unknown "), true);
+    assert.equal(isGenericModDisplaySkill("  Endurance "), false);
     assert.equal(isGenericModDisplaySkill("Endurance"), false);
     assert.equal(isGenericModDisplaySkill(null), true);
     assert.equal(isGenericModDisplaySkill(""), true);
@@ -2767,6 +2771,47 @@ describe("write outcome/error surface helpers", () => {
     assert.equal(
       candidateSkillPairLabel(mods([["AccuracyBoost"]]), lookup),
       "AnySkill",
+    );
+    // Non-canonical generic metadata uses the same trim/case-fold rules as the
+    // backend augment pool and never renders as a combat skill pair.
+    const normalizedSkills: Record<string, string> = {
+      SpacedAnySkill: "  any skill  ",
+      SpacedUnknown: " unknown ",
+      SpacedEndurance: "  Endurance ",
+    };
+    const normalizedLookup = (m: EquippedGearMod) =>
+      normalizedSkills[m.power_name];
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["SpacedAnySkill"]]),
+        (m) =>
+          m.power_name === "UnarmedMeleeEvasion"
+            ? "Unarmed"
+            : normalizedLookup(m),
+      ),
+      "Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedAnySkill"]]), normalizedLookup),
+      "any skill",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedUnknown"]]), normalizedLookup),
+      "",
+    );
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["SpacedUnknown"]]),
+        (m) =>
+          m.power_name === "UnarmedMeleeEvasion"
+            ? "Unarmed"
+            : normalizedLookup(m),
+      ),
+      "Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedEndurance"]]), normalizedLookup),
+      "Endurance",
     );
     // Missing/unknown skill metadata never invents a skill.
     assert.equal(

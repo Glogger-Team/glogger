@@ -539,11 +539,13 @@ export function powerFitsSlot(
  *  filters — including CDN's "Unknown" placeholder used by belt-specific
  *  powers (the Waist slot filter is the eligibility authority). */
 export function isGenericModSkill(skill: string | null | undefined): boolean {
+  const normalized = skill?.trim().toLowerCase() ?? "";
   return (
-    !skill ||
-    skill === "AnySkill" ||
-    skill === "Endurance" ||
-    skill === "Unknown"
+    !normalized ||
+    normalized === "anyskill" ||
+    normalized === "any skill" ||
+    normalized === "endurance" ||
+    normalized === "unknown"
   );
 }
 
@@ -553,7 +555,9 @@ export function isGenericModSkill(skill: string | null | undefined): boolean {
 export function isGenericModDisplaySkill(
   skill: string | null | undefined,
 ): boolean {
-  return isGenericModSkill(skill) && skill !== "Endurance";
+  return (
+    isGenericModSkill(skill) && skill?.trim().toLowerCase() !== "endurance"
+  );
 }
 
 /** Get a display name for a TSys power */

@@ -2,6 +2,7 @@ import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "./settingsStore";
+import { useToastStore } from "./toastStore";
 import type {
   BuildPreset,
   BuildPresetMod,
@@ -672,7 +673,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         });
         // A canonicalizing save may re-key legacy fallback planner rows; pick
         // up the backend's canonical identity before recording/applying.
-        const refresh = refreshCharacterIdentityIfFallback();
+        const refresh = refreshCharacterIdentityBestEffort();
         if (refresh) await refresh;
         // Generation + preset id are the response guards: an A→B→A interlude
         // still names this preset, and discarding the response would leave a
@@ -798,6 +799,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         }
         identityStamp = stamp;
         characterIdentity.value = identity;
+        identityRefreshWarningShown = false;
         return { status: "resolved", identity };
       })
       .finally(() => {
@@ -869,10 +871,47 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return resolveCharacterIdentityOutcome().then(() => undefined);
   }
 
+  let identityRefreshWarningShown = false;
+  function reportIdentityRefreshFailure(error: unknown, stale: boolean) {
+    console.warn(
+      stale
+        ? "[buildPlanner] Identity refresh failed; using cached identity:"
+        : "[buildPlanner] Post-write identity refresh failed; keeping cached identity:",
+      error,
+    );
+    if (!identityRefreshWarningShown) {
+      identityRefreshWarningShown = true;
+      useToastStore().add(
+        "warning",
+        "Character identity refresh failed — build data may be stale until reloaded.",
+      );
+    }
+  }
+
+  /** Post-write identity refresh is best effort: the backend mutation has
+   *  already committed, so a transient resolve failure must keep the cached
+   *  identity stale rather than turn the landed write into a failure. Returns
+   *  null when no refresh is needed so callers keep their existing microtask
+   *  flow. */
+  function refreshCharacterIdentityBestEffort(): Promise<void> | null {
+    const refresh = refreshCharacterIdentityIfFallback();
+    if (!refresh) return null;
+    return refresh.catch((e) => reportIdentityRefreshFailure(e, false));
+  }
+
   async function currentCharacterId(): Promise<string> {
     const current = getCharacterId();
     if (current && !cachedFallbackIdentityNeedsRefresh()) return current;
-    const identity = await resolveCharacterIdentitySettled();
+    let identity: CanonicalCharacterIdentity | null;
+    try {
+      identity = await resolveCharacterIdentitySettled();
+    } catch (e) {
+      if (current) {
+        reportIdentityRefreshFailure(e, true);
+        return current;
+      }
+      throw e;
+    }
     if (!identity) throw new Error("No active character");
     return identity.character_id;
   }
@@ -1155,9 +1194,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetsSeqAtStart = ++presetsSeq;
     let characterId = getCharacterId();
     if (!characterId || cachedFallbackIdentityNeedsRefresh()) {
-      const identity = await resolveCharacterIdentitySettled();
-      if (!identity) return;
-      characterId = identity.character_id;
+      const cachedCharacterId = characterId;
+      try {
+        const identity = await resolveCharacterIdentitySettled();
+        if (!identity) return;
+        characterId = identity.character_id;
+      } catch (e) {
+        if (!cachedCharacterId) throw e;
+        reportIdentityRefreshFailure(e, true);
+        characterId = cachedCharacterId;
+      }
     }
     let result: BuildPreset[];
     try {
@@ -1238,7 +1284,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         target_rarity: "Epic",
       },
     });
-    const refresh = refreshCharacterIdentityIfFallback();
+    const refresh = refreshCharacterIdentityBestEffort();
     if (refresh) await refresh;
     const refreshedCharacterId = getCharacterId();
     if (
@@ -1378,7 +1424,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       characterId,
       encoded,
     });
-    const refresh = refreshCharacterIdentityIfFallback();
+    const refresh = refreshCharacterIdentityBestEffort();
     if (refresh) await refresh;
     const refreshedCharacterId = getCharacterId();
     if (
@@ -1412,7 +1458,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       presetId: sourceId,
       newName,
     });
-    const refresh = refreshCharacterIdentityIfFallback();
+    const refresh = refreshCharacterIdentityBestEffort();
     if (refresh) await refresh;
     const refreshedCharacterId = getCharacterId();
     if (
@@ -2102,7 +2148,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       characterId,
       selections: remember,
     });
-    const refresh = refreshCharacterIdentityIfFallback();
+    const refresh = refreshCharacterIdentityBestEffort();
     if (refresh) await refresh;
   }
 

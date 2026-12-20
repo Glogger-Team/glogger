@@ -1215,3 +1215,165 @@ describe("build planner canonical identity resolution", () => {
     );
   });
 });
+
+describe("build planner best-effort post-write identity refresh", () => {
+  const fallbackIdentity = {
+    character_name: "Alice",
+    server_name: "Unknown",
+    character_id: "Alice@Unknown",
+    source: "unknown_fallback",
+  };
+
+  function fallbackPreset(id = 10): BuildPreset {
+    return { ...makePreset(id, "Fallback"), character_id: "Alice@Unknown" };
+  }
+
+  function fallbackStore(handlers: Record<string, BackendHandler>) {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    installBackend(handlers);
+    return store;
+  }
+
+  it("commits a save and refreshes the list when the post-write identity refresh rejects", async () => {
+    const preset = fallbackPreset();
+    let failRefresh = false;
+    let saveCalls = 0;
+    let listCalls = 0;
+    const store = fallbackStore({
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      save_preset_full: (args) => {
+        saveCalls++;
+        failRefresh = true;
+        const input = args.input as { name?: string };
+        return makeFull({ ...preset, name: input.name ?? preset.name });
+      },
+      get_build_presets: () => {
+        listCalls++;
+        return [preset];
+      },
+    });
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const outcome = await store.updatePreset({ name: "Renamed" });
+
+    assert.equal(outcome.status, "committed");
+    assert.equal(saveCalls, 1);
+    assert.equal(
+      listCalls,
+      2,
+      "committed save still refreshes the preset list",
+    );
+    assert.equal(store.writeError, null);
+    assert.equal(
+      store.characterId,
+      "Alice@Unknown",
+      "cached identity stays stale",
+    );
+  });
+
+  it("returns a created preset and selects it when the post-write identity refresh rejects", async () => {
+    const created = { ...fallbackPreset(), name: "New" };
+    let failRefresh = false;
+    let createCalls = 0;
+    let listCalls = 0;
+    let applyCalls = 0;
+    let presets: BuildPreset[] = [];
+    const store = fallbackStore({
+      ...baseHandlers([created], () => makeFull(created)),
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      create_build_preset: () => {
+        createCalls++;
+        presets = [created];
+        failRefresh = true;
+        return created.id;
+      },
+      get_build_presets: () => {
+        listCalls++;
+        return presets;
+      },
+      get_build_preset_full: () => makeFull(created),
+      apply_remembered_gear: () => {
+        applyCalls++;
+        return { applied: 0, skipped: [] };
+      },
+    });
+    await store.resolveCharacterIdentity();
+
+    const id = await store.createPreset("New");
+
+    assert.equal(id, created.id);
+    assert.equal(createCalls, 1);
+    assert.equal(listCalls, 1, "created preset list refresh still runs");
+    assert.equal(applyCalls, 1, "remembered gear apply still runs");
+    assert.equal(store.activePreset?.id, created.id);
+    assert.equal(store.characterId, "Alice@Unknown");
+  });
+
+  it("keeps remember success when the post-remember identity refresh rejects", async () => {
+    const preset = fallbackPreset();
+    let failRefresh = false;
+    let saveCalls = 0;
+    let rememberCalls = 0;
+    let rememberCharacterId = "";
+    const base = baseHandlers([preset], () => makeFull(preset));
+    const store = fallbackStore({
+      ...base,
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      save_preset_full: (args) => {
+        saveCalls++;
+        return base.save_preset_full(args);
+      },
+      remember_build_gear: (args) => {
+        rememberCalls++;
+        rememberCharacterId = String(args.characterId ?? "");
+        failRefresh = true;
+        return null;
+      },
+    });
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+
+    const outcome = await store.applyEquippedGear([
+      {
+        equip_slot: "Head",
+        item: {
+          item_id: 42,
+          item_name: "NewHelm",
+          slot_level: 95,
+          slot_rarity: "Epic",
+          is_crafted: false,
+          is_worn: false,
+          is_attuned: false,
+          mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
+          augment_uncertain: false,
+          augment_ambiguous: false,
+        },
+      },
+    ]);
+
+    assert.equal(outcome.applied, 1);
+    assert.equal(outcome.rememberError, null);
+    assert.equal(saveCalls, 1);
+    assert.equal(rememberCalls, 1);
+    assert.equal(rememberCharacterId, "Alice@Unknown");
+    assert.equal(store.writeError, null);
+  });
+});

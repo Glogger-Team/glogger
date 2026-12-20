@@ -182,6 +182,7 @@ const augmentChoice = ref<Record<string, number>>({});
 const augmentTouched = ref<Record<string, boolean>>({});
 const powerInfo = ref<Record<string, ImportPowerInfo>>({});
 const labelError = ref(false);
+const failedLabelKeys = new Set<string>();
 // Latched on confirm, cancel, or any close until the next open: the 150ms
 // leave transition keeps buttons clickable — a second confirm emit would
 // repeat the apply+remember (losing prompt-session identity on the
@@ -305,8 +306,10 @@ async function ensurePowerLabels(slotIds: string[]) {
       { powers: [...needed.values()] },
     );
     powerInfo.value = { ...powerInfo.value, ...result };
-    labelError.value = false;
+    for (const key of needed.keys()) failedLabelKeys.delete(key);
+    labelError.value = failedLabelKeys.size > 0;
   } catch {
+    for (const key of needed.keys()) failedLabelKeys.add(key);
     labelError.value = true;
   }
 }

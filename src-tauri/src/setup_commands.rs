@@ -12,7 +12,8 @@ use tauri::{AppHandle, Emitter, State};
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
 use crate::db::character_identity::{
-    CanonicalCharacterIdentity, real_server_name, reconcile_planner_character,
+    CanonicalCharacterIdentity, CharacterIdentitySource, real_server_name,
+    reconcile_planner_character,
 };
 use crate::settings::{AppSettings, SettingsManager};
 
@@ -1060,7 +1061,9 @@ fn rename_character_on_write_conn(
     // any unexpected conflict visible instead of silently replacing a row.
     let source_key = if old_real.is_some() {
         Some(old_canonical.as_str())
-    } else if old_canonical == old_fallback.character_id {
+    } else if old_identity.source == CharacterIdentitySource::UnknownFallback
+        && old_canonical == old_fallback.character_id
+    {
         Some(old_fallback.character_id.as_str())
     } else {
         None
@@ -2434,6 +2437,50 @@ mod tests {
             remembered_count(&conn, &format!("{CHAR}@Unknown")),
             1,
             "ambiguous same-name real sibling must preserve shared fallback"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 0);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 0);
+    }
+
+    #[test]
+    fn rename_literal_unknown_with_ambiguous_siblings_preserves_shared_alias() {
+        const NEW_SERVER: &str = "Eltibule";
+        let mut conn = fresh_db();
+        for server in [SERVER, "Zoltan", "Unknown"] {
+            conn.execute(
+                "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,?2,'manual')",
+                rusqlite::params![CHAR, server],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'SharedUnknownBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "ambiguous multi-server siblings own the shared fallback, not the literal Unknown row"
         );
         assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 0);
         let preset_count = |id: &str| -> i64 {
