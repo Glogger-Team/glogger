@@ -81,6 +81,7 @@
     </PaneLayout>
 
     <ModalDialog
+      v-if="!store.activePreset"
       :show="showCreate"
       title="New Build"
       placeholder="Build name"
@@ -129,6 +130,9 @@ const { message: createError, setMessage: setCreateError } =
 
 async function handleCreate(name: string) {
   if (!name) return;
+  // The create modal belongs to the empty state; close it before the async
+  // create so selecting the new build cannot leave it over the active screen.
+  showCreate.value = false;
   try {
     await store.createPreset(name);
   } catch (e) {
@@ -137,12 +141,7 @@ async function handleCreate(name: string) {
 }
 
 async function reloadForCharacter() {
-  store.clearForCharacter();
-  await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
-  // Auto-select the first preset if available
-  if (!store.activePreset && store.presets.length > 0) {
-    await store.selectPreset(store.presets[0]);
-  }
+  await store.reloadForCharacter();
 }
 
 onMounted(() => {
@@ -150,6 +149,13 @@ onMounted(() => {
     console.warn("[buildPlanner] Initial load failed:", e),
   );
 });
+
+watch(
+  () => store.activePreset?.id ?? null,
+  (id) => {
+    if (id !== null) showCreate.value = false;
+  },
+);
 
 watch(
   [

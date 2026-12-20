@@ -237,8 +237,10 @@ pub fn import_character_report_internal(
         std::fs::read_to_string(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
 
     // 2. Deserialize
-    let report: CharacterReport = serde_json::from_str(&raw_json)
+    let mut report: CharacterReport = serde_json::from_str(&raw_json)
         .map_err(|e| format!("Failed to parse character report: {e}"))?;
+    report.character = report.character.trim().to_string();
+    report.server_name = report.server_name.trim().to_string();
 
     // 3. Validate report type
     if report.report != "CharacterSheet" {
@@ -1449,6 +1451,114 @@ mod tests {
         dir
     }
 
+    fn padded_report_dir() -> std::path::PathBuf {
+        let dir = account_report_dir();
+        let path = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
+        let contents = std::fs::read_to_string(&path).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("  TestPlayer  ");
+        value["ServerName"] = serde_json::json!(" Dreva ");
+        std::fs::write(&path, value.to_string()).expect("padded report write");
+        dir
+    }
+
+    #[test]
+    fn poll_command_trims_padded_character_and_server_header_and_args() {
+        let dir = padded_report_dir();
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let result =
+            crate::setup_commands::import_latest_report_for_character::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                " TestPlayer ".to_string(),
+                Some(" Dreva ".to_string()),
+            )
+            .expect("padded poll command import")
+            .expect("padded report matched");
+        assert_eq!(result.character_name, "TestPlayer");
+        assert_eq!(result.server_name, "Dreva");
+        let conn = app.state::<DbPool>().get().expect("read conn");
+        let trimmed: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("trimmed snapshot count");
+        assert_eq!(trimmed, 1);
+        let padded: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("padded snapshot count");
+        assert_eq!(padded, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn account_import_command_trims_padded_header() {
+        let dir = padded_report_dir();
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
+        app.manage(pool());
+        app.manage(empty_game_data());
+        app.manage(settings);
+
+        let imported =
+            crate::setup_commands::import_reports_for_server::<tauri::test::MockRuntime>(
+                app.state::<DbPool>(),
+                app.state::<GameDataState>(),
+                handle.clone(),
+                app.state::<Arc<SettingsManager>>(),
+                "Dreva".to_string(),
+            )
+            .expect("padded account import");
+        assert_eq!(imported, 1);
+        let conn = app.state::<DbPool>().get().expect("read conn");
+        let trimmed: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("trimmed snapshot count");
+        assert_eq!(trimmed, 1);
+        let padded: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("padded snapshot count");
+        assert_eq!(padded, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn account_import_command_duplicate_suppresses_emit() {
         let dir = account_report_dir();
@@ -1906,6 +2016,48 @@ mod tests {
             assert_eq!(notes.as_deref(), Some("sells cheap cheese"));
             assert_eq!(gifts, Some(5));
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn import_character_report_trims_padded_character_and_server_header() {
+        let db = pool();
+        let game_data = empty_game_data();
+        let dir = unique_temp_dir("padded_character_import");
+        let contents = std::fs::read_to_string(FIXTURE).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("  TestPlayer  ");
+        value["ServerName"] = serde_json::json!(" Dreva ");
+        let path = dir.join("Character_Padded_Dreva.json");
+        std::fs::write(&path, value.to_string()).expect("write padded report");
+
+        let result =
+            import_character_report_internal(&db, path.to_str().expect("path"), &game_data)
+                .expect("padded import");
+        assert!(!result.was_duplicate);
+        assert_eq!(result.character_name, "TestPlayer");
+        assert_eq!(result.server_name, "Dreva");
+
+        let conn = db.get().expect("read conn");
+        let trimmed_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("trimmed snapshot count");
+        assert_eq!(trimmed_snapshot, 1);
+        let padded_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("padded snapshot count");
+        assert_eq!(padded_snapshot, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 

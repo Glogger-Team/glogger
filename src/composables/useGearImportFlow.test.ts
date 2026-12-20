@@ -124,6 +124,7 @@ const SELECTION: EquippedSelection = {
     is_attuned: true,
     mods: [],
     augment_uncertain: false,
+    augment_ambiguous: false,
   },
 };
 
@@ -141,6 +142,12 @@ function createBackend(): BackendCommands {
     cp_recipes: [],
   });
   const commands: BackendCommands = {
+    resolve_build_planner_character_identity: () => ({
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    }),
     create_build_preset: () => PRESET.id,
     get_build_presets: () => [PRESET],
     get_combat_skills: () => [],
@@ -738,6 +745,36 @@ describe("useGearImportFlow store-owned skip report", () => {
       } finally {
         remounted.unmount();
       }
+    } finally {
+      unmount();
+    }
+  });
+
+  it("matches a report by canonical character across a fallback alias", async () => {
+    const { store, flow, unmount } = await setupFlow();
+    try {
+      flow.setPickerOpen(false);
+      const current = store.gearPromptReport;
+      if (!current) throw new Error("expected a gear prompt report");
+      store.gearPromptReport = {
+        ...current,
+        characterId: "Alice@Unknown",
+      };
+      await nextTick();
+      assert.ok(
+        flow.notice.value.includes("Review in the picker."),
+        "fallback report still belongs to the active canonical character",
+      );
+      store.setGearPromptReportPickerUnavailable(
+        true,
+        current.presetId,
+        "Alice@Unknown",
+      );
+      assert.equal(
+        store.gearPromptReport?.pickerUnavailable,
+        true,
+        "availability update matches through canonical character identity",
+      );
     } finally {
       unmount();
     }

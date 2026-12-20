@@ -126,19 +126,22 @@ const error = ref("");
 const busy = ref(false);
 
 const hasSelection = computed(() => {
-  if (selectedName.value && selectedServer.value) return true;
-  if (manualName.value.trim() && manualServer.value) return true;
+  if (selectedName.value.trim() && selectedServer.value.trim()) return true;
+  if (manualName.value.trim() && manualServer.value.trim()) return true;
   return false;
 });
 
 function isSelected(name: string, server: string) {
-  return selectedName.value === name && selectedServer.value === server;
+  return (
+    selectedName.value.trim() === name.trim() &&
+    selectedServer.value.trim() === server.trim()
+  );
 }
 
 function selectDiscovered(char: DiscoveredCharacter) {
   error.value = "";
-  selectedName.value = char.character_name;
-  selectedServer.value = char.server_name;
+  selectedName.value = char.character_name.trim();
+  selectedServer.value = char.server_name.trim();
   manualName.value = "";
   manualServer.value = "";
 }
@@ -157,9 +160,9 @@ async function finish() {
   if (busy.value || !hasSelection.value) return;
   busy.value = true;
   error.value = "";
-  const charName = selectedName.value || manualName.value.trim();
-  const serverName = selectedServer.value || manualServer.value;
-  const source = selectedName.value ? "report" : "manual";
+  const charName = (selectedName.value || manualName.value).trim();
+  const serverName = (selectedServer.value || manualServer.value).trim();
+  const source = selectedName.value.trim() ? "report" : "manual";
   try {
     await startupStore.saveCharacter(charName, serverName, source);
 

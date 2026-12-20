@@ -177,8 +177,10 @@ pub fn import_inventory_report_internal(
         std::fs::read_to_string(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
 
     // 2. Deserialize
-    let report: StorageReport = serde_json::from_str(&raw_json)
+    let mut report: StorageReport = serde_json::from_str(&raw_json)
         .map_err(|e| format!("Failed to parse inventory report: {e}"))?;
+    report.character = report.character.trim().to_string();
+    report.server_name = report.server_name.trim().to_string();
 
     // 3. Validate report type
     if report.report != "Storage" {
@@ -220,6 +222,10 @@ pub fn import_inventory_report_internal(
                 raw_json,
             ],
         ).map_err(|e| format!("Failed to store storage report: {e}"))?;
+        let snapshot_changes = conn.changes();
+        let inserted_snapshot_id = conn.last_insert_rowid();
+        super::character_identity::reconcile_planner_character(&conn, &report.character, None)
+            .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
 
         // 6. Check if insert created a new row. Duplicates still refresh the
         // four v81 detail columns: already-imported reports predate them, so
@@ -230,8 +236,7 @@ pub fn import_inventory_report_internal(
         // Ordinal matching: (type_id, vault) is not unique — a vault can hold
         // several identical stacks. Match the Nth file entry to the Nth stored
         // row (ordered by id), so differing details land on their own rows.
-        let changes = conn.changes();
-        if changes == 0 {
+        if snapshot_changes == 0 {
             let snapshot_id: i64 = conn
                 .query_row(
                     "SELECT id FROM character_item_snapshots WHERE character_name = ?1 AND server_name = ?2 AND snapshot_timestamp = ?3",
@@ -370,7 +375,7 @@ pub fn import_inventory_report_internal(
             });
         }
 
-        let snapshot_id = conn.last_insert_rowid();
+        let snapshot_id = inserted_snapshot_id;
 
         // 7. Batch insert items
         let mut item_stmt = conn.prepare(
@@ -1487,6 +1492,113 @@ mod tests {
             )
             .expect("count");
         assert_eq!(count, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn import_rekeys_legacy_planner_rows_when_real_server_is_discovered() {
+        let db = pool();
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO build_presets (character_id, name)
+                 VALUES ('TestPlayer@Unknown', 'LegacyBuild');
+                 INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint, updated_at)
+                 VALUES ('TestPlayer@Unknown', 'Head', 1, '1|H|Epic|', '2026-01-01');",
+            )
+            .expect("seed fallback planner rows");
+        }
+        let result = import_inventory_report_internal(&db, FIXTURE).expect("import fixture");
+        assert_eq!(result.character_name, "TestPlayer");
+        assert_eq!(result.server_name, "Dreva");
+        let conn = db.get().expect("read conn");
+        let preset_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE name = 'LegacyBuild'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("preset owner");
+        assert_eq!(preset_owner, "TestPlayer@Dreva");
+        let gear_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_remembered_gear WHERE equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("gear owner");
+        assert_eq!(gear_owner, "TestPlayer@Dreva");
+    }
+
+    #[test]
+    fn import_trims_padded_character_and_server_and_reconciles_planner_rows() {
+        let db = pool();
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO build_presets (character_id, name)
+                 VALUES ('TestPlayer@Unknown', 'LegacyBuild');
+                 INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint, updated_at)
+                 VALUES ('TestPlayer@Unknown', 'Head', 1, '1|H|Epic|', '2026-01-01');",
+            )
+            .expect("seed fallback planner rows");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "inv_padded_import_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let contents = std::fs::read_to_string(FIXTURE).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("  TestPlayer  ");
+        value["ServerName"] = serde_json::json!(" Dreva ");
+        let path = dir.join("padded_items.json");
+        std::fs::write(&path, value.to_string()).expect("write padded report");
+
+        let result =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        assert_eq!(result.character_name, "TestPlayer");
+        assert_eq!(result.server_name, "Dreva");
+
+        let conn = db.get().expect("read conn");
+        let trimmed_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("trimmed snapshot count");
+        assert_eq!(trimmed_snapshot, 1);
+        let padded_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("padded snapshot count");
+        assert_eq!(padded_snapshot, 0);
+        let preset_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE name = 'LegacyBuild'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("preset owner");
+        assert_eq!(preset_owner, "TestPlayer@Dreva");
+        let gear_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_remembered_gear WHERE equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("gear owner");
+        assert_eq!(gear_owner, "TestPlayer@Dreva");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
