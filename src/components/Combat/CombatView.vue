@@ -307,11 +307,6 @@
         </div>
       </div>
     </template>
-    <!-- Activity analytics over recorded rows (kills, loot, XP) -->
-    <div class="flex flex-col gap-1 border-t border-border-default pt-3">
-      <h3 class="section-heading">Activity</h3>
-      <TimeboxedPanel :active="active" />
-    </div>
   </div>
 </template>
 
@@ -332,7 +327,6 @@ import EmptyState from "../Shared/EmptyState.vue";
 import EnemyInline from "../Shared/Enemy/EnemyInline.vue";
 import AbilityInline from "../Shared/Ability/AbilityInline.vue";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
-import TimeboxedPanel from "../Shared/TimeboxedPanel.vue";
 import CombatSessionSummaryPanel from "./CombatSessionSummaryPanel.vue";
 
 withDefaults(defineProps<{ active?: boolean }>(), { active: true });
