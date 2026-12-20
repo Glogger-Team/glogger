@@ -3,12 +3,6 @@
 zizmor = "latest"
 ruff = "latest"
 pinact = "latest"
-# Gated via `mise run lint:arbitre` (lint:fast + CI yaml job): arbitre
-# replaces actionlint wherever actionlint would be called; accepted
-# release-cache drift is ignored in .github/arbitre.yaml.
-# Explicit github backend: bare `arbitre` registry entry needs mise newer than 2026.12.10 (CI floor).
-# 3.0.0 is first release under jdx/arbitre; pre-rename 2.7.2 attestations name the former repo and fail verification.
-"github:jdx/arbitre" = "3.0.0"
 # Runtime for npx-based linters; matches package.json engines.
 node = "lts"
 sccache = "latest" # opt-in via RUSTC_WRAPPER; no task invokes it directly
@@ -22,6 +16,7 @@ markdownlint-cli2 = "latest"
 rust = { version = "latest", components = ["clippy", "rustfmt"] }
 shellcheck = "latest"
 prettier = "latest"
+arbitre = "latest"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
