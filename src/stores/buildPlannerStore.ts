@@ -809,14 +809,35 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     return promise;
   }
 
+  function cachedFallbackIdentityNeedsRefresh(): boolean {
+    const cached = characterIdentity.value;
+    if (!cached || identityStamp !== settingsIdentityStamp()) return false;
+    if (cached.source === "unknown_fallback") return true;
+    const at = cached.character_id.lastIndexOf("@");
+    const server =
+      at < 0
+        ? ""
+        : cached.character_id
+            .slice(at + 1)
+            .trim()
+            .toLowerCase();
+    return !server || server === "unknown";
+  }
+
   /** Resolve until the current settings scope has a canonical identity or
    * genuinely has no active character. A superseded resolution retries the
-   * current stamp instead of surfacing as "no character". */
+   * current stamp instead of surfacing as "no character". A cached fallback
+   * identity is re-resolved so a real server discovered after import/login/
+   * manual save can move the planner onto its canonical key. */
   async function resolveCharacterIdentitySettled(): Promise<CanonicalCharacterIdentity | null> {
     for (;;) {
       const settings = useSettingsStore();
       const stamp = settingsIdentityStamp();
-      if (characterIdentity.value && identityStamp === stamp)
+      if (
+        characterIdentity.value &&
+        identityStamp === stamp &&
+        !cachedFallbackIdentityNeedsRefresh()
+      )
         return characterIdentity.value;
       if (!settings.settings.activeCharacterName) {
         identityStamp = stamp;
@@ -844,23 +865,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
    * already canonical and skip the extra round-trip; null means no await is
    * needed so non-fallback callers keep their existing microtask flow. */
   function refreshCharacterIdentityIfFallback(): Promise<void> | null {
-    const cached = characterIdentity.value;
-    if (!cached || identityStamp !== settingsIdentityStamp()) return null;
-    const at = cached.character_id.lastIndexOf("@");
-    const server =
-      at < 0
-        ? ""
-        : cached.character_id
-            .slice(at + 1)
-            .trim()
-            .toLowerCase();
-    if (server && server !== "unknown") return null;
+    if (!cachedFallbackIdentityNeedsRefresh()) return null;
     return resolveCharacterIdentityOutcome().then(() => undefined);
   }
 
   async function currentCharacterId(): Promise<string> {
     const current = getCharacterId();
-    if (current) return current;
+    if (current && !cachedFallbackIdentityNeedsRefresh()) return current;
     const identity = await resolveCharacterIdentitySettled();
     if (!identity) throw new Error("No active character");
     return identity.character_id;
@@ -1143,7 +1154,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const generationAtStart = generation;
     const presetsSeqAtStart = ++presetsSeq;
     let characterId = getCharacterId();
-    if (!characterId) {
+    if (!characterId || cachedFallbackIdentityNeedsRefresh()) {
       const identity = await resolveCharacterIdentitySettled();
       if (!identity) return;
       characterId = identity.character_id;
