@@ -52,8 +52,7 @@
     </div>
 
     <div v-if="error" role="alert" class="text-value-negative text-sm">
-      Couldn't load session loot: {{ error }}. Try resetting the session or
-      switching characters.
+      {{ error }}. Try resetting the session or switching characters.
     </div>
     <div
       v-if="loading && !summary"
@@ -236,20 +235,23 @@ async function reload() {
     return;
   }
   const queryKey = `${id.character}@${id.server}`;
-  await run(async (request) => {
-    const result = await invoke<CombatSessionSummary>(
-      "get_combat_session_summary",
-      {
-        characterName: id.character,
-        serverName: id.server,
-        startTs: window.startTs,
-        endTs: window.endTs,
-      },
-    );
-    if (!request.isCurrent()) return;
-    if (combat.startedAt !== startedAt || identityKey() !== queryKey) return;
-    request.install(summary, result);
-  });
+  await run(
+    async (request) => {
+      const result = await invoke<CombatSessionSummary>(
+        "get_combat_session_summary",
+        {
+          characterName: id.character,
+          serverName: id.server,
+          startTs: window.startTs,
+          endTs: window.endTs,
+        },
+      );
+      if (!request.isCurrent()) return;
+      if (combat.startedAt !== startedAt || identityKey() !== queryKey) return;
+      request.install(summary, result);
+    },
+    { errorPrefix: "Couldn't load session loot" },
+  );
 }
 
 function requestReload() {
