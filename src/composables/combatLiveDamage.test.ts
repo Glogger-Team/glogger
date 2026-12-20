@@ -225,7 +225,7 @@ describe("combat store live damage buffer", () => {
     assert.deepEqual(
       store.log.map((entry) => entry.detail),
       [
-        "Bash · 3,790 health, 1,741 armor",
+        `Bash · ${(3790).toLocaleString()} health, ${(1741).toLocaleString()} armor`,
         "Charge · 500 health",
         "Sword Strike · 120 health, 20 armor",
       ],
