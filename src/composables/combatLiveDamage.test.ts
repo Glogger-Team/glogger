@@ -213,7 +213,8 @@ describe("combat live damage display helpers", () => {
       "a quiet log must not be read as no damage",
     );
     assert.ok(notStarted.includes("turn on chat log watching"));
-    assert.ok(notStarted.includes("past hits are not loaded"));
+    assert.ok(notStarted.includes("saved history is not loaded"));
+    assert.ok(!notStarted.includes("past hits are not loaded"));
   });
 
   it("labels the scope as live-only non-fatal incoming player damage", () => {
@@ -226,23 +227,34 @@ describe("combat live damage display helpers", () => {
     );
     assert.ok(
       LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "Damage you deal is shown only as the killing blow in the event log",
+      ),
+    );
+    assert.ok(
+      !LIVE_DAMAGE_SCOPE_NOTE.includes(
         "Damage you deal to enemies is not tracked",
       ),
     );
   });
 
   it("qualifies the window as since chat log watching started, not app start", () => {
-    const copy = [LIVE_DAMAGE_SCOPE_NOTE, liveDamageEmptyMessage(false)];
-    for (const text of copy) {
-      assert.ok(text.includes("since chat log watching started"));
-      assert.ok(!text.includes("since app start"));
-    }
-    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("(not app start)"));
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes("since chat log watching started"),
+    );
     assert.ok(
       LIVE_DAMAGE_SCOPE_NOTE.includes(
         "earlier combat lines from today may appear",
       ),
     );
+    const copy = [
+      LIVE_DAMAGE_SCOPE_NOTE,
+      liveDamageEmptyMessage(true),
+      liveDamageEmptyMessage(false),
+    ];
+    for (const text of copy) {
+      assert.ok(!text.includes("since app start"));
+      assert.ok(!text.includes("app start"));
+    }
   });
 
   it("labels the panel as non-fatal and points fatal blows to Recent deaths", () => {

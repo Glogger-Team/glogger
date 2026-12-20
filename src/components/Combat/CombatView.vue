@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-4 h-full min-h-0 overflow-y-auto">
     <header class="flex flex-col gap-1">
       <h2 class="screen-title">Combat</h2>
-      <p class="text-xs text-text-muted">
+      <p class="text-xs text-text-secondary">
         Live session combat stats. Historic drop rates live under Economics →
         Farming → Database.
       </p>
@@ -24,22 +24,22 @@
             <h3 class="section-heading">Live session</h3>
             <span
               v-if="combat.startedAt"
-              class="text-[11px] text-text-muted tabular-nums"
+              class="text-[11px] text-text-secondary tabular-nums"
               >Started {{ formatTs(combat.startedAt) }} ·
               {{ elapsed }} elapsed</span
             >
-            <span v-else class="text-[11px] text-text-muted"
+            <span v-else class="text-[11px] text-text-secondary"
               >Waiting for first combat event…</span
             >
           </div>
           <div class="flex items-center gap-3 flex-wrap">
-            <span class="text-[11px] text-text-muted tabular-nums">
+            <span class="text-[11px] text-text-secondary tabular-nums">
               {{ combat.killsPerHour }} kills/hr · {{ combat.xpPerHour }} XP/hr
             </span>
             <button
               type="button"
-              @click="combat.reset()"
-              title="Clears only this session's stats; lifetime history is kept."
+              @click="resetSession"
+              title="Clears this session's kills, XP, damage taken, Combat Wisdom, and event log; lifetime history is kept."
               class="btn btn-secondary text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
             >
               Reset session
@@ -49,46 +49,50 @@
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Kills</span
             >
             <span
               class="text-lg font-bold tabular-nums leading-tight text-text-primary"
               >{{ combat.liveKills }}</span
             >
-            <span class="text-[11px] text-text-muted"
+            <span class="text-[11px] text-text-secondary"
               >{{ combat.lifetimeKills }} lifetime</span
             >
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Deaths</span
             >
             <span
               class="text-lg font-bold tabular-nums leading-tight text-text-primary"
               >{{ deathStore.totalDeaths }}</span
             >
-            <span class="text-[11px] text-text-muted">all time</span>
+            <span class="text-[11px] text-text-secondary">all time</span>
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >XP gained</span
             >
             <span
               class="text-lg font-bold tabular-nums leading-tight text-value-positive"
               >{{ combat.liveXp.toLocaleString() }}</span
             >
-            <span class="text-[11px] text-text-muted">this session</span>
+            <span class="text-[11px] text-text-secondary">this session</span>
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Combat Wisdom</span
             >
             <span
               class="text-lg font-bold tabular-nums leading-tight text-accent-gold"
               >{{ gameState.combatWisdomSession.total.toLocaleString() }}</span
             >
-            <span class="text-[11px] text-text-muted">this session</span>
+            <span class="text-[11px] text-text-secondary">this session</span>
           </div>
         </div>
       </section>
@@ -96,10 +100,13 @@
       <!-- Live non-fatal incoming damage (live chat-combat stream only; no history) -->
       <section class="card p-3 flex flex-col gap-2 min-w-0">
         <h3 class="section-heading">Damage taken</h3>
-        <p class="text-[11px] text-text-muted">{{ LIVE_DAMAGE_SCOPE_NOTE }}</p>
+        <p class="text-xs text-text-secondary">
+          {{ LIVE_DAMAGE_SCOPE_NOTE }}
+        </p>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Hits</span
             >
             <span
@@ -108,7 +115,8 @@
             >
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Health damage</span
             >
             <span
@@ -117,7 +125,8 @@
             >
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Armor damage</span
             >
             <span
@@ -126,7 +135,8 @@
             >
           </div>
           <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="text-[11px] uppercase tracking-wide text-text-muted"
+            <span
+              class="text-[11px] uppercase tracking-wide text-text-secondary"
               >Crit hits</span
             >
             <span
@@ -135,7 +145,7 @@
             >
           </div>
         </div>
-        <div v-if="damageRows.length === 0" class="text-xs text-text-muted">
+        <div v-if="damageRows.length === 0" class="text-xs text-text-secondary">
           {{ damageEmptyMessage }}
         </div>
         <div v-else class="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
@@ -144,7 +154,7 @@
             :key="row.key"
             class="flex items-baseline gap-2 text-xs"
           >
-            <span class="text-text-dim tabular-nums whitespace-nowrap">{{
+            <span class="text-text-secondary tabular-nums whitespace-nowrap">{{
               row.timestamp
             }}</span>
             <EnemyInline :reference="row.attacker" />
@@ -178,7 +188,7 @@
         >
           <div class="flex items-baseline justify-between gap-2">
             <h3 class="section-heading">Kills by enemy</h3>
-            <span class="text-[11px] text-text-muted">This session</span>
+            <span class="text-[11px] text-text-secondary">This session</span>
           </div>
           <div class="overflow-auto max-h-64">
             <DataTable
@@ -196,10 +206,10 @@
                   v-if="row.topAbility"
                   :reference="String(row.topAbility)"
                   :show-icon="false"
-                /><span v-else class="text-text-dim">--</span>
+                /><span v-else class="text-text-secondary">--</span>
               </template>
               <template #cell-lastSeen="{ row }">
-                <span class="text-text-muted text-xs whitespace-nowrap">{{
+                <span class="text-text-secondary text-xs whitespace-nowrap">{{
                   formatTs(String(row.lastSeen))
                 }}</span>
               </template>
@@ -213,7 +223,7 @@
         >
           <div class="flex items-baseline justify-between gap-2">
             <h3 class="section-heading">XP by skill</h3>
-            <span class="text-[11px] text-text-muted">This session</span>
+            <span class="text-[11px] text-text-secondary">This session</span>
           </div>
           <div class="overflow-auto max-h-64">
             <DataTable
@@ -232,24 +242,17 @@
                 }}</span>
               </template>
               <template #cell-prodigy="{ row }">
-                <span class="text-text-muted tabular-nums">{{
+                <span class="text-text-secondary tabular-nums">{{
                   (row.prodigy as number).toLocaleString()
                 }}</span>
               </template>
               <template #cell-levels="{ row }">
-                <span
-                  :class="
-                    (row.levels as number) === 0
-                      ? 'text-text-dim'
-                      : 'text-text-muted tabular-nums'
-                  "
-                  >{{
-                    formatLevelUps(
-                      row.levels as number,
-                      row.lastLevel as number,
-                    )
-                  }}</span
-                >
+                <span class="text-text-secondary tabular-nums">{{
+                  formatLevelUps(
+                    row.levels as number,
+                    row.lastLevel as number | null,
+                  )
+                }}</span>
               </template>
             </DataTable>
           </div>
@@ -277,7 +280,7 @@
         >
           <div class="flex items-baseline justify-between gap-2">
             <h3 class="section-heading">Recent deaths</h3>
-            <span class="text-[11px] text-text-muted tabular-nums"
+            <span class="text-[11px] text-text-secondary tabular-nums"
               >{{ deathStore.totalDeaths }} total</span
             >
           </div>
@@ -290,7 +293,7 @@
               size="sm"
             >
               <template #cell-died_at="{ row }">
-                <span class="text-text-muted text-xs whitespace-nowrap">{{
+                <span class="text-text-secondary text-xs whitespace-nowrap">{{
                   formatTs(String(row.died_at))
                 }}</span>
               </template>
@@ -314,12 +317,12 @@
           class="card p-3 flex flex-col gap-2 min-w-0"
         >
           <div class="flex items-baseline justify-between gap-2">
-            <h3 class="section-heading">Combat Wisdom this session</h3>
-            <span class="text-[11px] text-text-muted">this session</span>
+            <h3 class="section-heading">Combat Wisdom earned</h3>
+            <span class="text-[11px] text-text-secondary">This session</span>
           </div>
           <div
             v-if="gameState.combatWisdomSession.earns.length === 0"
-            class="text-xs text-text-muted"
+            class="text-xs text-text-secondary"
           >
             No Combat Wisdom earned this session.
           </div>
@@ -331,7 +334,7 @@
             >
               <span class="text-text-primary truncate"
                 >{{ e.name ?? "Prodigy Level"
-                }}<span v-if="e.zone" class="text-text-dim text-[11px]">
+                }}<span v-if="e.zone" class="text-text-secondary text-[11px]">
                   ({{ e.zone }})</span
                 ></span
               >
@@ -365,8 +368,11 @@
             </button>
           </div>
         </div>
-        <div v-if="filteredLog.length === 0" class="text-xs text-text-muted">
-          No events yet — fight something with chat log watching on.
+        <div
+          v-if="filteredLog.length === 0"
+          class="text-xs text-text-secondary"
+        >
+          {{ filteredLogEmptyMessage }}
         </div>
         <div v-else class="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
           <div
@@ -374,11 +380,11 @@
             :key="i"
             class="flex items-baseline gap-2 text-xs"
           >
-            <span class="text-text-dim tabular-nums whitespace-nowrap">{{
+            <span class="text-text-secondary tabular-nums whitespace-nowrap">{{
               formatTs(entry.timestamp)
             }}</span>
             <span :class="kindClass(entry.kind)">{{ entry.label }}</span>
-            <span v-if="entry.detail" class="text-text-dim">{{
+            <span v-if="entry.detail" class="text-text-secondary">{{
               entry.detail
             }}</span>
           </div>
@@ -474,6 +480,26 @@ const filteredLog = computed(() =>
     ? combat.log
     : combat.log.filter((e) => e.kind === logFilter.value),
 );
+
+const filteredLogEmptyMessage = computed(() => {
+  switch (logFilter.value) {
+    case "kill":
+      return "No kills logged this session.";
+    case "death":
+      return "No deaths logged this session.";
+    case "level":
+      return "No level-ups logged this session.";
+    case "wisdom":
+      return "No Combat Wisdom earned this session.";
+    default:
+      return "No events yet — fight something with chat log watching on.";
+  }
+});
+
+function resetSession() {
+  combat.reset();
+  gameState.resetCombatWisdomSession();
+}
 
 const deathRows = computed(() => deathStore.deaths.slice(0, 20));
 
