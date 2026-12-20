@@ -10,7 +10,7 @@
 
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
       <div class="flex flex-col gap-0.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-text-muted">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           Kills
         </div>
         <div class="text-lg font-bold tabular-nums text-text-primary">
@@ -18,7 +18,7 @@
         </div>
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-text-muted">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           With loot
         </div>
         <div class="text-lg font-bold tabular-nums text-value-positive">
@@ -26,7 +26,7 @@
         </div>
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-text-muted">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           No loot
         </div>
         <div class="text-lg font-bold tabular-nums text-text-primary">
@@ -34,15 +34,15 @@
         </div>
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-text-muted">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           Died soon after
         </div>
-        <div class="text-lg font-bold tabular-nums text-text-muted">
+        <div class="text-lg font-bold tabular-nums text-text-secondary">
           {{ diedSoonAfterKills }}
         </div>
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-text-muted">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           Unmatched drops
         </div>
         <div class="text-lg font-bold tabular-nums text-accent-gold">
@@ -52,13 +52,13 @@
     </div>
 
     <div v-if="error" role="alert" class="text-value-negative text-sm">
-      Couldn't load session loot: {{ error }}. Try Reset session or switching
-      characters.
+      Couldn't load session loot: {{ error }}. Try resetting the session or
+      switching characters.
     </div>
     <div
       v-if="loading && !summary"
       role="status"
-      class="text-xs text-text-muted"
+      class="text-xs text-text-secondary"
     >
       Loading session loot…
     </div>
@@ -91,7 +91,9 @@
                   >×{{ row.quantity }}</span
                 >
               </div>
-              <span class="text-[11px] text-text-muted">{{ row.detail }}</span>
+              <span class="text-[11px] text-text-secondary">{{
+                row.detail
+              }}</span>
             </div>
           </div>
         </div>
@@ -125,7 +127,9 @@
                   >×{{ row.quantity }}</span
                 >
               </div>
-              <span class="text-[11px] text-text-muted">{{ row.detail }}</span>
+              <span class="text-[11px] text-text-secondary">{{
+                row.detail
+              }}</span>
             </div>
           </div>
         </div>
@@ -158,17 +162,20 @@
             >
               <div class="flex items-baseline justify-between gap-2">
                 <EnemyInline :reference="row.enemyName" />
-                <span class="text-text-muted text-[11px] whitespace-nowrap">{{
-                  row.killedAt
-                }}</span>
+                <span
+                  class="text-text-secondary text-[11px] whitespace-nowrap"
+                  >{{ row.killedAt }}</span
+                >
               </div>
-              <span class="text-[11px] text-text-muted">No loot recorded</span>
+              <span class="text-[11px] text-text-secondary"
+                >No loot recorded</span
+              >
             </div>
           </div>
         </div>
       </div>
     </template>
-    <div v-else-if="!error" class="text-xs text-text-muted">
+    <div v-else-if="!error" class="text-xs text-text-secondary">
       Waiting for an active character and server…
     </div>
   </section>
