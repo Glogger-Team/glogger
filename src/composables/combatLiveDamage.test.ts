@@ -250,7 +250,17 @@ describe("combat live damage display helpers", () => {
       "a quiet log must not be read as no damage",
     );
     assert.ok(notStarted.includes("while chat log watching is on"));
-    assert.ok(notStarted.toLowerCase().includes("saved history is not loaded"));
+    assert.ok(
+      notStarted.toLowerCase().includes("damage taken is not saved to history"),
+    );
+    assert.ok(
+      !notStarted.toLowerCase().includes("saved history"),
+      "must not imply saved history exists",
+    );
+    assert.ok(
+      !notStarted.toLowerCase().includes("not loaded"),
+      "must not describe saved history as simply not loaded",
+    );
     assert.ok(!notStarted.includes("turn on chat log watching"));
     assert.ok(!notStarted.includes("past hits are not loaded"));
   });

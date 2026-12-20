@@ -66,19 +66,20 @@ Inverted windows return an empty summary; empty bounds or identity are errors.
 ### UI and existing data
 
 A new `CombatSessionSummaryPanel` is rendered inside `CombatView` when a live
-session exists. It renders the heading "Loot this session", counts (Kills, With
-matched loot, No matched loot, Died soon after, Unmatched drops) and three
-side-by-side bucket cards ("Loot from your kills", "Loot not tied to a session
-kill", "Kills with no matched loot") with list rows (no new data tables or raw
-`<table>` elements); the session window itself is carried by the enclosing
-`CombatView` "Live session" card (started/elapsed). It refreshes on `startedAt`
-or active character/server changes, on live kill, death and loot status events,
-and on the dedicated `loot-receipt-updated` signal emitted when a JSON `AddItem`
-receipt inserts a ledger row or stamps/enriches an existing English twin row.
-It ignores replay-preview envelopes, guards stale responses with a monotonic
-sequence and surfaces fetch errors inline. Existing XP, kills/hr, XP/hr and
-enemy/skill breakdowns remain; no XP/rates or loot-value claims are added to
-this summary.
+session exists. It renders a session-loot summary (a strip of kill counts —
+total kills, kills with matched loot, kills with no matched loot, kills
+excluded by the player-death veto, and unmatched drops — plus three side-by-side
+bucket cards covering loot matched to a session kill, loot not matched to a
+session kill, and kills with no matched loot) with list rows (no new data
+tables or raw `<table>` elements); the session window itself is carried by the
+enclosing `CombatView` "Live session" card (started/elapsed). It refreshes on
+`startedAt` or active character/server changes, on live kill, death and loot
+status events, and on the dedicated `loot-receipt-updated` signal emitted when
+a JSON `AddItem` receipt inserts a ledger row or stamps/enriches an existing
+English twin row. It ignores replay-preview envelopes, guards stale responses
+with a monotonic sequence and surfaces fetch errors inline. Existing XP,
+kills/hr, XP/hr and enemy/skill breakdowns remain; no XP/rates or loot-value
+claims are added to this summary.
 
 ## Out of Scope
 

@@ -2,7 +2,7 @@
  * Display copy and formatting for the live incoming damage view.
  * The scope note and empty states keep the view honest: only incoming
  * non-fatal damage on the active player from live combat lines is shown —
- * no saved history, and enemy damage appears only as the killing blow in
+ * nothing is stored, and enemy damage appears only as the killing blow in
  * the event log.
  */
 
@@ -22,5 +22,5 @@ export function formatDamageAmount(
 export function liveDamageEmptyMessage(hasLiveSession: boolean): string {
   return hasLiveSession
     ? "No incoming non-fatal hits this session yet — a quiet chat log is not proof of no damage. Fatal blows are listed under Recent deaths instead."
-    : "No live combat events yet — incoming non-fatal hits on you appear here while chat log watching is on. Saved history is not loaded.";
+    : "No live combat events yet — incoming non-fatal hits on you appear here while chat log watching is on. Damage taken is not saved to history.";
 }
