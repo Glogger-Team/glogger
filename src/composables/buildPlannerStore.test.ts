@@ -166,6 +166,20 @@ function baseHandlers(
   fullFor: (presetId: number) => BuildPresetFull,
 ): Record<string, BackendHandler> {
   return {
+    resolve_build_planner_character_identity: (args) => {
+      const characterName = String(args.characterName ?? "");
+      const explicit =
+        typeof args.serverName === "string" && args.serverName.length > 0
+          ? args.serverName
+          : null;
+      const serverName = explicit ?? "Dreva";
+      return {
+        character_name: characterName,
+        server_name: serverName,
+        character_id: `${characterName}@${serverName}`,
+        source: explicit ? "requested_server" : "latest_snapshot",
+      };
+    },
     get_build_presets: () => presets,
     get_build_preset_full: (args) => fullFor(args.presetId as number),
     get_combat_skills: () => [],
@@ -850,5 +864,47 @@ describe("build planner create selection guard", () => {
       "same-preset manual pick wins over create auto-select",
     );
     assert.deepEqual(store.slotItems, []);
+  });
+});
+
+describe("build planner canonical identity resolution", () => {
+  it("uses the backend-resolved identity when the active server is unset", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+      create_build_preset: () => 55,
+    };
+    const backend = installBackend(handlers);
+
+    const identity = await store.resolveCharacterIdentity();
+    assert.equal(identity?.character_id, "Alice@Dreva");
+    assert.equal(identity?.source, "latest_snapshot");
+    assert.equal(store.characterId, "Alice@Dreva");
+
+    await store.loadPresets();
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_build_presets")?.args
+        .characterId,
+      "Alice@Dreva",
+    );
+
+    await store.selectPreset(PRESET_A);
+    await store.fetchEquippedCandidates();
+    assert.deepEqual(
+      backend.calls.find((call) => call.cmd === "get_equipped_gear_candidates")
+        ?.args,
+      { characterName: "Alice", serverName: "Dreva" },
+    );
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_remembered_build_gear")
+        ?.args.characterId,
+      "Alice@Dreva",
+    );
   });
 });

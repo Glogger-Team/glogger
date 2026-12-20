@@ -20,6 +20,8 @@ export type {
   EquippedGearMod,
   EquippedCandidate,
   EquippedSlotCandidates,
+  CanonicalCharacterIdentity,
+  CharacterIdentitySource,
 } from "./buildPlanner.specta";
 export type {
   RememberedGearInput,

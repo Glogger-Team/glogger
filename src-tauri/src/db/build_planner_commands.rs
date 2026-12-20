@@ -1,3 +1,4 @@
+use super::character_identity::{CanonicalCharacterIdentity, real_server_name};
 use super::{DbPool, DbRead};
 use crate::cdn_commands::GameDataState;
 use crate::game_data::{GameData, TsysClientInfo};
@@ -1264,12 +1265,14 @@ pub fn create_build_preset(
     let conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    let identity = CanonicalCharacterIdentity::from_character_id(&*conn, &input.character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
 
     conn.execute(
         "INSERT INTO build_presets (character_id, name, skill_primary, skill_secondary, target_level, target_rarity)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         rusqlite::params![
-            input.character_id,
+            identity.character_id,
             input.name,
             input.skill_primary,
             input.skill_secondary,
@@ -1289,6 +1292,9 @@ pub fn get_build_presets(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    let identity = CanonicalCharacterIdentity::from_character_id(&conn, &character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let character_id = identity.character_id;
 
     let mut stmt = conn
         .prepare(
@@ -1368,7 +1374,12 @@ fn save_preset_full_in_conn_with_catalog(
         .optional()
         .map_err(|e| format!("Preset lookup failed: {e}"))?;
     let owner = owner.ok_or_else(|| format!("build preset {preset_id} does not exist"))?;
-    if owner != input.character_id {
+    let owner_identity = CanonicalCharacterIdentity::from_character_id(conn, &owner)
+        .map_err(|e| format!("Failed to resolve preset owner identity: {e}"))?;
+    let requested_identity =
+        CanonicalCharacterIdentity::from_character_id(conn, &input.character_id)
+            .map_err(|e| format!("Failed to resolve requested character identity: {e}"))?;
+    if owner_identity.character_id != requested_identity.character_id {
         return Err(format!(
             "preset {preset_id} belongs to {owner}, not {}",
             input.character_id
@@ -2170,47 +2181,22 @@ fn equipped_candidates_from_conn(
     )
 }
 
-/// Normalize an optional server name to the build planner's snapshot lookup
-/// scope: blank and the `Unknown` identity fallback both mean "no server
-/// scope", matching the unset active-server state.
-fn planner_server_scope(server_name: Option<&str>) -> Option<&str> {
-    match server_name {
-        Some(server) if !server.is_empty() && server != "Unknown" => Some(server),
-        _ => None,
-    }
-}
-
-/// Build a build-planner `Name@Server` character identity, mirroring the
-/// frontend `buildPlannerStore.getCharacterId()` (`Name@Unknown` when unset).
-fn planner_character_id(character_name: &str, server_name: Option<&str>) -> String {
-    format!(
-        "{}@{}",
-        character_name,
-        planner_server_scope(server_name).unwrap_or("Unknown")
-    )
-}
-
-/// Split a build-planner `Name@Server` identity back into its lookup parts,
-/// treating `Unknown` as no server scope so apply matches the picker query.
-fn split_planner_character_id(character_id: &str) -> (&str, Option<&str>) {
-    let (name, server) = character_id.rsplit_once('@').unwrap_or((character_id, ""));
-    (name, planner_server_scope(Some(server)))
-}
-
 fn equipped_gear_candidates_with_remembered(
     conn: &impl DbRead,
     character_name: &str,
     server_name: Option<&str>,
     game_data: &GameData,
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
+    let identity = CanonicalCharacterIdentity::resolve(conn, character_name, server_name)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let snapshot_scope = real_server_name(&identity.server_name);
     let mut slot_candidates = equipped_candidates_from_conn_with_catalog(
         conn,
         character_name,
-        planner_server_scope(server_name),
+        snapshot_scope,
         game_data,
     )?;
-    let character_id = planner_character_id(character_name, server_name);
-    let remembered = remembered_gear_from_conn(conn, &character_id)?;
+    let remembered = remembered_gear_from_conn(conn, &identity.character_id)?;
     for row in &remembered {
         if let Some(slot) = slot_candidates
             .iter_mut()
@@ -2241,6 +2227,22 @@ pub async fn get_equipped_gear_candidates(
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
     equipped_gear_candidates_with_remembered(&conn, &character_name, server_name.as_deref(), &data)
+}
+
+/// Resolve the canonical build-planner identity for a character scope. The
+/// frontend waits for this before loading or writing planner rows so it never
+/// invents a `Name@Unknown` key or guesses among server scopes.
+#[tauri::command]
+pub fn resolve_build_planner_character_identity(
+    db: State<'_, DbPool>,
+    character_name: String,
+    server_name: Option<String>,
+) -> Result<CanonicalCharacterIdentity, String> {
+    let conn = db
+        .get()
+        .map_err(|e| format!("Database connection error: {e}"))?;
+    CanonicalCharacterIdentity::resolve(&conn, &character_name, server_name.as_deref())
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))
 }
 
 // ── Ability bar / CP recipe persistence ────────────────────────────────────
@@ -2553,11 +2555,13 @@ pub async fn import_build_preset(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
+    let identity = CanonicalCharacterIdentity::from_character_id(&*conn, &character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
     conn.execute(
         "INSERT INTO build_presets (character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
-            character_id,
+            identity.character_id,
             build.name,
             build.skill_primary,
             build.skill_secondary,
@@ -2757,22 +2761,23 @@ fn remember_gear_in_conn(
     Ok(())
 }
 
-/// Check that a planner `Name@Server` identity has a known character. When the
-/// server scope is unset (`None` / blank / `Unknown`), match any known server
-/// for that character name, mirroring picker/apply snapshot lookup.
+/// Check that a resolved planner identity has a known character. Real server
+/// scopes require the exact `(character_name, server_name)` row; the canonical
+/// `Unknown` fallback requires at least one row for the character name.
 fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, String> {
-    let (character_name, server) = split_planner_character_id(character_id);
-    let exists: i64 = if let Some(server) = server {
+    let identity = CanonicalCharacterIdentity::from_character_id(conn, character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let exists: i64 = if real_server_name(&identity.server_name).is_some() {
         conn.query_row(
             "SELECT COUNT(*) FROM user_characters
              WHERE character_name = ?1 AND server_name = ?2",
-            rusqlite::params![character_name, server],
+            rusqlite::params![identity.character_name, identity.server_name],
             |row| row.get(0),
         )
     } else {
         conn.query_row(
             "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1",
-            rusqlite::params![character_name],
+            rusqlite::params![identity.character_name],
             |row| row.get(0),
         )
     }
@@ -2789,7 +2794,9 @@ pub fn get_remembered_build_gear(
     let conn = db
         .get()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    remembered_gear_from_conn(&conn, &character_id)
+    let identity = CanonicalCharacterIdentity::from_character_id(&conn, &character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    remembered_gear_from_conn(&conn, &identity.character_id)
 }
 
 fn remember_build_gear_in_conn(
@@ -2797,8 +2804,9 @@ fn remember_build_gear_in_conn(
     character_id: &str,
     selections: &[RememberedGearInput],
 ) -> Result<(), String> {
-    let (name, server) = split_planner_character_id(character_id);
-    let character_id = planner_character_id(name, server);
+    let identity = CanonicalCharacterIdentity::from_character_id(conn, character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let character_id = identity.character_id;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
@@ -2874,15 +2882,24 @@ fn apply_remembered_gear_in_conn_with_catalog(
         .optional()
         .map_err(|e| format!("Preset lookup failed: {e}"))?
         .ok_or_else(|| format!("build preset {preset_id} does not exist"))?;
-    if preset_character != character {
+    let preset_identity = CanonicalCharacterIdentity::from_character_id(conn, &preset_character)
+        .map_err(|e| format!("Failed to resolve preset owner identity: {e}"))?;
+    let requested_identity = CanonicalCharacterIdentity::from_character_id(conn, character)
+        .map_err(|e| format!("Failed to resolve requested character identity: {e}"))?;
+    if preset_identity.character_id != requested_identity.character_id {
         return Err(format!(
             "preset {preset_id} belongs to {preset_character}, not {character}"
         ));
     }
 
-    let remembered = remembered_gear_from_conn(conn, character)?;
-    let (name, server) = split_planner_character_id(character);
-    let mut candidates = equipped_candidates_from_conn_with_catalog(conn, name, server, game_data)?;
+    let remembered = remembered_gear_from_conn(conn, &requested_identity.character_id)?;
+    let snapshot_scope = real_server_name(&requested_identity.server_name);
+    let mut candidates = equipped_candidates_from_conn_with_catalog(
+        conn,
+        &requested_identity.character_name,
+        snapshot_scope,
+        game_data,
+    )?;
     for row in &remembered {
         if let Some(slot) = candidates
             .iter_mut()
@@ -4329,8 +4346,15 @@ mod remembered_gear_tests {
             }],
         )
         .unwrap();
-        let rows = remembered_gear_from_conn(&conn, "Alice@Unknown").unwrap();
+        let rows = remembered_gear_from_conn(&conn, "Alice@Dreva").unwrap();
         assert_eq!(rows.len(), 1);
+        assert_eq!(
+            remembered_gear_from_conn(&conn, "Alice@Unknown")
+                .unwrap()
+                .len(),
+            0,
+            "legacy alias request normalizes before persisting"
+        );
         assert_eq!(rows[0].equip_slot, "Head");
         assert_eq!(rows[0].item_id, 42);
         assert_eq!(rows[0].fingerprint, gear_fingerprint(&head));
@@ -4665,7 +4689,7 @@ mod remembered_gear_tests {
     }
 
     #[test]
-    fn picker_identity_and_remembered_override_use_unknown_server_fallback() {
+    fn picker_identity_and_remembered_override_use_canonical_snapshot_server() {
         let conn = setup();
         let snapshot_id = seed_rarity_snapshot(&conn);
         seed_rarity_item(
@@ -4677,18 +4701,18 @@ mod remembered_gear_tests {
             None,
             Some(true),
         );
-        assert_eq!(planner_character_id("Alice", None), "Alice@Unknown");
-        assert_eq!(planner_character_id("Alice", Some("")), "Alice@Unknown");
-        assert_eq!(
-            planner_character_id("Alice", Some("Unknown")),
-            "Alice@Unknown"
-        );
-        assert_eq!(planner_character_id("Alice", Some("Dreva")), "Alice@Dreva");
-        assert_eq!(split_planner_character_id("Alice@Unknown"), ("Alice", None));
-        assert_eq!(
-            split_planner_character_id("Alice@Dreva"),
-            ("Alice", Some("Dreva"))
-        );
+        for requested in [None, Some(""), Some("Unknown"), Some("Dreva")] {
+            let identity = CanonicalCharacterIdentity::resolve(&conn, "Alice", requested).unwrap();
+            assert_eq!(identity.character_id, "Alice@Dreva");
+            assert_eq!(
+                identity.source,
+                if requested == Some("Dreva") {
+                    super::super::character_identity::CharacterIdentitySource::RequestedServer
+                } else {
+                    super::super::character_identity::CharacterIdentitySource::LatestSnapshot
+                }
+            );
+        }
 
         let data = GameData::empty();
         let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
@@ -4708,7 +4732,7 @@ mod remembered_gear_tests {
         conn.execute(
             "INSERT INTO build_remembered_gear
                 (character_id, equip_slot, item_id, fingerprint, augment_power)
-             VALUES ('Alice@Unknown', 'Head', 42, ?1, ?2)",
+             VALUES ('Alice@Dreva', 'Head', 42, ?1, ?2)",
             rusqlite::params![fingerprint, &chosen.mods[chosen_index].power_name],
         )
         .unwrap();
@@ -5698,9 +5722,11 @@ mod remembered_gear_tests {
         let candidates = equipped_candidates_from_conn(&conn, "Alice", None).unwrap();
         let head = candidates[0].candidates[0].clone();
         assert_eq!(head.item_id, 99);
+        let identity = CanonicalCharacterIdentity::resolve(&conn, "Alice", None).unwrap();
+        assert_eq!(identity.character_id, "Alice@Zoltan");
         remember_gear_in_conn(
             &conn,
-            "Alice",
+            &identity.character_id,
             &[RememberedGearInput {
                 equip_slot: "Head".to_string(),
                 item: head,
@@ -5708,7 +5734,7 @@ mod remembered_gear_tests {
         )
         .unwrap();
 
-        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice").unwrap();
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Unknown").unwrap();
         assert_eq!(result.applied, 1);
         let item_id: i64 = conn
             .query_row(
@@ -5799,6 +5825,32 @@ mod aggregate_save_tests {
                 sort_order: 0,
             }],
         }
+    }
+
+    #[test]
+    fn aggregate_save_resolves_canonical_identity_for_unset_server() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice','Dreva',1,'{}')",
+            [],
+        )
+        .unwrap();
+        seed_preset(&conn, 1, "Alice@Dreva");
+
+        let full = save_preset_full_in_conn(&conn, 1, &input("Alice@Unknown")).unwrap();
+        assert_eq!(full.preset.character_id, "Alice@Dreva");
+
+        let err = save_preset_full_in_conn(&conn, 1, &input("Alice@Other"))
+            .err()
+            .unwrap();
+        assert!(err.contains("belongs to"), "unexpected error: {err}");
     }
 
     #[test]
@@ -6552,7 +6604,9 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<RememberedGearInput>()
         .register::<RememberedGearSlot>()
         .register::<RememberedGearSkip>()
-        .register::<RememberedGearApplyResult>();
+        .register::<RememberedGearApplyResult>()
+        .register::<super::character_identity::CanonicalCharacterIdentity>()
+        .register::<super::character_identity::CharacterIdentitySource>();
     Ok(specta_typescript::Typescript::default().export(&types, specta_serde::Format)?)
 }
 

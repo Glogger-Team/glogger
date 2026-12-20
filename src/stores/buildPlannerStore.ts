@@ -18,6 +18,7 @@ import type {
   RememberedGearChoice,
   RememberedGearInput,
   RememberedGearSlot,
+  CanonicalCharacterIdentity,
 } from "../types/buildPlanner";
 import {
   EQUIPMENT_SLOTS,
@@ -137,6 +138,9 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   const presets = ref<BuildPreset[]>([]);
   const activePreset = ref<BuildPreset | null>(null);
+  /** Canonical planner identity resolved by the backend for the current
+   * settings scope. Every planner read/write key derives from this value. */
+  const characterIdentity = ref<CanonicalCharacterIdentity | null>(null);
   const presetMods = ref<BuildPresetMod[]>([]);
   const combatSkills = ref<SkillInfo[]>([]);
   const selectedSlot = ref<string | null>(null);
@@ -261,6 +265,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Per-load tokens: overlapping loads for the same slot are last-to-start wins. */
   let powersLoadSeq = 0;
   let cpRecipeLoadSeq = 0;
+  /** Monotonic token so an older identity resolution cannot overwrite a newer
+   * character/server selection. */
+  let identitySeq = 0;
+  /** Settings scope stamp captured with the resolved identity; a settings
+   * change invalidates the resolved key until the new scope resolves. */
+  let identityStamp = "";
+  /** Settings scope stamp captured when the active preset was selected; a
+   * settings-only switch must not keep presenting the old preset's key. */
+  let activePresetStamp = "";
 
   function isCurrent(generationAtStart: number, presetId?: number): boolean {
     return (
@@ -374,6 +387,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Assign a backend aggregate in one shot; no local optimistic writes. */
   function applyFull(full: BuildPresetFull) {
     activePreset.value = full.preset;
+    activePresetStamp = settingsIdentityStamp();
     // Keep the selector row in sync (a placeholder row from a failed list
     // refresh would otherwise keep its synthetic label until the next
     // loadPresets). Position is preserved; loadPresets re-sorts wholesale.
@@ -670,9 +684,63 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   // ── Computed ──────────────────────────────────────────────────────────────
 
-  function getCharacterId(): string {
+  function settingsIdentityStamp(): string {
     const settings = useSettingsStore();
-    return `${settings.settings.activeCharacterName || "Unknown"}@${settings.settings.activeServerName || "Unknown"}`;
+    return `${settings.settings.activeCharacterName ?? ""}\u0000${settings.settings.activeServerName ?? ""}`;
+  }
+
+  function getCharacterId(): string {
+    const stamp = settingsIdentityStamp();
+    if (characterIdentity.value) {
+      return identityStamp === stamp
+        ? characterIdentity.value.character_id
+        : "";
+    }
+    return activePreset.value && activePresetStamp === stamp
+      ? activePreset.value.character_id
+      : "";
+  }
+
+  /** Resolve the backend's canonical planner identity for the current
+   * settings scope. Never constructs a `Name@Unknown` alias locally. */
+  async function resolveCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
+    const settings = useSettingsStore();
+    const characterName = settings.settings.activeCharacterName;
+    const stamp = settingsIdentityStamp();
+    const seq = ++identitySeq;
+    if (!characterName) {
+      if (seq === identitySeq) {
+        identityStamp = stamp;
+        characterIdentity.value = null;
+      }
+      return null;
+    }
+    const identity = await invoke<CanonicalCharacterIdentity>(
+      "resolve_build_planner_character_identity",
+      {
+        characterName,
+        serverName: settings.settings.activeServerName || undefined,
+      },
+    );
+    if (seq !== identitySeq || stamp !== settingsIdentityStamp()) return null;
+    identityStamp = stamp;
+    characterIdentity.value = identity;
+    return identity;
+  }
+
+  async function ensureCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
+    const stamp = settingsIdentityStamp();
+    if (characterIdentity.value && identityStamp === stamp)
+      return characterIdentity.value;
+    return await resolveCharacterIdentity();
+  }
+
+  async function currentCharacterId(): Promise<string> {
+    const current = getCharacterId();
+    if (current) return current;
+    const identity = await ensureCharacterIdentity();
+    if (!identity) throw new Error("No active character");
+    return identity.character_id;
   }
 
   /** Reactive character identity, so UI prompts can be validated against it. */
@@ -886,6 +954,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     projectionCleared = true;
     writeError.value = null;
     activePreset.value = null;
+    activePresetStamp = "";
     syncLoadingFull();
     presetMods.value = [];
     slotItems.value = [];
@@ -918,7 +987,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function loadPresets() {
     const generationAtStart = generation;
     const presetsSeqAtStart = ++presetsSeq;
-    const characterId = getCharacterId();
+    let characterId = getCharacterId();
+    if (!characterId) {
+      characterId = (await resolveCharacterIdentity())?.character_id ?? "";
+    }
+    if (!characterId) return;
     let result: BuildPreset[];
     try {
       result = await invoke<BuildPreset[]>("get_build_presets", {
@@ -986,7 +1059,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   ) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = getCharacterId();
+    const characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("create_build_preset", {
       input: {
@@ -1118,7 +1191,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function importPreset(encoded: string) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = getCharacterId();
+    const characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("import_build_preset", {
       characterId,
@@ -1144,7 +1217,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function clonePreset(sourceId: number, newName: string) {
     const generationAtStart = generation;
     const selectSeqAtStart = selectSeq;
-    const characterId = getCharacterId();
+    const characterId = await currentCharacterId();
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("clone_build_preset", {
       presetId: sourceId,
@@ -1189,6 +1262,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // only shown on a real failure (no flash on every normal switch).
     fullLoads++;
     activePreset.value = preset;
+    activePresetStamp = settingsIdentityStamp();
     syncLoadingFull();
     selectedSlot.value = null;
     activeBar.value = null;
@@ -1783,19 +1857,17 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function fetchEquippedCandidates(): Promise<EquippedCandidatesResult> {
     if (!activePreset.value)
       return { reason: "no-preset", slots: [], remembered: {} };
-    const settings = useSettingsStore();
-    const characterName = settings.settings.activeCharacterName;
-    const serverName = settings.settings.activeServerName;
-    if (!characterName)
-      return { reason: "no-character", slots: [], remembered: {} };
+    const identity = await ensureCharacterIdentity();
+    if (!identity) return { reason: "no-character", slots: [], remembered: {} };
 
     const [slots, rememberedRows] = await Promise.all([
       invoke<EquippedSlotCandidates[]>("get_equipped_gear_candidates", {
-        characterName,
-        serverName: serverName || undefined,
+        characterName: identity.character_name,
+        serverName:
+          identity.server_name === "Unknown" ? undefined : identity.server_name,
       }),
       invoke<RememberedGearSlot[]>("get_remembered_build_gear", {
-        characterId: getCharacterId(),
+        characterId: identity.character_id,
       }).catch((e) => {
         console.warn("[buildPlanner] Could not load remembered gear:", e);
         return [] as RememberedGearSlot[];
@@ -2157,6 +2229,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     markGearPromptReportSyntheticSatisfied,
     loadPresets,
     clearForCharacter,
+    resolveCharacterIdentity,
     createPreset,
     clonePreset,
     exportPreset,

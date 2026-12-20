@@ -5298,8 +5298,8 @@ fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
     )
 }
 
-/// Migration V111: reset remembered gear to the current schema and clear
-/// pre-existing rows.
+/// Migration V111: reset remembered gear to the current schema, clear
+/// pre-existing rows, and canonicalize legacy `Name@Unknown` planner presets.
 ///
 /// Remembered gear is a per-character convenience cache, not user-authored
 /// data. Rows written before v110 carry an empty fingerprint, and rows written
@@ -5312,6 +5312,14 @@ fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
 /// confirmed `augment_power` override (NULL = infer from report; the report
 /// has no explicit augment position because a post-augment transmute can leave
 /// a regular mod after the augment in `TSysPowers`).
+///
+/// The same upgrade also normalizes legacy `Name@Unknown` planner keys to the
+/// canonical resolved character identity. Names with no real server (or
+/// ambiguous multiple user-character servers with no snapshot to
+/// disambiguate) keep the deterministic `Name@Unknown` fallback as their
+/// canonical scope rather than an alias of a known real server. Presets all
+/// follow; remembered gear was just cleared, while the shared normalizer still
+/// resolves any rows present in minimal/partial fixtures.
 fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE build_remembered_gear_v111 (
@@ -5325,7 +5333,92 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
          );
          DROP TABLE build_remembered_gear;
          ALTER TABLE build_remembered_gear_v111 RENAME TO build_remembered_gear;",
-    )
+    )?;
+    normalize_planner_character_identity(conn)
+}
+
+/// Canonicalize legacy `Name@Unknown` build-planner keys during the v111
+/// upgrade. v108-v110 wrote planner presets and remembered gear under
+/// `Name@Unknown` whenever the frontend lacked an active server. Resolve each
+/// name's canonical real server through
+/// [`super::character_identity::CanonicalCharacterIdentity`] and move legacy
+/// alias rows. Presets are user-authored and all follow. Remembered gear
+/// conflicts on the same `(character_id, equip_slot)` key keep the existing
+/// real-server row (`INSERT OR IGNORE`); alias-only slots migrate. Missing
+/// tables in minimal fixtures are skipped.
+fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
+    use std::collections::BTreeSet;
+
+    use super::character_identity::CanonicalCharacterIdentity;
+
+    let table_exists = |name: &str| -> bool {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap_or(false)
+    };
+
+    let mut names = BTreeSet::new();
+    for table in ["build_presets", "build_remembered_gear"] {
+        if !table_exists(table) {
+            continue;
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT character_id FROM {table} WHERE TRIM(character_id) <> ''"
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let raw = row?;
+            let (name, _) = super::character_identity::split_character_id(&raw);
+            if !name.trim().is_empty() {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    for table in ["user_characters", "character_item_snapshots"] {
+        if !table_exists(table) {
+            continue;
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT character_name FROM {table} WHERE TRIM(character_name) <> ''"
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            names.insert(row?);
+        }
+    }
+
+    let has_presets = table_exists("build_presets");
+    let has_remembered = table_exists("build_remembered_gear");
+    for name in names {
+        let identity = CanonicalCharacterIdentity::resolve(conn, &name, None)?;
+        let legacy_alias = CanonicalCharacterIdentity::fallback(&name).character_id;
+        if identity.character_id == legacy_alias {
+            continue;
+        }
+        if has_presets {
+            conn.execute(
+                "UPDATE build_presets SET character_id = ?1 WHERE character_id = ?2",
+                rusqlite::params![identity.character_id, legacy_alias],
+            )?;
+        }
+        if has_remembered {
+            conn.execute(
+                "INSERT OR IGNORE INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint, augment_power, updated_at)
+                 SELECT ?1, equip_slot, item_id, fingerprint, augment_power, updated_at
+                 FROM build_remembered_gear WHERE character_id = ?2",
+                rusqlite::params![identity.character_id, legacy_alias],
+            )?;
+            conn.execute(
+                "DELETE FROM build_remembered_gear WHERE character_id = ?1",
+                rusqlite::params![legacy_alias],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -8072,5 +8165,162 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn migration_v111_upgrade_clears_remembered_gear_and_canonicalizes_presets() {
+        let c = Connection::open_in_memory().unwrap();
+        {
+            // Recreate a v110 database: presets and remembered gear carry
+            // legacy Name@Unknown keys, and remembered gear has the v110 shape.
+            c.execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                 );
+                 INSERT INTO schema_migrations (version) VALUES (110);
+                 CREATE TABLE user_characters (
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    source TEXT NOT NULL
+                 );
+                 CREATE TABLE character_item_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    snapshot_timestamp TIMESTAMP NOT NULL,
+                    raw_json TEXT NOT NULL
+                 );
+                 CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 CREATE TABLE build_remembered_gear (
+                    character_id TEXT NOT NULL,
+                    equip_slot TEXT NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    fingerprint TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (character_id, equip_slot)
+                 );
+                 INSERT INTO user_characters VALUES ('Alice','Dreva','manual');
+                 INSERT INTO build_presets (character_id,name) VALUES
+                    ('Alice@Unknown','AliasBuild'), ('Alice@Dreva','RealBuild');
+                 INSERT INTO build_remembered_gear (character_id,equip_slot,item_id)
+                    VALUES ('Alice@Unknown','Head',1);",
+            )
+            .unwrap();
+        }
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        let presets: Vec<(String, String)> = c
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "AliasBuild".into()),
+                ("Alice@Dreva".into(), "RealBuild".into()),
+            ],
+            "legacy alias presets move to the canonical resolved server"
+        );
+        let remaining: i64 = c
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0, "v111 clears all pre-existing cache rows");
+    }
+
+    #[test]
+    fn migration_v111_normalizer_merges_remembered_conflicts_and_keeps_fallback() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        c.execute_batch(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES
+                ('Alice','Dreva','manual'),
+                ('Carol','Dreva','manual'),
+                ('Carol','Zoltan','manual'),
+                ('Dave','Unknown','manual'),
+                ('Eve','Dreva','manual');
+             INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES
+                ('Bob','Dreva','2026-01-01','{}'),
+                ('Bob','Zoltan','2026-02-01','{}'),
+                ('Eve','Unknown','2026-03-01','{}');
+             INSERT INTO build_presets (character_id,name) VALUES
+                ('Alice@Unknown','AliasBuild'),
+                ('Alice@Dreva','RealBuild'),
+                ('AliceNoServer@Unknown','NoRealServer'),
+                ('Bob@Unknown','LatestSnapshot'),
+                ('Carol@Unknown','AmbiguousServers'),
+                ('Dave@Unknown','LiteralUnknown'),
+                ('Eve@Unknown','NonRealSnapshot');
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, augment_power, updated_at)
+             VALUES
+                ('Alice@Unknown','Head',1,'1|H|Epic|','AliasPower','2026-01-01'),
+                ('Alice@Unknown','Chest',2,'2|C|Epic|',NULL,'2026-01-02'),
+                ('Alice@Dreva','Head',9,'9|H|Epic|','RealPower','2026-01-03');",
+        )
+        .unwrap();
+        normalize_planner_character_identity(&c).unwrap();
+        let presets: Vec<(String, String)> = c
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "AliasBuild".into()),
+                ("Carol@Unknown".into(), "AmbiguousServers".into()),
+                ("Bob@Zoltan".into(), "LatestSnapshot".into()),
+                ("Dave@Unknown".into(), "LiteralUnknown".into()),
+                ("AliceNoServer@Unknown".into(), "NoRealServer".into()),
+                ("Eve@Dreva".into(), "NonRealSnapshot".into()),
+                ("Alice@Dreva".into(), "RealBuild".into()),
+            ]
+        );
+        let remembered: Vec<(String, String, i64, Option<String>, String)> = c
+            .prepare(
+                "SELECT character_id, equip_slot, item_id, augment_power, updated_at
+                 FROM build_remembered_gear ORDER BY equip_slot",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            remembered,
+            vec![
+                (
+                    "Alice@Dreva".into(),
+                    "Chest".into(),
+                    2,
+                    None,
+                    "2026-01-02".into()
+                ),
+                (
+                    "Alice@Dreva".into(),
+                    "Head".into(),
+                    9,
+                    Some("RealPower".into()),
+                    "2026-01-03".into()
+                ),
+            ],
+            "alias-only slots move with metadata; real-server conflict wins"
+        );
     }
 }

@@ -154,12 +154,12 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 
 | Table | Migration | Purpose |
 |-------|-----------|---------|
-| `build_presets` | v5 | Build definitions: name, skills, target level/rarity, notes |
+| `build_presets` | v5, v111 | Build definitions: name, skills, target level/rarity, notes. v111 rewrites legacy `Name@Unknown` keys to the canonical resolved identity |
 | `build_preset_mods` | v5 | Assigned treasure mods per slot (power_name, tier, is_augment) |
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
-| `build_remembered_gear` | v110, v111 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets. v111 clears pre-existing rows once, enforces non-empty fingerprints, and adds the user-confirmed `augment_power` override (NULL = infer from report) |
+| `build_remembered_gear` | v110, v111 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets. v111 clears pre-existing rows once, enforces non-empty fingerprints, and adds the user-confirmed `augment_power` override (NULL = infer from report); identity resolution rewrites any legacy `Name@Unknown` rows deterministically alongside presets |
 
 ### Data Flow
 
@@ -221,8 +221,8 @@ new build.
 
 ### Build Management
 
-- Multiple named builds per character (scoped by `characterName@serverName`; `Name@Unknown` when the active server is unset, shared by picker, apply, remember, and store)
-- Character delete clears remembered gear for exact `Name@Server` keys and clears the shared `Name@Unknown` alias only when no other `user_characters` row with that name remains (a literal `Unknown` server row maps to the shared alias); rename carries and destination-guards exact and `Name@Unknown` preset/remembered-gear keys (server-only moves keep the shared alias; name changes move it; a name change into literal `Unknown` merges presets and keeps the exact server row on same-slot remembered-gear conflicts)
+- Multiple named builds per character, scoped by one canonical backend identity (`db::character_identity::CanonicalCharacterIdentity`): a real requested server wins, otherwise the latest snapshot's real server, otherwise the unique real server in `user_characters`; only when no single real server exists (none or ambiguous servers) does it fall back deterministically to `Name@Unknown`. The frontend resolves this identity through `resolve_build_planner_character_identity` and never builds an alias itself; presets, remembered gear, picker, apply, store, and setup lifecycle all use the canonical `character_id`.
+- Character delete clears remembered gear for the deleted character's canonical identity and the legacy `Name@Unknown` fallback only when the deleted row was its name's last `user_characters` identity (deleting an `Unknown` row while a real-server row remains never clears canonical planner data). Rename guards/moves the canonical key and destination-guards the requested, canonical, and fallback keys; literal `Unknown` server moves preserve shared fallback history owned by another same-name identity, and name changes move the fallback alias only when it is the canonical source.
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
@@ -269,7 +269,12 @@ new build.
   non-empty report rarity is preserved unchanged, while missing or blank rarity is inferred.
   Remembered choices require the current fingerprint identity. Migration v111 clears pre-existing
   remembered-gear rows once (pre-fingerprint and old-Epic-inferred rows are incompatible), so the
-  user reconfirms the loadout once and later creates remember gear again.
+  user reconfirms the loadout once and later creates remember gear again. The same unreleased v111
+  migration rewrites legacy `Name@Unknown` build-planner preset keys through the canonical identity
+  resolver (latest snapshot, then unique `user_characters` real server; unresolvable/ambiguous names
+  keep the deterministic `Name@Unknown` fallback); preset names all follow, while remembered rows
+  were just cleared and any surviving fixture rows merge with existing real-server rows winning on
+  `(character_id, equip_slot)` conflicts.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear

@@ -142,6 +142,12 @@ function createBackend(): BackendCommands {
     cp_recipes: [],
   });
   const commands: BackendCommands = {
+    resolve_build_planner_character_identity: () => ({
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    }),
     create_build_preset: () => PRESET.id,
     get_build_presets: () => [PRESET],
     get_combat_skills: () => [],

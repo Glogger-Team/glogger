@@ -142,6 +142,8 @@ async function handleCreate(name: string) {
 
 async function reloadForCharacter() {
   store.clearForCharacter();
+  const identity = await store.resolveCharacterIdentity();
+  if (!identity) return;
   await Promise.all([store.loadCombatSkills(), store.loadPresets()]);
   // Auto-select the first preset if available
   if (!store.activePreset && store.presets.length > 0) {

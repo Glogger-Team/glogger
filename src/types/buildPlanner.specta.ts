@@ -94,6 +94,20 @@ export type BuildPresetSlotItem = {
 	slot_skill_secondary: string | null,
 };
 
+/**
+ *  Canonical planner identity shared by backend commands, lifecycle cleanup,
+ *  migration, and the frontend identity API.
+ */
+export type CanonicalCharacterIdentity = {
+	character_name: string,
+	server_name: string,
+	character_id: string,
+	source: CharacterIdentitySource,
+};
+
+/**  How the canonical server scope was chosen. */
+export type CharacterIdentitySource = "requested_server" | "latest_snapshot" | "unique_user_character" | "ambiguous_user_characters" | "unknown_fallback";
+
 export type CreateBuildPresetInput = {
 	character_id: string,
 	name: string,
