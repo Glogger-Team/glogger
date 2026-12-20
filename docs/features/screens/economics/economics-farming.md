@@ -2,7 +2,7 @@
 
 ## Overview
 
-Frozen since the 10/21 game client: the client stopped writing the verbose `LocalPlayer:` Player.log lines, so loot drops, extracts, item deltas, vendor gold, favor, skill XP, and log backfill accrue no new data. The Farming tab is now a historic-only reader (Activity, Database, Wealth). New kills, deaths, XP, Combat Wisdom, and live-only non-fatal incoming damage from Chat.log live in the Combat view, which also shows a read-only live-session loot attribution summary over the existing kill and item ledgers.
+Frozen since the 10/21 game client: the client stopped writing the verbose `LocalPlayer:` Player.log lines, so loot drops, extracts, item deltas, vendor gold, favor, skill XP, and log backfill accrue no new data. The Farming tab is now a historic-only reader (Activity, Database, Wealth). New kills, deaths, XP, Combat Wisdom, and live-only non-fatal incoming damage from Chat.log live in the Combat view, which also shows a read-only live-session loot summary (`Loot this session`) over the existing kill and item ledgers.
 
 ## Architecture
 
@@ -70,7 +70,7 @@ New rows stopped with the 10/21 client (verbose `LocalPlayer:` lines gone). Chat
 
 ### Active Session (removed — Combat view covers live kills/XP)
 
-The Session History tab was removed (Activity is the default view). Live combat (kills, deaths, XP, Combat Wisdom, live-only non-fatal incoming damage taken, event log, rates, Reset) lives in the Combat view. Its session loot attribution summary is read-only over `enemy_kills`, `item_transactions` and `character_deaths` (no persisted session): attributed loot, unattributed receipts and kills with nothing attributed stay in separate buckets, and lootless kills followed by a player death within 5 minutes are excluded as vetoed.
+The Session History tab was removed (Activity is the default view). Live combat (kills, deaths, XP, Combat Wisdom, live-only non-fatal incoming damage taken, event log, rates, Reset) lives in the Combat view. Its session loot summary (`Loot this session`) is read-only over `enemy_kills`, `item_transactions` and `character_deaths` (no saved session): loot from your kills, loot not tied to a session kill, and kills with no matched loot stay in separate buckets; lootless kills followed by a same-character/server death within 5 minutes are excluded from the no-loot list and counted as `Died soon after`, while kills with matched loot stay in the with-loot bucket and are never counted there.
 
 ### Session Lifecycle (no longer runs)
 
@@ -90,19 +90,15 @@ The Active Session tab, its store arms, and the live-session components are dele
 - Edit session name and notes after the fact
 - Delete sessions
 
-## Kill Tracking (historic + imported only)
+## Kill Tracking
 
-Kill tracking operates at two levels, both frozen for new data. Chat kills/deaths/XP/Wisdom flow only into the Combat view's live accumulators, never into farming tables:
-
-### Standalone Kill Database (historic + imported only)
-
-Each searched lootable corpse used to persist to the `enemy_kills` table. When the player looted a corpse, items with `CorpseSearch` provenance were attributed to the kill via a read-time join: ledger rows (`item_transactions` with `from_entity_id`) matched to `enemy_kills` on identity plus the inclusive 30-minute window, newest kill winning overlaps. No link table exists (the `enemy_kill_loot` link table was dropped in v99). No new rows accrue (client writes no loot lines); historic + imported rows remain queryable. The Combat view's live session summary reads the same join and reports attributed loot, unattributed receipts and lootless kills separately (credit: `docs/plans/combat-session-summary.md`).
+`enemy_kills` is the standalone, non-session kill ledger: live Chat.log `FATALITY!` lines insert rows via `record_enemy_kill` (rescan-safe dedup on character/server/entity/killed_at; non-live scans store NULL zone), while historic corpse-search and imported rows remain queryable. Loot linkage is a read-time join: `item_transactions` rows with `from_entity_id` match `enemy_kills` on identity plus the inclusive 30-minute window, newest kill winning overlaps; no link table exists (`enemy_kill_loot` dropped in v99). The Combat view's live session summary reads the same join and separates loot from your kills, loot not tied to a session kill, and kills with no matched loot (credit: `docs/plans/combat-session-summary.md`).
 
 The pre-join kill-to-loot link used a short-lived in-memory map (`recent_kills`) mapping `enemy_entity_id -> kill_row_id`. When items arrived with `CorpseSearch { entity_id }` provenance, the coordinator looked up the matching kill and inserted into the link table. Entries expired after 120 seconds.
 
-### Farming Session Integration (removed)
+### Farming Session Integration (frozen)
 
-Live session kill attribution is deleted (Combat view covers live kills; the Active Session tab is gone). Persisted `farming_session_kills` rows remain readable and feed the Combat view's lifetime baselines.
+Farming session tables (`farming_sessions`, `farming_session_*`) remain frozen for new data: the Active Session tab and live-session components are deleted, but persisted `farming_session_kills` rows remain readable and feed the Combat view's lifetime baselines. Chat kills/deaths/XP/Wisdom flow into the Combat view; kills also populate `enemy_kills`, never the `farming_session_*` tables.
 
 ## Database Tables
 

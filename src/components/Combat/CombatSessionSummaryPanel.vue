@@ -1,91 +1,98 @@
 <template>
-  <div
-    v-if="combat.startedAt"
-    class="flex flex-col gap-2 border-t border-border-default pt-3"
-  >
-    <div class="flex items-baseline justify-between gap-2 flex-wrap">
-      <h3 class="section-heading">Loot attribution (this session)</h3>
-      <span class="text-[11px] text-text-dim italic">
-        Only receipts matching a session kill are attributed; unmatched receipts
-        and lootless kills stay separate.
-      </span>
+  <section v-if="combat.startedAt" class="card p-3 flex flex-col gap-3 min-w-0">
+    <div class="flex flex-col gap-1">
+      <h3 class="section-heading">Loot this session</h3>
+      <p class="text-xs text-text-secondary">
+        Items you picked up this session, grouped by whether they match one of
+        your kills.
+      </p>
     </div>
 
-    <div class="flex gap-6 flex-wrap text-center">
-      <div>
-        <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
           Kills
         </div>
-        <div class="text-lg font-bold text-text-primary">
+        <div class="text-lg font-bold tabular-nums text-text-primary">
           {{ totalKills }}
         </div>
       </div>
-      <div>
-        <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
-          With loot
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
+          With matched loot
         </div>
-        <div class="text-lg font-bold text-[#7ec87e]">
+        <div class="text-lg font-bold tabular-nums text-value-positive">
           {{ killsWithLoot }}
         </div>
       </div>
-      <div>
-        <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
-          Nothing attributed
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
+          No matched loot
         </div>
-        <div class="text-lg font-bold text-text-primary">
+        <div class="text-lg font-bold tabular-nums text-text-primary">
           {{ killsWithoutLoot }}
         </div>
       </div>
-      <div>
-        <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
-          Death-vetoed
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
+          Died soon after
         </div>
-        <div class="text-lg font-bold text-text-muted">{{ vetoedKills }}</div>
+        <div class="text-lg font-bold tabular-nums text-text-secondary">
+          {{ diedSoonAfterKills }}
+        </div>
       </div>
-      <div>
-        <div class="text-[0.65rem] text-text-muted uppercase tracking-wide">
-          Unattributed receipts
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-text-secondary">
+          Unmatched drops
         </div>
-        <div class="text-lg font-bold text-accent-gold">
-          {{ unattributedReceiptCount }}
+        <div class="text-lg font-bold tabular-nums text-accent-gold">
+          {{ unmatchedDropCount }}
         </div>
       </div>
     </div>
 
-    <div v-if="error" class="text-[#c87e7e] text-sm">{{ error }}</div>
-    <div v-if="loading && !summary" class="text-xs text-text-dim italic">
-      Reading this session…
+    <div v-if="error" role="alert" class="text-value-negative text-sm">
+      {{ error }}. Try resetting the session or switching characters.
+    </div>
+    <div
+      v-if="loading && !summary"
+      role="status"
+      class="text-xs text-text-secondary"
+    >
+      Loading session loot…
     </div>
     <template v-else-if="summary">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
         <div
           class="bg-surface-elevated rounded border border-border-default p-3 flex flex-col gap-1.5 min-w-0"
         >
-          <h4 class="text-xs font-semibold text-[#7ec87e]">Attributed loot</h4>
-          <p class="text-[11px] text-text-dim">
-            Receipts joined to a session kill on identity, corpse id and the
-            30-minute window.
+          <h4 class="text-sm font-semibold text-value-positive">
+            Loot from your kills
+          </h4>
+          <p class="text-[11px] text-text-secondary">
+            Items picked up from enemies you killed this session.
           </p>
-          <div
-            v-if="attributedRows.length === 0"
-            class="text-xs text-text-dim italic"
-          >
-            No loot matched a session kill.
-          </div>
+          <EmptyState
+            v-if="killLootRows.length === 0"
+            variant="compact"
+            primary="No loot from your kills yet."
+          />
           <div v-else class="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
             <div
-              v-for="row in attributedRows"
+              v-for="row in killLootRows"
               :key="row.itemName"
               class="flex flex-col gap-0.5"
             >
               <div class="flex items-baseline justify-between gap-2">
                 <ItemInline :reference="row.itemName" :show-icon="false" />
                 <span
-                  class="text-[#7ec87e] tabular-nums text-sm whitespace-nowrap"
+                  class="text-value-positive tabular-nums text-sm whitespace-nowrap"
                   >×{{ row.quantity }}</span
                 >
               </div>
-              <span class="text-[11px] text-text-dim">{{ row.detail }}</span>
+              <span class="text-[11px] text-text-secondary">{{
+                row.detail
+              }}</span>
             </div>
           </div>
         </div>
@@ -93,22 +100,22 @@
         <div
           class="bg-surface-elevated rounded border border-border-default p-3 flex flex-col gap-1.5 min-w-0"
         >
-          <h4 class="text-xs font-semibold text-accent-gold">
-            Unattributed receipts
+          <h4 class="text-sm font-semibold text-accent-gold">
+            Loot not tied to a session kill
           </h4>
-          <p class="text-[11px] text-text-dim">
-            Loot receipts with no matching session kill (unknown corpse, group
-            kill, or older kill) — never folded into a kill.
+          <p class="text-[11px] text-text-secondary">
+            Loot picked up this session that couldn't be matched to one of your
+            session kills — for example group kills, kills the game didn't
+            record, or kills from before the session started.
           </p>
-          <div
-            v-if="unattributedRows.length === 0"
-            class="text-xs text-text-dim italic"
-          >
-            None.
-          </div>
+          <EmptyState
+            v-if="unmatchedLootRows.length === 0"
+            variant="compact"
+            primary="No unmatched loot this session."
+          />
           <div v-else class="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
             <div
-              v-for="row in unattributedRows"
+              v-for="row in unmatchedLootRows"
               :key="row.itemName"
               class="flex flex-col gap-0.5"
             >
@@ -119,7 +126,9 @@
                   >×{{ row.quantity }}</span
                 >
               </div>
-              <span class="text-[11px] text-text-dim">{{ row.detail }}</span>
+              <span class="text-[11px] text-text-secondary">{{
+                row.detail
+              }}</span>
             </div>
           </div>
         </div>
@@ -127,44 +136,48 @@
         <div
           class="bg-surface-elevated rounded border border-border-default p-3 flex flex-col gap-1.5 min-w-0"
         >
-          <h4 class="text-xs font-semibold text-text-secondary">
-            Kills with nothing attributed
+          <h4 class="text-sm font-semibold text-text-secondary">
+            Kills with no matched loot
           </h4>
-          <p class="text-[11px] text-text-dim">
-            Lootless session kills not excluded by a player-death veto.
-            <template v-if="vetoedKills > 0">
-              {{ vetoedKills }} lootless kill{{ vetoedKills === 1 ? "" : "s" }}
-              excluded after a death within 5 minutes.
+          <p class="text-[11px] text-text-secondary">
+            Kills this session with no loot matched to them.
+            <template v-if="diedSoonAfterKills > 0">
+              {{ diedSoonAfterKills }} kill{{
+                diedSoonAfterKills === 1 ? "" : "s"
+              }}
+              excluded because you died within 5 minutes.
             </template>
           </p>
-          <div
-            v-if="lootlessRows.length === 0"
-            class="text-xs text-text-dim italic"
-          >
-            None.
-          </div>
+          <EmptyState
+            v-if="noMatchedLootRows.length === 0"
+            variant="compact"
+            primary="No kills without matched loot to show."
+          />
           <div v-else class="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
             <div
-              v-for="row in lootlessRows"
+              v-for="row in noMatchedLootRows"
               :key="row.key"
               class="flex flex-col gap-0.5"
             >
               <div class="flex items-baseline justify-between gap-2">
                 <EnemyInline :reference="row.enemyName" />
-                <span class="text-text-muted text-[11px] whitespace-nowrap">{{
-                  row.killedAt
-                }}</span>
+                <span
+                  class="text-text-secondary text-[11px] whitespace-nowrap"
+                  >{{ row.killedAt }}</span
+                >
               </div>
-              <span class="text-[11px] text-text-dim">No loot recorded</span>
+              <span class="text-[11px] text-text-secondary"
+                >No matched loot</span
+              >
             </div>
           </div>
         </div>
       </div>
     </template>
-    <div v-else-if="!error" class="text-xs text-text-dim italic">
+    <div v-else-if="!error" class="text-xs text-text-secondary">
       Waiting for an active character and server…
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -184,6 +197,7 @@ import { formatAnyTimestamp } from "../../composables/useTimestamp";
 import type { CombatSessionSummary } from "../../types/combat";
 import ItemInline from "../Shared/Item/ItemInline.vue";
 import EnemyInline from "../Shared/Enemy/EnemyInline.vue";
+import EmptyState from "../Shared/EmptyState.vue";
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), {
   active: true,
@@ -221,20 +235,23 @@ async function reload() {
     return;
   }
   const queryKey = `${id.character}@${id.server}`;
-  await run(async (request) => {
-    const result = await invoke<CombatSessionSummary>(
-      "get_combat_session_summary",
-      {
-        characterName: id.character,
-        serverName: id.server,
-        startTs: window.startTs,
-        endTs: window.endTs,
-      },
-    );
-    if (!request.isCurrent()) return;
-    if (combat.startedAt !== startedAt || identityKey() !== queryKey) return;
-    request.install(summary, result);
-  });
+  await run(
+    async (request) => {
+      const result = await invoke<CombatSessionSummary>(
+        "get_combat_session_summary",
+        {
+          characterName: id.character,
+          serverName: id.server,
+          startTs: window.startTs,
+          endTs: window.endTs,
+        },
+      );
+      if (!request.isCurrent()) return;
+      if (combat.startedAt !== startedAt || identityKey() !== queryKey) return;
+      request.install(summary, result);
+    },
+    { errorPrefix: "Couldn't load session loot" },
+  );
 }
 
 function requestReload() {
@@ -248,39 +265,39 @@ function requestReload() {
 const totalKills = computed(() => summary.value?.total_kills ?? 0);
 const killsWithLoot = computed(() => summary.value?.kills_with_loot ?? 0);
 const killsWithoutLoot = computed(() => summary.value?.kills_without_loot ?? 0);
-const vetoedKills = computed(() => summary.value?.vetoed_kills ?? 0);
-const unattributedReceiptCount = computed(() =>
+const diedSoonAfterKills = computed(() => summary.value?.vetoed_kills ?? 0);
+const unmatchedDropCount = computed(() =>
   (summary.value?.unattributed_receipts ?? []).reduce(
-    (sum, receipt) => sum + receipt.receipts,
+    (sum, row) => sum + row.receipts,
     0,
   ),
 );
 
-function receiptLabel(count: number): string {
-  return `${count} receipt${count === 1 ? "" : "s"}`;
+function dropLabel(count: number): string {
+  return `${count} drop${count === 1 ? "" : "s"}`;
 }
 
 function killLabel(count: number): string {
   return `${count} kill${count === 1 ? "" : "s"}`;
 }
 
-const attributedRows = computed(() =>
-  (summary.value?.attributed_loot ?? []).map((item) => ({
-    itemName: item.item_name,
-    quantity: item.quantity.toLocaleString(),
-    detail: `${receiptLabel(item.receipts)} · ${killLabel(item.kills)}`,
+const killLootRows = computed(() =>
+  (summary.value?.attributed_loot ?? []).map((row) => ({
+    itemName: row.item_name,
+    quantity: row.quantity.toLocaleString(),
+    detail: `${dropLabel(row.receipts)} · ${killLabel(row.kills)}`,
   })),
 );
 
-const unattributedRows = computed(() =>
-  (summary.value?.unattributed_receipts ?? []).map((item) => ({
-    itemName: item.item_name,
-    quantity: item.quantity.toLocaleString(),
-    detail: receiptLabel(item.receipts),
+const unmatchedLootRows = computed(() =>
+  (summary.value?.unattributed_receipts ?? []).map((row) => ({
+    itemName: row.item_name,
+    quantity: row.quantity.toLocaleString(),
+    detail: dropLabel(row.receipts),
   })),
 );
 
-const lootlessRows = computed(() =>
+const noMatchedLootRows = computed(() =>
   (summary.value?.lootless_kills ?? []).map((kill, index) => ({
     key: `${kill.killed_at}-${kill.enemy_name}-${index}`,
     enemyName: kill.enemy_name,
