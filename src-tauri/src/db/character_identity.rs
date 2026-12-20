@@ -84,8 +84,15 @@ impl CanonicalCharacterIdentity {
             });
         }
 
-        let snapshot_server: Option<String> = conn
-            .query_row(
+        let table_exists = |name: &str| -> rusqlite::Result<bool> {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [name],
+                |row| row.get(0),
+            )
+        };
+        let snapshot_server: Option<String> = if table_exists("character_item_snapshots")? {
+            conn.query_row(
                 "SELECT server_name FROM character_item_snapshots
                  WHERE character_name = ?1
                    AND TRIM(server_name) <> ''
@@ -94,7 +101,10 @@ impl CanonicalCharacterIdentity {
                 rusqlite::params![character_name],
                 |row| row.get(0),
             )
-            .optional()?;
+            .optional()?
+        } else {
+            None
+        };
         if let Some(server) = snapshot_server.as_deref().and_then(real_server_name) {
             return Ok(Self {
                 character_name: character_name.to_string(),
@@ -104,16 +114,19 @@ impl CanonicalCharacterIdentity {
             });
         }
 
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT server_name FROM user_characters
-             WHERE character_name = ?1 ORDER BY server_name",
-        )?;
-        let rows = stmt.query_map([character_name], |row| row.get::<_, String>(0))?;
-        let mut real_servers: Vec<String> = Vec::new();
-        for row in rows {
-            let server = row?;
-            if let Some(real) = real_server_name(&server) {
-                real_servers.push(real.to_string());
+        let mut real_servers: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        if table_exists("user_characters")? {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT server_name FROM user_characters
+                 WHERE character_name = ?1 ORDER BY server_name",
+            )?;
+            let rows = stmt.query_map([character_name], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let server = row?;
+                if let Some(real) = real_server_name(&server) {
+                    real_servers.insert(real.to_string());
+                }
             }
         }
         if real_servers.len() == 1 {
@@ -241,5 +254,18 @@ mod tests {
             assert_eq!(identity.character_name, "Alice");
             assert_eq!(identity.server_name, "Dreva");
         }
+    }
+
+    #[test]
+    fn whitespace_server_rows_dedupe_to_a_unique_real_server() {
+        let conn = setup();
+        seed_user(&conn, "Alice", "Dreva");
+        seed_user(&conn, "Alice", " Dreva ");
+        let identity = CanonicalCharacterIdentity::resolve(&conn, "Alice", None).unwrap();
+        assert_eq!(identity.character_id, "Alice@Dreva");
+        assert_eq!(
+            identity.source,
+            CharacterIdentitySource::UniqueUserCharacter
+        );
     }
 }

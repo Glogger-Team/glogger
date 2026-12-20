@@ -221,8 +221,9 @@ new build.
 
 ### Build Management
 
-- Multiple named builds per character, scoped by one canonical backend identity (`db::character_identity::CanonicalCharacterIdentity`): a real requested server wins, otherwise the latest snapshot's real server, otherwise the unique real server in `user_characters`; only when no single real server exists (none or ambiguous servers) does it fall back deterministically to `Name@Unknown`. The frontend resolves this identity through `resolve_build_planner_character_identity` and never builds an alias itself; presets, remembered gear, picker, apply, store, and setup lifecycle all use the canonical `character_id`.
-- Character delete clears remembered gear for the deleted character's canonical identity and the legacy `Name@Unknown` fallback only when the deleted row was its name's last `user_characters` identity (deleting an `Unknown` row while a real-server row remains never clears canonical planner data). Rename guards/moves the canonical key and destination-guards the requested, canonical, and fallback keys; literal `Unknown` server moves preserve shared fallback history owned by another same-name identity, and name changes move the fallback alias only when it is the canonical source.
+- Multiple named builds per character, scoped by one canonical backend identity (`db::character_identity::CanonicalCharacterIdentity`): a real requested server wins, otherwise the latest snapshot's real server, otherwise the unique real server in `user_characters`; only when no single real server exists (none or ambiguous servers) does it fall back deterministically to `Name@Unknown`. Server names are trimmed on write boundaries and compared trimmed/deduped when resolving identities. The frontend resolves this identity through `resolve_build_planner_character_identity` and never builds an alias itself; presets, remembered gear, picker, apply, store, and setup lifecycle all use the canonical `character_id`.
+- Character delete clears remembered gear for the deleted character's canonical identity and the legacy `Name@Unknown` fallback only when the deleted row was its name's last `user_characters` identity (deleting an `Unknown` row while a real-server row remains never clears canonical planner data). Rename resolves the source identity before moving rows and the destination identity after, then guards/moves the canonical key and destination-guards the requested, canonical, and fallback keys; literal `Unknown` server moves preserve shared fallback history owned by another same-name identity, and name changes move the fallback alias only when it is the canonical source.
+- Picker/apply snapshot lookup prefers the resolved real server's latest item snapshot, then falls back to the latest non-real/`Unknown`-server snapshot for that character (unique-user-server resolution with only legacy `Unknown` snapshots works); it never borrows another real server's snapshot.
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
@@ -274,7 +275,8 @@ new build.
   resolver (latest snapshot, then unique `user_characters` real server; unresolvable/ambiguous names
   keep the deterministic `Name@Unknown` fallback); preset names all follow, while remembered rows
   were just cleared and any surviving fixture rows merge with existing real-server rows winning on
-  `(character_id, equip_slot)` conflicts.
+  `(character_id, equip_slot)` conflicts. Missing optional identity-source tables in partial migration fixtures
+  are tolerated by the resolver and skipped.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear

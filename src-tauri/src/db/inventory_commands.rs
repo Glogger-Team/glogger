@@ -177,8 +177,9 @@ pub fn import_inventory_report_internal(
         std::fs::read_to_string(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
 
     // 2. Deserialize
-    let report: StorageReport = serde_json::from_str(&raw_json)
+    let mut report: StorageReport = serde_json::from_str(&raw_json)
         .map_err(|e| format!("Failed to parse inventory report: {e}"))?;
+    report.server_name = report.server_name.trim().to_string();
 
     // 3. Validate report type
     if report.report != "Storage" {

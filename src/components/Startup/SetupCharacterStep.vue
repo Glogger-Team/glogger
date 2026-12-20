@@ -158,7 +158,7 @@ async function finish() {
   busy.value = true;
   error.value = "";
   const charName = selectedName.value || manualName.value.trim();
-  const serverName = selectedServer.value || manualServer.value;
+  const serverName = (selectedServer.value || manualServer.value).trim();
   const source = selectedName.value ? "report" : "manual";
   try {
     await startupStore.saveCharacter(charName, serverName, source);

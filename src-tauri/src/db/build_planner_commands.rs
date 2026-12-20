@@ -2018,26 +2018,47 @@ fn equipped_candidates_from_conn_with_catalog(
 ) -> Result<Vec<EquippedSlotCandidates>, String> {
     use std::collections::HashMap;
 
-    // Latest snapshot id for this character (optionally scoped to a server).
+    // Latest snapshot id for this character. When scoped to a resolved real
+    // server, prefer that server's latest snapshot, then fall back to the
+    // latest non-real/Unknown-server snapshot for the character (unique-user
+    // server resolution with only Unknown snapshots is valid). Other real
+    // servers are never borrowed.
     let snapshot_id: Option<i64> = if let Some(server) = server_name {
-        conn.query_row(
-            "SELECT id FROM character_item_snapshots
-             WHERE character_name = ?1 AND server_name = ?2
-             ORDER BY snapshot_timestamp DESC LIMIT 1",
-            rusqlite::params![character_name, server],
-            |row| row.get(0),
-        )
+        let exact: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM character_item_snapshots
+                 WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                 ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
+                rusqlite::params![character_name, server],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Snapshot lookup failed: {e}"))?;
+        match exact {
+            Some(id) => Some(id),
+            None => conn
+                .query_row(
+                    "SELECT id FROM character_item_snapshots
+                     WHERE character_name = ?1
+                       AND (TRIM(server_name) = '' OR LOWER(TRIM(server_name)) = 'unknown')
+                     ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
+                    rusqlite::params![character_name],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| format!("Snapshot lookup failed: {e}"))?,
+        }
     } else {
         conn.query_row(
             "SELECT id FROM character_item_snapshots
              WHERE character_name = ?1
-             ORDER BY snapshot_timestamp DESC LIMIT 1",
+             ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
             rusqlite::params![character_name],
             |row| row.get(0),
         )
-    }
-    .optional()
-    .map_err(|e| format!("Snapshot lookup failed: {e}"))?;
+        .optional()
+        .map_err(|e| format!("Snapshot lookup failed: {e}"))?
+    };
 
     let Some(snapshot_id) = snapshot_id else {
         return Ok(Vec::new());
@@ -2770,7 +2791,7 @@ fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, Stri
     let exists: i64 = if real_server_name(&identity.server_name).is_some() {
         conn.query_row(
             "SELECT COUNT(*) FROM user_characters
-             WHERE character_name = ?1 AND server_name = ?2",
+             WHERE character_name = ?1 AND TRIM(server_name) = ?2",
             rusqlite::params![identity.character_name, identity.server_name],
             |row| row.get(0),
         )
@@ -4747,6 +4768,97 @@ mod remembered_gear_tests {
     }
 
     #[test]
+    fn picker_uses_unknown_server_snapshot_when_unique_user_server_resolves() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Unknown");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert_eq!(head.item_id, 42);
+    }
+
+    #[test]
+    fn apply_uses_unknown_server_snapshot_when_unique_user_server_resolves() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','Dreva','manual')",
+            [],
+        )
+        .unwrap();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Unknown");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", None).unwrap();
+        let head = candidate_for(&candidates, "Head");
+        remember_fingerprint(
+            &conn,
+            "Alice@Dreva",
+            "Head",
+            head.item_id,
+            &gear_fingerprint(&head),
+        );
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        let applied_item_id: i64 = conn
+            .query_row(
+                "SELECT item_id FROM build_preset_slot_items
+                 WHERE preset_id = 1 AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(applied_item_id, 42);
+    }
+
+    #[test]
+    fn planner_queries_trim_stored_server_names() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice',' Dreva ','manual')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", " Dreva ");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert_eq!(head.item_id, 42);
+    }
+
+    #[test]
     fn apply_uses_remembered_augment_override_for_matching_and_mods() {
         let conn = setup();
         seed_preset(&conn);
@@ -4868,11 +4980,15 @@ mod remembered_gear_tests {
     }
 
     fn seed_rarity_snapshot(conn: &Connection) -> i64 {
+        seed_rarity_snapshot_for(conn, "Alice", "Dreva")
+    }
+
+    fn seed_rarity_snapshot_for(conn: &Connection, name: &str, server: &str) -> i64 {
         conn.execute(
             "INSERT INTO character_item_snapshots
                 (character_name, server_name, snapshot_timestamp, raw_json)
-             VALUES ('Alice', 'Dreva', 1, '{}')",
-            [],
+             VALUES (?1, ?2, 1, '{}')",
+            rusqlite::params![name, server],
         )
         .unwrap();
         conn.last_insert_rowid()

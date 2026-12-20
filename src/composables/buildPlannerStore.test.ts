@@ -907,4 +907,35 @@ describe("build planner canonical identity resolution", () => {
       "Alice@Dreva",
     );
   });
+
+  it("retries a superseded resolution and auto-selects the first preset", async () => {
+    const { store } = setupStore();
+    const firstGate = Promise.withResolvers<typeof identity>();
+    let resolveCalls = 0;
+    const identity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        if (resolveCalls === 1) return firstGate.promise;
+        return identity;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+    };
+    installBackend(handlers);
+
+    const reload = store.reloadForCharacter();
+    await flush();
+    await store.loadPresets();
+    assert.equal(store.activePreset, null);
+    firstGate.resolve(identity);
+    await reload;
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+  });
 });

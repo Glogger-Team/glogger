@@ -268,6 +268,8 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Monotonic token so an older identity resolution cannot overwrite a newer
    * character/server selection. */
   let identitySeq = 0;
+  /** Monotonic token so only the newest reload owns list refresh + auto-select. */
+  let reloadSeq = 0;
   /** Settings scope stamp captured with the resolved identity; a settings
    * change invalidates the resolved key until the new scope resolves. */
   let identityStamp = "";
@@ -701,9 +703,15 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       : "";
   }
 
+  type CharacterIdentityResolution =
+    | { status: "resolved"; identity: CanonicalCharacterIdentity }
+    | { status: "no-character" }
+    | { status: "superseded" };
+
   /** Resolve the backend's canonical planner identity for the current
-   * settings scope. Never constructs a `Name@Unknown` alias locally. */
-  async function resolveCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
+   * settings scope, distinguishing an absent selection from a newer request
+   * winning the sequence guard. Never constructs a `Name@Unknown` alias locally. */
+  async function resolveCharacterIdentityOutcome(): Promise<CharacterIdentityResolution> {
     const settings = useSettingsStore();
     const characterName = settings.settings.activeCharacterName;
     const stamp = settingsIdentityStamp();
@@ -713,7 +721,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         identityStamp = stamp;
         characterIdentity.value = null;
       }
-      return null;
+      return { status: "no-character" };
     }
     const identity = await invoke<CanonicalCharacterIdentity>(
       "resolve_build_planner_character_identity",
@@ -722,10 +730,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         serverName: settings.settings.activeServerName || undefined,
       },
     );
-    if (seq !== identitySeq || stamp !== settingsIdentityStamp()) return null;
+    if (seq !== identitySeq || stamp !== settingsIdentityStamp())
+      return { status: "superseded" };
     identityStamp = stamp;
     characterIdentity.value = identity;
-    return identity;
+    return { status: "resolved", identity };
+  }
+
+  async function resolveCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
+    const outcome = await resolveCharacterIdentityOutcome();
+    return outcome.status === "resolved" ? outcome.identity : null;
   }
 
   async function ensureCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
@@ -736,11 +750,16 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function currentCharacterId(): Promise<string> {
-    const current = getCharacterId();
-    if (current) return current;
-    const identity = await ensureCharacterIdentity();
-    if (!identity) throw new Error("No active character");
-    return identity.character_id;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const current = getCharacterId();
+      if (current) return current;
+      const outcome = await resolveCharacterIdentityOutcome();
+      if (outcome.status === "resolved") return outcome.identity.character_id;
+      if (outcome.status === "no-character") break;
+      // Superseded: a newer resolution may have populated the canonical
+      // identity, or settings may still have an active character to resolve.
+    }
+    throw new Error("No active character");
   }
 
   /** Reactive character identity, so UI prompts can be validated against it. */
@@ -977,6 +996,31 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   function clearForCharacter() {
     presets.value = [];
     clearActivePresetState();
+  }
+
+  /** Reload the planner for the current settings identity and auto-select the
+   * first preset when none is active. Superseded resolutions retry only while
+   * this reload is still the newest request and the settings scope is intact;
+   * older continuations never drive list refresh or auto-selection. */
+  async function reloadForCharacter(): Promise<void> {
+    const requestSeq = ++reloadSeq;
+    clearForCharacter();
+    const stamp = settingsIdentityStamp();
+    let outcome: CharacterIdentityResolution | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      outcome = await resolveCharacterIdentityOutcome();
+      if (outcome.status !== "superseded") break;
+      if (requestSeq !== reloadSeq || stamp !== settingsIdentityStamp()) return;
+    }
+    if (!outcome || outcome.status !== "resolved") return;
+    const identity = outcome.identity;
+    await Promise.all([loadCombatSkills(), loadPresets()]);
+    if (requestSeq !== reloadSeq) return;
+    if (stamp !== settingsIdentityStamp()) return;
+    if (getCharacterId() !== identity.character_id) return;
+    if (!activePreset.value && presets.value.length > 0) {
+      await selectPreset(presets.value[0]);
+    }
   }
 
   async function loadCombatSkills() {
@@ -2229,6 +2273,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     markGearPromptReportSyntheticSatisfied,
     loadPresets,
     clearForCharacter,
+    reloadForCharacter,
     resolveCharacterIdentity,
     createPreset,
     clonePreset,

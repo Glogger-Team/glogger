@@ -1798,7 +1798,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // session_server_for lookup for this character.
                     let login_server = server_name
                         .clone()
-                        .or_else(|| self.settings.get().active_server_name.clone());
+                        .or_else(|| self.settings.get().active_server_name.clone())
+                        .map(|server| server.trim().to_string())
+                        .filter(|server| !server.is_empty());
                     // Auto-register character with login server
                     if let Ok(conn) = self.db_pool.get_write() {
                         conn.execute(

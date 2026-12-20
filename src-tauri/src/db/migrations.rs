@@ -8238,6 +8238,51 @@ mod tests {
     }
 
     #[test]
+    fn migration_v111_normalizer_handles_missing_identity_source_tables() {
+        let no_sources = Connection::open_in_memory().unwrap();
+        no_sources
+            .execute_batch(
+                "CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 INSERT INTO build_presets (character_id, name) VALUES ('Alice@Unknown', 'Legacy');",
+            )
+            .unwrap();
+        normalize_planner_character_identity(&no_sources).unwrap();
+        let row: (String, String) = no_sources
+            .query_row("SELECT character_id, name FROM build_presets", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("Alice@Unknown".into(), "Legacy".into()));
+
+        let users_only = Connection::open_in_memory().unwrap();
+        users_only
+            .execute_batch(
+                "CREATE TABLE user_characters (
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    source TEXT NOT NULL
+                 );
+                 INSERT INTO user_characters VALUES ('Alice', 'Dreva', 'manual');
+                 CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 INSERT INTO build_presets (character_id, name) VALUES ('Alice@Unknown', 'Legacy');",
+            )
+            .unwrap();
+        normalize_planner_character_identity(&users_only).unwrap();
+        let character_id: String = users_only
+            .query_row("SELECT character_id FROM build_presets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(character_id, "Alice@Dreva");
+    }
+
+    #[test]
     fn migration_v111_normalizer_merges_remembered_conflicts_and_keeps_fallback() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
