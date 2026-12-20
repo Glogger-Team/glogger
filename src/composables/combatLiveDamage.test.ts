@@ -1,6 +1,6 @@
 /**
  * Pins for the live-only incoming damage view: session accumulation, buffer
- * cap, Reset live and character-switch clears, no persistence/restart carryover,
+ * cap, Reset session and character-switch clears, no saved-history/restart carryover,
  * and the honest empty/scope copy. Run: `node --test src/composables/combatLiveDamage.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
@@ -133,7 +133,7 @@ describe("combat store live damage buffer", () => {
     });
   });
 
-  it("clears live damage and the session start on Reset live", () => {
+  it("clears live damage and the session start on Reset session", () => {
     setActivePinia(createPinia());
     const store = useCombatStore();
     store.handleDamageOnPlayer(hit());
@@ -194,6 +194,43 @@ describe("combat store live damage buffer", () => {
       scope.window = previousWindow;
     }
   });
+
+  it("formats kill event-log details through the shared damage formatter", () => {
+    setActivePinia(createPinia());
+    const store = useCombatStore();
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:01",
+      enemy_name: "Rat",
+      enemy_entity_id: "1",
+      killing_ability: "Sword Strike",
+      health_damage: 120,
+      armor_damage: 20,
+    });
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:02",
+      enemy_name: "Boar",
+      enemy_entity_id: "2",
+      killing_ability: "Charge",
+      health_damage: 500,
+      armor_damage: 0,
+    });
+    store.handleEnemyKilled({
+      timestamp: "2026-11-17 12:00:03",
+      enemy_name: "Troll",
+      enemy_entity_id: "3",
+      killing_ability: "Bash",
+      health_damage: 3790,
+      armor_damage: 1741,
+    });
+    assert.deepEqual(
+      store.log.map((entry) => entry.detail),
+      [
+        `Bash · ${(3790).toLocaleString()} health, ${(1741).toLocaleString()} armor`,
+        "Charge · 500 health",
+        "Sword Strike · 120 health, 20 armor",
+      ],
+    );
+  });
 });
 
 describe("combat live damage display helpers", () => {
@@ -210,51 +247,108 @@ describe("combat live damage display helpers", () => {
     assert.notEqual(notStarted, quiet);
     assert.ok(
       quiet.includes("a quiet chat log is not proof of no damage"),
-      "a quiet stream must not be read as no damage",
+      "a quiet log must not be read as no damage",
     );
-    assert.ok(quiet.includes("no backfill"));
-    assert.ok(notStarted.includes("Nothing is backfilled or persisted"));
+    assert.ok(notStarted.includes("while chat log watching is on"));
+    assert.ok(
+      notStarted.toLowerCase().includes("damage taken is not saved to history"),
+    );
+    assert.ok(
+      !notStarted.toLowerCase().includes("saved history"),
+      "must not imply saved history exists",
+    );
+    assert.ok(
+      !notStarted.toLowerCase().includes("not loaded"),
+      "must not describe saved history as simply not loaded",
+    );
+    assert.ok(!notStarted.includes("turn on chat log watching"));
+    assert.ok(!notStarted.includes("past hits are not loaded"));
   });
 
-  it("labels the scope as live-only incoming player damage", () => {
-    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("Incoming damage on you only"));
+  it("labels the scope as live-only non-fatal incoming player damage", () => {
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("Non-fatal hits on you only"));
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("Not saved"));
     assert.ok(
-      LIVE_DAMAGE_SCOPE_NOTE.includes("No backfill or persisted history"),
+      LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "cleared on Reset session, character switch, or restart",
+      ),
     );
     assert.ok(
       LIVE_DAMAGE_SCOPE_NOTE.includes(
-        "damage you deal to enemies is not parsed from Chat.log",
+        "Damage you deal is shown only as the killing blow in the event log",
+      ),
+    );
+    assert.ok(
+      !LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "Damage you deal to enemies is not tracked",
       ),
     );
   });
 
-  it("qualifies the window as since chat tailing started, not app start", () => {
+  it("qualifies the window as since chat log watching started, not app start", () => {
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes("since chat log watching started"),
+    );
+    assert.ok(
+      LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "earlier combat lines from today may appear",
+      ),
+    );
     const copy = [
       LIVE_DAMAGE_SCOPE_NOTE,
       liveDamageEmptyMessage(true),
       liveDamageEmptyMessage(false),
     ];
     for (const text of copy) {
-      assert.ok(text.includes("since chat tailing started"));
       assert.ok(!text.includes("since app start"));
+      assert.ok(!text.includes("app start"));
     }
-    assert.ok(
-      LIVE_DAMAGE_SCOPE_NOTE.includes(
-        "Enabling chat tailing mid-session can include earlier lines",
-      ),
-    );
   });
 
-  it("labels the panel as non-fatal and excludes fatal killing blows", () => {
+  it("labels the panel as non-fatal and points fatal blows to Recent deaths", () => {
     const quiet = liveDamageEmptyMessage(true);
     const notStarted = liveDamageEmptyMessage(false);
-    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("non-fatal hits"));
-    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("fatal killing blows"));
-    assert.ok(quiet.includes("non-fatal"));
-    assert.ok(quiet.includes("fatal killing blows are recorded as deaths"));
-    assert.ok(notStarted.includes("non-fatal"));
+    assert.ok(LIVE_DAMAGE_SCOPE_NOTE.includes("Non-fatal hits"));
     assert.ok(
-      notStarted.includes("fatal killing blows are recorded as deaths"),
+      LIVE_DAMAGE_SCOPE_NOTE.includes(
+        "Fatal blows are listed under Recent deaths, not here",
+      ),
     );
+    assert.ok(quiet.includes("non-fatal"));
+    assert.ok(quiet.includes("Fatal blows are listed under Recent deaths"));
+    assert.ok(notStarted.includes("non-fatal"));
+  });
+
+  it("keeps developer jargon out of exported UI copy", () => {
+    const copy = [
+      LIVE_DAMAGE_SCOPE_NOTE,
+      liveDamageEmptyMessage(true),
+      liveDamageEmptyMessage(false),
+    ]
+      .join("\n")
+      .toLowerCase();
+    const banned = [
+      "receipt",
+      "attribution",
+      "attributed",
+      "lootless",
+      "veto",
+      "vetoed",
+      "corpse",
+      "identity",
+      "window",
+      "backfill",
+      "backfilled",
+      "persisted",
+      "parsed",
+      "chat.log",
+      "tailing",
+    ];
+    for (const term of banned) {
+      assert.ok(
+        !copy.includes(term),
+        `visible copy must not contain "${term}"`,
+      );
+    }
   });
 });

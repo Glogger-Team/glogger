@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { CombatLogEntry, DamageOnPlayerPayload } from "../types/combat";
 import { useSettingsStore } from "./settingsStore";
+import { formatDamageAmount } from "../composables/combatLiveDamage";
 import type { ReplayChatStatusEnvelope } from "./gameStateStore";
 import type { HistoricalFarmingSession } from "../types/farming";
 
@@ -81,7 +82,7 @@ export const useCombatStore = defineStore("combat", () => {
   const historicKills = ref<Record<string, number>>({});
   const baselineLoaded = ref(false);
   /** Recent live incoming damage (newest first). Session-only: never persisted
-   * or backfilled; cleared by Reset live, character switch, or restart. */
+   * or backfilled; cleared by Reset session, character switch, or restart. */
   const damageLog = ref<DamageOnPlayerPayload[]>([]);
   const damageHits = ref(0);
   const damageHealth = ref(0);
@@ -154,7 +155,7 @@ export const useCombatStore = defineStore("combat", () => {
       kind: "kill",
       timestamp: payload.timestamp,
       label: `Killed ${payload.enemy_name}`,
-      detail: `${payload.killing_ability} (${payload.health_damage}h + ${payload.armor_damage}a)`,
+      detail: `${payload.killing_ability} · ${formatDamageAmount(payload.health_damage, payload.armor_damage)}`,
     });
   }
 
@@ -261,7 +262,7 @@ export const useCombatStore = defineStore("combat", () => {
   }
 
   /** Full per-character reset: live session plus historic baseline. The
-   * plain reset() stays live-only for the CombatView "Reset live" button. */
+   * plain reset() stays live-only for the CombatView "Reset session" button. */
   function resetForCharacter() {
     reset();
     historicKills.value = {};

@@ -779,11 +779,16 @@ export const useGameStateStore = defineStore("gameState", () => {
     return m > 0 ? `~${h}h ${m}m` : `~${h}h`;
   }
 
+  /** Reset only the session Combat Wisdom tally and earns. */
+  function resetCombatWisdomSession() {
+    combatWisdomSession.value = { total: 0, earns: [] };
+  }
+
   /** Reset session skill tracking (e.g., on manual log parse or session restart) */
   function resetSessionSkills() {
     sessionSkills.value = {};
     resetXpRateSession();
-    combatWisdomSession.value = { total: 0, earns: [] };
+    resetCombatWisdomSession();
   }
 
   /** Reset the combat/prodigy XP-rate accumulator. */
@@ -1832,6 +1837,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     prodigySessionCount,
     combatWisdomMonsters,
     fetchCombatWisdomMonsters,
+    resetCombatWisdomSession,
 
     // Casino roulette outcome history
     rouletteStats,
