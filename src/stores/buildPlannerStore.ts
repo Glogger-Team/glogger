@@ -906,9 +906,13 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     try {
       identity = await resolveCharacterIdentitySettled();
     } catch (e) {
-      if (current) {
+      // Re-read the current scope after the await: a concurrent settings
+      // switch (or clearing the active character) must not let the stale
+      // pre-await identity drive a backend mutation.
+      const fallback = getCharacterId();
+      if (fallback) {
         reportIdentityRefreshFailure(e, true);
-        return current;
+        return fallback;
       }
       throw e;
     }
@@ -1194,15 +1198,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetsSeqAtStart = ++presetsSeq;
     let characterId = getCharacterId();
     if (!characterId || cachedFallbackIdentityNeedsRefresh()) {
-      const cachedCharacterId = characterId;
       try {
         const identity = await resolveCharacterIdentitySettled();
         if (!identity) return;
         characterId = identity.character_id;
       } catch (e) {
-        if (!cachedCharacterId) throw e;
+        // Re-read the current scope after the await; a stale pre-switch id
+        // must not load presets for the previous character or after the
+        // active character was cleared.
+        const fallback = getCharacterId();
+        if (!fallback) throw e;
         reportIdentityRefreshFailure(e, true);
-        characterId = cachedCharacterId;
+        characterId = fallback;
       }
     }
     let result: BuildPreset[];

@@ -1377,3 +1377,112 @@ describe("build planner best-effort post-write identity refresh", () => {
     assert.equal(store.writeError, null);
   });
 });
+
+describe("build planner identity resolve rejection across settings scope", () => {
+  const fallbackIdentity = {
+    character_name: "Alice",
+    server_name: "Unknown",
+    character_id: "Alice@Unknown",
+    source: "unknown_fallback",
+  };
+
+  function cachedFallbackStore(handlers: Record<string, BackendHandler>) {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    installBackend(handlers);
+    return { store, settings };
+  }
+
+  it("refuses to create under the pre-switch identity when resolve rejects after a switch", async () => {
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    let createCalls = 0;
+    const { store, settings } = cachedFallbackStore({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      create_build_preset: () => {
+        createCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const pending = store.createPreset("New");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    gate.reject(new Error("identity lookup failed"));
+
+    await assert.rejects(pending, /identity lookup failed/);
+    assert.equal(createCalls, 0, "no mutation under the pre-switch character");
+  });
+
+  it("refuses to load presets under the pre-switch identity when resolve rejects after a switch", async () => {
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    const listCharacterIds: string[] = [];
+    const { store, settings } = cachedFallbackStore({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      get_build_presets: (args) => {
+        listCharacterIds.push(String(args.characterId ?? ""));
+        return [];
+      },
+    });
+    await store.resolveCharacterIdentity();
+
+    const pending = store.loadPresets();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    gate.reject(new Error("identity lookup failed"));
+
+    await assert.rejects(pending, /identity lookup failed/);
+    assert.deepEqual(
+      listCharacterIds,
+      [],
+      "no preset read under the pre-switch character",
+    );
+  });
+
+  it("creates with the cached fallback identity when the pre-create refresh rejects in the same scope", async () => {
+    const preset = { ...makePreset(10, "New"), character_id: "Alice@Unknown" };
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    let createCharacterId = "";
+    const { store } = cachedFallbackStore({
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      create_build_preset: (args) => {
+        const input = args.input as { character_id?: string };
+        createCharacterId = input.character_id ?? "";
+        return preset.id;
+      },
+      get_build_presets: () => [preset],
+      get_build_preset_full: () => makeFull(preset),
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    });
+    await store.resolveCharacterIdentity();
+
+    const pending = store.createPreset("New");
+    await flush();
+    gate.reject(new Error("identity lookup failed"));
+    const id = await pending;
+
+    assert.equal(id, preset.id);
+    assert.equal(createCharacterId, "Alice@Unknown");
+    assert.equal(store.activePreset?.id, preset.id);
+  });
+});

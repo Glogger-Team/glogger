@@ -138,6 +138,7 @@ import { ref, computed, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useOverlayEscape } from "../../../composables/useOverlayEscape";
 import { useClosingLatch } from "../../../composables/useClosingLatch";
+import { PowerLabelFailureState } from "../../../composables/powerLabelFailures";
 import {
   candidateSkillPairLabel,
   rememberedCandidateIndex,
@@ -181,8 +182,8 @@ const augmentChoice = ref<Record<string, number>>({});
 /** slot id → whether the user explicitly adjusted its Augment selector */
 const augmentTouched = ref<Record<string, boolean>>({});
 const powerInfo = ref<Record<string, ImportPowerInfo>>({});
+const labelErrors = new PowerLabelFailureState();
 const labelError = ref(false);
-const failedLabelKeys = new Set<string>();
 // Latched on confirm, cancel, or any close until the next open: the 150ms
 // leave transition keeps buttons clickable — a second confirm emit would
 // repeat the apply+remember (losing prompt-session identity on the
@@ -213,6 +214,8 @@ const dialogRef = ref<HTMLElement | null>(null);
 // Also re-run by the latch heal so a collapsed open-watcher cannot leave stale
 // indices.
 function seedSelection() {
+  labelErrors.reset();
+  labelError.value = false;
   const next: Record<string, number> = {};
   const nextAugment: Record<string, number> = {};
   const nextTouched: Record<string, boolean> = {};
@@ -289,6 +292,16 @@ function modPowerKey(m: EquippedGearMod): string {
   return `${m.power_name}:${m.tier ?? 0}`;
 }
 
+function reachablePowerKeys(): Set<string> {
+  const keys = new Set<string>();
+  for (const s of props.slots) {
+    for (const cand of s.candidates) {
+      for (const m of cand.mods) keys.add(modPowerKey(m));
+    }
+  }
+  return keys;
+}
+
 async function ensurePowerLabels(slotIds: string[]) {
   const needed = new Map<string, [string, number]>();
   for (const slotId of slotIds) {
@@ -299,18 +312,23 @@ async function ensurePowerLabels(slotIds: string[]) {
       }
     }
   }
-  if (needed.size === 0) return;
+  if (needed.size === 0) {
+    labelError.value = labelErrors.prune(reachablePowerKeys());
+    return;
+  }
   try {
     const result = await invoke<Record<string, ImportPowerInfo>>(
       "get_tsys_power_info_batch",
       { powers: [...needed.values()] },
     );
     powerInfo.value = { ...powerInfo.value, ...result };
-    for (const key of needed.keys()) failedLabelKeys.delete(key);
-    labelError.value = failedLabelKeys.size > 0;
+    labelError.value = labelErrors.recordSuccess(
+      needed.keys(),
+      reachablePowerKeys(),
+    );
   } catch {
-    for (const key of needed.keys()) failedLabelKeys.add(key);
-    labelError.value = true;
+    labelErrors.recordFailure(needed.keys());
+    labelError.value = labelErrors.prune(reachablePowerKeys());
   }
 }
 
