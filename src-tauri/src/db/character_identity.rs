@@ -18,8 +18,16 @@
 //!    alias for a known real server.
 
 use super::DbRead;
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+fn table_exists(conn: &impl DbRead, name: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [name],
+        |row| row.get(0),
+    )
+}
 
 /// How the canonical server scope was chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -84,14 +92,7 @@ impl CanonicalCharacterIdentity {
             });
         }
 
-        let table_exists = |name: &str| -> rusqlite::Result<bool> {
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-                [name],
-                |row| row.get(0),
-            )
-        };
-        let snapshot_server: Option<String> = if table_exists("character_item_snapshots")? {
+        let snapshot_server: Option<String> = if table_exists(conn, "character_item_snapshots")? {
             conn.query_row(
                 "SELECT server_name FROM character_item_snapshots
                  WHERE character_name = ?1
@@ -116,7 +117,7 @@ impl CanonicalCharacterIdentity {
 
         let mut real_servers: std::collections::BTreeSet<String> =
             std::collections::BTreeSet::new();
-        if table_exists("user_characters")? {
+        if table_exists(conn, "user_characters")? {
             let mut stmt = conn.prepare(
                 "SELECT DISTINCT server_name FROM user_characters
                  WHERE character_name = ?1 ORDER BY server_name",
@@ -155,6 +156,115 @@ impl CanonicalCharacterIdentity {
         let (name, server) = split_character_id(character_id);
         Self::resolve(conn, name, server)
     }
+}
+
+/// Return the deterministic `Name@Unknown` key only when the current
+/// source-backed canonical resolution of `identity.character_name` (with no
+/// requested server) uniquely selects `identity`'s real server. This is the
+/// transition from v111's preserved Unknown fallback to a newly discovered real
+/// server; ambiguous/multi-server fallback rows stay shared under their
+/// fallback key, and an unrelated explicit requested server never steals them.
+pub fn planner_legacy_fallback_alias(
+    conn: &impl DbRead,
+    identity: &CanonicalCharacterIdentity,
+) -> rusqlite::Result<Option<String>> {
+    if real_server_name(&identity.server_name).is_none() {
+        return Ok(None);
+    }
+    let unset = CanonicalCharacterIdentity::resolve(conn, &identity.character_name, None)?;
+    if real_server_name(&unset.server_name).is_none() || unset.character_id != identity.character_id
+    {
+        return Ok(None);
+    }
+    let legacy = CanonicalCharacterIdentity::fallback(&identity.character_name).character_id;
+    Ok((legacy != identity.character_id).then_some(legacy))
+}
+
+/// Move every planner row keyed by `from` onto `to`. Presets follow in place,
+/// preserving ids and history. Remembered-gear conflicts keep an existing row
+/// at `to` (the canonical/real-server row wins) and remove the alias key.
+/// Callers own the surrounding write transaction; v111 runs this inside its
+/// migration transaction and runtime writers use `BEGIN IMMEDIATE`.
+fn rekey_planner_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    if table_exists(conn, "build_presets")? {
+        conn.execute(
+            "UPDATE build_presets SET character_id = ?1 WHERE character_id = ?2",
+            rusqlite::params![to, from],
+        )?;
+    }
+    if table_exists(conn, "build_remembered_gear")? {
+        conn.execute(
+            "INSERT OR IGNORE INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, augment_power, updated_at)
+             SELECT ?1, equip_slot, item_id, fingerprint, augment_power, updated_at
+             FROM build_remembered_gear
+             WHERE character_id = ?2",
+            rusqlite::params![to, from],
+        )?;
+        conn.execute(
+            "DELETE FROM build_remembered_gear WHERE character_id = ?1",
+            rusqlite::params![from],
+        )?;
+    }
+    Ok(())
+}
+
+/// Canonicalize every distinct raw planner key in `build_presets` and
+/// `build_remembered_gear`, including non-canonical whitespace-padded server
+/// scopes from legacy writers. Used by the v111 migration transaction.
+pub fn canonicalize_planner_identities(conn: &Connection) -> rusqlite::Result<()> {
+    let mut raw_keys = std::collections::BTreeSet::new();
+    for table in ["build_presets", "build_remembered_gear"] {
+        if !table_exists(conn, table)? {
+            continue;
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT character_id FROM {table} WHERE TRIM(character_id) <> ''"
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            raw_keys.insert(row?);
+        }
+    }
+    for raw in raw_keys {
+        let (name, _) = split_character_id(&raw);
+        if name.trim().is_empty() {
+            continue;
+        }
+        let canonical = CanonicalCharacterIdentity::from_character_id(conn, &raw)?;
+        if canonical.character_id != raw {
+            rekey_planner_rows(conn, &raw, &canonical.character_id)?;
+        }
+    }
+    Ok(())
+}
+
+/// Re-key runtime fallback planner rows after a character discovers a uniquely
+/// resolved real server. Must run on a write connection inside the caller's
+/// write transaction.
+pub fn reconcile_planner_character_identity(
+    conn: &Connection,
+    identity: &CanonicalCharacterIdentity,
+) -> rusqlite::Result<()> {
+    if let Some(legacy) = planner_legacy_fallback_alias(conn, identity)? {
+        rekey_planner_rows(conn, &legacy, &identity.character_id)?;
+    }
+    Ok(())
+}
+
+/// Resolve `character_name` on a write connection and reconcile any legacy
+/// fallback planner rows before returning the canonical identity.
+pub fn reconcile_planner_character(
+    conn: &Connection,
+    character_name: &str,
+    requested_server: Option<&str>,
+) -> rusqlite::Result<CanonicalCharacterIdentity> {
+    let identity = CanonicalCharacterIdentity::resolve(conn, character_name, requested_server)?;
+    reconcile_planner_character_identity(conn, &identity)?;
+    Ok(identity)
 }
 
 #[cfg(test)]
@@ -267,5 +377,116 @@ mod tests {
             identity.source,
             CharacterIdentitySource::UniqueUserCharacter
         );
+    }
+
+    #[test]
+    fn runtime_reconcile_moves_fallback_rows_after_real_identity_discovery() {
+        let conn = setup();
+        conn.execute_batch(
+            "INSERT INTO build_presets (character_id, name) VALUES
+                ('Alice@Unknown', 'FallbackBuild'),
+                ('Alice@Dreva', 'RealBuild');
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, updated_at)
+             VALUES
+                ('Alice@Unknown', 'Head', 1, '1|H|Epic|', '2026-01-01'),
+                ('Alice@Unknown', 'Chest', 2, '2|C|Epic|', '2026-01-02'),
+                ('Alice@Dreva', 'Head', 9, '9|H|Epic|', '2026-01-03');",
+        )
+        .unwrap();
+        seed_snapshot(&conn, "Alice", "Dreva", 1);
+        let identity = CanonicalCharacterIdentity::resolve(&conn, "Alice", None).unwrap();
+        assert_eq!(identity.character_id, "Alice@Dreva");
+        assert_eq!(
+            planner_legacy_fallback_alias(&conn, &identity).unwrap(),
+            Some("Alice@Unknown".to_string())
+        );
+
+        reconcile_planner_character_identity(&conn, &identity).unwrap();
+        let presets: Vec<(String, String)> = conn
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "FallbackBuild".into()),
+                ("Alice@Dreva".into(), "RealBuild".into()),
+            ]
+        );
+        let remembered: Vec<(String, String, i64)> = conn
+            .prepare(
+                "SELECT character_id, equip_slot, item_id
+                 FROM build_remembered_gear ORDER BY equip_slot",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            remembered,
+            vec![
+                ("Alice@Dreva".into(), "Chest".into(), 2),
+                ("Alice@Dreva".into(), "Head".into(), 9),
+            ]
+        );
+        // Idempotent: a second reconcile leaves the canonical rows alone.
+        reconcile_planner_character_identity(&conn, &identity).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn runtime_reconcile_preserves_ambiguous_and_explicit_server_fallback_owners() {
+        let conn = setup();
+        seed_user(&conn, "Alice", "Dreva");
+        seed_user(&conn, "Alice", "Zoltan");
+        conn.execute_batch(
+            "INSERT INTO build_presets (character_id, name)
+                VALUES ('Alice@Unknown', 'SharedFallback');
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES ('Alice@Unknown', 'Head', 1, '1|H|Epic|');",
+        )
+        .unwrap();
+
+        let fallback = CanonicalCharacterIdentity::resolve(&conn, "Alice", None).unwrap();
+        assert_eq!(
+            fallback.source,
+            CharacterIdentitySource::AmbiguousUserCharacters
+        );
+        assert_eq!(
+            planner_legacy_fallback_alias(&conn, &fallback).unwrap(),
+            None
+        );
+        reconcile_planner_character_identity(&conn, &fallback).unwrap();
+
+        let requested = CanonicalCharacterIdentity::resolve(&conn, "Alice", Some("Dreva")).unwrap();
+        assert_eq!(requested.character_id, "Alice@Dreva");
+        assert_eq!(
+            planner_legacy_fallback_alias(&conn, &requested).unwrap(),
+            None,
+            "an explicit server must not steal another server's shared fallback rows"
+        );
+        reconcile_planner_character_identity(&conn, &requested).unwrap();
+
+        let preset_owner: String = conn
+            .query_row("SELECT character_id FROM build_presets", [], |r| r.get(0))
+            .unwrap();
+        let gear_owner: String = conn
+            .query_row("SELECT character_id FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(preset_owner, "Alice@Unknown");
+        assert_eq!(gear_owner, "Alice@Unknown");
     }
 }

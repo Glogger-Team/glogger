@@ -11,7 +11,9 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
-use crate::db::character_identity::{CanonicalCharacterIdentity, real_server_name};
+use crate::db::character_identity::{
+    CanonicalCharacterIdentity, real_server_name, reconcile_planner_character,
+};
 use crate::settings::{AppSettings, SettingsManager};
 
 /// Timestamped log line for startup diagnostics.
@@ -250,11 +252,14 @@ pub fn save_user_character(
     if !["report", "manual", "login"].contains(&source.as_str()) {
         return Err("source must be one of 'report', 'manual', 'login'".to_string());
     }
-    let conn = db
+    let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin save user character transaction: {e}"))?;
 
-    conn.execute(
+    tx.execute(
         "INSERT INTO user_characters (character_name, server_name, source)
          VALUES (?1, ?2, ?3)
          ON CONFLICT(character_name, server_name) DO UPDATE SET
@@ -267,6 +272,10 @@ pub fn save_user_character(
         rusqlite::params![character_name, server_name, source],
     )
     .map_err(|e| format!("Failed to save user character: {e}"))?;
+    reconcile_planner_character(&tx, &character_name, None)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit save user character: {e}"))?;
 
     Ok(())
 }

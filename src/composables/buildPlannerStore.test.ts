@@ -908,22 +908,21 @@ describe("build planner canonical identity resolution", () => {
     );
   });
 
-  it("retries a superseded resolution and auto-selects the first preset", async () => {
+  it("shares one identity resolution across overlapping reload and loadPresets", async () => {
     const { store } = setupStore();
-    const firstGate = Promise.withResolvers<typeof identity>();
-    let resolveCalls = 0;
     const identity = {
       character_name: "Alice",
       server_name: "Dreva",
       character_id: "Alice@Dreva",
       source: "latest_snapshot",
     };
+    const firstGate = Promise.withResolvers<typeof identity>();
+    let resolveCalls = 0;
     const handlers = {
       ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
       resolve_build_planner_character_identity: () => {
         resolveCalls++;
-        if (resolveCalls === 1) return firstGate.promise;
-        return identity;
+        return firstGate.promise;
       },
       get_equipped_gear_candidates: () => [],
       get_remembered_build_gear: () => [],
@@ -932,10 +931,111 @@ describe("build planner canonical identity resolution", () => {
 
     const reload = store.reloadForCharacter();
     await flush();
-    await store.loadPresets();
-    assert.equal(store.activePreset, null);
+    const listLoad = store.loadPresets();
+    await flush();
+    const callsWhilePending = resolveCalls;
     firstGate.resolve(identity);
-    await reload;
+    await Promise.all([reload, listLoad]);
+    assert.equal(
+      callsWhilePending,
+      1,
+      "overlapping callers share one resolution",
+    );
     assert.equal(store.activePreset?.id, PRESET_A.id);
+  });
+
+  it("keeps reload, resolve, create, and loadPresets on one resolution", async () => {
+    const { store } = setupStore();
+    const identity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const gate = Promise.withResolvers<typeof identity>();
+    let resolveCalls = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return gate.promise;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+      create_build_preset: () => 55,
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+
+    const reload = store.reloadForCharacter();
+    await flush();
+    const resolved = store.resolveCharacterIdentity();
+    const created = store.createPreset("New");
+    const listLoad = store.loadPresets();
+    await flush();
+    const callsWhilePending = resolveCalls;
+    gate.resolve(identity);
+    await reload;
+    const [identityResult, createdId] = await Promise.all([
+      resolved,
+      created,
+      listLoad,
+    ]);
+    assert.equal(callsWhilePending, 1, "no caller invalidates another");
+    assert.equal(identityResult?.character_id, "Alice@Dreva");
+    assert.equal(createdId, 55);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+  });
+
+  it("retries a superseded settings switch instead of treating it as no character", async () => {
+    const { store, settings } = setupStore();
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let bobCalls = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => {
+        if (args.characterName === "Bob") {
+          bobCalls++;
+          return bobIdentity;
+        }
+        return aliceGate.promise;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+    };
+    const backend = installBackend(handlers);
+
+    const aliceResolve = store.resolveCharacterIdentity();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.loadPresets();
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_build_presets")?.args
+        .characterId,
+      "Bob@Dreva",
+    );
+    assert.equal(bobCalls, 1);
+
+    aliceGate.resolve(aliceIdentity);
+    const resolved = await aliceResolve;
+    assert.equal(
+      resolved?.character_id,
+      "Bob@Dreva",
+      "superseded resolution retries the current settings identity",
+    );
   });
 });

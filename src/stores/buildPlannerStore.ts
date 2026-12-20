@@ -133,6 +133,11 @@ interface CommitFullOptions {
   onFailureRecorded?: (seq: number) => void;
 }
 
+type CharacterIdentityResolution =
+  | { status: "resolved"; identity: CanonicalCharacterIdentity }
+  | { status: "no-character" }
+  | { status: "superseded" };
+
 export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   // ── State ─────────────────────────────────────────────────────────────────
 
@@ -265,9 +270,12 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   /** Per-load tokens: overlapping loads for the same slot are last-to-start wins. */
   let powersLoadSeq = 0;
   let cpRecipeLoadSeq = 0;
-  /** Monotonic token so an older identity resolution cannot overwrite a newer
-   * character/server selection. */
-  let identitySeq = 0;
+  /** In-flight identity resolutions keyed by settings stamp: concurrent
+   * callers share one request instead of invalidating each other. */
+  const identityResolutions = new Map<
+    string,
+    Promise<CharacterIdentityResolution>
+  >();
   /** Monotonic token so only the newest reload owns list refresh + auto-select. */
   let reloadSeq = 0;
   /** Settings scope stamp captured with the resolved identity; a settings
@@ -703,63 +711,85 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       : "";
   }
 
-  type CharacterIdentityResolution =
-    | { status: "resolved"; identity: CanonicalCharacterIdentity }
-    | { status: "no-character" }
-    | { status: "superseded" };
-
   /** Resolve the backend's canonical planner identity for the current
-   * settings scope, distinguishing an absent selection from a newer request
-   * winning the sequence guard. Never constructs a `Name@Unknown` alias locally. */
-  async function resolveCharacterIdentityOutcome(): Promise<CharacterIdentityResolution> {
+   * settings scope. Concurrent callers for one settings stamp share a single
+   * in-flight promise; absent selection and supersession stay distinct. Never
+   * constructs a `Name@Unknown` alias locally. */
+  function resolveCharacterIdentityOutcome(): Promise<CharacterIdentityResolution> {
     const settings = useSettingsStore();
     const characterName = settings.settings.activeCharacterName;
     const stamp = settingsIdentityStamp();
-    const seq = ++identitySeq;
     if (!characterName) {
-      if (seq === identitySeq) {
+      identityStamp = stamp;
+      characterIdentity.value = null;
+      return Promise.resolve({ status: "no-character" });
+    }
+    const inFlight = identityResolutions.get(stamp);
+    if (inFlight) return inFlight;
+    const serverName = settings.settings.activeServerName;
+    const promise = Promise.resolve()
+      .then(() =>
+        invoke<CanonicalCharacterIdentity>(
+          "resolve_build_planner_character_identity",
+          {
+            characterName,
+            serverName: serverName || undefined,
+          },
+        ),
+      )
+      .then<CharacterIdentityResolution>((identity) => {
+        if (stamp !== settingsIdentityStamp()) {
+          return { status: "superseded" };
+        }
+        identityStamp = stamp;
+        characterIdentity.value = identity;
+        return { status: "resolved", identity };
+      })
+      .finally(() => {
+        if (identityResolutions.get(stamp) === promise) {
+          identityResolutions.delete(stamp);
+        }
+      });
+    identityResolutions.set(stamp, promise);
+    return promise;
+  }
+
+  /** Resolve until the current settings scope has a canonical identity or
+   * genuinely has no active character. A superseded resolution retries the
+   * current stamp instead of surfacing as "no character". */
+  async function resolveCharacterIdentitySettled(): Promise<CanonicalCharacterIdentity | null> {
+    for (;;) {
+      const settings = useSettingsStore();
+      const stamp = settingsIdentityStamp();
+      if (characterIdentity.value && identityStamp === stamp)
+        return characterIdentity.value;
+      if (!settings.settings.activeCharacterName) {
         identityStamp = stamp;
         characterIdentity.value = null;
+        return null;
       }
-      return { status: "no-character" };
+      const outcome = await resolveCharacterIdentityOutcome();
+      if (outcome.status === "resolved") return outcome.identity;
+      if (outcome.status === "no-character") return null;
+      // Superseded by a settings change: loop to reuse/join the new stamp's
+      // resolution without ever invalidating another caller.
     }
-    const identity = await invoke<CanonicalCharacterIdentity>(
-      "resolve_build_planner_character_identity",
-      {
-        characterName,
-        serverName: settings.settings.activeServerName || undefined,
-      },
-    );
-    if (seq !== identitySeq || stamp !== settingsIdentityStamp())
-      return { status: "superseded" };
-    identityStamp = stamp;
-    characterIdentity.value = identity;
-    return { status: "resolved", identity };
   }
 
   async function resolveCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
-    const outcome = await resolveCharacterIdentityOutcome();
-    return outcome.status === "resolved" ? outcome.identity : null;
+    return await resolveCharacterIdentitySettled();
   }
 
   async function ensureCharacterIdentity(): Promise<CanonicalCharacterIdentity | null> {
-    const stamp = settingsIdentityStamp();
-    if (characterIdentity.value && identityStamp === stamp)
-      return characterIdentity.value;
-    return await resolveCharacterIdentity();
+    return await resolveCharacterIdentitySettled();
   }
 
   async function currentCharacterId(): Promise<string> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const current = getCharacterId();
-      if (current) return current;
-      const outcome = await resolveCharacterIdentityOutcome();
-      if (outcome.status === "resolved") return outcome.identity.character_id;
-      if (outcome.status === "no-character") break;
-      // Superseded: a newer resolution may have populated the canonical
-      // identity, or settings may still have an active character to resolve.
-    }
-    throw new Error("No active character");
+    const current = getCharacterId();
+    if (current) return current;
+    const identity = await resolveCharacterIdentitySettled();
+    if (!identity) throw new Error("No active character");
+    return identity.character_id;
   }
 
   /** Reactive character identity, so UI prompts can be validated against it. */
@@ -1007,7 +1037,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     clearForCharacter();
     const stamp = settingsIdentityStamp();
     let outcome: CharacterIdentityResolution | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (;;) {
       outcome = await resolveCharacterIdentityOutcome();
       if (outcome.status !== "superseded") break;
       if (requestSeq !== reloadSeq || stamp !== settingsIdentityStamp()) return;
@@ -1033,9 +1063,10 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const presetsSeqAtStart = ++presetsSeq;
     let characterId = getCharacterId();
     if (!characterId) {
-      characterId = (await resolveCharacterIdentity())?.character_id ?? "";
+      const identity = await resolveCharacterIdentitySettled();
+      if (!identity) return;
+      characterId = identity.character_id;
     }
-    if (!characterId) return;
     let result: BuildPreset[];
     try {
       result = await invoke<BuildPreset[]>("get_build_presets", {

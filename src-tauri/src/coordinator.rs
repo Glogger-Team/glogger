@@ -1801,19 +1801,50 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         .or_else(|| self.settings.get().active_server_name.clone())
                         .map(|server| server.trim().to_string())
                         .filter(|server| !server.is_empty());
-                    // Auto-register character with login server
-                    if let Ok(conn) = self.db_pool.get_write() {
-                        conn.execute(
-                            "INSERT INTO user_characters (character_name, server_name, source, last_login_time)
-                             VALUES (?1, COALESCE(?2, 'Unknown'), 'login', CURRENT_TIMESTAMP)
-                             ON CONFLICT(character_name, server_name) DO UPDATE SET
-                                last_login_time = CURRENT_TIMESTAMP,
-                                updated_at = CURRENT_TIMESTAMP",
-                            rusqlite::params![
-                                character_name,
-                                login_server.clone(),
-                            ],
-                        ).ok();
+                    // Auto-register character with login server and re-key any
+                    // legacy planner fallback rows if this discovers a unique
+                    // real server.
+                    match self.db_pool.get_write() {
+                        Ok(mut conn) => match conn.transaction_with_behavior(
+                            rusqlite::TransactionBehavior::Immediate,
+                        ) {
+                            Ok(tx) => match tx.execute(
+                                "INSERT INTO user_characters (character_name, server_name, source, last_login_time)
+                                 VALUES (?1, COALESCE(?2, 'Unknown'), 'login', CURRENT_TIMESTAMP)
+                                 ON CONFLICT(character_name, server_name) DO UPDATE SET
+                                    last_login_time = CURRENT_TIMESTAMP,
+                                    updated_at = CURRENT_TIMESTAMP",
+                                rusqlite::params![character_name, login_server],
+                            ) {
+                                Ok(_) => {
+                                    if let Err(error) =
+                                        crate::db::character_identity::reconcile_planner_character(
+                                            &tx,
+                                            &character_name,
+                                            None,
+                                        )
+                                    {
+                                        startup_log!(
+                                            "[coordinator] planner identity reconcile failed for {character_name}: {error}"
+                                        );
+                                    }
+                                    if let Err(error) = tx.commit() {
+                                        startup_log!(
+                                            "[coordinator] login character commit failed for {character_name}: {error}"
+                                        );
+                                    }
+                                }
+                                Err(error) => startup_log!(
+                                    "[coordinator] login character registration failed for {character_name}: {error}"
+                                ),
+                            },
+                            Err(error) => startup_log!(
+                                "[coordinator] login character transaction failed for {character_name}: {error}"
+                            ),
+                        },
+                        Err(error) => startup_log!(
+                            "[coordinator] login character connection failed for {character_name}: {error}"
+                        ),
                     }
 
                     // Update the active PAIR in settings atomically: one

@@ -1,4 +1,7 @@
-use super::character_identity::{CanonicalCharacterIdentity, real_server_name};
+use super::character_identity::{
+    CanonicalCharacterIdentity, planner_legacy_fallback_alias, real_server_name,
+    reconcile_planner_character_identity,
+};
 use super::{DbPool, DbRead};
 use crate::cdn_commands::GameDataState;
 use crate::game_data::{GameData, TsysClientInfo};
@@ -1262,13 +1265,18 @@ pub fn create_build_preset(
     db: State<'_, DbPool>,
     input: CreateBuildPresetInput,
 ) -> Result<i64, String> {
-    let conn = db
+    let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
-    let identity = CanonicalCharacterIdentity::from_character_id(&*conn, &input.character_id)
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin build preset transaction: {e}"))?;
+    let identity = CanonicalCharacterIdentity::from_character_id(&*tx, &input.character_id)
         .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    reconcile_planner_character_identity(&tx, &identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
 
-    conn.execute(
+    tx.execute(
         "INSERT INTO build_presets (character_id, name, skill_primary, skill_secondary, target_level, target_rarity)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         rusqlite::params![
@@ -1281,7 +1289,10 @@ pub fn create_build_preset(
         ],
     ).map_err(|e| format!("Failed to create build preset: {e}"))?;
 
-    Ok(conn.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    tx.commit()
+        .map_err(|e| format!("Failed to commit build preset creation: {e}"))?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -1294,7 +1305,10 @@ pub fn get_build_presets(
         .map_err(|e| format!("Database connection error: {e}"))?;
     let identity = CanonicalCharacterIdentity::from_character_id(&conn, &character_id)
         .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
-    let character_id = identity.character_id;
+    let legacy_id = planner_legacy_fallback_alias(&conn, &identity)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let canonical_id = identity.character_id;
+    let legacy_id = legacy_id.as_deref().unwrap_or(canonical_id.as_str());
 
     let mut stmt = conn
         .prepare(
@@ -1302,16 +1316,16 @@ pub fn get_build_presets(
                 target_level, target_rarity, notes,
                 datetime(created_at), datetime(updated_at)
          FROM build_presets
-         WHERE character_id = ?1
+         WHERE character_id = ?1 OR character_id = ?2
          ORDER BY updated_at DESC",
         )
         .map_err(|e| format!("Failed to prepare query: {e}"))?;
 
     let rows = stmt
-        .query_map([&character_id], |row| {
+        .query_map(rusqlite::params![&canonical_id, legacy_id], |row| {
             Ok(BuildPreset {
                 id: row.get(0)?,
-                character_id: row.get(1)?,
+                character_id: canonical_id.clone(),
                 name: row.get(2)?,
                 skill_primary: row.get(3)?,
                 skill_secondary: row.get(4)?,
@@ -1385,6 +1399,8 @@ fn save_preset_full_in_conn_with_catalog(
             input.character_id
         ));
     }
+    reconcile_planner_character_identity(conn, &owner_identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
 
     // Validate before touching any row. Pre-existing reject issues in the
     // stored preset are tolerated so legacy invalid rows can be repaired by
@@ -1509,11 +1525,12 @@ fn save_preset_full_in_conn_with_catalog(
 
     conn.execute(
         "UPDATE build_presets
-         SET name = ?1, skill_primary = ?2, skill_secondary = ?3,
-             target_level = ?4, target_rarity = ?5, notes = ?6,
+         SET character_id = ?1, name = ?2, skill_primary = ?3, skill_secondary = ?4,
+             target_level = ?5, target_rarity = ?6, notes = ?7,
              updated_at = datetime('now')
-         WHERE id = ?7",
+         WHERE id = ?8",
         rusqlite::params![
+            owner_identity.character_id,
             input.name,
             input.skill_primary,
             input.skill_secondary,
@@ -2217,7 +2234,7 @@ fn equipped_gear_candidates_with_remembered(
         snapshot_scope,
         game_data,
     )?;
-    let remembered = remembered_gear_from_conn(conn, &identity.character_id)?;
+    let remembered = remembered_gear_for_identity(conn, &identity)?;
     for row in &remembered {
         if let Some(slot) = slot_candidates
             .iter_mut()
@@ -2303,6 +2320,11 @@ pub fn clone_build_preset(
         .map_err(|e| format!("Source preset not found: {e}"))?;
 
     let (character_id, skill_primary, skill_secondary, target_level, target_rarity, notes) = source;
+    let source_identity = CanonicalCharacterIdentity::from_character_id(&*conn, &character_id)
+        .map_err(|e| format!("Failed to resolve source character identity: {e}"))?;
+    reconcile_planner_character_identity(&conn, &source_identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
+    let character_id = source_identity.character_id;
 
     // Create the new preset
     conn.execute(
@@ -2578,6 +2600,8 @@ pub async fn import_build_preset(
 
     let identity = CanonicalCharacterIdentity::from_character_id(&*conn, &character_id)
         .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    reconcile_planner_character_identity(&conn, &identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
     conn.execute(
         "INSERT INTO build_presets (character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -2719,6 +2743,27 @@ fn apply_remembered_augment_override(
     }
 }
 
+fn remembered_gear_for_identity(
+    conn: &impl DbRead,
+    identity: &CanonicalCharacterIdentity,
+) -> Result<Vec<RememberedGearSlot>, String> {
+    let mut rows = remembered_gear_from_conn(conn, &identity.character_id)?;
+    let alias = planner_legacy_fallback_alias(conn, identity)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    if let Some(alias) = alias {
+        for row in remembered_gear_from_conn(conn, &alias)? {
+            if !rows
+                .iter()
+                .any(|existing| existing.equip_slot == row.equip_slot)
+            {
+                rows.push(row);
+            }
+        }
+        rows.sort_by(|a, b| a.equip_slot.cmp(&b.equip_slot));
+    }
+    Ok(rows)
+}
+
 fn remembered_gear_from_conn(
     conn: &impl DbRead,
     character_id: &str,
@@ -2782,22 +2827,33 @@ fn remember_gear_in_conn(
     Ok(())
 }
 
-/// Check that a resolved planner identity has a known character. Real server
-/// scopes require the exact `(character_name, server_name)` row; the canonical
-/// `Unknown` fallback requires at least one row for the character name.
+/// Check that a resolved planner identity has a known data source. Real server
+/// scopes accept an exact trimmed `(character_name, server_name)` row in
+/// either `user_characters` or `character_item_snapshots`; the canonical
+/// `Unknown` fallback accepts any `user_characters` or snapshot row for the
+/// character name (including non-real snapshots).
 fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, String> {
     let identity = CanonicalCharacterIdentity::from_character_id(conn, character_id)
         .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
     let exists: i64 = if real_server_name(&identity.server_name).is_some() {
         conn.query_row(
-            "SELECT COUNT(*) FROM user_characters
-             WHERE character_name = ?1 AND TRIM(server_name) = ?2",
+            "SELECT EXISTS(
+                SELECT 1 FROM user_characters
+                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                UNION ALL
+                SELECT 1 FROM character_item_snapshots
+                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+             )",
             rusqlite::params![identity.character_name, identity.server_name],
             |row| row.get(0),
         )
     } else {
         conn.query_row(
-            "SELECT COUNT(*) FROM user_characters WHERE character_name = ?1",
+            "SELECT EXISTS(
+                SELECT 1 FROM user_characters WHERE character_name = ?1
+                UNION ALL
+                SELECT 1 FROM character_item_snapshots WHERE character_name = ?1
+             )",
             rusqlite::params![identity.character_name],
             |row| row.get(0),
         )
@@ -2817,7 +2873,7 @@ pub fn get_remembered_build_gear(
         .map_err(|e| format!("Database connection error: {e}"))?;
     let identity = CanonicalCharacterIdentity::from_character_id(&conn, &character_id)
         .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
-    remembered_gear_from_conn(&conn, &identity.character_id)
+    remembered_gear_for_identity(&conn, &identity)
 }
 
 fn remember_build_gear_in_conn(
@@ -2825,12 +2881,14 @@ fn remember_build_gear_in_conn(
     character_id: &str,
     selections: &[RememberedGearInput],
 ) -> Result<(), String> {
-    let identity = CanonicalCharacterIdentity::from_character_id(conn, character_id)
-        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
-    let character_id = identity.character_id;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin remembered gear transaction: {e}"))?;
+    let identity = CanonicalCharacterIdentity::from_character_id(&*tx, character_id)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    reconcile_planner_character_identity(&tx, &identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
+    let character_id = identity.character_id;
     if !character_exists(&*tx, &character_id)? {
         return Err(format!(
             "cannot remember gear for unknown character {character_id}"
@@ -2912,8 +2970,10 @@ fn apply_remembered_gear_in_conn_with_catalog(
             "preset {preset_id} belongs to {preset_character}, not {character}"
         ));
     }
+    reconcile_planner_character_identity(conn, &requested_identity)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
 
-    let remembered = remembered_gear_from_conn(conn, &requested_identity.character_id)?;
+    let remembered = remembered_gear_for_identity(conn, &requested_identity)?;
     let snapshot_scope = real_server_name(&requested_identity.server_name);
     let mut candidates = equipped_candidates_from_conn_with_catalog(
         conn,
@@ -5862,6 +5922,161 @@ mod remembered_gear_tests {
             .unwrap();
         assert_eq!(item_id, 99);
     }
+
+    #[test]
+    fn character_exists_accepts_snapshot_sources() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+        assert!(!character_exists(&conn, "Alice@Other").unwrap());
+
+        let unknown_snapshot = seed_rarity_snapshot_for(&conn, "Bob", "Unknown");
+        seed_rarity_item(
+            &conn,
+            unknown_snapshot,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        assert!(
+            character_exists(&conn, "Bob@Unknown").unwrap(),
+            "Unknown fallback accepts a snapshot-only character"
+        );
+    }
+
+    #[test]
+    fn remember_build_gear_accepts_snapshot_only_real_identity() {
+        let mut conn = setup();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+
+        remember_build_gear_in_conn(
+            &mut conn,
+            "Alice@Unknown",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head.clone(),
+            }],
+        )
+        .unwrap();
+        let rows = remembered_gear_from_conn(&conn, "Alice@Dreva").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].equip_slot, "Head");
+        assert_eq!(rows[0].item_id, 42);
+        assert_eq!(rows[0].fingerprint, gear_fingerprint(&head));
+    }
+
+    #[test]
+    fn remember_build_gear_accepts_unknown_user_row_with_real_snapshot() {
+        let mut conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source)
+             VALUES ('Alice','Unknown','manual')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+
+        remember_build_gear_in_conn(
+            &mut conn,
+            "Alice@Unknown",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            remembered_gear_from_conn(&conn, "Alice@Dreva")
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn picker_apply_and_remember_persist_snapshot_only_canonical_identity() {
+        let mut conn = setup();
+        conn.execute(
+            "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
+             VALUES (1, 'Alice@Unknown', 'Build', 90, 'Epic')",
+            [],
+        )
+        .unwrap();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, "Alice", None, &data).unwrap();
+        let head = candidate_for(&raw, "Head");
+        remember_build_gear_in_conn(
+            &mut conn,
+            "Alice@Unknown",
+            &[RememberedGearInput {
+                equip_slot: "Head".to_string(),
+                item: head.clone(),
+            }],
+        )
+        .unwrap();
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Unknown").unwrap();
+        assert_eq!(result.applied, 1);
+        assert!(result.skipped.is_empty());
+        assert_eq!(
+            remembered_gear_from_conn(&conn, "Alice@Dreva")
+                .unwrap()
+                .len(),
+            1
+        );
+        let owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "Alice@Dreva");
+    }
 }
 
 #[cfg(test)]
@@ -6107,6 +6322,83 @@ mod aggregate_save_tests {
             .err()
             .expect("missing preset must fail");
         assert!(err.contains("does not exist"));
+    }
+
+    #[test]
+    fn aggregate_save_rekeys_fallback_rows_after_identity_discovery() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice','Dreva',1,'{}')",
+            [],
+        )
+        .unwrap();
+        seed_preset(&conn, 1, "Alice@Unknown");
+        conn.execute_batch(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES
+                ('Alice@Unknown','Head',1,'1|OldHead|Epic|'),
+                ('Alice@Unknown','Chest',2,'2|Chest|Epic|'),
+                ('Alice@Dreva','Head',9,'9|RealHead|Epic|');",
+        )
+        .unwrap();
+
+        let full = save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();
+        assert_eq!(full.preset.character_id, "Alice@Dreva");
+        let owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "Alice@Dreva");
+
+        let remembered: Vec<(String, String, i64)> = conn
+            .prepare(
+                "SELECT character_id, equip_slot, item_id
+                 FROM build_remembered_gear ORDER BY equip_slot",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            remembered,
+            vec![
+                ("Alice@Dreva".into(), "Chest".into(), 2),
+                ("Alice@Dreva".into(), "Head".into(), 9),
+            ],
+            "fallback rows move and the existing real-server row wins conflicts"
+        );
+        // Repeated canonical saves are idempotent.
+        let full = save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();
+        assert_eq!(full.preset.character_id, "Alice@Dreva");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn aggregate_save_rewrites_noncanonical_owner_key() {
+        let conn = setup();
+        seed_preset(&conn, 1, "Alice@ Dreva ");
+        let full = save_preset_full_in_conn(&conn, 1, &input("Alice@Dreva")).unwrap();
+        assert_eq!(full.preset.character_id, "Alice@Dreva");
+        let owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "Alice@Dreva");
     }
 }
 
