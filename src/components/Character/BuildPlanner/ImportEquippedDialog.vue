@@ -23,7 +23,7 @@
             <h3 id="import-equipped-title" class="dialog-title">
               Import Equipped Gear
             </h3>
-            <!-- Work-in-progress warning banner -->
+            <!-- Review warning banner -->
             <div
               class="mt-2 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-1.5 leading-snug"
             >

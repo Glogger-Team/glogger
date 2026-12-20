@@ -222,7 +222,7 @@ new build.
 ### Build Management
 
 - Multiple named builds per character (scoped by `characterName@serverName`; `Name@Unknown` when the active server is unset, shared by picker, apply, remember, and store)
-- Character delete clears remembered gear for `Name@Server` and clears the shared `Name@Unknown` alias once no other `user_characters` row with that name remains; rename carries and destination-guards both exact and `Name@Unknown` preset/remembered-gear keys
+- Character delete clears remembered gear for exact `Name@Server` keys and clears the shared `Name@Unknown` alias only when no other `user_characters` row with that name remains (a literal `Unknown` server row maps to the shared alias); rename carries and destination-guards exact and `Name@Unknown` preset/remembered-gear keys (server-only moves keep the shared alias; name changes move it; a name change into literal `Unknown` merges presets and keeps the exact server row on same-slot remembered-gear conflicts)
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
@@ -255,7 +255,7 @@ new build.
   (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — matched by
-  current fingerprint; a best guess otherwise, and flagged picks stay unselected); reselecting
+  current fingerprint; a best guess otherwise, and augment-unclear picks stay unselected); reselecting
   a cleared or edited preset never restores gear automatically.
   Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
   (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
@@ -343,7 +343,7 @@ The planner enforces valid mod configurations using a constraint solver:
   - **Right panel** (384px): Item preview showing full ItemTooltip (icon, name, price, description, keywords, resolved effects, vendors, stack size), skill requirements, armor type badge, CP info
   - Click an item in the list to preview it, then click "Select [name]" to confirm
 
-  - **Augment classification on import**: when no imbue field is present, an augmented item carries one
+- **Augment classification on import**: when no imbue field is present, an augmented item carries one
   power beyond its slot's base capacity (Belt uses slot capacity 1/0). The report has no explicit
   augment position (a post-augment transmute can leave a regular mod after the augment in
   `TSysPowers`), so the augment is inferred using the game's crafted two-skill split: prefer the latest
