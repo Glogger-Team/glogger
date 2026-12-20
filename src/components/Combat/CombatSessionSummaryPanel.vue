@@ -19,7 +19,7 @@
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
         <div class="text-[11px] uppercase tracking-wide text-text-secondary">
-          With loot
+          With matched loot
         </div>
         <div class="text-lg font-bold tabular-nums text-value-positive">
           {{ killsWithLoot }}
@@ -27,7 +27,7 @@
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
         <div class="text-[11px] uppercase tracking-wide text-text-secondary">
-          No loot
+          No matched loot
         </div>
         <div class="text-lg font-bold tabular-nums text-text-primary">
           {{ killsWithoutLoot }}
@@ -102,12 +102,12 @@
           class="bg-surface-elevated rounded border border-border-default p-3 flex flex-col gap-1.5 min-w-0"
         >
           <h4 class="text-sm font-semibold text-accent-gold">
-            Loot not tied to a kill
+            Loot not tied to a session kill
           </h4>
           <p class="text-[11px] text-text-secondary">
             Loot picked up this session that couldn't be matched to one of your
-            kills — for example group kills, kills the game didn't record, or
-            kills from before the session started.
+            session kills — for example group kills, kills the game didn't
+            record, or kills from before the session started.
           </p>
           <EmptyState
             v-if="unmatchedLootRows.length === 0"
@@ -138,10 +138,10 @@
           class="bg-surface-elevated rounded border border-border-default p-3 flex flex-col gap-1.5 min-w-0"
         >
           <h4 class="text-sm font-semibold text-text-secondary">
-            Kills with no loot
+            Kills with no matched loot
           </h4>
           <p class="text-[11px] text-text-secondary">
-            Kills this session with no loot recorded.
+            Kills this session with no loot matched to them.
             <template v-if="diedSoonAfterKills > 0">
               {{ diedSoonAfterKills }} kill{{
                 diedSoonAfterKills === 1 ? "" : "s"
@@ -150,13 +150,13 @@
             </template>
           </p>
           <EmptyState
-            v-if="unlootedRows.length === 0"
+            v-if="noMatchedLootRows.length === 0"
             variant="compact"
-            primary="No unlooted kills to show."
+            primary="No kills without matched loot to show."
           />
           <div v-else class="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
             <div
-              v-for="row in unlootedRows"
+              v-for="row in noMatchedLootRows"
               :key="row.key"
               class="flex flex-col gap-0.5"
             >
@@ -168,7 +168,7 @@
                 >
               </div>
               <span class="text-[11px] text-text-secondary"
-                >No loot recorded</span
+                >No matched loot</span
               >
             </div>
           </div>
@@ -295,7 +295,7 @@ const unmatchedLootRows = computed(() =>
   })),
 );
 
-const unlootedRows = computed(() =>
+const noMatchedLootRows = computed(() =>
   (summary.value?.lootless_kills ?? []).map((kill, index) => ({
     key: `${kill.killed_at}-${kill.enemy_name}-${index}`,
     enemyName: kill.enemy_name,
