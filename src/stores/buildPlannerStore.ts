@@ -2128,6 +2128,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     }
     const presetId = activePreset.value.id;
     const generationAtStart = generation;
+    const settingsStampAtStart = settingsIdentityStamp();
     const characterAtStart = getCharacterId();
     // Both values were captured synchronously above, so the generation guard
     // could never fail here (LOW); only identity can reject this apply.
@@ -2158,6 +2159,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     const refreshedCharacterId = getCharacterId();
     const rememberCharacterId =
       refreshedCharacterId &&
+      settingsIdentityStamp() === settingsStampAtStart &&
       characterIdentityMatches(characterAtStart, refreshedCharacterId)
         ? refreshedCharacterId
         : characterAtStart;

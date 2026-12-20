@@ -1138,4 +1138,80 @@ describe("build planner canonical identity resolution", () => {
     await store.updatePreset({ name: "Renamed" });
     assert.equal(store.characterId, "Alice@Dreva");
   });
+
+  it("does not retarget remembered gear to a different server switched during apply", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallbackPreset: BuildPreset = {
+      ...makePreset(10, "Fallback"),
+      character_id: "Alice@Unknown",
+    };
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let rememberCharacterId: string | null = null;
+    const handlers = {
+      ...baseHandlers([fallbackPreset], () => makeFull(fallbackPreset)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => {
+        const server =
+          typeof args.serverName === "string" && args.serverName.length > 0
+            ? args.serverName
+            : "Unknown";
+        return {
+          character_name: "Alice",
+          server_name: server,
+          character_id: `Alice@${server}`,
+          source:
+            server === "Unknown" ? "unknown_fallback" : "requested_server",
+        };
+      },
+      save_preset_full: () => saveGate.promise,
+      remember_build_gear: (args: Record<string, unknown>) => {
+        rememberCharacterId = String(args.characterId ?? "");
+        return null;
+      },
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.selectPreset(fallbackPreset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const applying = store.applyEquippedGear([
+      {
+        equip_slot: "Head",
+        item: {
+          item_id: 42,
+          item_name: "NewHelm",
+          slot_level: 95,
+          slot_rarity: "Epic",
+          is_crafted: false,
+          is_worn: false,
+          is_attuned: false,
+          mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
+          augment_uncertain: false,
+          augment_ambiguous: false,
+        },
+      },
+    ]);
+    await flush();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: "Zoltan" } as never,
+      true,
+    );
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Alice@Zoltan");
+
+    saveGate.resolve(makeFull(fallbackPreset));
+    const outcome = await applying;
+    assert.equal(outcome.applied, 1);
+    assert.equal(
+      rememberCharacterId,
+      "Alice@Unknown",
+      "remember stays bound to the captured identity across a settings switch",
+    );
+  });
 });

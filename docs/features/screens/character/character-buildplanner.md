@@ -370,18 +370,13 @@ The planner enforces valid mod configurations using a constraint solver:
   flagged `augment_ambiguous` ("review augment") while staying selectable, and the picker's selector
   lets the user confirm the in-game tooltip's AUGMENT section. Explicitly adjusting the augment
   selector clears the selected candidate's review/unclear warning and label immediately; when the
-  batch power-label lookup fails, every candidate slot shows the raw-power-name notice. Belt/Racial
-  rows cannot represent an augment: with no explicit
-  imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
-  stay visible/removable) and is flagged uncertain, while a Racial row clears all reported mods (no mod
-  slots) and is flagged uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial
-  still clears every mod. An explicit imbue power wins on normal slots; any mod list that does not fit
-  either shape is flagged.
-  imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
-  stay visible/removable) and is flagged uncertain, while a Racial row clears all reported mods (no mod
-  slots) and is flagged uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial
-  still clears every mod. An explicit imbue power wins on normal slots; any mod list that does not fit
-  either shape is flagged.
+  batch power-label lookup fails, every candidate slot shows the raw-power-name notice.
+  Belt/Racial rows cannot represent an augment: with no explicit imbue, an augmented Belt keeps its
+  reported TSys powers as regular mods (legacy over-capacity rows stay visible/removable) and is
+  flagged uncertain, while a Racial row clears all reported mods (no mod slots) and is flagged
+  uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial still clears every
+  mod. An explicit imbue power wins on normal slots; any mod list that does not fit either shape is
+  flagged.
 
 ### Ability Bar Planning
 

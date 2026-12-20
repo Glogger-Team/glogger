@@ -1098,6 +1098,8 @@ pub fn import_latest_report_for_character<R: tauri::Runtime>(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Option<crate::db::character_commands::ImportResult>, String> {
+    let character_name = character_name.trim().to_string();
+    let server_name = server_name.map(|s| s.trim().to_string());
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1136,17 +1138,19 @@ pub fn import_latest_report_for_character<R: tauri::Runtime>(
             continue;
         }
 
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        let header_server = header.server_name.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.character != character_name {
+        if header_character != character_name {
             continue;
         }
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server
+            && header_server != wanted_server
         {
             continue;
         }
@@ -1194,6 +1198,7 @@ pub(crate) fn import_reports_for_server_with_app<R: tauri::Runtime>(
 where
     AppHandle<R>: Emitter<R>,
 {
+    let server_name = server_name.trim();
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1232,20 +1237,21 @@ where
             continue;
         }
 
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.server_name != server_name {
+        if header.server_name.trim() != server_name {
             continue;
         }
 
         if let Some(ts) = &header.timestamp {
             let is_newer = best_per_character
-                .get(&header.character)
+                .get(header_character)
                 .is_none_or(|(existing_ts, _)| ts > existing_ts);
             if is_newer {
-                best_per_character.insert(header.character.clone(), (ts.clone(), file_path));
+                best_per_character.insert(header_character.to_string(), (ts.clone(), file_path));
             }
         }
     }
@@ -1300,6 +1306,8 @@ pub fn import_latest_inventory_for_character(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Option<crate::db::inventory_commands::InventoryImportResult>, String> {
+    let character_name = character_name.trim().to_string();
+    let server_name = server_name.map(|s| s.trim().to_string());
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1340,17 +1348,19 @@ pub fn import_latest_inventory_for_character(
 
         // The game's extra-report bug: "???" name, empty name, or race
         // "error" — never a legitimate character, skip unconditionally.
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        let header_server = header.server_name.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.character != character_name {
+        if header_character != character_name {
             continue;
         }
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server
+            && header_server != wanted_server
         {
             continue;
         }
@@ -1395,6 +1405,7 @@ pub fn import_all_inventory_for_server(
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {
+    let server_name = server_name.trim();
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1435,22 +1446,23 @@ pub fn import_all_inventory_for_server(
             continue;
         }
 
-        if header.server_name != server_name {
+        let header_character = header.character.trim();
+        if header.server_name.trim() != server_name {
             continue;
         }
 
         // The game's extra-report bug: keep "???"/empty/error-race rows out
         // of the per-character bucket map (avoids per-file failure log noise).
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
         if let Some(ts) = &header.timestamp {
             let is_newer = best_per_character
-                .get(&header.character)
+                .get(header_character)
                 .is_none_or(|(existing_ts, _)| ts > existing_ts);
             if is_newer {
-                best_per_character.insert(header.character.clone(), (ts.clone(), file_path));
+                best_per_character.insert(header_character.to_string(), (ts.clone(), file_path));
             }
         }
     }
@@ -1493,7 +1505,7 @@ pub fn import_all_inventory_for_server(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
-    use tauri::Listener;
+    use tauri::{Listener, Manager};
 
     const CHAR: &str = "DeleteMe";
     const SERVER: &str = "TestServer";
@@ -1522,6 +1534,99 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].character_name, "Alice");
         assert_eq!(found[0].server_name, "Dreva");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inventory_import_commands_trim_padded_headers_and_arguments() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-inv-import-trim-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reports = dir.join("Reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        for (name, character, server, ts) in [
+            (
+                "TrimChar_Dreva_items_2026-01-01.json",
+                "  TrimChar  ",
+                " Dreva ",
+                "2026-01-01T00:00:00Z",
+            ),
+            (
+                "BulkChar_Dreva_items_2026-01-01.json",
+                "  BulkChar  ",
+                " Dreva ",
+                "2026-01-01T00:00:00Z",
+            ),
+        ] {
+            std::fs::write(
+                reports.join(name),
+                serde_json::json!({
+                    "Character": character,
+                    "ServerName": server,
+                    "Timestamp": ts,
+                    "Report": "Storage",
+                    "ReportVersion": 1,
+                    "Items": []
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let db = crate::db::init_pool(dir.join("test.db"), None).expect("pool");
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
+        let app = tauri::test::mock_app();
+        app.manage(db);
+        app.manage(settings);
+
+        let latest = import_latest_inventory_for_character(
+            app.state::<DbPool>(),
+            app.state::<Arc<SettingsManager>>(),
+            "  TrimChar  ".to_string(),
+            Some(" Dreva ".to_string()),
+        )
+        .expect("latest inventory import")
+        .expect("padded latest report matched");
+        assert_eq!(latest.character_name, "TrimChar");
+        assert_eq!(latest.server_name, "Dreva");
+
+        let imported = import_all_inventory_for_server(
+            app.state::<DbPool>(),
+            app.state::<Arc<SettingsManager>>(),
+            " Dreva ".to_string(),
+        )
+        .expect("bulk inventory import");
+        assert_eq!(imported, 1, "BulkChar fresh, TrimChar duplicate");
+        let conn = app.state::<DbPool>().get().expect("read conn");
+        for character in ["TrimChar", "BulkChar"] {
+            let trimmed: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM character_item_snapshots
+                     WHERE character_name = ?1 AND server_name = 'Dreva'",
+                    rusqlite::params![character],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(trimmed, 1, "trimmed snapshot for {character}");
+        }
+        let padded: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(padded, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

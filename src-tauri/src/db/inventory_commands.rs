@@ -179,6 +179,7 @@ pub fn import_inventory_report_internal(
     // 2. Deserialize
     let mut report: StorageReport = serde_json::from_str(&raw_json)
         .map_err(|e| format!("Failed to parse inventory report: {e}"))?;
+    report.character = report.character.trim().to_string();
     report.server_name = report.server_name.trim().to_string();
 
     // 3. Validate report type
@@ -1528,6 +1529,77 @@ mod tests {
             )
             .expect("gear owner");
         assert_eq!(gear_owner, "TestPlayer@Dreva");
+    }
+
+    #[test]
+    fn import_trims_padded_character_and_server_and_reconciles_planner_rows() {
+        let db = pool();
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO build_presets (character_id, name)
+                 VALUES ('TestPlayer@Unknown', 'LegacyBuild');
+                 INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint, updated_at)
+                 VALUES ('TestPlayer@Unknown', 'Head', 1, '1|H|Epic|', '2026-01-01');",
+            )
+            .expect("seed fallback planner rows");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "inv_padded_import_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let contents = std::fs::read_to_string(FIXTURE).expect("fixture read");
+        let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
+        value["Character"] = serde_json::json!("  TestPlayer  ");
+        value["ServerName"] = serde_json::json!(" Dreva ");
+        let path = dir.join("padded_items.json");
+        std::fs::write(&path, value.to_string()).expect("write padded report");
+
+        let result =
+            import_inventory_report_internal(&db, path.to_str().expect("path")).expect("import");
+        assert_eq!(result.character_name, "TestPlayer");
+        assert_eq!(result.server_name, "Dreva");
+
+        let conn = db.get().expect("read conn");
+        let trimmed_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("trimmed snapshot count");
+        assert_eq!(trimmed_snapshot, 1);
+        let padded_snapshot: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("padded snapshot count");
+        assert_eq!(padded_snapshot, 0);
+        let preset_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_presets WHERE name = 'LegacyBuild'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("preset owner");
+        assert_eq!(preset_owner, "TestPlayer@Dreva");
+        let gear_owner: String = conn
+            .query_row(
+                "SELECT character_id FROM build_remembered_gear WHERE equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("gear owner");
+        assert_eq!(gear_owner, "TestPlayer@Dreva");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
 
