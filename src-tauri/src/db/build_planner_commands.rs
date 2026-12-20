@@ -326,10 +326,15 @@ fn resolve_power_skill(game_data: &GameData, power_name: &str) -> Option<Option<
 }
 
 pub(crate) fn is_generic_skill_name(skill: Option<&str>) -> bool {
-    matches!(
-        skill,
-        None | Some("") | Some("AnySkill") | Some("Endurance") | Some("Unknown")
-    )
+    let Some(skill) = skill else {
+        return true;
+    };
+    let normalized = skill.trim();
+    normalized.is_empty()
+        || normalized.eq_ignore_ascii_case("AnySkill")
+        || normalized.eq_ignore_ascii_case("Any Skill")
+        || normalized.eq_ignore_ascii_case("Endurance")
+        || normalized.eq_ignore_ascii_case("Unknown")
 }
 
 fn slot_cp_budget(slot: &str, item: Option<&SlotItemRow<'_>>) -> i32 {
@@ -1358,7 +1363,13 @@ pub fn get_build_preset_full(
     let tx = conn
         .transaction()
         .map_err(|e| format!("Failed to begin read snapshot: {e}"))?;
-    full_from_conn(&*tx, preset_id)
+    let Some(mut full) = full_from_conn(&*tx, preset_id)? else {
+        return Ok(None);
+    };
+    let identity = CanonicalCharacterIdentity::from_character_id(&*tx, &full.preset.character_id)
+        .map_err(|e| format!("Failed to resolve preset character identity: {e}"))?;
+    full.preset.character_id = identity.character_id;
+    Ok(Some(full))
 }
 
 /// Core of the aggregate write, kept connection-generic so tests can prove
@@ -6901,6 +6912,35 @@ mod equipped_gear_tests {
         assert_eq!(mods.len(), 1);
     }
 
+    #[test]
+    fn generic_skill_names_match_frontend_trimmed_case_fold_rules() {
+        for generic in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("AnySkill"),
+            Some(" any skill "),
+            Some("ENDURANCE"),
+            Some(" unknown "),
+        ] {
+            assert!(
+                is_generic_skill_name(generic),
+                "expected generic skill for {generic:?}"
+            );
+        }
+        for concrete in [
+            Some("Unarmed"),
+            Some("AnySkillish"),
+            Some("Endurance Boost"),
+            Some("UnknownSkill"),
+        ] {
+            assert!(
+                !is_generic_skill_name(concrete),
+                "expected concrete skill for {concrete:?}"
+            );
+        }
+    }
+
     /// The tsys_powers column is written by the inventory importer via
     /// serde_json::to_string(&Vec<TsysPower>). Guard that the equipped-gear
     /// reader parses that exact PascalCase shape back.
@@ -7224,6 +7264,30 @@ mod read_wrapper_tests {
         assert_eq!(item_id, 99);
         assert_eq!(ability, "AfterAbility");
         assert_eq!(recipe, "AfterRecipe");
+    }
+
+    #[test]
+    fn get_build_preset_full_wrapper_canonicalizes_stored_legacy_owner() {
+        let dir = temp_db_dir("glogger-build-planner-full-canonical");
+        let path = dir.join("glogger.db");
+        let pool = crate::db::init_pool(path, None).expect("pool");
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO user_characters (character_name, server_name, source)
+                 VALUES ('Alice', 'Dreva', 'manual');
+                 INSERT INTO build_presets
+                    (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
+                 VALUES (1, 'Alice@Unknown', 'Legacy', NULL, NULL, 90, 'Epic', NULL);",
+            )
+            .expect("seed legacy preset");
+        }
+        let app = tauri::test::mock_app();
+        app.manage(pool);
+        let full = get_build_preset_full(app.state::<DbPool>(), 1)
+            .expect("full wrapper")
+            .expect("preset exists");
+        assert_eq!(full.preset.character_id, "Alice@Dreva");
     }
 
     #[test]

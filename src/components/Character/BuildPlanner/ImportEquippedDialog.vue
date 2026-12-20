@@ -312,8 +312,10 @@ async function ensurePowerLabels(slotIds: string[]) {
       }
     }
   }
+  const reachable = reachablePowerKeys();
   if (needed.size === 0) {
-    labelError.value = labelErrors.prune(reachablePowerKeys());
+    const cached = new Set(Object.keys(powerInfo.value));
+    labelError.value = labelErrors.prune(reachable, cached);
     return;
   }
   try {
@@ -322,13 +324,12 @@ async function ensurePowerLabels(slotIds: string[]) {
       { powers: [...needed.values()] },
     );
     powerInfo.value = { ...powerInfo.value, ...result };
-    labelError.value = labelErrors.recordSuccess(
-      needed.keys(),
-      reachablePowerKeys(),
-    );
+    const cached = new Set(Object.keys(powerInfo.value));
+    labelError.value = labelErrors.recordSuccess(cached, reachable);
   } catch {
+    const cached = new Set(Object.keys(powerInfo.value));
     labelErrors.recordFailure(needed.keys());
-    labelError.value = labelErrors.prune(reachablePowerKeys());
+    labelError.value = labelErrors.prune(reachable, cached);
   }
 }
 

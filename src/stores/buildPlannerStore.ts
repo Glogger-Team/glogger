@@ -340,6 +340,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     );
   }
 
+  /** True when neither the planner generation nor the settings scope changed
+   *  while an operation awaited identity resolution or a backend write. */
+  function isOperationScopeCurrent(
+    generationAtStart: number,
+    stampAtStart: string,
+  ): boolean {
+    return (
+      generationAtStart === generation &&
+      settingsIdentityStamp() === stampAtStart
+    );
+  }
+
   function isSelectCurrent(seq: number, presetId?: number): boolean {
     return (
       seq === selectSeq &&
@@ -900,21 +912,26 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   }
 
   async function currentCharacterId(): Promise<string> {
+    const stampAtStart = settingsIdentityStamp();
     const current = getCharacterId();
     if (current && !cachedFallbackIdentityNeedsRefresh()) return current;
     let identity: CanonicalCharacterIdentity | null;
     try {
       identity = await resolveCharacterIdentitySettled();
     } catch (e) {
-      // Re-read the current scope after the await: a concurrent settings
-      // switch (or clearing the active character) must not let the stale
-      // pre-await identity drive a backend mutation.
+      // Only reuse a cached identity when the settings scope is still the
+      // scope this caller started under; a switch (even one whose own
+      // resolution already completed) must abort the stale operation.
+      if (settingsIdentityStamp() !== stampAtStart) throw e;
       const fallback = getCharacterId();
       if (fallback) {
         reportIdentityRefreshFailure(e, true);
         return fallback;
       }
       throw e;
+    }
+    if (settingsIdentityStamp() !== stampAtStart) {
+      throw new Error("Active character changed; operation abandoned");
     }
     if (!identity) throw new Error("No active character");
     return identity.character_id;
@@ -1196,16 +1213,18 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
   async function loadPresets() {
     const generationAtStart = generation;
     const presetsSeqAtStart = ++presetsSeq;
+    const stampAtStart = settingsIdentityStamp();
     let characterId = getCharacterId();
     if (!characterId || cachedFallbackIdentityNeedsRefresh()) {
       try {
         const identity = await resolveCharacterIdentitySettled();
         if (!identity) return;
+        if (settingsIdentityStamp() !== stampAtStart) return;
         characterId = identity.character_id;
       } catch (e) {
-        // Re-read the current scope after the await; a stale pre-switch id
-        // must not load presets for the previous character or after the
-        // active character was cleared.
+        // Only fall back within the same settings scope; a concurrent switch
+        // must not load presets under the old or newly selected character.
+        if (settingsIdentityStamp() !== stampAtStart) throw e;
         const fallback = getCharacterId();
         if (!fallback) throw e;
         reportIdentityRefreshFailure(e, true);
@@ -1224,6 +1243,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       if (
         generationAtStart !== generation ||
         presetsSeqAtStart !== presetsSeq ||
+        settingsIdentityStamp() !== stampAtStart ||
         !characterIdentityMatches(characterId, getCharacterId())
       )
         return;
@@ -1233,6 +1253,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       generationAtStart !== generation ||
       presetsSeqAtStart !== presetsSeq ||
+      settingsIdentityStamp() !== stampAtStart ||
       !characterIdentityMatches(characterId, getCharacterId())
     )
       return;
@@ -1278,8 +1299,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     skillSecondary?: string,
   ) {
     const generationAtStart = generation;
+    const stampAtStart = settingsIdentityStamp();
     const selectSeqAtStart = selectSeq;
     let characterId = await currentCharacterId();
+    if (!isOperationScopeCurrent(generationAtStart, stampAtStart))
+      throw new Error("Active character changed; create abandoned");
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("create_build_preset", {
       input: {
@@ -1306,7 +1330,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // character identity change is handled by the guard below.
     await loadPresets();
     if (
-      isCurrent(generationAtStart) &&
+      isOperationScopeCurrent(generationAtStart, stampAtStart) &&
       characterIdentityMatches(characterId, getCharacterId()) &&
       selectSeqAtStart === selectSeq &&
       (activePreset.value?.id ?? null) === activeAtStart
@@ -1332,7 +1356,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // build (M2).
     let gear: RememberedGearApplyResult | null = null;
     if (
-      isCurrent(generationAtStart) &&
+      isOperationScopeCurrent(generationAtStart, stampAtStart) &&
       characterIdentityMatches(characterId, getCharacterId())
     ) {
       // Hold the edit/queued-write gate for the target preset while the
@@ -1348,7 +1372,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
         // started are dropped by commitFull's hold guard.
         await writeChain;
         if (
-          isCurrent(generationAtStart) &&
+          isOperationScopeCurrent(generationAtStart, stampAtStart) &&
           characterIdentityMatches(characterId, getCharacterId())
         ) {
           try {
@@ -1373,6 +1397,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
           // gear.skipped may be empty so no prompt would cover the gap —
           // preset + current-character identity is the guard.
           if (
+            isOperationScopeCurrent(generationAtStart, stampAtStart) &&
             activePreset.value?.id === id &&
             characterIdentityMatches(characterId, getCharacterId()) &&
             !deletedPresetIds.has(id)
@@ -1397,6 +1422,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     if (
       gear !== null &&
       gear.skipped.length > 0 &&
+      isOperationScopeCurrent(generationAtStart, stampAtStart) &&
       characterIdentityMatches(characterId, getCharacterId()) &&
       !deletedPresetIds.has(id)
     ) {
@@ -1424,8 +1450,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function importPreset(encoded: string) {
     const generationAtStart = generation;
+    const stampAtStart = settingsIdentityStamp();
     const selectSeqAtStart = selectSeq;
     let characterId = await currentCharacterId();
+    if (!isOperationScopeCurrent(generationAtStart, stampAtStart))
+      throw new Error("Active character changed; import abandoned");
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("import_build_preset", {
       characterId,
@@ -1443,7 +1472,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
     // the list must not stay stale just because this import is no longer ours.
     await loadPresets();
     if (
-      !isCurrent(generationAtStart) ||
+      !isOperationScopeCurrent(generationAtStart, stampAtStart) ||
       selectSeqAtStart !== selectSeq ||
       !characterIdentityMatches(characterId, getCharacterId()) ||
       (activePreset.value?.id ?? null) !== activeAtStart
@@ -1458,8 +1487,11 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
 
   async function clonePreset(sourceId: number, newName: string) {
     const generationAtStart = generation;
+    const stampAtStart = settingsIdentityStamp();
     const selectSeqAtStart = selectSeq;
     let characterId = await currentCharacterId();
+    if (!isOperationScopeCurrent(generationAtStart, stampAtStart))
+      throw new Error("Active character changed; clone abandoned");
     const activeAtStart = activePreset.value?.id ?? null;
     const id = await invoke<number>("clone_build_preset", {
       presetId: sourceId,
@@ -1475,7 +1507,7 @@ export const useBuildPlannerStore = defineStore("buildPlanner", () => {
       characterId = refreshedCharacterId;
     await loadPresets();
     if (
-      !isCurrent(generationAtStart) ||
+      !isOperationScopeCurrent(generationAtStart, stampAtStart) ||
       selectSeqAtStart !== selectSeq ||
       !characterIdentityMatches(characterId, getCharacterId()) ||
       (activePreset.value?.id ?? null) !== activeAtStart

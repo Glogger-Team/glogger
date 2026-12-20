@@ -28,10 +28,18 @@ export class PowerLabelFailureState {
     return this.prune(reachableKeys);
   }
 
-  /** Prune failures outside the current displayed slots and return has-failure. */
-  prune(reachableKeys: ReadonlySet<string>): boolean {
+  /**
+   * Prune failures outside the current displayed slots or already present in
+   * the power-info cache, and return whether any visible failure remains.
+   */
+  prune(
+    reachableKeys: ReadonlySet<string>,
+    cachedKeys: ReadonlySet<string> = new Set(),
+  ): boolean {
     for (const key of [...this.keys]) {
-      if (!reachableKeys.has(key)) this.keys.delete(key);
+      if (!reachableKeys.has(key) || cachedKeys.has(key)) {
+        this.keys.delete(key);
+      }
     }
     return this.keys.size > 0;
   }

@@ -1454,6 +1454,164 @@ describe("build planner identity resolve rejection across settings scope", () =>
     );
   });
 
+  it("abandons createPreset before mutation when a settings switch resolves a new character", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let createCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      create_build_preset: () => {
+        createCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.createPreset("New");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Bob@Dreva");
+
+    aliceGate.resolve(aliceIdentity);
+    await assert.rejects(pending);
+    assert.equal(
+      createCalls,
+      0,
+      "stale create must not mutate the newly resolved character",
+    );
+  });
+
+  it("abandons importPreset before mutation when an old resolve rejects after a new scope resolves", async () => {
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof bobIdentity>();
+    let importCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      import_build_preset: () => {
+        importCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.importPreset("encoded");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.reject(new Error("old identity failed"));
+
+    await assert.rejects(pending, /old identity failed/);
+    assert.equal(
+      importCalls,
+      0,
+      "stale import must not mutate the newly resolved character",
+    );
+  });
+
+  it("abandons clonePreset before mutation when a settings switch resolves a new character", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let cloneCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      clone_build_preset: () => {
+        cloneCalls++;
+        return PRESET_B.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.clonePreset(PRESET_A.id, "Clone");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.resolve(aliceIdentity);
+
+    await assert.rejects(pending);
+    assert.equal(cloneCalls, 0, "stale clone must not mutate the database");
+  });
+
+  it("does not load presets under a new character after an old resolve is superseded", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    const listCharacterIds: string[] = [];
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      get_build_presets: (args) => {
+        listCharacterIds.push(String(args.characterId ?? ""));
+        return [];
+      },
+    });
+
+    const pending = store.loadPresets();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.resolve(aliceIdentity);
+
+    await pending;
+    assert.deepEqual(
+      listCharacterIds,
+      [],
+      "superseded load must not read the newly resolved character",
+    );
+  });
+
   it("creates with the cached fallback identity when the pre-create refresh rejects in the same scope", async () => {
     const preset = { ...makePreset(10, "New"), character_id: "Alice@Unknown" };
     const gate = Promise.withResolvers<typeof fallbackIdentity>();
