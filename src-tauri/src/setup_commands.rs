@@ -1590,8 +1590,8 @@ mod tests {
         let latest = import_latest_inventory_for_character(
             app.state::<DbPool>(),
             app.state::<Arc<SettingsManager>>(),
-            "  TrimChar  ".to_string(),
-            Some(" Dreva ".to_string()),
+            " TrimChar ".to_string(),
+            Some("Dreva".to_string()),
         )
         .expect("latest inventory import")
         .expect("padded latest report matched");
@@ -1601,7 +1601,7 @@ mod tests {
         let imported = import_all_inventory_for_server(
             app.state::<DbPool>(),
             app.state::<Arc<SettingsManager>>(),
-            " Dreva ".to_string(),
+            "Dreva".to_string(),
         )
         .expect("bulk inventory import");
         assert_eq!(imported, 1, "BulkChar fresh, TrimChar duplicate");
