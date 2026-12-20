@@ -222,6 +222,7 @@ new build.
 ### Build Management
 
 - Multiple named builds per character (scoped by `characterName@serverName`; `Name@Unknown` when the active server is unset, shared by picker, apply, remember, and store)
+- Character delete clears remembered gear for `Name@Server` and clears the shared `Name@Unknown` alias once no other `user_characters` row with that name remains; rename carries and destination-guards both exact and `Name@Unknown` preset/remembered-gear keys
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
