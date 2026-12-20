@@ -372,6 +372,9 @@ The planner enforces valid mod configurations using a constraint solver:
   selector clears the selected candidate's review/unclear warning and label immediately; when the
   batch power-label lookup fails, every candidate slot shows the raw-power-name notice, scoped to
   the currently displayed slots/report so a later report whose labels load clears the notice.
+  Each picker open/report seed invalidates in-flight lookups via an epoch, and completions
+  recompute the currently displayed keys and power-info cache so a stale completion from a prior
+  report can neither arm nor clear the notice.
   Belt/Racial rows cannot represent an augment: with no explicit imbue, an augmented Belt keeps its
   reported TSys powers as regular mods (legacy over-capacity rows stay visible/removable) and is
   flagged uncertain, while a Racial row clears all reported mods (no mod slots) and is flagged

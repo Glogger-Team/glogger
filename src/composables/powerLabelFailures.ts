@@ -6,10 +6,39 @@
  */
 export class PowerLabelFailureState {
   private readonly keys = new Set<string>();
+  private epochValue = 0;
 
-  /** Clear all tracked failures when the picker seeds a new report/open. */
+  /** Clear tracked failures and invalidate in-flight lookups on picker open. */
   reset(): void {
+    this.epochValue++;
     this.keys.clear();
+  }
+
+  /** Token captured before awaiting a power-label lookup. */
+  epoch(): number {
+    return this.epochValue;
+  }
+
+  /** Apply a successful lookup only if the picker epoch is unchanged. */
+  completeSuccess(
+    epoch: number,
+    loadedKeys: Iterable<string>,
+    reachableKeys: ReadonlySet<string>,
+  ): boolean | null {
+    if (epoch !== this.epochValue) return null;
+    return this.recordSuccess(loadedKeys, reachableKeys);
+  }
+
+  /** Apply a failed lookup only if the picker epoch is unchanged. */
+  completeFailure(
+    epoch: number,
+    failedKeys: Iterable<string>,
+    reachableKeys: ReadonlySet<string>,
+    cachedKeys: ReadonlySet<string>,
+  ): boolean | null {
+    if (epoch !== this.epochValue) return null;
+    this.recordFailure(failedKeys);
+    return this.prune(reachableKeys, cachedKeys);
   }
 
   recordFailure(keys: Iterable<string>): void {

@@ -303,6 +303,7 @@ function reachablePowerKeys(): Set<string> {
 }
 
 async function ensurePowerLabels(slotIds: string[]) {
+  const epochAtStart = labelErrors.epoch();
   const needed = new Map<string, [string, number]>();
   for (const slotId of slotIds) {
     for (const cand of candidatesBySlot.value[slotId] ?? []) {
@@ -312,8 +313,8 @@ async function ensurePowerLabels(slotIds: string[]) {
       }
     }
   }
-  const reachable = reachablePowerKeys();
   if (needed.size === 0) {
+    const reachable = reachablePowerKeys();
     const cached = new Set(Object.keys(powerInfo.value));
     labelError.value = labelErrors.prune(reachable, cached);
     return;
@@ -323,13 +324,23 @@ async function ensurePowerLabels(slotIds: string[]) {
       "get_tsys_power_info_batch",
       { powers: [...needed.values()] },
     );
+    if (labelErrors.epoch() !== epochAtStart) return;
     powerInfo.value = { ...powerInfo.value, ...result };
+    const reachable = reachablePowerKeys();
     const cached = new Set(Object.keys(powerInfo.value));
-    labelError.value = labelErrors.recordSuccess(cached, reachable);
+    const next = labelErrors.completeSuccess(epochAtStart, cached, reachable);
+    if (next !== null) labelError.value = next;
   } catch {
+    if (labelErrors.epoch() !== epochAtStart) return;
+    const reachable = reachablePowerKeys();
     const cached = new Set(Object.keys(powerInfo.value));
-    labelErrors.recordFailure(needed.keys());
-    labelError.value = labelErrors.prune(reachable, cached);
+    const next = labelErrors.completeFailure(
+      epochAtStart,
+      needed.keys(),
+      reachable,
+      cached,
+    );
+    if (next !== null) labelError.value = next;
   }
 }
 

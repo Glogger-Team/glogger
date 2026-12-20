@@ -94,4 +94,94 @@ describe("power label failure state", () => {
       "cached reachable failure is cleared on the all-cached path",
     );
   });
+
+  it("ignores old-report failure after a disjoint new report succeeds", async () => {
+    const state = new PowerLabelFailureState();
+    const oldEpoch = state.epoch();
+    state.recordFailure(["OldPower:4"]);
+    state.reset();
+    const newEpoch = state.epoch();
+    let labelError = false;
+
+    // New report loads its own disjoint key successfully.
+    labelError =
+      state.completeSuccess(
+        newEpoch,
+        ["NewPower:2"],
+        new Set(["NewPower:2"]),
+      ) ?? labelError;
+    assert.equal(labelError, false);
+
+    // Old report's lookup rejects late, captured against old reachable keys
+    // while the current report only has NewPower:2 cached.
+    const late = state.completeFailure(
+      oldEpoch,
+      ["OldPower:4"],
+      new Set(["OldPower:4"]),
+      new Set(["NewPower:2"]),
+    );
+    assert.equal(
+      late,
+      null,
+      "stale epoch completion is ignored, not applied to the new report",
+    );
+    assert.equal(labelError, false, "old failure must not arm the notice");
+  });
+
+  it("ignores old-report success after a disjoint new report fails", async () => {
+    const state = new PowerLabelFailureState();
+    state.reset();
+    const oldEpoch = state.epoch();
+    state.reset();
+    const newEpoch = state.epoch();
+    let labelError = false;
+
+    // Current report fails to load NewPower:2.
+    labelError =
+      state.completeFailure(
+        newEpoch,
+        ["NewPower:2"],
+        new Set(["NewPower:2"]),
+        new Set(["OldPower:4"]),
+      ) ?? labelError;
+    assert.equal(labelError, true, "current failure arms the notice");
+
+    // Old report's success for OldPower:4 arrives after the new failure.
+    const late = state.completeSuccess(
+      oldEpoch,
+      ["OldPower:4"],
+      new Set(["OldPower:4"]),
+    );
+    assert.equal(
+      late,
+      null,
+      "stale epoch success is ignored, not pruned into the new report",
+    );
+    assert.equal(
+      labelError,
+      true,
+      "old success must not prune the current report's failure",
+    );
+  });
+
+  it("recomputes reachable keys at completion for disjoint report swaps", () => {
+    const state = new PowerLabelFailureState();
+    state.reset();
+    const epoch = state.epoch();
+    const currentReachable = new Set(["NewPower:2"]);
+    const currentCache = new Set(["NewPower:2"]);
+
+    state.completeSuccess(epoch, currentCache, currentReachable);
+    const lateFailure = state.completeFailure(
+      epoch,
+      ["OldPower:4"],
+      currentReachable,
+      currentCache,
+    );
+    assert.equal(
+      lateFailure,
+      false,
+      "old key outside recomputed current reachable is pruned",
+    );
+  });
 });
