@@ -154,12 +154,12 @@ Components live in `src/components/Character/BuildPlanner/`; the build-planner c
 
 | Table | Migration | Purpose |
 |-------|-----------|---------|
-| `build_presets` | v5 | Build definitions: name, skills, target level/rarity, notes |
+| `build_presets` | v5, v111 | Build definitions: name, skills, target level/rarity, notes. v111 rewrites every non-canonical raw key (legacy `Name@Unknown`, whitespace-padded server scopes) to the canonical resolved identity |
 | `build_preset_mods` | v5 | Assigned treasure mods per slot (power_name, tier, is_augment) |
 | `build_preset_slot_items` | v6, v8, v9 | Base item per slot with per-slot level, rarity, crafted, masterwork, skill overrides |
 | `build_preset_abilities` | v7 | Ability bar assignments (bar, slot_position, ability_id). Slot positions are preserved |
 | `build_preset_cp_recipes` | v21 | CP-consuming recipe assignments. Crafting-enhancement recipes can appear multiple times (stackable); shamanic infusion is max 1 per slot |
-| `build_remembered_gear` | v110 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets |
+| `build_remembered_gear` | v110, v111 | Last confirmed slot→item choice per character (type id + name + rarity + mod signature sorted by Unicode code point; level and crafted flag are not encoded), used to disambiguate owned copies and pre-fill new presets. v111 clears pre-existing rows once, enforces non-empty fingerprints, and adds the user-confirmed `augment_power` override (NULL = infer from report); its shared normalizer canonicalizes every raw planner key alongside presets, and runtime identity discovery or canonical saves re-key fallback/legacy aliases onto the resolved real server |
 
 ### Data Flow
 
@@ -221,7 +221,9 @@ new build.
 
 ### Build Management
 
-- Multiple named builds per character (scoped by `characterName@serverName`)
+- Multiple named builds per character, scoped by one canonical backend identity (`db::character_identity::CanonicalCharacterIdentity`): a real requested server wins, otherwise the latest snapshot's real server, otherwise the unique real server in `user_characters`; only when no single real server exists (none or ambiguous servers) does it fall back deterministically to `Name@Unknown`. Server names are trimmed on write boundaries and compared trimmed/deduped when resolving identities. The frontend resolves this identity through `resolve_build_planner_character_identity` and never builds an alias itself; presets, remembered gear, picker, apply, store, and setup lifecycle all use the canonical `character_id`. When a character first gains a uniquely resolved real server (report import, login registration, or manual save), existing fallback-keyed presets and remembered rows move onto that canonical key without overwriting real-server rows or shared ambiguous fallbacks; reads also include visible fallback rows during the transition, and canonical writes rewrite legacy aliases. Planner writes accept identities backed by either `user_characters` or `character_item_snapshots` rows (including snapshot-only real identities and `Unknown` user rows with real snapshots). Planner writes refresh a cached fallback identity after backend reconciliation (best effort: a failed refresh leaves the cached identity stale instead of failing an already committed write). In-flight create/import/clone/load operations capture the settings scope and generation before resolving identity and are abandoned (before any backend mutation or preset read) if either changes, including when the new scope's own resolution completes first; fallback reuse after a rejected identity refresh only applies within the captured settings scope. Queued gear prompts/skip reports re-key and compare through the same canonical name+server rules so a fallback→real transition keeps the active prompt/notice.
+- Character delete clears remembered gear for the deleted character's canonical identity and the legacy `Name@Unknown` fallback only when the deleted row was its name's last identity source across both `user_characters` and `character_item_snapshots` (deleting an `Unknown` or real row while a user or snapshot-only sibling server remains never clears that sibling's remembered gear). Rename resolves the source identity before moving rows and the destination identity after, then guards/moves the canonical key and destination-guards the requested, canonical, and fallback keys; literal `Unknown` server moves preserve shared fallback history owned by another same-name identity or by ambiguous multi-server siblings, and only a sole unambiguous literal-`Unknown` source owns/moves the fallback alias.
+- Picker/apply snapshot lookup prefers the resolved real server's latest item snapshot, then falls back to the latest non-real/`Unknown`-server snapshot for that character (unique-user-server resolution with only legacy `Unknown` snapshots works); it never borrows another real server's snapshot.
 - Create, rename, delete builds via modal dialogs
 - Auto-selects first build on load
 - Build-level settings: default target level (1-125), default target rarity
@@ -238,27 +240,51 @@ new build.
 - Clicking a slot opens it in the center panel
 - Ability bar summaries always visible below the equipment grid (no tabs)
 - "Import Equipped" picks candidate items from the latest Storage report; the report has no worn flag, so
-  the user confirms. Confirmed slot→item choices are remembered per character with a fingerprint
+  the user confirms. Item dropdowns show the regular mods' skill pair (e.g.
+  `Lycanthropy/Unarmed`, or a single skill when all regular mods share one) from resolved power
+  metadata (recomputed from the effective mods after an Augment choice). For an augmented selected
+  item, the picker shows an **Augment** selector whose options are keyed by mod index (unique per
+  candidate, so same-power regular+augment rows stay distinct), listing its powers with skill/effect
+  labels and defaulted to the inferred augment; an ambiguous item is marked "⚠ review augment" and
+  pre-selects the latest balanced guess; an item whose augment position could not be inferred at all
+  is marked "⚠ augment unclear" (fallback last power, starts unselected). The user's choice flips
+  only the chosen mod index and is applied and stored as the remembered `augment_power` override (a
+  candidate copy adopts the override only when marking one same-power mod as augment reproduces the
+  remembered fingerprint, so a confirmed choice survives later picker opens and auto-applies without
+  rewriting alternate copies or same-power shapes).
+  Confirmed slot→item choices are remembered per character with a fingerprint
   (item id + name + rarity + mod signature sorted by Unicode code point, matching the backend) so owned copies of one type stay distinct, and are
   applied automatically only to newly created presets from scratch (the picker still
   pre-selects an unambiguous, unflagged remembered match on later opens — matched by
-  fingerprint, with a legacy empty-fingerprint row falling back to an unambiguous item_id
-  match; a best guess otherwise, and flagged picks stay unselected); reselecting a cleared or
-  edited preset never restores gear automatically.
+  current fingerprint; a best guess otherwise, and augment-unclear picks stay unselected); reselecting
+  a cleared or edited preset never restores gear automatically.
   Applying chosen slots replaces each slot's item and mods and clears that slot's CP recipes
   (the old recipes belonged to the replaced item). An applied slot whose mods fail validator
   rules is reported with skip reason `invalid-state` and left untouched. If the live gear
   apply succeeds but the separate best-effort remember step fails, the picker keeps the
   successful apply count and reports "Imported N slots, but could not remember gear choices:
   …" instead of the plain success message.
-  Legacy snapshot rows with no reported rarity infer candidate rarity from the mod shape
+  Snapshot rows with missing or blank reported rarity infer candidate rarity from the mod shape
   (5+ regular mods → Legendary, 4 → Epic, ≤3 → Uncommon; Belt → Uncommon, Racial → Common)
   instead of defaulting to Epic, so imported Legendary gear keeps its 5 mod slots; explicit
   non-empty report rarity is preserved unchanged, while missing or blank rarity is inferred.
-  Remembered fingerprints recorded under the old Epic default for legacy no-rarity rows are
-  re-matched via the legacy fingerprint until reconfirmed; the read result (picker) reports the
-  current fingerprint in memory, while only a successful apply persists the normalized
-  fingerprint (read never rewrites the stored row), so existing saved choices are not dropped.
+  Remembered choices require the current fingerprint identity. Migration v111 clears pre-existing
+  remembered-gear rows once (pre-fingerprint and old-Epic-inferred rows are incompatible), so the
+  user reconfirms the loadout once and later creates remember gear again. The same unreleased v111
+  migration canonicalizes every distinct raw build-planner key (legacy `Name@Unknown` and
+  whitespace-padded/non-canonical server scopes) through the canonical identity resolver (latest
+  snapshot, then unique `user_characters` real server; unresolvable/ambiguous names keep the
+  deterministic `Name@Unknown` fallback); presets follow in place, while remembered rows were just
+  cleared and any surviving fixture rows merge with existing canonical/real-server rows winning on
+  `(character_id, equip_slot)` conflicts. At runtime, discovering a unique real server for a
+  fallback-keyed character (report import, login registration, or manual save) re-keys those
+  fallback presets and remembered rows onto the canonical real-server key without overwriting
+  existing real-server rows or shared ambiguous fallbacks; canonical saves also rewrite legacy
+  aliases, and reads expose fallback rows during the transition before a write reconciles them.
+  Planner writes accept identities resolved from either `user_characters` or
+  `character_item_snapshots`, including snapshot-only real identities and `Unknown` user rows with
+  real snapshots. Missing optional identity-source tables in partial migration fixtures are
+  tolerated by the resolver and skipped.
   Duplicate item types and flagged items are **not silently skipped**: auto-apply only reuses an
   unambiguous, unflagged remembered type. Slots the backend reports are listed with a reason, a concise
   notice lists the outstanding slots, and the pre-filled picker opens for review; a rejected gear
@@ -333,13 +359,28 @@ The planner enforces valid mod configurations using a constraint solver:
   - Click an item in the list to preview it, then click "Select [name]" to confirm
 
 - **Augment classification on import**: when no imbue field is present, an augmented item carries one
-  power beyond its slot's base capacity (Belt uses slot capacity 1/0); the last power is treated as the
-  augment (verified against live items). Belt/Racial rows cannot represent an augment: with no explicit
-  imbue, an augmented Belt keeps its reported TSys powers as regular mods (legacy over-capacity rows
-  stay visible/removable) and is flagged uncertain, while a Racial row clears all reported mods (no mod
-  slots) and is flagged uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial
-  still clears every mod. An explicit imbue power wins on normal slots; any mod list that does not fit
-  either shape is flagged.
+  power beyond its slot's base capacity (Belt uses slot capacity 1/0). The report has no explicit
+  augment position (a post-augment transmute can leave a regular mod after the augment in
+  `TSysPowers`), so the augment is inferred using the game's crafted two-skill split: prefer the latest
+  power whose removal leaves a balanced regular distribution across two skill pools (3/2 Legendary,
+  2/2 Epic, 2/1 three-mod rarities; AnySkill and Endurance count as pools), then the latest removal
+  that satisfies validator skill caps (at most two skills, at most 3 regular mods per skill), and
+  finally fall back to the last power flagged `augment_uncertain` ("augment unclear", starting
+  unselected for manual review); when more than one removal yields a legal split the item is
+  flagged `augment_ambiguous` ("review augment") while staying selectable, and the picker's selector
+  lets the user confirm the in-game tooltip's AUGMENT section. Explicitly adjusting the augment
+  selector clears the selected candidate's review/unclear warning and label immediately; when the
+  batch power-label lookup fails, every candidate slot shows the raw-power-name notice, scoped to
+  the currently displayed slots/report so a later report whose labels load clears the notice.
+  Each picker open/report seed invalidates in-flight lookups via an epoch, and completions
+  recompute the currently displayed keys and power-info cache so a stale completion from a prior
+  report can neither arm nor clear the notice.
+  Belt/Racial rows cannot represent an augment: with no explicit imbue, an augmented Belt keeps its
+  reported TSys powers as regular mods (legacy over-capacity rows stay visible/removable) and is
+  flagged uncertain, while a Racial row clears all reported mods (no mod slots) and is flagged
+  uncertain; an explicit Belt imbue is stripped and flagged uncertain, and Racial still clears every
+  mod. An explicit imbue power wins on normal slots; any mod list that does not fit either shape is
+  flagged.
 
 ### Ability Bar Planning
 

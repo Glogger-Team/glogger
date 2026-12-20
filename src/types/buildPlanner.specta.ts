@@ -94,6 +94,20 @@ export type BuildPresetSlotItem = {
 	slot_skill_secondary: string | null,
 };
 
+/**
+ *  Canonical planner identity shared by backend commands, lifecycle cleanup,
+ *  migration, and the frontend identity API.
+ */
+export type CanonicalCharacterIdentity = {
+	character_name: string,
+	server_name: string,
+	character_id: string,
+	source: CharacterIdentitySource,
+};
+
+/**  How the canonical server scope was chosen. */
+export type CharacterIdentitySource = "requested_server" | "latest_snapshot" | "unique_user_character" | "ambiguous_user_characters" | "unknown_fallback";
+
 export type CreateBuildPresetInput = {
 	character_id: string,
 	name: string,
@@ -123,10 +137,17 @@ export type EquippedCandidate = {
 	mods: EquippedGearMod[],
 	/**
 	 *  True when the mod list does not match the expected shape (missing augment
-	 *  flag, imbue conflict, or powers a planner slot cannot display), so the
-	 *  picker asks for manual review instead of guessing.
+	 *  flag, imbue conflict, powers a planner slot cannot display, or no power
+	 *  removal yields a valid regular split/skill-cap shape), so the picker asks
+	 *  for manual review instead of guessing.
 	 */
 	augment_uncertain: boolean,
+	/**
+	 *  True when more than one power removal yields a legal crafted
+	 *  distribution or satisfies the validator caps. The picker keeps the
+	 *  item selectable and asks the user to confirm the pre-selected augment.
+	 */
+	augment_ambiguous: boolean,
 };
 
 /**  A mod pulled from an equipped item's TSys powers (or its imbued augment). */
@@ -166,8 +187,10 @@ export type RememberedGearSkip = {
 export type RememberedGearSlot = {
 	equip_slot: string,
 	item_id: number,
-	/**  Item name + rarity + sorted mod signature; empty for legacy v108 rows. */
+	/**  Item name + rarity + sorted mod signature (non-empty). */
 	fingerprint: string,
+	/**  User-confirmed augment power override (NULL = infer from report). */
+	augment_power: string | null,
 };
 
 /**

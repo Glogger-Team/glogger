@@ -16,6 +16,7 @@ import type {
   BuildPresetModInput,
   BuildPresetSlotItem,
   EquippedCandidate,
+  EquippedGearMod,
   EquippedSelection,
   RememberedGearChoice,
   SavePresetFullInput,
@@ -149,9 +150,7 @@ function compareCodePoints(a: string, b: string): number {
 }
 
 /** Stable identity for an owned gear copy, mirroring backend `gear_fingerprint`:
- * item id + name + rarity + sorted mod signature (Unicode code-point order).
- * Legacy remembered rows carry an empty fingerprint and fall back to item_id
- * matching. */
+ * item id + name + rarity + sorted mod signature (Unicode code-point order). */
 export function gearFingerprint(item: EquippedCandidate): string {
   const mods = item.mods
     .map(
@@ -162,18 +161,80 @@ export function gearFingerprint(item: EquippedCandidate): string {
   return `${item.item_id}|${item.item_name ?? ""}|${item.slot_rarity}|${mods.join(",")}`;
 }
 
-/** Picker preselection: match a remembered fingerprint to exactly one candidate;
- * legacy empty-fingerprint rows fall back to an unambiguous item_id match.
+/** Format the combat skills a candidate's regular mods belong to, e.g.
+ *  `Lycanthropy/Unarmed` (dominant skill first, ties in mod order). Augments
+ *  are excluded; generic skills only show when no combat skill exists. */
+export function candidateSkillPairLabel(
+  mods: readonly EquippedGearMod[],
+  skillFor: (mod: EquippedGearMod) => string | null | undefined,
+): string {
+  const combatCounts = new Map<string, number>();
+  const combatOrder: string[] = [];
+  const genericSkills: string[] = [];
+  const seenGeneric = new Set<string>();
+  for (const mod of mods) {
+    if (mod.is_augment) continue;
+    const skill = skillFor(mod)?.trim();
+    if (!skill || skill.toLowerCase() === "unknown") continue;
+    if (isGenericModSkill(skill)) {
+      if (!seenGeneric.has(skill)) {
+        seenGeneric.add(skill);
+        genericSkills.push(skill);
+      }
+      continue;
+    }
+    if (!combatCounts.has(skill)) combatOrder.push(skill);
+    combatCounts.set(skill, (combatCounts.get(skill) ?? 0) + 1);
+  }
+  if (combatCounts.size > 0) {
+    return combatOrder
+      .slice()
+      .sort(
+        (a, b) =>
+          (combatCounts.get(b) ?? 0) - (combatCounts.get(a) ?? 0) ||
+          combatOrder.indexOf(a) - combatOrder.indexOf(b),
+      )
+      .join("/");
+  }
+  return genericSkills.join("/");
+}
+
+/** Apply the picker's user-chosen augment by mod index: flips only that row's
+ * `is_augment` flag (preserving other rows, including same-power regular +
+ * augment pairs) and clears ambiguity/uncertainty once the user confirmed it.
+ * Leaves the candidate untouched when the index is absent or out of range. */
+export function withAugmentChoice(
+  item: EquippedCandidate,
+  augmentIndex: number | undefined,
+): EquippedCandidate {
+  if (
+    augmentIndex === undefined ||
+    !Number.isInteger(augmentIndex) ||
+    augmentIndex < 0 ||
+    augmentIndex >= item.mods.length
+  ) {
+    return item;
+  }
+  return {
+    ...item,
+    mods: item.mods.map((mod, index) => ({
+      ...mod,
+      is_augment: index === augmentIndex,
+    })),
+    augment_uncertain: false,
+    augment_ambiguous: false,
+  };
+}
+
+/** Picker preselection: match a remembered fingerprint to exactly one candidate.
  * Returns -1 when no usable remembered match exists. */
 export function rememberedCandidateIndex(
   candidates: readonly EquippedCandidate[],
   remembered: RememberedGearChoice | undefined,
 ): number {
   if (!remembered) return -1;
-  const matches = candidates.filter((c) =>
-    remembered.fingerprint !== ""
-      ? gearFingerprint(c) === remembered.fingerprint
-      : c.item_id === remembered.item_id,
+  const matches = candidates.filter(
+    (c) => gearFingerprint(c) === remembered.fingerprint,
   );
   return matches.length === 1 ? candidates.indexOf(matches[0]) : -1;
 }
@@ -227,6 +288,34 @@ export function noticeBelongsToConfirmedBuild(
     currentNoticePresetId === confirmedPresetId &&
     activePresetId === confirmedPresetId
   );
+}
+
+/** Whether two frontend-visible planner character ids denote the same
+ * character identity. Exact ids match; the deterministic `Name@Unknown` (or
+ * blank-server) fallback matches that name's resolved real server while the
+ * backend canonicalization is in flight. Different real servers with the same
+ * name stay distinct. Never constructs or rewrites an id. */
+export function characterIdentityMatches(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  if (!left || !right) return left === right;
+  if (left === right) return true;
+  const split = (id: string) => {
+    const at = id.lastIndexOf("@");
+    if (at < 0) return { name: id, server: "", fallback: true };
+    const server = id.slice(at + 1).trim();
+    return {
+      name: id.slice(0, at),
+      server,
+      fallback: !server || server.toLowerCase() === "unknown",
+    };
+  };
+  const a = split(left);
+  const b = split(right);
+  if (a.name !== b.name) return false;
+  if (a.fallback || b.fallback) return true;
+  return a.server === b.server;
 }
 
 export function writeFailureMessage(action: string, detail?: string): string {

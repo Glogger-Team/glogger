@@ -596,6 +596,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 110)?;
     }
 
+    if current_version < 111 {
+        migration_v111_remembered_gear_cache_reset(conn)?;
+        super::record_migration(conn, 111)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5283,13 +5288,64 @@ fn migration_v109_hidden_recipe_items(conn: &Connection) -> Result<()> {
 
 /// Migration V110: disambiguate remembered gear by item identity + mod signature.
 /// A type id alone is not unique among owned copies, which left slots like Main
-/// Hand and Ring empty. Legacy rows keep an empty fingerprint and fall back to
-/// the old unambiguous-type rule until the user reconfirms the loadout.
+/// Hand and Ring empty. This migration carries an empty-fingerprint default;
+/// v111 clears pre-existing rows and rejects empty fingerprints, so no legacy
+/// empty-fingerprint fallback matching survives.
 fn migration_v110_remembered_gear_fingerprint(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "ALTER TABLE build_remembered_gear
             ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';",
     )
+}
+
+/// Migration V111: reset remembered gear to the current schema, clear
+/// pre-existing rows, and canonicalize every legacy planner key.
+///
+/// Remembered gear is a per-character convenience cache, not user-authored
+/// data. Rows written before v110 carry an empty fingerprint, and rows written
+/// before rarity inference was fixed can carry stale old-Epic fingerprints;
+/// neither is compatible with the current candidate rarity/fingerprint identity.
+/// Instead of carrying compatibility matching, drop every existing row once so
+/// the user reconfirms the loadout and the next remember writes a current
+/// fingerprint. Rebuilding also removes v110's temporary empty-string default,
+/// rejects empty fingerprints at the schema boundary, and adds the user's
+/// confirmed `augment_power` override (NULL = infer from report; the report
+/// has no explicit augment position because a post-augment transmute can leave
+/// a regular mod after the augment in `TSysPowers`).
+///
+/// The same upgrade also normalizes every distinct raw `build_presets` /
+/// `build_remembered_gear` key to the canonical resolved character identity,
+/// including legacy whitespace-padded server scopes. Names with no real server
+/// (or ambiguous multiple user-character servers with no snapshot to
+/// disambiguate) keep the deterministic `Name@Unknown` fallback as their
+/// canonical scope rather than an alias of a known real server. Presets all
+/// follow in place; remembered gear was just cleared, while the shared
+/// normalizer still resolves any rows present in minimal/partial fixtures.
+fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE build_remembered_gear_v111 (
+            character_id TEXT NOT NULL,
+            equip_slot TEXT NOT NULL,
+            item_id INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL CHECK (fingerprint <> ''),
+            augment_power TEXT,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (character_id, equip_slot)
+         );
+         DROP TABLE build_remembered_gear;
+         ALTER TABLE build_remembered_gear_v111 RENAME TO build_remembered_gear;",
+    )?;
+    normalize_planner_character_identity(conn)
+}
+
+/// Canonicalize every distinct raw build-planner key during the v111 upgrade
+/// through the shared canonicalizer. Covers legacy `Name@Unknown` fallback
+/// keys as well as whitespace-padded/non-canonical legacy server scopes.
+/// Presets are user-authored and all follow in place; remembered gear
+/// conflicts keep the existing canonical/real-server row. Missing tables in
+/// minimal fixtures are skipped.
+fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
+    super::character_identity::canonicalize_planner_identities(conn)
 }
 
 #[cfg(test)]
@@ -5755,13 +5811,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            110,
+            111,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 110);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 111);
     }
 
     #[test]
@@ -5895,7 +5951,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 110) plus the purge itself on the three aggregate source tables.
+        // 111) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -5903,7 +5959,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 110, "migration chain head");
+        assert_eq!(head, 111, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -5955,7 +6011,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 110. The dispatch
+        // Chain wiring: full run_migrations head must be 111. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -5966,7 +6022,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 110, "migration chain head");
+        assert_eq!(head, 111, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -7948,39 +8004,363 @@ mod tests {
     }
 
     #[test]
-    fn migration_v110_preserves_legacy_rows_with_empty_fingerprint() {
+    fn migration_v111_drops_legacy_remembered_gear_and_rejects_empty_fingerprints() {
         let c = Connection::open_in_memory().unwrap();
-        // Recreate a v108 database: the remembered-gear table predates the
-        // fingerprint column and already holds a user's confirmed choice.
+        // Recreate a v110 database: remembered gear exists with the v110 empty
+        // default and holds both pre-fingerprint and old-Epic rows.
         c.execute_batch(
             "CREATE TABLE schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
              );
-             INSERT INTO schema_migrations (version) VALUES (108);
+             INSERT INTO schema_migrations (version) VALUES (110);
              CREATE TABLE build_remembered_gear (
                 character_id TEXT NOT NULL,
                 equip_slot TEXT NOT NULL,
                 item_id INTEGER NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                fingerprint TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (character_id, equip_slot)
              );
              INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
-              VALUES ('A@Dreva', 'Head', 42);",
+              VALUES ('A@Dreva', 'Head', 42);
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+              VALUES ('A@Dreva', 'Chest', 43, '43|Item|Epic|OldPower:1:0');",
         )
         .unwrap();
         run_migrations(&c, None).unwrap();
-        // The existing row survives the ALTER with the legacy sentinel, which
-        // the apply path resolves by the old unambiguous-id rule.
-        let (item_id, fingerprint): (i64, String) = c
-            .query_row(
-                "SELECT item_id, fingerprint FROM build_remembered_gear
-                 WHERE character_id = 'A@Dreva' AND equip_slot = 'Head'",
+
+        let remaining: i64 = c
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0, "v111 clears all pre-existing cache rows");
+
+        // The rebuilt schema has no default and rejects empty fingerprints.
+        let missing_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id)
+                 VALUES ('A@Dreva', 'Head', 42)",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap_err();
+        assert!(
+            missing_fp.to_string().contains("NOT NULL"),
+            "fingerprint has no default: {missing_fp}"
+        );
+        let empty_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES ('A@Dreva', 'Head', 42, '')",
+                [],
+            )
+            .unwrap_err();
+        assert!(
+            empty_fp.to_string().contains("CHECK"),
+            "empty fingerprint rejected by CHECK: {empty_fp}"
+        );
+        c.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn fresh_db_runs_remembered_gear_migrations_to_v111() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        let empty_fp = c
+            .execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES ('A@Dreva', 'Head', 42, '')",
+                [],
+            )
+            .unwrap_err();
+        assert!(empty_fp.to_string().contains("CHECK"));
+        c.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn migration_v111_upgrade_clears_remembered_gear_and_canonicalizes_presets() {
+        let c = Connection::open_in_memory().unwrap();
+        {
+            // Recreate a v110 database: presets and remembered gear carry
+            // legacy Name@Unknown keys, and remembered gear has the v110 shape.
+            c.execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                 );
+                 INSERT INTO schema_migrations (version) VALUES (110);
+                 CREATE TABLE user_characters (
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    source TEXT NOT NULL
+                 );
+                 CREATE TABLE character_item_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    snapshot_timestamp TIMESTAMP NOT NULL,
+                    raw_json TEXT NOT NULL
+                 );
+                 CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 CREATE TABLE build_remembered_gear (
+                    character_id TEXT NOT NULL,
+                    equip_slot TEXT NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    fingerprint TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (character_id, equip_slot)
+                 );
+                 INSERT INTO user_characters VALUES ('Alice','Dreva','manual');
+                 INSERT INTO build_presets (character_id,name) VALUES
+                    ('Alice@Unknown','AliasBuild'), ('Alice@Dreva','RealBuild');
+                 INSERT INTO build_remembered_gear (character_id,equip_slot,item_id)
+                    VALUES ('Alice@Unknown','Head',1);",
             )
             .unwrap();
-        assert_eq!(item_id, 42);
-        assert_eq!(fingerprint, "");
+        }
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        let presets: Vec<(String, String)> = c
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "AliasBuild".into()),
+                ("Alice@Dreva".into(), "RealBuild".into()),
+            ],
+            "legacy alias presets move to the canonical resolved server"
+        );
+        let remaining: i64 = c
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0, "v111 clears all pre-existing cache rows");
+    }
+
+    #[test]
+    fn migration_v111_normalizer_handles_missing_identity_source_tables() {
+        let no_sources = Connection::open_in_memory().unwrap();
+        no_sources
+            .execute_batch(
+                "CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 INSERT INTO build_presets (character_id, name) VALUES ('Alice@Unknown', 'Legacy');",
+            )
+            .unwrap();
+        normalize_planner_character_identity(&no_sources).unwrap();
+        let row: (String, String) = no_sources
+            .query_row("SELECT character_id, name FROM build_presets", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("Alice@Unknown".into(), "Legacy".into()));
+
+        let users_only = Connection::open_in_memory().unwrap();
+        users_only
+            .execute_batch(
+                "CREATE TABLE user_characters (
+                    character_name TEXT NOT NULL,
+                    server_name TEXT NOT NULL,
+                    source TEXT NOT NULL
+                 );
+                 INSERT INTO user_characters VALUES ('Alice', 'Dreva', 'manual');
+                 CREATE TABLE build_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    character_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                 );
+                 INSERT INTO build_presets (character_id, name) VALUES ('Alice@Unknown', 'Legacy');",
+            )
+            .unwrap();
+        normalize_planner_character_identity(&users_only).unwrap();
+        let character_id: String = users_only
+            .query_row("SELECT character_id FROM build_presets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(character_id, "Alice@Dreva");
+    }
+
+    #[test]
+    fn migration_v111_normalizer_merges_remembered_conflicts_and_keeps_fallback() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        c.execute_batch(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES
+                ('Alice','Dreva','manual'),
+                ('Carol','Dreva','manual'),
+                ('Carol','Zoltan','manual'),
+                ('Dave','Unknown','manual'),
+                ('Eve','Dreva','manual');
+             INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES
+                ('Bob','Dreva','2026-01-01','{}'),
+                ('Bob','Zoltan','2026-02-01','{}'),
+                ('Eve','Unknown','2026-03-01','{}');
+             INSERT INTO build_presets (character_id,name) VALUES
+                ('Alice@Unknown','AliasBuild'),
+                ('Alice@Dreva','RealBuild'),
+                ('AliceNoServer@Unknown','NoRealServer'),
+                ('Bob@Unknown','LatestSnapshot'),
+                ('Carol@Unknown','AmbiguousServers'),
+                ('Dave@Unknown','LiteralUnknown'),
+                ('Eve@Unknown','NonRealSnapshot');
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, augment_power, updated_at)
+             VALUES
+                ('Alice@Unknown','Head',1,'1|H|Epic|','AliasPower','2026-01-01'),
+                ('Alice@Unknown','Chest',2,'2|C|Epic|',NULL,'2026-01-02'),
+                ('Alice@Dreva','Head',9,'9|H|Epic|','RealPower','2026-01-03');",
+        )
+        .unwrap();
+        normalize_planner_character_identity(&c).unwrap();
+        let presets: Vec<(String, String)> = c
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "AliasBuild".into()),
+                ("Carol@Unknown".into(), "AmbiguousServers".into()),
+                ("Bob@Zoltan".into(), "LatestSnapshot".into()),
+                ("Dave@Unknown".into(), "LiteralUnknown".into()),
+                ("AliceNoServer@Unknown".into(), "NoRealServer".into()),
+                ("Eve@Dreva".into(), "NonRealSnapshot".into()),
+                ("Alice@Dreva".into(), "RealBuild".into()),
+            ]
+        );
+        let remembered: Vec<(String, String, i64, Option<String>, String)> = c
+            .prepare(
+                "SELECT character_id, equip_slot, item_id, augment_power, updated_at
+                 FROM build_remembered_gear ORDER BY equip_slot",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            remembered,
+            vec![
+                (
+                    "Alice@Dreva".into(),
+                    "Chest".into(),
+                    2,
+                    None,
+                    "2026-01-02".into()
+                ),
+                (
+                    "Alice@Dreva".into(),
+                    "Head".into(),
+                    9,
+                    Some("RealPower".into()),
+                    "2026-01-03".into()
+                ),
+            ],
+            "alias-only slots move with metadata; real-server conflict wins"
+        );
+    }
+
+    #[test]
+    fn migration_v111_normalizer_canonicalizes_every_raw_planner_key() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
+        c.execute_batch(
+            "INSERT INTO user_characters (character_name,server_name,source)
+             VALUES ('Alice',' Dreva ','manual');
+             INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice',' Dreva ',1,'{}');
+             INSERT INTO build_presets (character_id,name) VALUES
+                ('Alice@ Dreva ','PaddedPreset'),
+                ('Alice@Unknown','FallbackPreset'),
+                ('Alice@Dreva','CanonicalPreset'),
+                ('Bob@ Dreva ','PaddedOnly');
+             INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint, updated_at)
+             VALUES
+                ('Alice@ Dreva ','Head',1,'1|H|Epic|','2026-01-01'),
+                ('Alice@ Dreva ','Chest',2,'2|C|Epic|','2026-01-02'),
+                ('Alice@Dreva','Head',9,'9|H|Epic|','2026-01-03');",
+        )
+        .unwrap();
+
+        normalize_planner_character_identity(&c).unwrap();
+        let presets: Vec<(String, String)> = c
+            .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            presets,
+            vec![
+                ("Alice@Dreva".into(), "CanonicalPreset".into()),
+                ("Alice@Dreva".into(), "FallbackPreset".into()),
+                ("Bob@Dreva".into(), "PaddedOnly".into()),
+                ("Alice@Dreva".into(), "PaddedPreset".into()),
+            ]
+        );
+        let remembered: Vec<(String, String, i64, String)> = c
+            .prepare(
+                "SELECT character_id, equip_slot, item_id, updated_at
+                 FROM build_remembered_gear ORDER BY equip_slot",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            remembered,
+            vec![
+                ("Alice@Dreva".into(), "Chest".into(), 2, "2026-01-02".into()),
+                ("Alice@Dreva".into(), "Head".into(), 9, "2026-01-03".into()),
+            ]
+        );
+        // Second run is idempotent.
+        normalize_planner_character_identity(&c).unwrap();
+        let count: i64 = c
+            .query_row("SELECT COUNT(*) FROM build_remembered_gear", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 2);
     }
 }

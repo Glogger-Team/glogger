@@ -13,6 +13,8 @@ import {
   addModIntent,
   applyEquippedGearIntent,
   blockedWriteDetail,
+  candidateSkillPairLabel,
+  characterIdentityMatches,
   catalogModIntent,
   changeModTierIntent,
   clearAbilitySlotIntent,
@@ -42,6 +44,7 @@ import {
   updatePresetFieldsIntent,
   updateSlotPropsIntent,
   validatePresetInput,
+  withAugmentChoice,
   writeErrorOwnsCall,
   writeFailureMessage,
   type PresetAggregate,
@@ -57,6 +60,7 @@ import {
   isGenericModSkill,
   powerFitsSlot,
   type EquippedCandidate,
+  type EquippedGearMod,
   type SavePresetFullInput,
   type SlotTsysPower,
 } from "../types/buildPlanner.ts";
@@ -459,6 +463,7 @@ describe("picker apply intent", () => {
           is_attuned: false,
           mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
           augment_uncertain: false,
+          augment_ambiguous: false,
         },
       },
     ]);
@@ -481,6 +486,10 @@ describe("picker apply intent", () => {
 describe("remaining pure builder coverage", () => {
   it("keeps Endurance out of the Generic display bucket while treating it as generic filler", () => {
     assert.equal(isGenericModSkill("Endurance"), true);
+    assert.equal(isGenericModSkill("  any skill "), true);
+    assert.equal(isGenericModSkill("anyskill"), true);
+    assert.equal(isGenericModSkill(" unknown "), true);
+    assert.equal(isGenericModDisplaySkill("  Endurance "), false);
     assert.equal(isGenericModDisplaySkill("Endurance"), false);
     assert.equal(isGenericModDisplaySkill(null), true);
     assert.equal(isGenericModDisplaySkill(""), true);
@@ -1997,6 +2006,7 @@ describe("remaining pure builder coverage", () => {
           is_attuned: false,
           mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
           augment_uncertain: true,
+          augment_ambiguous: false,
         },
       },
     ]);
@@ -2479,7 +2489,7 @@ describe("write outcome/error surface helpers", () => {
     });
   });
 
-  it("matches remembered gear by fingerprint before item_id", () => {
+  it("matches remembered gear by exact fingerprint", () => {
     const candidate = (
       overrides: Partial<EquippedCandidate> = {},
     ): EquippedCandidate => ({
@@ -2492,6 +2502,7 @@ describe("write outcome/error surface helpers", () => {
       is_attuned: false,
       mods: [],
       augment_uncertain: false,
+      augment_ambiguous: false,
       ...overrides,
     });
     const plain = candidate();
@@ -2524,8 +2535,8 @@ describe("write outcome/error surface helpers", () => {
       }),
       1,
     );
-    // mutant-killing: a present-but-missing fingerprint must NOT fall back to
-    // item_id matching.
+    // mutant-killing: a mismatched fingerprint must NOT fall back to item_id
+    // matching.
     assert.equal(
       rememberedCandidateIndex(candidates, {
         item_id: 42,
@@ -2533,14 +2544,15 @@ describe("write outcome/error surface helpers", () => {
       }),
       -1,
     );
-    // Legacy empty fingerprint falls back to item_id only when unambiguous.
+    // An empty fingerprint is incompatible with current identity and never
+    // falls back to item_id, even for an unambiguous copy.
     assert.equal(
       rememberedCandidateIndex(candidates, { item_id: 42, fingerprint: "" }),
       -1,
     );
     assert.equal(
       rememberedCandidateIndex([plain], { item_id: 42, fingerprint: "" }),
-      0,
+      -1,
     );
     // Duplicate identical copies collide by fingerprint and stay ambiguous.
     assert.equal(
@@ -2551,6 +2563,264 @@ describe("write outcome/error surface helpers", () => {
       -1,
     );
     assert.equal(rememberedCandidateIndex(candidates, undefined), -1);
+  });
+
+  it("switches the chosen augment and clears ambiguity", () => {
+    const item: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: true,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "WerewolfBoost", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: true },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: true,
+    };
+    const chosen = withAugmentChoice(item, 0);
+    assert.equal(chosen.mods[0].is_augment, true);
+    assert.equal(chosen.mods[1].is_augment, false);
+    assert.equal(chosen.mods[2].is_augment, false);
+    assert.equal(chosen.augment_ambiguous, false);
+    assert.equal(item.mods[1].is_augment, true, "input is not mutated");
+    assert.equal(withAugmentChoice(item, 99), item);
+    assert.equal(withAugmentChoice(item, -1), item);
+    assert.equal(withAugmentChoice(item, undefined), item);
+  });
+
+  it("preserves a same-power regular+augment shape when confirming an augment", () => {
+    const samePower: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: false,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 12, is_augment: true },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: true,
+    };
+    // Confirming the already-marked same-power augment keeps one regular and
+    // one augment row instead of turning both into duplicates.
+    const confirmed = withAugmentChoice(samePower, 1);
+    assert.equal(confirmed.mods.length, 3);
+    assert.equal(confirmed.mods.filter((m) => m.is_augment).length, 1);
+    assert.equal(confirmed.mods[0].is_augment, false);
+    assert.equal(confirmed.mods[1].is_augment, true);
+    assert.equal(confirmed.mods[0].power_name, "PackAttackDmgMod");
+    assert.equal(confirmed.mods[1].power_name, "PackAttackDmgMod");
+    assert.equal(confirmed.augment_ambiguous, false);
+    // Selecting the other same-power row as augment flips only that index and
+    // keeps both rows distinct (no collapse into duplicate/multiple augments).
+    const flipped = withAugmentChoice(samePower, 0);
+    assert.equal(flipped.mods.length, 3);
+    assert.equal(flipped.mods.filter((m) => m.is_augment).length, 1);
+    assert.equal(flipped.mods[0].is_augment, true);
+    assert.equal(flipped.mods[1].is_augment, false);
+    assert.equal(flipped.mods[2].is_augment, false);
+    // The imported aggregate validates without duplicate-mod or multiple-augments.
+    const intent = applyEquippedGearIntent(aggregate(), "Alice@Dreva", [
+      { equip_slot: "Head", item: confirmed },
+    ]);
+    const rejects = validatePresetInput(intent, {}).filter(
+      (issue) =>
+        issue.severity === "reject" &&
+        (issue.code === "duplicate-mod" || issue.code === "multiple-augments"),
+    );
+    assert.deepEqual(rejects, []);
+  });
+
+  it("recomputes the skill-pair label from the effective augment choice", () => {
+    const skills: Record<string, string | null> = {
+      WerewolfBoost: "Lycanthropy",
+      SeeRedCheaper: "Lycanthropy",
+      PackAttackDmgMod: "Lycanthropy",
+      UnarmedMeleeEvasion: "Unarmed",
+      MambaStrikeEvasion: "Unarmed",
+    };
+    const lookup = (m: EquippedGearMod) => skills[m.power_name];
+    const candidate: EquippedCandidate = {
+      item_id: 42,
+      item_name: "Champron",
+      slot_level: 100,
+      slot_rarity: "Legendary",
+      is_crafted: false,
+      is_worn: true,
+      is_attuned: true,
+      mods: [
+        { power_name: "WerewolfBoost", tier: 18, is_augment: false },
+        { power_name: "UnarmedMeleeEvasion", tier: 18, is_augment: false },
+        { power_name: "MambaStrikeEvasion", tier: 18, is_augment: false },
+        { power_name: "SeeRedCheaper", tier: 18, is_augment: false },
+        { power_name: "PackAttackDmgMod", tier: 18, is_augment: true },
+      ],
+      augment_uncertain: false,
+      augment_ambiguous: false,
+    };
+    // The item dropdown label derives its skill pair from the effective mods:
+    // choosing WerewolfBoost as augment leaves Unarmed appearing first.
+    assert.equal(
+      candidateSkillPairLabel(candidate.mods, lookup),
+      "Lycanthropy/Unarmed",
+    );
+    const effective = withAugmentChoice(candidate, 0);
+    assert.equal(
+      candidateSkillPairLabel(effective.mods, lookup),
+      "Unarmed/Lycanthropy",
+    );
+  });
+
+  it("shows candidate skill pairs from regular mods only", () => {
+    const mods = (powers: Array<[string, boolean?]>): EquippedGearMod[] =>
+      powers.map(([power_name, is_augment = false]) => ({
+        power_name,
+        tier: 10,
+        is_augment,
+      }));
+    const skills: Record<string, string | null> = {
+      WerewolfBoost: "Lycanthropy",
+      SeeRedCheaper: "Lycanthropy",
+      PackAttackDmgMod: "Lycanthropy",
+      UnarmedMeleeEvasion: "Unarmed",
+      MambaStrikeEvasion: "Unarmed",
+      AccuracyBoost: "AnySkill",
+      UnknownPower: null,
+      UnknownSkill: "Unknown",
+    };
+    const lookup = (m: EquippedGearMod) => skills[m.power_name];
+    // Dominant skill first; ties follow first mod appearance.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["WerewolfBoost"],
+          ["UnarmedMeleeEvasion"],
+          ["SeeRedCheaper"],
+          ["MambaStrikeEvasion"],
+          ["PackAttackDmgMod"],
+        ]),
+        lookup,
+      ),
+      "Lycanthropy/Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["UnarmedMeleeEvasion"],
+          ["UnarmedMeleeEvasion"],
+          ["WerewolfBoost"],
+          ["WerewolfBoost"],
+        ]),
+        lookup,
+      ),
+      "Unarmed/Lycanthropy",
+    );
+    // Later skill with more regular mods wins dominance even when it appears
+    // second (a sort-by-first-appearance mutant would keep Unarmed first).
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["UnarmedMeleeEvasion"],
+          ["WerewolfBoost"],
+          ["SeeRedCheaper"],
+          ["MambaStrikeEvasion"],
+          ["PackAttackDmgMod"],
+        ]),
+        lookup,
+      ),
+      "Lycanthropy/Unarmed",
+    );
+    // A combat-skill augment is excluded; counting it would add Lycanthropy.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([
+          ["PackAttackDmgMod", true],
+          ["UnarmedMeleeEvasion"],
+          ["MambaStrikeEvasion"],
+        ]),
+        lookup,
+      ),
+      "Unarmed",
+    );
+    // Single-skill item stays a single skill; augments are excluded.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["AccuracyBoost", true]]),
+        lookup,
+      ),
+      "Unarmed",
+    );
+    // Generic filler does not create a fake second skill.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["AccuracyBoost"]]),
+        lookup,
+      ),
+      "Unarmed",
+    );
+    // Generic-only item falls back to its generic skill.
+    assert.equal(
+      candidateSkillPairLabel(mods([["AccuracyBoost"]]), lookup),
+      "AnySkill",
+    );
+    // Non-canonical generic metadata uses the same trim/case-fold rules as the
+    // backend augment pool and never renders as a combat skill pair.
+    const normalizedSkills: Record<string, string> = {
+      SpacedAnySkill: "  any skill  ",
+      SpacedUnknown: " unknown ",
+      SpacedEndurance: "  Endurance ",
+    };
+    const normalizedLookup = (m: EquippedGearMod) =>
+      normalizedSkills[m.power_name];
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["SpacedAnySkill"]]),
+        (m) =>
+          m.power_name === "UnarmedMeleeEvasion"
+            ? "Unarmed"
+            : normalizedLookup(m),
+      ),
+      "Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedAnySkill"]]), normalizedLookup),
+      "any skill",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedUnknown"]]), normalizedLookup),
+      "",
+    );
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnarmedMeleeEvasion"], ["SpacedUnknown"]]),
+        (m) =>
+          m.power_name === "UnarmedMeleeEvasion"
+            ? "Unarmed"
+            : normalizedLookup(m),
+      ),
+      "Unarmed",
+    );
+    assert.equal(
+      candidateSkillPairLabel(mods([["SpacedEndurance"]]), normalizedLookup),
+      "Endurance",
+    );
+    // Missing/unknown skill metadata never invents a skill.
+    assert.equal(
+      candidateSkillPairLabel(
+        mods([["UnknownPower"], ["UnknownSkill"]]),
+        lookup,
+      ),
+      "",
+    );
   });
 
   it("sorts fingerprint mods by Unicode code point to mirror Rust", () => {
@@ -2569,6 +2839,7 @@ describe("write outcome/error surface helpers", () => {
         { power_name: "Alpha", tier: 3, is_augment: false },
       ],
       augment_uncertain: false,
+      augment_ambiguous: false,
     };
     // mutant-killing: default UTF-16 Array.sort() places Alpha before the
     // astral surrogate pair (astral mod second, ahead of U+E000/U+FF01);
@@ -2835,6 +3106,45 @@ function canonicalIssues(
       return left < right ? -1 : left > right ? 1 : 0;
     });
 }
+
+describe("canonical character identity matching", () => {
+  it("matches fallback aliases and trimmed servers but keeps real servers distinct", () => {
+    assert.equal(
+      characterIdentityMatches("Alice@Unknown", "Alice@Dreva"),
+      true,
+    );
+    assert.equal(
+      characterIdentityMatches("Alice@ Dreva ", "Alice@Dreva"),
+      true,
+    );
+    assert.equal(
+      characterIdentityMatches("Alice@Dreva", "Alice@Zoltan"),
+      false,
+    );
+    assert.equal(characterIdentityMatches("Alice@Dreva", "Bob@Dreva"), false);
+    assert.equal(characterIdentityMatches("", ""), true);
+    assert.equal(characterIdentityMatches("", "Alice@Dreva"), false);
+  });
+
+  it("clears uncertainty when the user confirms an augment", () => {
+    const candidate = {
+      item_id: 1,
+      item_name: "Item",
+      slot: "Head",
+      slot_rarity: "Epic",
+      slot_level: 90,
+      mods: [
+        { power_name: "A", tier_id: 1, is_augment: false },
+        { power_name: "B", tier_id: 1, is_augment: false },
+      ],
+      augment_uncertain: true,
+      augment_ambiguous: true,
+    } as unknown as EquippedCandidate;
+    const confirmed = withAugmentChoice(candidate, 1);
+    assert.equal(confirmed.augment_uncertain, false);
+    assert.equal(confirmed.augment_ambiguous, false);
+  });
+});
 
 describe("shared Rust/TS validator parity", () => {
   it("matches the shared parity fixture for every case", () => {

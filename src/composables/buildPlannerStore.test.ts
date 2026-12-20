@@ -166,6 +166,20 @@ function baseHandlers(
   fullFor: (presetId: number) => BuildPresetFull,
 ): Record<string, BackendHandler> {
   return {
+    resolve_build_planner_character_identity: (args) => {
+      const characterName = String(args.characterName ?? "");
+      const explicit =
+        typeof args.serverName === "string" && args.serverName.length > 0
+          ? args.serverName
+          : null;
+      const serverName = explicit ?? "Dreva";
+      return {
+        character_name: characterName,
+        server_name: serverName,
+        character_id: `${characterName}@${serverName}`,
+        source: explicit ? "requested_server" : "latest_snapshot",
+      };
+    },
     get_build_presets: () => presets,
     get_build_preset_full: (args) => fullFor(args.presetId as number),
     get_combat_skills: () => [],
@@ -725,5 +739,908 @@ describe("build planner empty-state selection", () => {
     assert.equal(id, cloned.id);
     assert.equal(store.activePreset?.id, cloned.id);
     assert.deepEqual(store.slotItems, []);
+  });
+
+  it("keeps a manual selection made while an empty-state create loads the list", async () => {
+    const { store } = setupStore();
+    const created = makePreset(10, "New");
+    const slotItem: BuildPresetSlotItem = {
+      ...AUTO_ITEM,
+      preset_id: created.id,
+      item_name: "New Helm",
+    };
+    const full = makeFull(created, [slotItem]);
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === created.id ? full : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      create_build_preset: () => {
+        presets.push(created);
+        return created.id;
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id],
+    );
+    assert.equal(store.activePreset, null);
+
+    deferList = true;
+    const creating = store.createPreset("New");
+    await listRequested.promise;
+
+    // A manual pick while the post-create list refresh is still pending owns
+    // activePreset; createPreset must not yank it to the new preset.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+    assert.equal(
+      backend.calls.filter((call) => call.cmd === "create_build_preset").length,
+      1,
+    );
+
+    listGate.resolve(presets);
+    assert.equal(await creating, created.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "manual selection wins over create auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id, created.id],
+    );
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === created.id,
+      ).length,
+      0,
+      "auto-select did not read the created preset",
+    );
+  });
+});
+
+describe("build planner create selection guard", () => {
+  it("keeps an active preset re-selected while create loads the list", async () => {
+    const { store } = setupStore();
+    const created = makePreset(10, "New");
+    const full = makeFull(created, [AUTO_ITEM]);
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === created.id ? full : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      create_build_preset: () => {
+        presets.push(created);
+        return created.id;
+      },
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+    await store.loadPresets();
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    deferList = true;
+    const creating = store.createPreset("New");
+    await listRequested.promise;
+
+    // Re-picking the same preset bumps selectSeq without changing the active
+    // preset id; the sequence guard alone must stop the create auto-select.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await creating, created.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "same-preset manual pick wins over create auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+  });
+});
+
+describe("build planner canonical identity resolution", () => {
+  it("uses the backend-resolved identity when the active server is unset", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+      create_build_preset: () => 55,
+    };
+    const backend = installBackend(handlers);
+
+    const identity = await store.resolveCharacterIdentity();
+    assert.equal(identity?.character_id, "Alice@Dreva");
+    assert.equal(identity?.source, "latest_snapshot");
+    assert.equal(store.characterId, "Alice@Dreva");
+
+    await store.loadPresets();
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_build_presets")?.args
+        .characterId,
+      "Alice@Dreva",
+    );
+
+    await store.selectPreset(PRESET_A);
+    await store.fetchEquippedCandidates();
+    assert.deepEqual(
+      backend.calls.find((call) => call.cmd === "get_equipped_gear_candidates")
+        ?.args,
+      { characterName: "Alice", serverName: "Dreva" },
+    );
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_remembered_build_gear")
+        ?.args.characterId,
+      "Alice@Dreva",
+    );
+  });
+
+  it("shares one identity resolution across overlapping reload and loadPresets", async () => {
+    const { store } = setupStore();
+    const identity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const firstGate = Promise.withResolvers<typeof identity>();
+    let resolveCalls = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return firstGate.promise;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+    };
+    installBackend(handlers);
+
+    const reload = store.reloadForCharacter();
+    await flush();
+    const listLoad = store.loadPresets();
+    await flush();
+    const callsWhilePending = resolveCalls;
+    firstGate.resolve(identity);
+    await Promise.all([reload, listLoad]);
+    assert.equal(
+      callsWhilePending,
+      1,
+      "overlapping callers share one resolution",
+    );
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+  });
+
+  it("keeps reload, resolve, create, and loadPresets on one resolution", async () => {
+    const { store } = setupStore();
+    const identity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const gate = Promise.withResolvers<typeof identity>();
+    let resolveCalls = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return gate.promise;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+      create_build_preset: () => 55,
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    };
+    installBackend(handlers);
+
+    const reload = store.reloadForCharacter();
+    await flush();
+    const resolved = store.resolveCharacterIdentity();
+    const created = store.createPreset("New");
+    const listLoad = store.loadPresets();
+    await flush();
+    const callsWhilePending = resolveCalls;
+    gate.resolve(identity);
+    await reload;
+    const [identityResult, createdId] = await Promise.all([
+      resolved,
+      created,
+      listLoad,
+    ]);
+    assert.equal(callsWhilePending, 1, "no caller invalidates another");
+    assert.equal(identityResult?.character_id, "Alice@Dreva");
+    assert.equal(createdId, 55);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+  });
+
+  it("retries a superseded settings switch instead of treating it as no character", async () => {
+    const { store, settings } = setupStore();
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let bobCalls = 0;
+    const handlers = {
+      ...baseHandlers([PRESET_A], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => {
+        if (args.characterName === "Bob") {
+          bobCalls++;
+          return bobIdentity;
+        }
+        return aliceGate.promise;
+      },
+      get_equipped_gear_candidates: () => [],
+      get_remembered_build_gear: () => [],
+    };
+    const backend = installBackend(handlers);
+
+    const aliceResolve = store.resolveCharacterIdentity();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.loadPresets();
+    assert.equal(
+      backend.calls.find((call) => call.cmd === "get_build_presets")?.args
+        .characterId,
+      "Bob@Dreva",
+    );
+    assert.equal(bobCalls, 1);
+
+    aliceGate.resolve(aliceIdentity);
+    const resolved = await aliceResolve;
+    assert.equal(
+      resolved?.character_id,
+      "Bob@Dreva",
+      "superseded resolution retries the current settings identity",
+    );
+  });
+
+  it("rekeys queued prompts and the skip report when canonical resolution moves fallback to real", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallback = {
+      character_name: "Alice",
+      server_name: "Unknown",
+      character_id: "Alice@Unknown",
+      source: "unknown_fallback",
+    };
+    const real = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    let identity = fallback;
+    const createdPreset: BuildPreset = {
+      ...makePreset(10, "New"),
+      character_id: "Alice@Unknown",
+    };
+    let presets: BuildPreset[] = [];
+    const handlers = {
+      ...baseHandlers([createdPreset], () => makeFull(createdPreset)),
+      resolve_build_planner_character_identity: () => identity,
+      get_build_presets: () => presets,
+      get_build_preset_full: () => makeFull(createdPreset),
+      create_build_preset: () => {
+        presets = [createdPreset];
+        return createdPreset.id;
+      },
+      apply_remembered_gear: () => ({
+        applied: 0,
+        skipped: [{ slot: "Head", reason: "no-candidate" }],
+      }),
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.createPreset("New");
+    assert.equal(store.characterId, "Alice@Unknown");
+    assert.equal(store.pendingGearPrompt?.characterId, "Alice@Unknown");
+    store.installGearPromptReport({
+      presetId: createdPreset.id,
+      characterId: "Alice@Unknown",
+      skipped: [{ slotId: "Head", reason: "no-candidate" }],
+      slotSignature: JSON.stringify(store.slotItems),
+      syntheticSatisfied: false,
+      pickerUnavailable: false,
+    });
+
+    identity = real;
+    await store.reloadForCharacter();
+    assert.equal(store.characterId, "Alice@Dreva");
+    assert.equal(store.gearPromptReport?.characterId, "Alice@Dreva");
+    assert.equal(store.pendingGearPrompt?.characterId, "Alice@Dreva");
+    assert.equal(store.pendingGearPrompt?.presetId, createdPreset.id);
+  });
+
+  it("refreshes a cached fallback identity after a canonicalizing write", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallback = {
+      character_name: "Alice",
+      server_name: "Unknown",
+      character_id: "Alice@Unknown",
+      source: "unknown_fallback",
+    };
+    const real = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    let identity = fallback;
+    const preset: BuildPreset = {
+      ...PRESET_A,
+      character_id: "Alice@Unknown",
+    };
+    const handlers = {
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => identity,
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    identity = real;
+    await store.updatePreset({ name: "Renamed" });
+    assert.equal(store.characterId, "Alice@Dreva");
+  });
+
+  it("does not retarget remembered gear to a different server switched during apply", async () => {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    const fallbackPreset: BuildPreset = {
+      ...makePreset(10, "Fallback"),
+      character_id: "Alice@Unknown",
+    };
+    const saveGate = Promise.withResolvers<BuildPresetFull>();
+    let rememberCharacterId: string | null = null;
+    const handlers = {
+      ...baseHandlers([fallbackPreset], () => makeFull(fallbackPreset)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => {
+        const server =
+          typeof args.serverName === "string" && args.serverName.length > 0
+            ? args.serverName
+            : "Unknown";
+        return {
+          character_name: "Alice",
+          server_name: server,
+          character_id: `Alice@${server}`,
+          source:
+            server === "Unknown" ? "unknown_fallback" : "requested_server",
+        };
+      },
+      save_preset_full: () => saveGate.promise,
+      remember_build_gear: (args: Record<string, unknown>) => {
+        rememberCharacterId = String(args.characterId ?? "");
+        return null;
+      },
+    };
+    installBackend(handlers);
+
+    await store.resolveCharacterIdentity();
+    await store.selectPreset(fallbackPreset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const applying = store.applyEquippedGear([
+      {
+        equip_slot: "Head",
+        item: {
+          item_id: 42,
+          item_name: "NewHelm",
+          slot_level: 95,
+          slot_rarity: "Epic",
+          is_crafted: false,
+          is_worn: false,
+          is_attuned: false,
+          mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
+          augment_uncertain: false,
+          augment_ambiguous: false,
+        },
+      },
+    ]);
+    await flush();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: "Zoltan" } as never,
+      true,
+    );
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Alice@Zoltan");
+
+    saveGate.resolve(makeFull(fallbackPreset));
+    const outcome = await applying;
+    assert.equal(outcome.applied, 1);
+    assert.equal(
+      rememberCharacterId,
+      "Alice@Unknown",
+      "remember stays bound to the captured identity across a settings switch",
+    );
+  });
+});
+
+describe("build planner best-effort post-write identity refresh", () => {
+  const fallbackIdentity = {
+    character_name: "Alice",
+    server_name: "Unknown",
+    character_id: "Alice@Unknown",
+    source: "unknown_fallback",
+  };
+
+  function fallbackPreset(id = 10): BuildPreset {
+    return { ...makePreset(id, "Fallback"), character_id: "Alice@Unknown" };
+  }
+
+  function fallbackStore(handlers: Record<string, BackendHandler>) {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    installBackend(handlers);
+    return store;
+  }
+
+  it("commits a save and refreshes the list when the post-write identity refresh rejects", async () => {
+    const preset = fallbackPreset();
+    let failRefresh = false;
+    let saveCalls = 0;
+    let listCalls = 0;
+    const store = fallbackStore({
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      save_preset_full: (args) => {
+        saveCalls++;
+        failRefresh = true;
+        const input = args.input as { name?: string };
+        return makeFull({ ...preset, name: input.name ?? preset.name });
+      },
+      get_build_presets: () => {
+        listCalls++;
+        return [preset];
+      },
+    });
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const outcome = await store.updatePreset({ name: "Renamed" });
+
+    assert.equal(outcome.status, "committed");
+    assert.equal(saveCalls, 1);
+    assert.equal(
+      listCalls,
+      2,
+      "committed save still refreshes the preset list",
+    );
+    assert.equal(store.writeError, null);
+    assert.equal(
+      store.characterId,
+      "Alice@Unknown",
+      "cached identity stays stale",
+    );
+  });
+
+  it("returns a created preset and selects it when the post-write identity refresh rejects", async () => {
+    const created = { ...fallbackPreset(), name: "New" };
+    let failRefresh = false;
+    let createCalls = 0;
+    let listCalls = 0;
+    let applyCalls = 0;
+    let presets: BuildPreset[] = [];
+    const store = fallbackStore({
+      ...baseHandlers([created], () => makeFull(created)),
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      create_build_preset: () => {
+        createCalls++;
+        presets = [created];
+        failRefresh = true;
+        return created.id;
+      },
+      get_build_presets: () => {
+        listCalls++;
+        return presets;
+      },
+      get_build_preset_full: () => makeFull(created),
+      apply_remembered_gear: () => {
+        applyCalls++;
+        return { applied: 0, skipped: [] };
+      },
+    });
+    await store.resolveCharacterIdentity();
+
+    const id = await store.createPreset("New");
+
+    assert.equal(id, created.id);
+    assert.equal(createCalls, 1);
+    assert.equal(listCalls, 1, "created preset list refresh still runs");
+    assert.equal(applyCalls, 1, "remembered gear apply still runs");
+    assert.equal(store.activePreset?.id, created.id);
+    assert.equal(store.characterId, "Alice@Unknown");
+  });
+
+  it("keeps remember success when the post-remember identity refresh rejects", async () => {
+    const preset = fallbackPreset();
+    let failRefresh = false;
+    let saveCalls = 0;
+    let rememberCalls = 0;
+    let rememberCharacterId = "";
+    const base = baseHandlers([preset], () => makeFull(preset));
+    const store = fallbackStore({
+      ...base,
+      resolve_build_planner_character_identity: () => {
+        if (failRefresh) throw new Error("identity lookup failed");
+        return fallbackIdentity;
+      },
+      save_preset_full: (args) => {
+        saveCalls++;
+        return base.save_preset_full(args);
+      },
+      remember_build_gear: (args) => {
+        rememberCalls++;
+        rememberCharacterId = String(args.characterId ?? "");
+        failRefresh = true;
+        return null;
+      },
+    });
+    await store.resolveCharacterIdentity();
+    await store.loadPresets();
+    await store.selectPreset(preset);
+
+    const outcome = await store.applyEquippedGear([
+      {
+        equip_slot: "Head",
+        item: {
+          item_id: 42,
+          item_name: "NewHelm",
+          slot_level: 95,
+          slot_rarity: "Epic",
+          is_crafted: false,
+          is_worn: false,
+          is_attuned: false,
+          mods: [{ power_name: "Blaze", tier: 4, is_augment: false }],
+          augment_uncertain: false,
+          augment_ambiguous: false,
+        },
+      },
+    ]);
+
+    assert.equal(outcome.applied, 1);
+    assert.equal(outcome.rememberError, null);
+    assert.equal(saveCalls, 1);
+    assert.equal(rememberCalls, 1);
+    assert.equal(rememberCharacterId, "Alice@Unknown");
+    assert.equal(store.writeError, null);
+  });
+});
+
+describe("build planner identity resolve rejection across settings scope", () => {
+  const fallbackIdentity = {
+    character_name: "Alice",
+    server_name: "Unknown",
+    character_id: "Alice@Unknown",
+    source: "unknown_fallback",
+  };
+
+  function cachedFallbackStore(handlers: Record<string, BackendHandler>) {
+    const { store, settings } = setupStore();
+    settings.installFromBackend(
+      { ...backendSettings("Alice"), active_server_name: null } as never,
+      true,
+    );
+    installBackend(handlers);
+    return { store, settings };
+  }
+
+  it("refuses to create under the pre-switch identity when resolve rejects after a switch", async () => {
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    let createCalls = 0;
+    const { store, settings } = cachedFallbackStore({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      create_build_preset: () => {
+        createCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Alice@Unknown");
+
+    const pending = store.createPreset("New");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    gate.reject(new Error("identity lookup failed"));
+
+    await assert.rejects(pending, /identity lookup failed/);
+    assert.equal(createCalls, 0, "no mutation under the pre-switch character");
+  });
+
+  it("refuses to load presets under the pre-switch identity when resolve rejects after a switch", async () => {
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    const listCharacterIds: string[] = [];
+    const { store, settings } = cachedFallbackStore({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      get_build_presets: (args) => {
+        listCharacterIds.push(String(args.characterId ?? ""));
+        return [];
+      },
+    });
+    await store.resolveCharacterIdentity();
+
+    const pending = store.loadPresets();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    gate.reject(new Error("identity lookup failed"));
+
+    await assert.rejects(pending, /identity lookup failed/);
+    assert.deepEqual(
+      listCharacterIds,
+      [],
+      "no preset read under the pre-switch character",
+    );
+  });
+
+  it("abandons createPreset before mutation when a settings switch resolves a new character", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let createCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      create_build_preset: () => {
+        createCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.createPreset("New");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    assert.equal(store.characterId, "Bob@Dreva");
+
+    aliceGate.resolve(aliceIdentity);
+    await assert.rejects(pending);
+    assert.equal(
+      createCalls,
+      0,
+      "stale create must not mutate the newly resolved character",
+    );
+  });
+
+  it("abandons importPreset before mutation when an old resolve rejects after a new scope resolves", async () => {
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof bobIdentity>();
+    let importCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      import_build_preset: () => {
+        importCalls++;
+        return PRESET_A.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.importPreset("encoded");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.reject(new Error("old identity failed"));
+
+    await assert.rejects(pending, /old identity failed/);
+    assert.equal(
+      importCalls,
+      0,
+      "stale import must not mutate the newly resolved character",
+    );
+  });
+
+  it("abandons clonePreset before mutation when a settings switch resolves a new character", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    let cloneCalls = 0;
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      clone_build_preset: () => {
+        cloneCalls++;
+        return PRESET_B.id;
+      },
+      get_build_presets: () => [],
+    });
+
+    const pending = store.clonePreset(PRESET_A.id, "Clone");
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.resolve(aliceIdentity);
+
+    await assert.rejects(pending);
+    assert.equal(cloneCalls, 0, "stale clone must not mutate the database");
+  });
+
+  it("does not load presets under a new character after an old resolve is superseded", async () => {
+    const aliceIdentity = {
+      character_name: "Alice",
+      server_name: "Dreva",
+      character_id: "Alice@Dreva",
+      source: "latest_snapshot",
+    };
+    const bobIdentity = {
+      character_name: "Bob",
+      server_name: "Dreva",
+      character_id: "Bob@Dreva",
+      source: "latest_snapshot",
+    };
+    const aliceGate = Promise.withResolvers<typeof aliceIdentity>();
+    const listCharacterIds: string[] = [];
+    const { store, settings } = setupStore();
+    installBackend({
+      ...baseHandlers([], () => makeFull(PRESET_A)),
+      resolve_build_planner_character_identity: (
+        args: Record<string, unknown>,
+      ) => (args.characterName === "Bob" ? bobIdentity : aliceGate.promise),
+      get_build_presets: (args) => {
+        listCharacterIds.push(String(args.characterId ?? ""));
+        return [];
+      },
+    });
+
+    const pending = store.loadPresets();
+    await flush();
+    settings.installFromBackend(backendSettings("Bob"), true);
+    await store.resolveCharacterIdentity();
+    aliceGate.resolve(aliceIdentity);
+
+    await pending;
+    assert.deepEqual(
+      listCharacterIds,
+      [],
+      "superseded load must not read the newly resolved character",
+    );
+  });
+
+  it("creates with the cached fallback identity when the pre-create refresh rejects in the same scope", async () => {
+    const preset = { ...makePreset(10, "New"), character_id: "Alice@Unknown" };
+    const gate = Promise.withResolvers<typeof fallbackIdentity>();
+    let resolveCalls = 0;
+    let createCharacterId = "";
+    const { store } = cachedFallbackStore({
+      ...baseHandlers([preset], () => makeFull(preset)),
+      resolve_build_planner_character_identity: () => {
+        resolveCalls++;
+        return resolveCalls === 1 ? fallbackIdentity : gate.promise;
+      },
+      create_build_preset: (args) => {
+        const input = args.input as { character_id?: string };
+        createCharacterId = input.character_id ?? "";
+        return preset.id;
+      },
+      get_build_presets: () => [preset],
+      get_build_preset_full: () => makeFull(preset),
+      apply_remembered_gear: () => ({ applied: 0, skipped: [] }),
+    });
+    await store.resolveCharacterIdentity();
+
+    const pending = store.createPreset("New");
+    await flush();
+    gate.reject(new Error("identity lookup failed"));
+    const id = await pending;
+
+    assert.equal(id, preset.id);
+    assert.equal(createCharacterId, "Alice@Unknown");
+    assert.equal(store.activePreset?.id, preset.id);
   });
 });

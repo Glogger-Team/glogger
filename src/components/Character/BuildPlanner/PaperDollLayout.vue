@@ -401,6 +401,7 @@ function onPresetChange(val: string) {
 
 async function handleCreate(name: string) {
   if (!name) return;
+  showCreate.value = false;
   try {
     await store.createPreset(name);
   } catch (e) {

@@ -2,12 +2,14 @@
   <div
     ref="containerRef"
     class="relative inline-flex"
-    :class="sizeClasses.container"
+    :class="[sizeClasses.container, fullWidth ? 'w-full min-w-0' : '']"
   >
     <button
       type="button"
-      class="flex items-center gap-1.5 rounded border cursor-pointer transition-colors text-left min-w-0"
+      class="flex items-center gap-1.5 rounded border cursor-pointer transition-colors text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
       :class="[sizeClasses.button, buttonColorClass, fullWidth ? 'w-full' : '']"
+      :aria-label="ariaLabel ? `${ariaLabel}: ${displayLabel}` : undefined"
+      :title="displayLabel"
       @click="toggle"
       @keydown.escape="onButtonEscape"
       @keydown.enter.prevent="toggle"
@@ -55,7 +57,8 @@
             v-for="option in filteredOptions"
             :key="option.value"
             type="button"
-            class="w-full text-left cursor-pointer transition-colors truncate"
+            class="w-full text-left cursor-pointer transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
+            :title="option.label"
             :class="[
               sizeClasses.option,
               option.value === modelValue
@@ -92,6 +95,7 @@ const props = withDefaults(
   defineProps<{
     options: SelectOption[];
     modelValue: string;
+    ariaLabel?: string;
     placeholder?: string;
     size?: "xs" | "sm" | "md";
     colorClass?: string;
@@ -189,9 +193,13 @@ function positionDropdown() {
   const spaceBelow = window.innerHeight - rect.bottom;
   const openAbove = spaceBelow < 200 && rect.top > spaceBelow;
 
+  const width = Math.min(
+    Math.max(rect.width, 160),
+    Math.max(160, window.innerWidth - 8),
+  );
   dropdownStyle.value = {
-    left: `${Math.max(4, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 160) - 4))}px`,
-    width: `${Math.max(rect.width, 160)}px`,
+    left: `${Math.max(4, Math.min(rect.left, window.innerWidth - width - 4))}px`,
+    width: `${width}px`,
     ...(openAbove
       ? { bottom: `${window.innerHeight - rect.top + 2}px` }
       : { top: `${rect.bottom + 2}px` }),

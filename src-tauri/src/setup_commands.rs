@@ -11,6 +11,10 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cdn_commands::GameDataState;
 use crate::db::DbPool;
+use crate::db::character_identity::{
+    CanonicalCharacterIdentity, CharacterIdentitySource, real_server_name,
+    reconcile_planner_character,
+};
 use crate::settings::{AppSettings, SettingsManager};
 
 /// Timestamped log line for startup diagnostics.
@@ -185,11 +189,12 @@ pub fn scan_reports_for_characters(path: String) -> Result<Vec<DiscoveredCharact
         }
 
         // Skip the game's placeholder extra report (??? name / error race)
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let character = header.character.trim();
+        if is_placeholder_report(character, header.race.as_deref()) {
             continue;
         }
 
-        let key = (header.character.clone(), header.server_name.clone());
+        let key = (character.to_string(), header.server_name.trim().to_string());
         let entry = char_map.entry(key).or_insert((0, None));
         entry.0 += 1;
 
@@ -235,23 +240,28 @@ pub fn save_user_character(
     server_name: String,
     source: String,
 ) -> Result<(), String> {
+    let character_name = character_name.trim().to_string();
+    let server_name = server_name.trim().to_string();
     // The schema only CHECKs `source`, not names — blank names would
     // otherwise insert empty-string rows and pollute identity lookups.
     // Reject them (and off-schema sources) here with the column named.
-    if character_name.trim().is_empty() {
+    if character_name.is_empty() {
         return Err("character_name must not be empty".to_string());
     }
-    if server_name.trim().is_empty() {
+    if server_name.is_empty() {
         return Err("server_name must not be empty".to_string());
     }
     if !["report", "manual", "login"].contains(&source.as_str()) {
         return Err("source must be one of 'report', 'manual', 'login'".to_string());
     }
-    let conn = db
+    let mut conn = db
         .get_write()
         .map_err(|e| format!("Database connection error: {e}"))?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to begin save user character transaction: {e}"))?;
 
-    conn.execute(
+    tx.execute(
         "INSERT INTO user_characters (character_name, server_name, source)
          VALUES (?1, ?2, ?3)
          ON CONFLICT(character_name, server_name) DO UPDATE SET
@@ -264,6 +274,10 @@ pub fn save_user_character(
         rusqlite::params![character_name, server_name, source],
     )
     .map_err(|e| format!("Failed to save user character: {e}"))?;
+    reconcile_planner_character(&tx, &character_name, None)
+        .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit save user character: {e}"))?;
 
     Ok(())
 }
@@ -549,13 +563,49 @@ fn delete_character_on_write_conn(
         )
         .map_err(|e| format!("Delete failed: {e}"))?;
     }
-    // Remembered gear is keyed by Name@Server like presets. Unlike retained
-    // preset history, silent auto-apply must not inherit a deleted identity.
-    conn.execute(
-        "DELETE FROM build_remembered_gear WHERE character_id = ?1",
-        rusqlite::params![format!("{character_name}@{server_name}")],
-    )
-    .map_err(|e| format!("Delete failed: {e}"))?;
+    // Remembered gear is keyed by canonical identity. A real server row clears
+    // its requested-server canonical key. The literal `Unknown` fallback row
+    // never owns a sibling's real-server canonical key; clear both the
+    // resolved canonical key and the deterministic fallback key only when this
+    // delete removes the name's last identity source across BOTH
+    // user_characters and snapshot rows. Snapshot-only servers are live
+    // identities too: counting only user_characters would resolve canonical to
+    // a remaining snapshot server and wipe its remembered gear.
+    let other_identity_sources: i64 = conn
+        .query_row(
+            "SELECT
+                (SELECT COUNT(*) FROM user_characters
+                 WHERE character_name = ?1
+                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))
+              + (SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name = ?1
+                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))",
+            rusqlite::params![character_name, server_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Query error: {e}"))?;
+    if let Some(real_server) = real_server_name(server_name) {
+        let identity =
+            CanonicalCharacterIdentity::resolve(&*conn, character_name, Some(real_server))
+                .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+        conn.execute(
+            "DELETE FROM build_remembered_gear WHERE character_id = ?1",
+            rusqlite::params![identity.character_id],
+        )
+        .map_err(|e| format!("Delete failed: {e}"))?;
+    }
+    if other_identity_sources == 0 {
+        let canonical = CanonicalCharacterIdentity::resolve(&*conn, character_name, None)
+            .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+        let fallback = CanonicalCharacterIdentity::fallback(character_name);
+        for character_id in [canonical.character_id, fallback.character_id] {
+            conn.execute(
+                "DELETE FROM build_remembered_gear WHERE character_id = ?1",
+                rusqlite::params![character_id],
+            )
+            .map_err(|e| format!("Delete failed: {e}"))?;
+        }
+    }
 
     // Group 3: child rows deleted via their parent ids (FK order: children
     // before parents). character_snapshots children all CASCADE, but explicit
@@ -794,6 +844,17 @@ fn rename_character_on_write_conn(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
+    // Resolve the source identity before any UPDATE moves user_characters or
+    // snapshots: a sole literal-Unknown row resolves to the fallback before
+    // the rename and would otherwise resolve to its new destination after.
+    let name_changed = new_character_name != character_name;
+    let old_real = real_server_name(server_name);
+    let new_real = real_server_name(new_server_name);
+    let old_fallback = CanonicalCharacterIdentity::fallback(character_name);
+    let new_fallback = CanonicalCharacterIdentity::fallback(new_character_name);
+    let old_identity = CanonicalCharacterIdentity::resolve(&*conn, character_name, old_real)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+
     // Retained-rows guard: the pre-tx probe above only sees user_characters,
     // but an adopted identity (game_state/snapshot rows without a
     // user_characters row — the hidden-id setter legitimizes those) must
@@ -946,53 +1007,82 @@ fn rename_character_on_write_conn(
     // presets into a destination key that already holds presets would mix
     // two characters' builds under one label. Refuse while the tx is open —
     // nothing commits. Unchanged-key early-returns never reach here.
-    let new_id = format!("{new_character_name}@{new_server_name}");
-    let retained_presets: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
-            rusqlite::params![new_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Query failed: {e}"))?;
-    if retained_presets > 0 {
+    let new_identity = CanonicalCharacterIdentity::resolve(&*conn, new_character_name, new_real)
+        .map_err(|e| format!("Failed to resolve character identity: {e}"))?;
+    let old_canonical = old_identity.character_id;
+    let new_canonical = new_identity.character_id;
+    if new_real.is_none() && new_canonical != new_fallback.character_id {
         return Err(format!(
-            "cannot rename: build_presets still holds history under {new_id} (delete leaves presets behind)"
+            "cannot rename: destination {new_character_name} resolves to {new_canonical}, not the literal Unknown fallback"
         ));
     }
-    let retained_gear: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM build_remembered_gear WHERE character_id = ?1",
-            rusqlite::params![new_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Query failed: {e}"))?;
-    if retained_gear > 0 {
-        return Err(format!(
-            "cannot rename: build_remembered_gear still holds history under {new_id}"
-        ));
+    let mut guard_keys: Vec<&str> = vec![new_canonical.as_str()];
+    if name_changed && !guard_keys.contains(&new_fallback.character_id.as_str()) {
+        guard_keys.push(new_fallback.character_id.as_str());
+    }
+    for key in &guard_keys {
+        let retained_presets: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![key],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Query failed: {e}"))?;
+        if retained_presets > 0 {
+            return Err(format!(
+                "cannot rename: build_presets still holds history under {key} (delete leaves presets behind)"
+            ));
+        }
+    }
+    for key in &guard_keys {
+        let retained_gear: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM build_remembered_gear WHERE character_id = ?1",
+                rusqlite::params![key],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Query failed: {e}"))?;
+        if retained_gear > 0 {
+            return Err(format!(
+                "cannot rename: build_remembered_gear still holds history under {key}"
+            ));
+        }
     }
 
-    // Build-planner presets: keyed by the `Name@Server` identity string the
-    // frontend builds in `buildPlannerStore.getCharacterId()`, stored
-    // opaquely backend-side. A server-only move changes the key too, so
-    // this follows unconditionally — unlike the name-only owner rows above.
-    // Exact string match: no parsing, immune to `@` inside names.
-    conn.execute(
-        "UPDATE build_presets SET character_id = ?1 WHERE character_id = ?2",
-        rusqlite::params![
-            format!("{new_character_name}@{new_server_name}"),
-            format!("{character_name}@{server_name}")
-        ],
-    )
-    .map_err(|e| format!("Rename failed: {e}"))?;
-    conn.execute(
-        "UPDATE build_remembered_gear SET character_id = ?1 WHERE character_id = ?2",
-        rusqlite::params![
-            format!("{new_character_name}@{new_server_name}"),
-            format!("{character_name}@{server_name}")
-        ],
-    )
-    .map_err(|e| format!("Rename failed: {e}"))?;
+    // Build-planner presets/remembered gear: keyed by the canonical resolved
+    // identity, stored opaquely backend-side. A real-server source moves its
+    // canonical exact key. A literal Unknown source only owns the shared
+    // Name@Unknown fallback when resolution actually selects it; if a sibling
+    // or snapshot resolves a real server, the literal Unknown row does not
+    // move that server's planner data. Server-only moves leave the shared
+    // alias in place. Destination guards above cover requested, canonical and
+    // (on name changes) fallback keys, so a single explicit source move cannot
+    // collide with retained destination remembered rows; plain UPDATE keeps
+    // any unexpected conflict visible instead of silently replacing a row.
+    let source_key = if old_real.is_some() {
+        Some(old_canonical.as_str())
+    } else if old_identity.source == CharacterIdentitySource::UnknownFallback
+        && old_canonical == old_fallback.character_id
+    {
+        Some(old_fallback.character_id.as_str())
+    } else {
+        None
+    };
+    if let Some(from) = source_key {
+        let to = new_canonical.as_str();
+        if from != to {
+            conn.execute(
+                "UPDATE build_presets SET character_id = ?1 WHERE character_id = ?2",
+                rusqlite::params![to, from],
+            )
+            .map_err(|e| format!("Rename failed: {e}"))?;
+            conn.execute(
+                "UPDATE build_remembered_gear SET character_id = ?1 WHERE character_id = ?2",
+                rusqlite::params![to, from],
+            )
+            .map_err(|e| format!("Rename failed: {e}"))?;
+        }
+    }
 
     conn.commit()
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
@@ -1011,6 +1101,8 @@ pub fn import_latest_report_for_character<R: tauri::Runtime>(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Option<crate::db::character_commands::ImportResult>, String> {
+    let character_name = character_name.trim().to_string();
+    let server_name = server_name.map(|s| s.trim().to_string());
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1049,17 +1141,19 @@ pub fn import_latest_report_for_character<R: tauri::Runtime>(
             continue;
         }
 
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        let header_server = header.server_name.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.character != character_name {
+        if header_character != character_name {
             continue;
         }
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server
+            && header_server != wanted_server
         {
             continue;
         }
@@ -1107,6 +1201,7 @@ pub(crate) fn import_reports_for_server_with_app<R: tauri::Runtime>(
 where
     AppHandle<R>: Emitter<R>,
 {
+    let server_name = server_name.trim();
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1145,20 +1240,21 @@ where
             continue;
         }
 
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.server_name != server_name {
+        if header.server_name.trim() != server_name {
             continue;
         }
 
         if let Some(ts) = &header.timestamp {
             let is_newer = best_per_character
-                .get(&header.character)
+                .get(header_character)
                 .is_none_or(|(existing_ts, _)| ts > existing_ts);
             if is_newer {
-                best_per_character.insert(header.character.clone(), (ts.clone(), file_path));
+                best_per_character.insert(header_character.to_string(), (ts.clone(), file_path));
             }
         }
     }
@@ -1213,6 +1309,8 @@ pub fn import_latest_inventory_for_character(
     character_name: String,
     server_name: Option<String>,
 ) -> Result<Option<crate::db::inventory_commands::InventoryImportResult>, String> {
+    let character_name = character_name.trim().to_string();
+    let server_name = server_name.map(|s| s.trim().to_string());
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1253,17 +1351,19 @@ pub fn import_latest_inventory_for_character(
 
         // The game's extra-report bug: "???" name, empty name, or race
         // "error" — never a legitimate character, skip unconditionally.
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        let header_character = header.character.trim();
+        let header_server = header.server_name.trim();
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
-        if header.character != character_name {
+        if header_character != character_name {
             continue;
         }
 
         // Filter by server when specified
         if let Some(ref wanted_server) = server_name
-            && &header.server_name != wanted_server
+            && header_server != wanted_server
         {
             continue;
         }
@@ -1308,6 +1408,7 @@ pub fn import_all_inventory_for_server(
     settings_manager: State<'_, Arc<SettingsManager>>,
     server_name: String,
 ) -> Result<u32, String> {
+    let server_name = server_name.trim();
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
     if game_data_path.is_empty() {
@@ -1348,22 +1449,23 @@ pub fn import_all_inventory_for_server(
             continue;
         }
 
-        if header.server_name != server_name {
+        let header_character = header.character.trim();
+        if header.server_name.trim() != server_name {
             continue;
         }
 
         // The game's extra-report bug: keep "???"/empty/error-race rows out
         // of the per-character bucket map (avoids per-file failure log noise).
-        if is_placeholder_report(&header.character, header.race.as_deref()) {
+        if is_placeholder_report(header_character, header.race.as_deref()) {
             continue;
         }
 
         if let Some(ts) = &header.timestamp {
             let is_newer = best_per_character
-                .get(&header.character)
+                .get(header_character)
                 .is_none_or(|(existing_ts, _)| ts > existing_ts);
             if is_newer {
-                best_per_character.insert(header.character.clone(), (ts.clone(), file_path));
+                best_per_character.insert(header_character.to_string(), (ts.clone(), file_path));
             }
         }
     }
@@ -1406,7 +1508,7 @@ pub fn import_all_inventory_for_server(
 mod tests {
     use super::*;
     use crate::db::migrations::run_migrations;
-    use tauri::Listener;
+    use tauri::{Listener, Manager};
 
     const CHAR: &str = "DeleteMe";
     const SERVER: &str = "TestServer";
@@ -1414,6 +1516,123 @@ mod tests {
 
     /// Report import reseeds `game_state_skills`; the auto-watch listener
     /// needs the `skills` domain or its level gate stays stale after a poll.
+    #[test]
+    fn scan_reports_for_characters_trims_character_and_server_names() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-scan-trim-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reports = dir.join("Reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        std::fs::write(
+            reports.join("Character_Trim.json"),
+            r#"{"Character":"  Alice  ","ServerName":" Dreva ","Timestamp":"2026-01-01T00:00:00Z","Report":"CharacterSheet","Race":"Human"}"#,
+        )
+        .unwrap();
+        let found = scan_reports_for_characters(dir.to_string_lossy().to_string()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].character_name, "Alice");
+        assert_eq!(found[0].server_name, "Dreva");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inventory_import_commands_trim_padded_headers_and_arguments() {
+        let dir = std::env::temp_dir().join(format!(
+            "glogger-inv-import-trim-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let reports = dir.join("Reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        for (name, character, server, ts) in [
+            (
+                "TrimChar_Dreva_items_2026-01-01.json",
+                "  TrimChar  ",
+                " Dreva ",
+                "2026-01-01T00:00:00Z",
+            ),
+            (
+                "BulkChar_Dreva_items_2026-01-01.json",
+                "  BulkChar  ",
+                " Dreva ",
+                "2026-01-01T00:00:00Z",
+            ),
+        ] {
+            std::fs::write(
+                reports.join(name),
+                serde_json::json!({
+                    "Character": character,
+                    "ServerName": server,
+                    "Timestamp": ts,
+                    "Report": "Storage",
+                    "ReportVersion": 1,
+                    "Items": []
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let db = crate::db::init_pool(dir.join("test.db"), None).expect("pool");
+        let settings = Arc::new(SettingsManager::new(dir.join("settings")).expect("settings"));
+        let mut current = settings.get();
+        current.game_data_path = dir.to_string_lossy().to_string();
+        let revision = current.revision;
+        settings.update(current, revision).expect("settings update");
+        let app = tauri::test::mock_app();
+        app.manage(db);
+        app.manage(settings);
+
+        let latest = import_latest_inventory_for_character(
+            app.state::<DbPool>(),
+            app.state::<Arc<SettingsManager>>(),
+            " TrimChar ".to_string(),
+            Some("Dreva".to_string()),
+        )
+        .expect("latest inventory import")
+        .expect("padded latest report matched");
+        assert_eq!(latest.character_name, "TrimChar");
+        assert_eq!(latest.server_name, "Dreva");
+
+        let imported = import_all_inventory_for_server(
+            app.state::<DbPool>(),
+            app.state::<Arc<SettingsManager>>(),
+            "Dreva".to_string(),
+        )
+        .expect("bulk inventory import");
+        assert_eq!(imported, 1, "BulkChar fresh, TrimChar duplicate");
+        let conn = app.state::<DbPool>().get().expect("read conn");
+        for character in ["TrimChar", "BulkChar"] {
+            let trimmed: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM character_item_snapshots
+                     WHERE character_name = ?1 AND server_name = 'Dreva'",
+                    rusqlite::params![character],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(trimmed, 1, "trimmed snapshot for {character}");
+        }
+        let padded: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM character_item_snapshots
+                 WHERE character_name <> TRIM(character_name)
+                    OR server_name <> TRIM(server_name)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(padded, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn report_import_emits_skills_domain() {
         let app = tauri::test::mock_app();
@@ -1441,6 +1660,15 @@ mod tests {
         conn.query_row(
             &format!("SELECT COUNT(*) FROM {table} WHERE character_name = ?1 AND server_name = ?2"),
             rusqlite::params![who, SERVER],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    fn remembered_count(conn: &rusqlite::Connection, character_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM build_remembered_gear WHERE character_id = ?1",
+            rusqlite::params![character_id],
             |row| row.get(0),
         )
         .unwrap()
@@ -1748,8 +1976,10 @@ mod tests {
             (format!("{OTHER}@{SERVER}"), 2),
         ] {
             conn.execute(
-                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', ?2)",
-                rusqlite::params![id, item_id],
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
             )
             .unwrap();
         }
@@ -1814,6 +2044,83 @@ mod tests {
     }
 
     #[test]
+    fn delete_character_clears_unknown_server_remembered_gear_for_last_server_identity() {
+        const ALT_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,?2,'manual')",
+            rusqlite::params![CHAR, ALT_SERVER],
+        )
+        .unwrap();
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{CHAR}@Unknown"), 9),
+            (format!("{OTHER}@Unknown"), 3),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+
+        delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "alias survives while another server identity with the name remains"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{OTHER}@Unknown")), 1);
+
+        delete_character_on_write_conn(&mut conn, CHAR, ALT_SERVER).unwrap();
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            0,
+            "last server identity delete clears the Name@Unknown alias"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{OTHER}@Unknown")), 1);
+    }
+
+    #[test]
+    fn delete_literal_unknown_server_keeps_remembered_alias_with_sibling() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        for (id, item_id) in [
+            (format!("{CHAR}@Unknown"), 9),
+            (format!("{CHAR}@{SERVER}"), 1),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+
+        delete_character_on_write_conn(&mut conn, CHAR, "Unknown").unwrap();
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "deleting literal Unknown row must keep shared alias while sibling remains"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 1);
+
+        delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 0);
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+    }
+
+    #[test]
     fn rename_character_moves_every_scoped_row_but_keeps_other_character() {
         const NEW: &str = "RenamedMe";
         let mut conn = fresh_db();
@@ -1830,8 +2137,10 @@ mod tests {
             (format!("{OTHER}@{SERVER}"), 2),
         ] {
             conn.execute(
-                "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', ?2)",
-                rusqlite::params![id, item_id],
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
             )
             .unwrap();
         }
@@ -1937,6 +2246,579 @@ mod tests {
     }
 
     #[test]
+    fn rename_character_moves_canonical_key_and_leaves_noncanonical_alias() {
+        const NEW: &str = "RenamedMe";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{CHAR}@Unknown"), 9),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+        for (id, name) in [
+            (format!("{CHAR}@{SERVER}"), "RealBuild"),
+            (format!("{CHAR}@Unknown"), "UnknownServerBuild"),
+        ] {
+            conn.execute(
+                "INSERT INTO build_presets (character_id,name) VALUES (?1,?2)",
+                rusqlite::params![id, name],
+            )
+            .unwrap();
+        }
+
+        rename_character_on_write_conn(&mut conn, CHAR, SERVER, NEW, SERVER).unwrap();
+
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "alias is not the resolved identity of a real-server row"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{NEW}@Unknown")), 0);
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(remembered_count(&conn, &format!("{NEW}@{SERVER}")), 1);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(preset_count(&format!("{NEW}@Unknown")), 0);
+        assert_eq!(preset_count(&format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(
+            preset_count(&format!("{NEW}@{SERVER}")),
+            2,
+            "seeded Preset + RealBuild both follow the canonical key"
+        );
+    }
+
+    #[test]
+    fn rename_character_refuses_unknown_server_remembered_gear_at_target() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        for (id, item_id) in [
+            (format!("{CHAR}@Unknown"), 9),
+            ("NewName@Unknown".to_string(), 8),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, "NewName", SERVER).unwrap_err();
+        assert!(
+            err.contains("build_remembered_gear"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 1);
+        assert_eq!(remembered_count(&conn, "NewName@Unknown"), 1);
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+    }
+
+    #[test]
+    fn rename_character_refuses_unknown_server_presets_at_target() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES ('NewName@Unknown','Stale')",
+            [],
+        )
+        .unwrap();
+
+        let err =
+            rename_character_on_write_conn(&mut conn, CHAR, SERVER, "NewName", SERVER).unwrap_err();
+        assert!(err.contains("build_presets"), "unexpected error: {err}");
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+    }
+
+    #[test]
+    fn rename_character_server_move_keeps_unknown_server_remembered_gear() {
+        const NEW_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, SERVER, CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 1);
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+    }
+
+    #[test]
+    fn rename_literal_unknown_server_only_move_preserves_alias_with_sibling() {
+        const NEW_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'UnknownServerBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "server-only move from literal Unknown must preserve shared alias"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 0);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 0);
+    }
+
+    #[test]
+    fn rename_literal_unknown_server_only_move_preserves_alias_with_sibling_no_snapshot() {
+        const NEW_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        for server in [SERVER, "Unknown"] {
+            conn.execute(
+                "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,?2,'manual')",
+                rusqlite::params![CHAR, server],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'UnknownServerBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "ambiguous same-name real sibling must preserve shared fallback"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 0);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 0);
+    }
+
+    #[test]
+    fn rename_literal_unknown_with_ambiguous_siblings_preserves_shared_alias() {
+        const NEW_SERVER: &str = "Eltibule";
+        let mut conn = fresh_db();
+        for server in [SERVER, "Zoltan", "Unknown"] {
+            conn.execute(
+                "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,?2,'manual')",
+                rusqlite::params![CHAR, server],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'SharedUnknownBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "ambiguous multi-server siblings own the shared fallback, not the literal Unknown row"
+        );
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 0);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 0);
+    }
+
+    #[test]
+    fn rename_sole_literal_unknown_server_only_move_moves_fallback_to_new_server() {
+        const NEW_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'UnknownServerBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 0);
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{NEW_SERVER}")), 1);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 0);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 1);
+    }
+
+    #[test]
+    fn rename_sole_literal_unknown_with_unknown_snapshot_moves_fallback() {
+        const NEW_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (?1,'Unknown',1,'{}')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'UnknownServerBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", CHAR, NEW_SERVER).unwrap();
+
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 0);
+        assert_eq!(preset_count(&format!("{CHAR}@{NEW_SERVER}")), 1);
+    }
+
+    #[test]
+    fn rename_fallback_alias_moves_to_resolved_real_destination() {
+        let mut conn = fresh_db();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'AliasBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", "RenamedMe", SERVER).unwrap();
+
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 0);
+        assert_eq!(remembered_count(&conn, "RenamedMe@Unknown"), 0);
+        assert_eq!(remembered_count(&conn, &format!("RenamedMe@{SERVER}")), 1);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 0);
+        assert_eq!(preset_count("RenamedMe@Unknown"), 0);
+        assert_eq!(preset_count(&format!("RenamedMe@{SERVER}")), 1);
+    }
+
+    #[test]
+    fn rename_fallback_alias_name_change_moves_to_new_alias() {
+        let mut conn = fresh_db();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO build_presets (character_id,name) VALUES (?1,'AliasBuild')",
+            rusqlite::params![format!("{CHAR}@Unknown")],
+        )
+        .unwrap();
+
+        rename_character_on_write_conn(&mut conn, CHAR, "Unknown", "RenamedMe", "Unknown").unwrap();
+
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@Unknown")), 0);
+        assert_eq!(remembered_count(&conn, "RenamedMe@Unknown"), 1);
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 0);
+        assert_eq!(preset_count("RenamedMe@Unknown"), 1);
+    }
+
+    #[test]
+    fn rename_real_key_into_literal_unknown_destination_leaves_noncanonical_alias() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{CHAR}@Unknown"), 2),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+        for (id, name) in [
+            (format!("{CHAR}@{SERVER}"), "RealBuild"),
+            (format!("{CHAR}@Unknown"), "AliasBuild"),
+        ] {
+            conn.execute(
+                "INSERT INTO build_presets (character_id,name) VALUES (?1,?2)",
+                rusqlite::params![id, name],
+            )
+            .unwrap();
+        }
+
+        rename_character_on_write_conn(&mut conn, CHAR, SERVER, "RenamedMe", "Unknown").unwrap();
+
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "noncanonical alias is not the resolved identity of a real-server row"
+        );
+        assert_eq!(remembered_count(&conn, "RenamedMe@Unknown"), 1);
+        let item_id: i64 = conn
+            .query_row(
+                "SELECT item_id FROM build_remembered_gear
+                 WHERE character_id = 'RenamedMe@Unknown' AND equip_slot = 'Head'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(item_id, 1, "canonical source row moves without alias merge");
+        let preset_count = |id: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM build_presets WHERE character_id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(preset_count(&format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(preset_count(&format!("{CHAR}@Unknown")), 1);
+        assert_eq!(
+            preset_count("RenamedMe@Unknown"),
+            2,
+            "seeded Preset + RealBuild follow the canonical source key"
+        );
+    }
+
+    #[test]
+    fn rename_refuses_unknown_destination_resolving_to_real_server() {
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 1, '1|Item|Epic|')",
+            rusqlite::params![format!("{CHAR}@{SERVER}")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('RenamedMe','Dreva',1,'{}')",
+            [],
+        )
+        .unwrap();
+
+        let err = rename_character_on_write_conn(&mut conn, CHAR, SERVER, "RenamedMe", "Unknown")
+            .unwrap_err();
+        assert!(err.contains("resolves to"), "unexpected error: {err}");
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 1);
+        assert_eq!(count(&conn, "user_characters", CHAR), 1);
+    }
+
+    #[test]
+    fn delete_literal_unknown_row_keeps_snapshot_only_server_remembered_gear() {
+        let mut conn = fresh_db();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES (?1,'Unknown','manual')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (?1,'Dreva',1,'{}')",
+            rusqlite::params![CHAR],
+        )
+        .unwrap();
+        for id in [format!("{CHAR}@Dreva"), format!("{CHAR}@Unknown")] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', 1, '1|Item|Epic|')",
+                rusqlite::params![id],
+            )
+            .unwrap();
+        }
+
+        delete_character_on_write_conn(&mut conn, CHAR, "Unknown").unwrap();
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Dreva")),
+            1,
+            "deleting Unknown must not wipe a live snapshot-only server identity"
+        );
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "shared fallback survives while another identity source remains"
+        );
+    }
+
+    #[test]
+    fn delete_character_keeps_snapshot_only_other_server_remembered_gear() {
+        const ALT_SERVER: &str = "OtherServer";
+        let mut conn = fresh_db();
+        seed_character(&conn, CHAR);
+        conn.execute(
+            "INSERT INTO character_item_snapshots
+                (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (?1, ?2, 1, '{}')",
+            rusqlite::params![CHAR, ALT_SERVER],
+        )
+        .unwrap();
+        for (id, item_id) in [
+            (format!("{CHAR}@{SERVER}"), 1),
+            (format!("{CHAR}@{ALT_SERVER}"), 2),
+            (format!("{CHAR}@Unknown"), 9),
+        ] {
+            conn.execute(
+                "INSERT INTO build_remembered_gear
+                    (character_id, equip_slot, item_id, fingerprint)
+                 VALUES (?1, 'Head', ?2, ?3)",
+                rusqlite::params![id, item_id, format!("{item_id}|Item|Epic|")],
+            )
+            .unwrap();
+        }
+
+        delete_character_on_write_conn(&mut conn, CHAR, SERVER).unwrap();
+        assert_eq!(remembered_count(&conn, &format!("{CHAR}@{SERVER}")), 0);
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@{ALT_SERVER}")),
+            1,
+            "live snapshot-only other server keeps its remembered gear"
+        );
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            1,
+            "shared fallback survives while another source remains"
+        );
+
+        delete_character_on_write_conn(&mut conn, CHAR, ALT_SERVER).unwrap();
+        assert_eq!(
+            remembered_count(&conn, &format!("{CHAR}@Unknown")),
+            0,
+            "deleting the last identity source clears the fallback alias"
+        );
+    }
+
+    #[test]
     fn rename_character_refuses_missing_source_and_occupied_target() {
         let mut conn = fresh_db();
         seed_character(&conn, CHAR);
@@ -1959,7 +2841,9 @@ mod tests {
         let mut conn = fresh_db();
         seed_character(&conn, CHAR);
         conn.execute(
-            "INSERT INTO build_remembered_gear (character_id, equip_slot, item_id) VALUES (?1, 'Head', 9)",
+            "INSERT INTO build_remembered_gear
+                (character_id, equip_slot, item_id, fingerprint)
+             VALUES (?1, 'Head', 9, '9|Item|Epic|')",
             rusqlite::params![format!("NewName@{SERVER}")],
         )
         .unwrap();
