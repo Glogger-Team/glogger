@@ -1359,14 +1359,23 @@ export function setSlotItemIntent(
   });
 }
 
+/** Clear a slot's base item plus its budget-dependent rows: the slot's
+ *  augment and CP recipes drop with it while regular mods (and every other
+ *  slot's rows) are preserved. */
 export function clearSlotItemIntent(
   state: PresetAggregate,
   characterId: string,
   equipSlot: string,
 ): SavePresetFullInput {
   const items = state.slot_items.filter((s) => s.equip_slot !== equipSlot);
+  const mods = state.mods.filter(
+    (m) => !(m.equip_slot === equipSlot && m.is_augment),
+  );
+  const cpRecipes = state.cp_recipes.filter((r) => r.equip_slot !== equipSlot);
   return fullIntent(state, characterId, {
     slot_items: items.map(slotItemInput),
+    mods: mods.map(modInput),
+    cp_recipes: cpRecipes.map(cpRecipeInput),
   });
 }
 

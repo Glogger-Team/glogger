@@ -24,6 +24,7 @@ import type {
   BuildPreset,
   BuildPresetFull,
   BuildPresetSlotItem,
+  SavePresetFullInput,
 } from "../types/buildPlanner.ts";
 import type { BackendSettings } from "../stores/settingsStore.ts";
 
@@ -1642,5 +1643,87 @@ describe("build planner identity resolve rejection across settings scope", () =>
     assert.equal(id, preset.id);
     assert.equal(createCharacterId, "Alice@Unknown");
     assert.equal(store.activePreset?.id, preset.id);
+  });
+});
+
+describe("build planner clear slot item", () => {
+  it("clears the Head item with its augment and CP recipe while keeping its regular mod", async () => {
+    const preset: BuildPreset = { ...PRESET_A, name: "Clear" };
+    const headItem: BuildPresetSlotItem = {
+      preset_id: preset.id,
+      equip_slot: "Head",
+      item_id: 101,
+      item_name: "Dropped Helm",
+      slot_level: 90,
+      slot_rarity: "Epic",
+      is_crafted: false,
+      is_masterwork: false,
+      slot_skill_primary: null,
+      slot_skill_secondary: null,
+    };
+    const full: BuildPresetFull = {
+      preset,
+      mods: [
+        {
+          id: 20,
+          preset_id: preset.id,
+          equip_slot: "Head",
+          power_name: "HeadRegular",
+          tier: 3,
+          is_augment: false,
+          sort_order: 0,
+        },
+        {
+          id: 21,
+          preset_id: preset.id,
+          equip_slot: "Head",
+          power_name: "HeadAugment",
+          tier: 3,
+          is_augment: true,
+          sort_order: 1,
+        },
+      ],
+      slot_items: [headItem],
+      abilities: [],
+      cp_recipes: [
+        {
+          id: 30,
+          preset_id: preset.id,
+          equip_slot: "Head",
+          recipe_id: 5,
+          recipe_name: "HeadFree",
+          cp_cost: 0,
+          effect_type: "crafting_enhancement",
+          effect_key: "head_free",
+          sort_order: 0,
+        },
+      ],
+    };
+    const savedInputs: SavePresetFullInput[] = [];
+    const { store } = setupStore();
+    const backend = installBackend({
+      ...baseHandlers([preset], () => full),
+      save_preset_full: (args) => {
+        savedInputs.push(args.input as SavePresetFullInput);
+        return full;
+      },
+    });
+
+    await store.selectPreset(preset);
+    assert.equal(store.writeError, null);
+    await store.clearSlotItem("Head");
+
+    assert.equal(store.writeError, null);
+    const saves = backend.calls.filter(
+      (call) => call.cmd === "save_preset_full",
+    );
+    assert.equal(saves.length, 1, "clearing Head commits one save");
+    assert.equal(savedInputs.length, 1);
+    const input = savedInputs[0];
+    assert.deepEqual(input.slot_items, []);
+    assert.equal(input.mods.length, 1);
+    assert.equal(input.mods[0].power_name, "HeadRegular");
+    assert.equal(input.mods[0].is_augment, false);
+    assert.deepEqual(input.cp_recipes, []);
   });
 });

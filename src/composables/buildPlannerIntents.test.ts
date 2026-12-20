@@ -405,6 +405,161 @@ describe("slot item intents", () => {
     assert.equal(head?.item_id, 7);
     assert.equal(head?.is_masterwork, true);
   });
+
+  it("clears the base item with its augment and CP recipes while keeping regular mods and other slots", () => {
+    const state = aggregate();
+    state.mods = [
+      {
+        id: 10,
+        preset_id: 1,
+        equip_slot: "Chest",
+        power_name: "KeepMe",
+        tier: 3,
+        is_augment: false,
+        sort_order: 0,
+      },
+      {
+        id: 11,
+        preset_id: 1,
+        equip_slot: "Head",
+        power_name: "HeadRegular",
+        tier: 3,
+        is_augment: false,
+        sort_order: 0,
+      },
+      {
+        id: 12,
+        preset_id: 1,
+        equip_slot: "Head",
+        power_name: "HeadAugment",
+        tier: 3,
+        is_augment: true,
+        sort_order: 1,
+      },
+    ];
+    state.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 5,
+        recipe_name: "HeadFree",
+        cp_cost: 0,
+        effect_type: "crafting_enhancement",
+        effect_key: "head_free",
+        sort_order: 0,
+      },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Chest",
+        recipe_id: 6,
+        recipe_name: "ChestPatch",
+        cp_cost: 10,
+        effect_type: "crafting_enhancement",
+        effect_key: "chest_patch",
+        sort_order: 0,
+      },
+    ];
+
+    const cleared = clearSlotItemIntent(state, "Alice@Dreva", "Head");
+
+    const issues = validatePresetInput(cleared, {});
+    assert.deepEqual(
+      issues.filter((i) => i.severity === "reject"),
+      [],
+    );
+    assert.equal(
+      issues.some((i) => i.code === "cp-over-budget" && i.amount === 100),
+      false,
+    );
+    assert.deepEqual(
+      cleared.slot_items.map((s) => s.equip_slot),
+      ["Chest"],
+    );
+    assert.deepEqual(
+      cleared.mods.map(
+        (m) => `${m.equip_slot}:${m.power_name}:${m.is_augment}`,
+      ),
+      ["Chest:KeepMe:false", "Head:HeadRegular:false"],
+    );
+    assert.deepEqual(
+      cleared.cp_recipes.map((r) => `${r.equip_slot}:${r.recipe_id}`),
+      ["Chest:6"],
+    );
+  });
+
+  it("clears a masterwork Head augment and positive-cost CP recipe without a rejection", () => {
+    const state = aggregate();
+    const head = state.slot_items.find((s) => s.equip_slot === "Head")!;
+    head.is_masterwork = true;
+    head.slot_rarity = "Legendary";
+    state.mods = [
+      {
+        id: 10,
+        preset_id: 1,
+        equip_slot: "Chest",
+        power_name: "KeepMe",
+        tier: 3,
+        is_augment: false,
+        sort_order: 0,
+      },
+      {
+        id: 12,
+        preset_id: 1,
+        equip_slot: "Head",
+        power_name: "HeadAugment",
+        tier: 3,
+        is_augment: true,
+        sort_order: 1,
+      },
+    ];
+    state.cp_recipes = [
+      {
+        id: 1,
+        preset_id: 1,
+        equip_slot: "Head",
+        recipe_id: 5,
+        recipe_name: "HeadInfusion",
+        cp_cost: 50,
+        effect_type: "shamanic_infusion",
+        effect_key: "head_infusion",
+        sort_order: 0,
+      },
+      {
+        id: 2,
+        preset_id: 1,
+        equip_slot: "Chest",
+        recipe_id: 6,
+        recipe_name: "ChestPatch",
+        cp_cost: 10,
+        effect_type: "crafting_enhancement",
+        effect_key: "chest_patch",
+        sort_order: 0,
+      },
+    ];
+
+    const before = validatePresetInput(fullIntent(state, "Alice@Dreva"), {});
+    assert.deepEqual(
+      before.filter((i) => i.severity === "reject"),
+      [],
+    );
+
+    const cleared = clearSlotItemIntent(state, "Alice@Dreva", "Head");
+
+    assert.deepEqual(
+      cleared.mods.map((m) => `${m.equip_slot}:${m.power_name}`),
+      ["Chest:KeepMe"],
+    );
+    assert.deepEqual(
+      cleared.cp_recipes.map((r) => `${r.equip_slot}:${r.recipe_id}`),
+      ["Chest:6"],
+    );
+    assert.deepEqual(
+      validatePresetInput(cleared, {}).filter((i) => i.severity === "reject"),
+      [],
+    );
+  });
 });
 
 describe("ability intents", () => {
