@@ -1186,8 +1186,9 @@ fn insert_json_receipt_guarded(
         )
         .unwrap_or(false);
     // 2. Only when that misses, claim at most one genuinely unstamped
-    // ENGLISH twin. Presence of FromEntityId locates the twin; the display
-    // name stays optional. Single-row scoping via MIN(rowid). Provenance:
+    // ENGLISH twin by offset adjacency (FIFO, see chat_twin::pair_twins);
+    // NULL-line-id rows fall back to bounded MIN(rowid). The display name
+    // stays optional. Provenance:
     // JSON-originated rows carry a `json_twin` marker in source_details
     // (set at insert below) and are never claimed — an unsourced JSON row
     // is not an English twin, and stamping it would destroy the NULL-entity
