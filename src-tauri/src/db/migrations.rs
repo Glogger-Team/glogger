@@ -5382,9 +5382,12 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
              WHERE context = 'loot' AND source = 'chat_status'
                AND from_name IS NULL AND from_entity_id IS NULL
                AND (source_details IS NULL
-                    OR json_extract(source_details, '$.json_twin') IS NULL)
+                    OR (json_valid(source_details) = 1
+                        AND json_extract(source_details, '$.json_twin') IS NULL))
                AND (source_details IS NULL
-                    OR json_extract(source_details, '$.claimed_by') IS NULL)",
+                    OR (json_valid(source_details) = 1
+                        AND json_extract(source_details, '$.claimed_by') IS NULL))
+               AND survey_use_id IS NULL",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -5416,7 +5419,11 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 })
                 .filter_map(|(rowid, _, _, _, _, _, lid)| lid.as_ref().map(|l| (*rowid, l.clone())))
                 .collect();
-            eng_candidates.sort_by_key(|(_, lid)| lid.clone());
+            eng_candidates.sort_by_key(|(_, lid)| {
+                lid.rsplit_once(":")
+                    .and_then(|(_, o)| o.parse::<i64>().ok())
+                    .unwrap_or(0)
+            });
             // Collect JSON candidates for this key (sorted by offset).
             let mut jstmt = conn.prepare(
                 "SELECT source_line_id FROM item_transactions
@@ -5425,17 +5432,17 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                    AND server_name = ?3 AND item_name = ?4 AND quantity = ?5
                    AND json_extract(source_details, '$.json_twin') IS NOT NULL
                    AND (source_details IS NULL
-                        OR json_extract(source_details, '$.english_claimed_by') IS NULL)",
+                        OR (json_valid(source_details) = 1
+                            AND json_extract(source_details, '$.english_claimed_by') IS NULL))",
             )?;
             let jrows = jstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
             })?;
-            let json_rows: Vec<Option<String>> =
-                jrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            let json_rows: Vec<Option<String>> = jrows.collect::<Result<Vec<_>, _>>()?;
             let mut json_candidates: Vec<(String, i64)> = Vec::new();
             for lid in json_rows.into_iter().flatten() {
                 #[allow(clippy::collapsible_if)]
-                if let Some((_, o)) = lid.split_once(':') {
+                if let Some((_, o)) = lid.rsplit_once(":") {
                     if let Ok(off) = o.parse::<i64>() {
                         json_candidates.push((lid, off));
                     }
@@ -5456,7 +5463,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let mut all_offsets: Vec<(String, i64)> = Vec::new();
             for lid in all_rows.into_iter().flatten() {
                 #[allow(clippy::collapsible_if)]
-                if let Some((f, o)) = lid.split_once(':') {
+                if let Some((f, o)) = lid.rsplit_once(":") {
                     if let Ok(off) = o.parse::<i64>() {
                         all_offsets.push((f.to_string(), off));
                     }
@@ -5470,7 +5477,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 let mut best: Option<(i64, i64)> = None; // (rowid, distance)
                 for (rowid, e_lid) in &eng_candidates {
                     let e_off = match e_lid
-                        .split_once(':')
+                        .rsplit_once(":")
                         .and_then(|(_, o)| o.parse::<i64>().ok())
                     {
                         Some(o) => o,
@@ -5482,7 +5489,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                     if crate::chat_twin::are_loot_twins(e_lid, j_lid, &all_offsets) {
                         // Pick the nearest by absolute offset distance.
                         let j_off = j_lid
-                            .split_once(':')
+                            .rsplit_once(":")
                             .and_then(|(_, o)| o.parse::<i64>().ok())
                             .unwrap_or(0);
                         let dist = (e_off - j_off).abs();
@@ -8552,7 +8559,8 @@ mod _v112_extra {
                 from_name TEXT,
                 from_entity_id INTEGER,
                 source_line_id TEXT,
-                source_details TEXT
+                source_details TEXT,
+                survey_use_id INTEGER
              );",
         )
         .unwrap();

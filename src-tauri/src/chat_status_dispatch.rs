@@ -976,8 +976,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     if let Some(line_id) = item.source_line_id {
         // Query candidate JSON-twin rows (unconsumed, same entity scope).
         let mut candidates: Vec<(i64, String)> = Vec::new();
-        #[allow(clippy::collapsible_if)]
-        if let Ok(mut cstmt) = conn.prepare(
+        let mut cstmt = match conn.prepare(
             "SELECT rowid, source_line_id FROM item_transactions
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
                AND item_name = ?4 AND quantity = ?5 AND context = ?6
@@ -988,22 +987,28 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     OR json_extract(source_details, '$.english_claimed_by') IS ?8)
              ORDER BY rowid",
         ) {
-            if let Ok(rows) = cstmt.query_map(
-                rusqlite::params![
-                    item.timestamp,
-                    item.character,
-                    item.server,
-                    item.item_name,
-                    item.quantity as i32,
-                    item.context,
-                    item.from_entity_id,
-                    line_id,
-                ],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-            ) {
-                for (rowid, sid) in rows.flatten() {
-                    candidates.push((rowid, sid));
-                }
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        let rows = match cstmt.query_map(
+            rusqlite::params![
+                item.timestamp,
+                item.character,
+                item.server,
+                item.item_name,
+                item.quantity as i32,
+                item.context,
+                item.from_entity_id,
+                line_id,
+            ],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+        ) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        for row in rows {
+            if let Ok((rowid, Some(sid))) = row {
+                candidates.push((rowid, sid));
             }
         }
         // Collect ALL same-key offsets (any row kind, any pairing status).
@@ -1200,7 +1205,7 @@ fn insert_json_receipt_guarded(
                 Ok(s) => s,
                 Err(_) => return JsonReceiptWrite::Unchanged,
             };
-            let crow_rows = cstmt.query_map(
+            let crow_rows = match cstmt.query_map(
                 rusqlite::params![
                     timestamp,
                     character,
@@ -1209,11 +1214,14 @@ fn insert_json_receipt_guarded(
                     quantity as i32,
                     line_id
                 ],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-            );
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+            ) {
+                Ok(r) => r,
+                Err(_) => return JsonReceiptWrite::Unchanged,
+            };
             let mut cand_vec: Vec<(i64, String)> = Vec::new();
-            if let Ok(rows) = crow_rows {
-                for (rowid, sid) in rows.flatten() {
+            for row in crow_rows {
+                if let Ok((rowid, Some(sid))) = row {
                     cand_vec.push((rowid, sid));
                 }
             }

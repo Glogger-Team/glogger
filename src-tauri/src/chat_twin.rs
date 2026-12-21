@@ -17,11 +17,11 @@ pub fn are_loot_twins(
     json_line_id: &str,
     same_key_offsets: &[(String, i64)],
 ) -> bool {
-    let (e_file, e_off) = match english_line_id.split_once(':') {
+    let (e_file, e_off) = match english_line_id.rsplit_once(':') {
         Some((f, o)) => (f, o.parse::<i64>().ok()),
         None => return false,
     };
-    let (j_file, j_off) = match json_line_id.split_once(':') {
+    let (j_file, j_off) = match json_line_id.rsplit_once(':') {
         Some((f, o)) => (f, o.parse::<i64>().ok()),
         None => return false,
     };
@@ -69,14 +69,16 @@ pub fn collect_same_key_offsets(
     );
     match rows {
         Ok(rs) => {
-            let collected: Vec<Option<String>> =
-                rs.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            let collected: Vec<Option<String>> = match rs.collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v,
+                Err(_) => return None,
+            };
             Some(
                 collected
                     .into_iter()
                     .flatten()
                     .filter_map(|lid| {
-                        let (f, o) = lid.split_once(':')?;
+                        let (f, o) = lid.rsplit_once(':')?;
                         let off: i64 = o.parse().ok()?;
                         Some((f.to_string(), off))
                     })
@@ -93,10 +95,26 @@ pub fn find_twin_candidate(
     line_id: &str,
     same_key_offsets: &[(String, i64)],
 ) -> Option<i64> {
-    candidates
-        .iter()
-        .find(|(_, sid)| are_loot_twins(line_id, sid, same_key_offsets))
-        .map(|(rowid, _)| *rowid)
+    // Pick the nearest twin by absolute offset distance (consistent with
+    // the migration's greedy selection).
+    let e_off = line_id
+        .rsplit_once(":")
+        .and_then(|(_, o)| o.parse::<i64>().ok())
+        .unwrap_or(0);
+    let mut best: Option<(i64, i64)> = None; // (rowid, distance)
+    for (rowid, sid) in candidates {
+        if are_loot_twins(line_id, sid, same_key_offsets) {
+            let j_off = sid
+                .rsplit_once(":")
+                .and_then(|(_, o)| o.parse::<i64>().ok())
+                .unwrap_or(0);
+            let dist = (e_off - j_off).abs();
+            if best.is_none() || dist < best.unwrap().1 {
+                best = Some((*rowid, dist));
+            }
+        }
+    }
+    best.map(|(rowid, _)| rowid)
 }
 
 #[cfg(test)]
