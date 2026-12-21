@@ -3870,7 +3870,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         assert!(
@@ -3889,7 +3889,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         assert!(replay.staged_gains.is_empty());
         assert!(
@@ -3917,7 +3917,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:11"),
+            Some("Chat.log:100"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         assert!(
@@ -3933,7 +3933,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         assert!(
             out2.staged_gains.is_empty(),
@@ -4038,10 +4038,10 @@ mod tests {
         let (_guard, pool) = test_pool();
         assert!(insert_item_transaction_guarded(
             &pool,
-            english_ctx(None, Some("Chat.log:11"))
+            english_ctx(None, Some("Chat.log:100"))
         ));
         assert!(
-            !insert_item_transaction_guarded(&pool, english_ctx(None, Some("Chat.log:11"))),
+            !insert_item_transaction_guarded(&pool, english_ctx(None, Some("Chat.log:100"))),
             "identical English resend collapses"
         );
         assert_eq!(item_rows(&pool).len(), 1);
@@ -4057,14 +4057,14 @@ mod tests {
         let (_guard, pool) = test_pool();
         assert!(insert_item_transaction_guarded(
             &pool,
-            english_ctx(Some(1001), Some("Chat.log:11"))
+            english_ctx(Some(1001), Some("Chat.log:100"))
         ));
         assert!(
-            insert_item_transaction_guarded(&pool, english_ctx(Some(1002), Some("Chat.log:12"))),
+            insert_item_transaction_guarded(&pool, english_ctx(Some(1002), Some("Chat.log:200"))),
             "second entity's gain is a distinct gain"
         );
         assert!(
-            !insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:11"))),
+            !insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:100"))),
             "exact-entity resend collapses"
         );
         let rows = item_rows(&pool);
@@ -4091,17 +4091,17 @@ mod tests {
             let json = json_msg("AddItem", LOOT_BODY, ts);
             let seq: [(bool, &str); 4] = if json_first {
                 [
-                    (true, "Chat.log:21"),
-                    (false, "Chat.log:11"),
-                    (true, "Chat.log:22"),
-                    (false, "Chat.log:12"),
+                    (true, "Chat.log:101"),
+                    (false, "Chat.log:100"),
+                    (true, "Chat.log:201"),
+                    (false, "Chat.log:200"),
                 ]
             } else {
                 [
-                    (false, "Chat.log:11"),
-                    (true, "Chat.log:21"),
-                    (false, "Chat.log:12"),
-                    (true, "Chat.log:22"),
+                    (false, "Chat.log:100"),
+                    (true, "Chat.log:101"),
+                    (false, "Chat.log:200"),
+                    (true, "Chat.log:201"),
                 ]
             };
             let mut staged = 0;
@@ -4151,7 +4151,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:11"),
+            Some("Chat.log:100"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         let mut st = state(&mut arena, &mut dmg);
@@ -4162,7 +4162,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         assert!(out2.staged_gains.is_empty());
         assert_eq!(item_rows(&pool).len(), 1);
@@ -4176,7 +4176,7 @@ mod tests {
             &bad,
             ts,
             &mut st,
-            Some("Chat.log:22"),
+            Some("Chat.log:201"),
         );
         assert_eq!(bad_out.malformed_json, vec!["AddItem".to_string()]);
         assert_eq!(item_rows(&pool).len(), 1);
@@ -4189,7 +4189,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:12"),
+            Some("Chat.log:200"),
         );
         assert_eq!(
             out3.staged_gains.len(),
@@ -4223,7 +4223,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         let mut st = state(&mut arena, &mut dmg);
@@ -4234,7 +4234,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:11"),
+            Some("Chat.log:100"),
         );
         assert!(
             out2.staged_gains.is_empty(),
@@ -4246,7 +4246,7 @@ mod tests {
             .unwrap()
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions
-                 WHERE json_extract(source_details, '$.english_claimed_by') = 'Chat.log:11'",
+                 WHERE json_extract(source_details, '$.english_claimed_by') = 'Chat.log:100'",
                 [],
                 |r| r.get(0),
             )
@@ -4260,7 +4260,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:12"),
+            Some("Chat.log:200"),
         );
         assert_eq!(
             out3.staged_gains.len(),
@@ -4283,12 +4283,12 @@ mod tests {
                     (timestamp, character_name, server_name, item_name, quantity,
                      context, source, from_name, from_entity_id, source_details, source_line_id)
                  VALUES ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
-                     'loot', 'chat_status', 'Olugax', 1002, '{\"json_twin\":true}', 'Chat.log:29')",
+                     'loot', 'chat_status', 'Olugax', 1002, '{\"json_twin\":true}', 'Chat.log:300')",
                 [],
             )
             .unwrap();
         assert!(
-            insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:31"))),
+            insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:301"))),
             "different-entity English inserts instead of consuming"
         );
         assert_eq!(item_rows(&pool).len(), 2);
@@ -4319,10 +4319,10 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let seq: [(&ChatMessage, &str); 4] = [
-            (&json, "Chat.log:21"),
-            (&english, "Chat.log:11"),
-            (&json, "Chat.log:22"),
-            (&english, "Chat.log:12"),
+            (&json, "Chat.log:101"),
+            (&english, "Chat.log:100"),
+            (&json, "Chat.log:201"),
+            (&english, "Chat.log:200"),
         ];
         let mut staged_first = 0;
         for (m, line) in seq {
@@ -4363,7 +4363,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:11"),
+            Some("Chat.log:100"),
         );
         let mut st = state(&mut arena, &mut dmg);
         let out2 = dispatch_with_line(
@@ -4373,7 +4373,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:12"),
+            Some("Chat.log:200"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         assert_eq!(
@@ -4402,7 +4402,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:21"),
+            Some("Chat.log:101"),
         );
         let mut st = state(&mut arena, &mut dmg);
         let out2 = dispatch_with_line(
@@ -4412,7 +4412,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:22"),
+            Some("Chat.log:201"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         assert_eq!(
@@ -4441,17 +4441,17 @@ mod tests {
             // Line ids stay with their lines across both orders.
             let seq: [(bool, &str); 4] = if json_first {
                 [
-                    (true, "Chat.log:21"),
-                    (true, "Chat.log:22"),
-                    (false, "Chat.log:11"),
-                    (false, "Chat.log:12"),
+                    (true, "Chat.log:101"),
+                    (true, "Chat.log:201"),
+                    (false, "Chat.log:100"),
+                    (false, "Chat.log:200"),
                 ]
             } else {
                 [
-                    (false, "Chat.log:11"),
-                    (false, "Chat.log:12"),
-                    (true, "Chat.log:21"),
-                    (true, "Chat.log:22"),
+                    (false, "Chat.log:100"),
+                    (false, "Chat.log:200"),
+                    (true, "Chat.log:101"),
+                    (true, "Chat.log:201"),
                 ]
             };
             let mut staged = 0;
@@ -4492,10 +4492,10 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let seq: [(&ChatMessage, &str); 4] = [
-            (&english, "Chat.log:11"),
-            (&english, "Chat.log:12"),
-            (&json, "Chat.log:21"),
-            (&json, "Chat.log:22"),
+            (&english, "Chat.log:100"),
+            (&english, "Chat.log:200"),
+            (&json, "Chat.log:101"),
+            (&json, "Chat.log:201"),
         ];
         let mut staged_first = 0;
         for (m, line) in seq {

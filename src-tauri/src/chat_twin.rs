@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Shared chat-loot twin-pairing helpers.
 //!
 //! A single pickup produces two log lines — an English `[Status] X added to
