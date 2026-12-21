@@ -98,3 +98,38 @@ pub fn find_twin_candidate(
         .find(|(_, sid)| are_loot_twins(line_id, sid, same_key_offsets))
         .map(|(rowid, _)| *rowid)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_offset_returns_false() {
+        assert!(!are_loot_twins("f:10", "f:10", &[]));
+    }
+
+    #[test]
+    fn non_numeric_offset_returns_false() {
+        assert!(!are_loot_twins("f:abc", "f:20", &[]));
+        assert!(!are_loot_twins("f:10", "f:xyz", &[]));
+    }
+
+    #[test]
+    fn different_files_not_blocked() {
+        // Same numeric offsets but different file prefixes: not blocked.
+        let offsets = vec![("other.log".to_string(), 15)];
+        assert!(are_loot_twins("f:10", "f:20", &offsets));
+    }
+
+    #[test]
+    fn intervening_offset_blocks() {
+        let offsets = vec![("f".to_string(), 15)];
+        assert!(!are_loot_twins("f:10", "f:20", &offsets));
+    }
+
+    #[test]
+    fn adjacent_pair_passes() {
+        let offsets = vec![("f".to_string(), 10), ("f".to_string(), 20)];
+        assert!(are_loot_twins("f:10", "f:20", &offsets));
+    }
+}

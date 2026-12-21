@@ -4074,6 +4074,70 @@ mod tests {
     }
 
     #[test]
+    fn batch_arrival_two_entities_per_row_pairing() {
+        // Batch order: all English, then all JSON, distinct entities.
+        // Each JSON must pair with its own English (per-row entity
+        // attribution), not cross-wire.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let json_a = json_msg("AddItem", LOOT_BODY, ts);
+        let json_b = json_msg("AddItem", LOOT_BODY_B, ts);
+        // English rows first (batch).
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:200"),
+        );
+        // JSON rows second (batch).
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json_a,
+            ts,
+            &mut st,
+            Some("Chat.log:101"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json_b,
+            ts,
+            &mut st,
+            Some("Chat.log:201"),
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 2, "no duplicate rows");
+        // Verify per-row entity: row at 100 should have entity 257400,
+        // row at 200 should have entity 257401.
+        let mut entities: Vec<Option<i64>> = rows.iter().map(|r| r.3).collect();
+        entities.sort_unstable();
+        assert_eq!(entities, vec![Some(257400), Some(257401)]);
+    }
+
+    #[test]
     fn twins_two_entities_converge_json_first() {
         // Mirror order: both receipts land before either English twin. The
         // English twins must not insert a third row, and staging stays at
