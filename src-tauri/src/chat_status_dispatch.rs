@@ -979,8 +979,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // the claim and leaves the other pickup's English row uncollapsed.
     // Legacy `None` line ids skip the guard (match-any).
     if let Some(line_id) = item.source_line_id {
-        let english_offset: Option<i64> =
-            line_id.rsplit_once(':').and_then(|(_, o)| o.parse().ok());
+        let english_offset: Option<i64> = line_id.split_once(':').and_then(|(_, o)| o.parse().ok());
         let claimed = conn.execute(
             "UPDATE item_transactions
                 SET source_details = json_set(COALESCE(source_details, '{}'), '$.english_claimed_by', ?8)
@@ -991,8 +990,9 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                    AND json_extract(source_details, '$.json_twin') IS NOT NULL
                    AND (json_extract(source_details, '$.english_claimed_by') IS NULL
                         OR json_extract(source_details, '$.english_claimed_by') IS ?8)
+                   AND substr(source_line_id, 1, instr(source_line_id, ':')) = substr(?8, 1, instr(?8, ':'))
                    AND (?9 IS NULL
-                        OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 80))",
+                        OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9)  < 100))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -1150,7 +1150,7 @@ fn insert_json_receipt_guarded(
     let mut stamped = false;
     if !exact_exists {
         let json_offset: Option<i64> = source_line_id
-            .and_then(|s| s.rsplit_once(':'))
+            .and_then(|s| s.split_once(':'))
             .and_then(|(_, o)| o.parse().ok());
         let claimed = if let Some(line_id) = source_line_id {
             conn.execute(
@@ -1165,8 +1165,9 @@ fn insert_json_receipt_guarded(
                             OR json_extract(source_details, '$.json_twin') IS NULL)
                        AND (json_extract(source_details, '$.claimed_by') IS NULL
                             OR json_extract(source_details, '$.claimed_by') = ?8)
+                       AND substr(source_line_id, 1, instr(source_line_id, ':')) = substr(?8, 1, instr(?8, ':'))
                        AND (?9 IS NULL
-                            OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 80))",
+                            OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9)  < 100))",
                 rusqlite::params![
                     from_name,
                     from_entity_id,

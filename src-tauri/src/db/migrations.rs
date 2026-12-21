@@ -5355,7 +5355,7 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 /// identical timestamp/item/quantity, leaving a spurious extra receipt row
 /// (and an inflated "drops" count). This migration removes the orphaned
 /// English rows that have a corresponding adjacent JSON twin, so historical
-/// databases are repaired. Adjacency (byte-offset difference < 80) ensures
+/// databases are repaired. Adjacency (byte-offset difference < 100) ensures
 /// only genuine twin pairs are collapsed, not separate pickups.
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     let has_table: bool = conn
@@ -5386,8 +5386,23 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                  AND j.quantity = item_transactions.quantity
                  AND json_extract(j.source_details, '$.json_twin') IS NOT NULL
                  AND j.rowid <> item_transactions.rowid
-                 AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
-                       - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 80
+                 AND (
+                       (j.source_line_id IS NULL AND item_transactions.source_line_id IS NULL)
+                       OR (
+                           j.source_line_id IS NOT NULL
+                           AND item_transactions.source_line_id IS NOT NULL
+                           AND substr(j.source_line_id, 1, instr(j.source_line_id, ':'))
+                               = substr(item_transactions.source_line_id, 1, instr(item_transactions.source_line_id, ':'))
+                           AND substr(j.source_line_id, instr(j.source_line_id, ':')+1) GLOB '[0-9]*'
+                           AND length(trim(substr(j.source_line_id, instr(j.source_line_id, ':')+1), '0123456789')) = 0
+                           AND length(substr(j.source_line_id, instr(j.source_line_id, ':')+1)) > 0
+                           AND substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) GLOB '[0-9]*'
+                           AND length(trim(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1), '0123456789')) = 0
+                           AND length(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1)) > 0
+                           AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
+                                 - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 100
+                       )
+                 )
            )",
         [],
     )?;
@@ -6000,7 +6015,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 111) plus the purge itself on the three aggregate source tables.
+        // 112) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6060,7 +6075,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 111. The dispatch
+        // Chain wiring: full run_migrations head must be 112. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
