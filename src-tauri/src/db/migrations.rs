@@ -5355,7 +5355,7 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 /// identical timestamp/item/quantity, leaving a spurious extra receipt row
 /// (and an inflated "drops" count). This migration removes the orphaned
 /// English rows that have a corresponding adjacent JSON twin, so historical
-/// databases are repaired. Adjacency (byte-offset difference < 100) ensures
+/// databases are repaired. Adjacency (immediate-successor via are_loot_twins) ensures
 /// only genuine twin pairs are collapsed, not separate pickups.
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     let has_table: bool = conn
