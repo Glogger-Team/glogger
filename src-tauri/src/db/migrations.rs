@@ -5382,7 +5382,9 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
              WHERE context = 'loot' AND source = 'chat_status'
                AND from_name IS NULL AND from_entity_id IS NULL
                AND (source_details IS NULL
-                    OR json_extract(source_details, '$.json_twin') IS NULL)",
+                    OR json_extract(source_details, '$.json_twin') IS NULL)
+               AND (source_details IS NULL
+                    OR json_extract(source_details, '$.claimed_by') IS NULL)",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -5396,43 +5398,88 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             ))
         })?;
         let english_rows: Vec<_> = rows.collect::<Result<Vec<_>, _>>()?;
-        for (e_rowid, ts, char_name, server, item, qty, e_line_id) in &english_rows {
-            let Some(e_lid) = e_line_id else {
-                continue;
-            };
-            // Collect ALL same-key offsets (any row kind) so the
-            // immediate-successor check sees intermediate English rows.
+        // Group by (ts, char, server, item, qty) and pair greedily.
+        // Collect distinct keys.
+        let mut keys: Vec<(String, String, String, String, i64)> = Vec::new();
+        for (_, ts, cn, sv, it, q, _) in &english_rows {
+            let key = (ts.clone(), cn.clone(), sv.clone(), it.clone(), *q);
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        for (ts, cn, sv, it, q) in &keys {
+            // Collect English candidates for this key (sorted by offset).
+            let mut eng_candidates: Vec<(i64, String)> = english_rows
+                .iter()
+                .filter(|(_, t, c, s, i, qty, _)| {
+                    t == ts && c == cn && s == sv && i == it && *qty == *q
+                })
+                .filter_map(|(rowid, _, _, _, _, _, lid)| lid.as_ref().map(|l| (*rowid, l.clone())))
+                .collect();
+            eng_candidates.sort_by_key(|(_, lid)| lid.clone());
+            // Collect JSON candidates for this key (sorted by offset).
+            let mut jstmt = conn.prepare(
+                "SELECT source_line_id FROM item_transactions
+                 WHERE context = 'loot' AND source = 'chat_status'
+                   AND timestamp = ?1 AND character_name = ?2
+                   AND server_name = ?3 AND item_name = ?4 AND quantity = ?5
+                   AND json_extract(source_details, '$.json_twin') IS NOT NULL
+                   AND (source_details IS NULL
+                        OR json_extract(source_details, '$.english_claimed_by') IS NULL)",
+            )?;
+            let jrows = jstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
+                r.get::<_, Option<String>>(0)
+            })?;
+            let mut json_candidates: Vec<(String, i64)> = jrows
+                .filter_map(|r| r.ok().flatten())
+                .filter_map(|lid| {
+                    lid.split_once(':')
+                        .and_then(|(_, o)| o.parse::<i64>().ok())
+                        .map(|o| (lid, o))
+                })
+                .collect();
+            json_candidates.sort_by_key(|(_, o)| *o);
+            // Collect ALL same-key offsets for blocking.
             let mut allstmt = conn.prepare(
                 "SELECT source_line_id FROM item_transactions
                  WHERE context = 'loot' AND source = 'chat_status'
                    AND timestamp = ?1 AND character_name = ?2
                    AND server_name = ?3 AND item_name = ?4 AND quantity = ?5",
             )?;
-            let allrows = allstmt
-                .query_map(rusqlite::params![ts, char_name, server, item, qty], |r| {
-                    r.get::<_, Option<String>>(0)
-                })?;
+            let allrows = allstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
+                r.get::<_, Option<String>>(0)
+            })?;
             let all_offsets: Vec<i64> = allrows
                 .filter_map(|r| r.ok().flatten())
                 .filter_map(|lid| lid.split_once(':').and_then(|(_, o)| o.parse().ok()))
                 .collect();
-            // Query same-key JSON twins.
-            let mut jstmt = conn.prepare(
-                "SELECT source_line_id FROM item_transactions
-                 WHERE context = 'loot' AND source = 'chat_status'
-                   AND timestamp = ?1 AND character_name = ?2
-                   AND server_name = ?3 AND item_name = ?4 AND quantity = ?5
-                   AND json_extract(source_details, '$.json_twin') IS NOT NULL",
-            )?;
-            let jrows = jstmt
-                .query_map(rusqlite::params![ts, char_name, server, item, qty], |r| {
-                    r.get::<_, Option<String>>(0)
-                })?;
-            let json_lids: Vec<String> = jrows.filter_map(|r| r.ok().flatten()).collect();
-            for j_lid in &json_lids {
-                if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &all_offsets) {
-                    to_delete.push(*e_rowid);
-                    break;
+            // Greedy pairing: for each JSON (in offset order), find nearest
+            // unpaired preceding English.
+            let mut used_eng: std::collections::HashSet<i64> = std::collections::HashSet::new();
+            for (j_lid, _j_off) in &json_candidates {
+                // Find nearest unpaired English preceding this JSON.
+                let mut best: Option<(i64, i64)> = None; // (rowid, offset)
+                for (rowid, e_lid) in &eng_candidates {
+                    let e_off = match e_lid
+                        .split_once(':')
+                        .and_then(|(_, o)| o.parse::<i64>().ok())
+                    {
+                        Some(o) => o,
+                        None => continue,
+                    };
+                    if used_eng.contains(rowid) {
+                        continue;
+                    }
+                    if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &all_offsets) {
+                        // Pick the one with the largest offset < j_off (nearest predecessor).
+                        if best.is_none() || e_off > best.unwrap().1 {
+                            best = Some((*rowid, e_off));
+                        }
+                    }
+                }
+                if let Some((rowid, _)) = best {
+                    to_delete.push(rowid);
+                    used_eng.insert(rowid);
                 }
             }
         }
@@ -8495,8 +8542,8 @@ mod _v112_extra {
              );",
         )
         .unwrap();
-        // E1(100) < E2(160) < J1(220): only E1 should be deleted
-        // (E2 is a genuine second pickup, not adjacent to J1).
+        // Orphan twin: E1(100) has no entity/claimed_by and J1(160) is adjacent.
+        // Genuine second pickup: E2(300) has from_name set (paired), with J2(360).
         c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
              VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:100', NULL)",
@@ -8505,30 +8552,44 @@ mod _v112_extra {
         .unwrap();
         c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
-             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:160', NULL)",
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:160', '{\"json_twin\":true}')",
             (),
         )
         .unwrap();
         c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
-             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:220', '{\"json_twin\":true}')",
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', 'Bob', 42, 'Chat.log:300', NULL)",
+            (),
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:360', '{\"json_twin\":true}')",
             (),
         )
         .unwrap();
         let before: i64 = c
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(before, 3);
+        assert_eq!(before, 4);
         run_migrations(&c, None).unwrap();
-        let after: i64 = c
-            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(after, 2, "exactly one orphaned English twin deleted");
-        // Re-run must be idempotent.
+        // Orphan E1 deleted; genuine E2 survived.
+        let surviving: Vec<String> = {
+            let mut stmt = c
+                .prepare("SELECT source_line_id FROM item_transactions ORDER BY source_line_id")
+                .unwrap();
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        assert_eq!(
+            surviving,
+            vec!["Chat.log:160", "Chat.log:300", "Chat.log:360"]
+        );
+        // Idempotent re-run.
         run_migrations(&c, None).unwrap();
         let after2: i64 = c
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(after2, 2, "idempotent re-run deletes nothing");
+        assert_eq!(after2, 3);
     }
 }

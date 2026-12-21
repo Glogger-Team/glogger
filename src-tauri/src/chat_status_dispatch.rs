@@ -926,17 +926,18 @@ pub(crate) fn are_loot_twins(
     if e_file != j_file {
         return false;
     }
-    if eo >= jo {
+    if eo == jo {
         return false;
     }
-    // Immediate successor: no same-key offset strictly between eo and jo.
+    let (lo, hi) = if eo < jo { (eo, jo) } else { (jo, eo) };
     for &o in same_key_offsets {
-        if o > eo && o < jo {
+        if o > lo && o < hi {
             return false;
         }
     }
     true
 }
+
 fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool {
     // Kill-only ledger: scans never write provisional rows that are already
     // past the link-up window — the end-of-scan sweep would delete them in
