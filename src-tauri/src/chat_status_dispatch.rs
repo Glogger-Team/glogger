@@ -932,7 +932,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                AND item_name = ?4 AND quantity = ?5 AND context = ?6 AND source = 'chat_status'
                AND (?7 IS NULL OR from_entity_id IS ?7)
                AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8
-                    OR json_extract(source_details, '$.english_claimed_by') IS ?8))",
+                    OR twin_english_claimed_by IS ?8))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -973,77 +973,101 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // but non-adjacent offset) must never be consumed — that misattributes
     // the claim and leaves the other pickup's English row uncollapsed.
     // Legacy `None` line ids skip the guard (match-any).
-    if let Some(line_id) = item.source_line_id {
-        // Query candidate JSON-twin rows (unconsumed, same entity scope).
-        let mut candidates: Vec<(i64, String)> = Vec::new();
-        let mut cstmt = match conn.prepare(
-            "SELECT rowid, source_line_id FROM item_transactions
-             WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
-               AND item_name = ?4 AND quantity = ?5 AND context = ?6
-               AND source = 'chat_status'
-               AND (?7 IS NULL OR from_entity_id IS ?7)
-               AND json_extract(source_details, '$.json_twin') IS NOT NULL
-               AND (json_extract(source_details, '$.english_claimed_by') IS NULL
-                    OR json_extract(source_details, '$.english_claimed_by') IS ?8)
-             ORDER BY rowid",
-        ) {
-            Ok(s) => s,
-            Err(_) => return false,
-        };
-        let rows = match cstmt.query_map(
-            rusqlite::params![
+    // Nested rather than let-chained: the toolchain has no stable let-chains.
+    #[allow(clippy::collapsible_if)]
+    if let Some(raw_line_id) = item.source_line_id {
+        if let Some(english_line) = crate::chat_twin::LineId::parse(raw_line_id) {
+            // Query candidate JSON-twin rows (unconsumed, same entity scope).
+            let mut raw_candidates: Vec<(i64, String)> = Vec::new();
+            let mut cstmt = match conn.prepare(
+                "SELECT rowid, source_line_id FROM item_transactions
+                 WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
+                   AND item_name = ?4 AND quantity = ?5 AND context = ?6
+                   AND source = 'chat_status'
+                   AND (?7 IS NULL OR from_entity_id IS ?7)
+                   AND twin_json IS NOT NULL
+                   AND (twin_english_claimed_by IS NULL OR twin_english_claimed_by IS ?8)
+                 ORDER BY rowid",
+            ) {
+                Ok(s) => s,
+                Err(_) => return false,
+            };
+            let rows = match cstmt.query_map(
+                rusqlite::params![
+                    item.timestamp,
+                    item.character,
+                    item.server,
+                    item.item_name,
+                    item.quantity as i32,
+                    item.context,
+                    item.from_entity_id,
+                    raw_line_id,
+                ],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+            ) {
+                Ok(r) => r,
+                Err(_) => return false,
+            };
+            let collected: Vec<(i64, Option<String>)> = match rows.collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v,
+                Err(_) => return false,
+            };
+            for (rowid, sid_opt) in collected {
+                if let Some(sid) = sid_opt {
+                    raw_candidates.push((rowid, sid));
+                }
+            }
+            let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
+                .iter()
+                .filter_map(|(rowid, sid)| {
+                    crate::chat_twin::LineId::parse(sid).map(|l| (*rowid, l))
+                })
+                .collect();
+            // Collect ALL same-key offsets (any row kind, any pairing status).
+            let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
+                &conn,
                 item.timestamp,
                 item.character,
                 item.server,
                 item.item_name,
                 item.quantity as i32,
-                item.context,
-                item.from_entity_id,
-                line_id,
-            ],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
-        ) {
-            Ok(r) => r,
-            Err(_) => return false,
-        };
-        let collected: Vec<(i64, Option<String>)> = match rows.collect::<Result<Vec<_>, _>>() {
-            Ok(v) => v,
-            Err(_) => return false,
-        };
-        for (rowid, sid_opt) in collected {
-            if let Some(sid) = sid_opt {
-                candidates.push((rowid, sid));
-            }
-        }
-        // Collect ALL same-key offsets (any row kind, any pairing status).
-        let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
-            &conn,
-            item.timestamp,
-            item.character,
-            item.server,
-            item.item_name,
-            item.quantity as i32,
-        ) else {
-            return false;
-        };
-        // Find the first candidate that is a twin (immediate successor).
-        let twin_rowid =
-            crate::chat_twin::find_twin_candidate(&candidates, line_id, &same_key_offsets);
-        if let Some(rowid) = twin_rowid {
-            let claimed = conn.execute(
-                "UPDATE item_transactions
-                    SET source_details = json_set(COALESCE(source_details, '{}'), '$.english_claimed_by', ?2)
-                 WHERE rowid = ?1",
-                rusqlite::params![rowid, line_id],
-            );
-            match claimed {
-                Ok(n) if n > 0 => return false,
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!(
-                        "[dispatch] english twin-consume update failed, receipt left for retry: {e}"
-                    );
+            ) else {
+                return false;
+            };
+            // FIFO pair against this (not yet inserted) English line.
+            let pairs =
+                crate::chat_twin::pair_twins(&[(0, english_line)], &candidates, &same_key_offsets);
+            if let Some((_, rowid)) = pairs.first().copied() {
+                let Some(json_line_id) = raw_candidates
+                    .iter()
+                    .find(|(r, _)| *r == rowid)
+                    .map(|(_, sid)| sid.as_str())
+                else {
                     return false;
+                };
+                // Canonical English shape: the survivor records BOTH line ids
+                // (its own in source_line_id, the peer's in claimed_by) and
+                // stops looking like a pending JSON receipt, so every later
+                // guard and the repair migration see one shape per pickup.
+                let claimed = conn.execute(
+                    "UPDATE item_transactions
+                        SET source_line_id = ?2,
+                            source_details = json_set(
+                                json_remove(COALESCE(source_details, '{}'),
+                                            '$.json_twin', '$.english_claimed_by'),
+                                '$.claimed_by', ?3)
+                      WHERE rowid = ?1",
+                    rusqlite::params![rowid, raw_line_id, json_line_id],
+                );
+                match claimed {
+                    Ok(n) if n > 0 => return false,
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!(
+                            "[dispatch] english twin-consume update failed, receipt left for retry: {e}"
+                        );
+                        return false;
+                    }
                 }
             }
         }
@@ -1147,7 +1171,7 @@ fn insert_json_receipt_guarded(
                AND item_name = ?4 AND quantity = ?5 AND context = 'loot' AND source = 'chat_status'
                AND (from_entity_id = ?6 OR (?6 IS NULL AND from_entity_id IS NULL))
                AND (?7 IS NULL OR source_line_id IS ?7
-                    OR json_extract(source_details, '$.claimed_by') IS ?7
+                    OR twin_claimed_by IS ?7
                     OR source_line_id IS NULL))",
             rusqlite::params![
                 timestamp,
@@ -1181,78 +1205,88 @@ fn insert_json_receipt_guarded(
     // broken connection would record a duplicate of the English gain.
     let mut stamped = false;
     if !exact_exists {
-        if let Some(line_id) = source_line_id {
-            // Collect ALL same-key offsets (any row kind, any pairing status).
-            let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
-                &conn,
-                timestamp,
-                character,
-                server,
-                item_name,
-                quantity as i32,
-            ) else {
-                return JsonReceiptWrite::Unchanged;
-            };
-            // Find candidate English twins (from_name IS NULL, no json_twin marker).
-            let mut cstmt = match conn.prepare(
-                "SELECT rowid, source_line_id FROM item_transactions
-                 WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
-                   AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
-                   AND source = 'chat_status'
-                   AND from_name IS NULL AND from_entity_id IS NULL
-                   AND (source_details IS NULL
-                        OR json_extract(source_details, '$.json_twin') IS NULL)
-                   AND (json_extract(source_details, '$.claimed_by') IS NULL
-                        OR json_extract(source_details, '$.claimed_by') = ?6)
-             ORDER BY rowid",
-            ) {
-                Ok(s) => s,
-                Err(_) => return JsonReceiptWrite::Unchanged,
-            };
-            let crow_rows = match cstmt.query_map(
-                rusqlite::params![
+        if let Some(raw_line_id) = source_line_id {
+            if let Some(json_line) = crate::chat_twin::LineId::parse(raw_line_id) {
+                // Collect ALL same-key offsets (any row kind, any pairing status).
+                let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
+                    &conn,
                     timestamp,
                     character,
                     server,
                     item_name,
                     quantity as i32,
-                    line_id
-                ],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
-            ) {
-                Ok(r) => r,
-                Err(_) => return JsonReceiptWrite::Unchanged,
-            };
-            let mut cand_vec: Vec<(i64, String)> = Vec::new();
-            let collected: Vec<(i64, Option<String>)> =
-                match crow_rows.collect::<Result<Vec<_>, _>>() {
-                    Ok(v) => v,
+                ) else {
+                    return JsonReceiptWrite::Unchanged;
+                };
+                // Find candidate English twins (from_name IS NULL, no json_twin marker).
+                let mut cstmt = match conn.prepare(
+                    "SELECT rowid, source_line_id FROM item_transactions
+                     WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
+                       AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
+                       AND source = 'chat_status'
+                       AND from_name IS NULL AND from_entity_id IS NULL
+                       AND twin_json IS NULL
+                       AND (twin_claimed_by IS NULL OR twin_claimed_by = ?6)
+                 ORDER BY rowid",
+                ) {
+                    Ok(s) => s,
                     Err(_) => return JsonReceiptWrite::Unchanged,
                 };
-            for (rowid, sid_opt) in collected {
-                if let Some(sid) = sid_opt {
-                    cand_vec.push((rowid, sid));
+                let crow_rows = match cstmt.query_map(
+                    rusqlite::params![
+                        timestamp,
+                        character,
+                        server,
+                        item_name,
+                        quantity as i32,
+                        raw_line_id
+                    ],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+                ) {
+                    Ok(r) => r,
+                    Err(_) => return JsonReceiptWrite::Unchanged,
+                };
+                let mut raw_candidates: Vec<(i64, String)> = Vec::new();
+                let mut legacy_null_id: Vec<i64> = Vec::new();
+                let collected: Vec<(i64, Option<String>)> =
+                    match crow_rows.collect::<Result<Vec<_>, _>>() {
+                        Ok(v) => v,
+                        Err(_) => return JsonReceiptWrite::Unchanged,
+                    };
+                for (rowid, sid_opt) in collected {
+                    match sid_opt {
+                        Some(sid) => raw_candidates.push((rowid, sid)),
+                        // Pre-identity rows keep the legacy match-any claim.
+                        None => legacy_null_id.push(rowid),
+                    }
                 }
-            }
-            // JSON arrives: find English twin (English < JSON).
-            let twin_rowid = cand_vec
-                .iter()
-                .find(|(_, sid)| crate::chat_twin::are_loot_twins(sid, line_id, &same_key_offsets))
-                .map(|(rowid, _)| *rowid);
-            if let Some(rowid) = twin_rowid {
-                let claimed = conn.execute(
-                    "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
-                        source_details = json_set(COALESCE(source_details, '{}'), '$.claimed_by', ?4)
-                     WHERE rowid = ?3",
-                    rusqlite::params![from_name, from_entity_id, rowid, line_id],
-                );
-                match claimed {
-                    Ok(n) => stamped = n > 0,
-                    Err(e) => {
-                        eprintln!(
-                            "[dispatch] twin-claim update failed, receipt left for retry: {e}"
-                        );
-                        return JsonReceiptWrite::Unchanged;
+                let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
+                    .iter()
+                    .filter_map(|(rowid, sid)| {
+                        crate::chat_twin::LineId::parse(sid).map(|l| (*rowid, l))
+                    })
+                    .collect();
+                // JSON arrives: FIFO-pair against English (English < JSON).
+                let twin_rowid =
+                    crate::chat_twin::pair_twins(&candidates, &[(0, json_line)], &same_key_offsets)
+                        .first()
+                        .map(|(english_rowid, _)| *english_rowid)
+                        .or_else(|| legacy_null_id.iter().min().copied());
+                if let Some(rowid) = twin_rowid {
+                    let claimed = conn.execute(
+                        "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
+                            source_details = json_set(COALESCE(source_details, '{}'), '$.claimed_by', ?4)
+                         WHERE rowid = ?3",
+                        rusqlite::params![from_name, from_entity_id, rowid, raw_line_id],
+                    );
+                    match claimed {
+                        Ok(n) => stamped = n > 0,
+                        Err(e) => {
+                            eprintln!(
+                                "[dispatch] twin-claim update failed, receipt left for retry: {e}"
+                            );
+                            return JsonReceiptWrite::Unchanged;
+                        }
                     }
                 }
             }
@@ -1265,8 +1299,7 @@ fn insert_json_receipt_guarded(
                        AND item_name = ?6 AND quantity = ?7 AND context = 'loot'
                        AND source = 'chat_status'
                        AND from_name IS NULL AND from_entity_id IS NULL
-                       AND (source_details IS NULL
-                            OR json_extract(source_details, '$.json_twin') IS NULL))",
+                       AND twin_json IS NULL)",
                 rusqlite::params![
                     from_name,
                     from_entity_id,
@@ -1299,7 +1332,7 @@ fn insert_json_receipt_guarded(
                AND item_name = ?4 AND quantity = ?5 AND context = 'loot' AND source = 'chat_status'
                AND (from_entity_id = ?6 OR (?6 IS NULL AND from_entity_id IS NULL))
                AND (?7 IS NULL OR source_line_id IS ?7
-                    OR json_extract(source_details, '$.claimed_by') IS ?7
+                    OR twin_claimed_by IS ?7
                     OR source_line_id IS NULL))",
             rusqlite::params![
                 timestamp,
@@ -3654,6 +3687,17 @@ mod tests {
             .collect()
     }
 
+    fn row_pairs(pool: &DbPool) -> Vec<(Option<String>, Option<i64>)> {
+        let conn = pool.get().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT source_line_id, from_entity_id FROM item_transactions ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
     const LOOT_BODY: &str = "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": [], \"FromName\": \"Olugax The Ever-Pudding\", \"FromEntityId\": 257400}";
 
     #[test]
@@ -3929,10 +3973,15 @@ mod tests {
             &mut st,
             Some("Chat.log:200"),
         );
-        // The JSON should pair with E2 (nearest candidate), not E1.
-        // E1 remains as a separate row.
-        let rows = item_rows(&pool);
-        assert_eq!(rows.len(), 2, "intervening row prevents full collapse");
+        // The JSON must pair with E2, never E1.
+        assert_eq!(
+            row_pairs(&pool),
+            vec![
+                (Some("Chat.log:100".to_string()), None),
+                (Some("Chat.log:150".to_string()), Some(257400)),
+            ],
+            "intervening row forces the claim onto E2"
+        );
     }
 
     #[test]
@@ -4060,9 +4109,11 @@ mod tests {
             2,
             "second entity's gain survives its English twin's skip"
         );
-        let mut entities: Vec<Option<i64>> = rows.iter().map(|r| r.3).collect();
-        entities.sort_unstable();
-        assert_eq!(entities, vec![Some(257400), Some(257401)]);
+        // Ordered by rowid, never a sorted multiset: a crossed pairing fails.
+        assert_eq!(
+            rows.iter().map(|r| r.3).collect::<Vec<_>>(),
+            vec![Some(257400), Some(257401)]
+        );
     }
 
     #[test]
@@ -4122,11 +4173,14 @@ mod tests {
         );
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 2, "no duplicate rows");
-        // Verify per-row entity: row at 100 should have entity 257400,
-        // row at 200 should have entity 257401.
-        let mut entities: Vec<Option<i64>> = rows.iter().map(|r| r.3).collect();
-        entities.sort_unstable();
-        assert_eq!(entities, vec![Some(257400), Some(257401)]);
+        // Per-row pairing, not a multiset: a crossed pairing must fail.
+        assert_eq!(
+            row_pairs(&pool),
+            vec![
+                (Some("Chat.log:100".to_string()), Some(257400)),
+                (Some("Chat.log:200".to_string()), Some(257401)),
+            ]
+        );
     }
 
     #[test]
@@ -4152,9 +4206,11 @@ mod tests {
         assert_eq!(staged, 2, "each entity's gain stages exactly once");
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 2, "English twins add no rows past the receipts");
-        let mut entities: Vec<Option<i64>> = rows.iter().map(|r| r.3).collect();
-        entities.sort_unstable();
-        assert_eq!(entities, vec![Some(257400), Some(257401)]);
+        // Ordered by rowid, never a sorted multiset: a crossed pairing fails.
+        assert_eq!(
+            rows.iter().map(|r| r.3).collect::<Vec<_>>(),
+            vec![Some(257400), Some(257401)]
+        );
     }
 
     fn english_ctx(
@@ -4348,9 +4404,10 @@ mod tests {
     #[test]
     fn english_inserts_after_completed_pair_json_first() {
         // Mutant-killing (fails pre-fix): JSON-first completed pair (J1
-        // inserts the `json_twin` row, E1 consumes it via
-        // `english_claimed_by`) then a genuine second English gain — E2 must
-        // insert its own row, never consume E1's completed row. Replaces
+        // inserts the `json_twin` row, E1 consumes and canonicalizes it to
+        // the English shape: both line ids on the survivor) then a genuine
+        // second English gain — E2 must insert its own row, never consume
+        // E1's completed row. Replaces
         // `english_guard_null_skips_stamped_twin`, whose traceless raw-UPDATE
         // stamp no real writer produces post-#352 (stamps always carry
         // `claimed_by` + line identity).
@@ -4387,17 +4444,18 @@ mod tests {
             "twin-second consumes, stages nothing"
         );
         assert_eq!(item_rows(&pool).len(), 1);
-        let claimed: i64 = pool
+        // Canonical English shape: both line ids live on the survivor.
+        let (line, claimed): (String, String) = pool
             .get()
             .unwrap()
             .query_row(
-                "SELECT COUNT(*) FROM item_transactions
-                 WHERE json_extract(source_details, '$.english_claimed_by') = 'Chat.log:100'",
+                "SELECT source_line_id, twin_claimed_by FROM item_transactions",
                 [],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(claimed, 1, "consume leaves a per-line trace");
+        assert_eq!(line, "Chat.log:100", "consume leaves the English line id");
+        assert_eq!(claimed, "Chat.log:101", "consume leaves the JSON line id");
         let mut st = state(&mut arena, &mut dmg);
         let out3 = dispatch_with_line(
             &pool,
