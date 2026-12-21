@@ -1370,6 +1370,37 @@ fn insert_json_receipt_guarded(
                         return JsonReceiptWrite::Unchanged;
                     }
                 }
+            } else {
+                // Fallback: legacy NULL-line-id English row (no candidate had
+                // a parseable source_line_id). Use match-any MIN(rowid) claim.
+                let claimed = conn.execute(
+                    "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2
+                     WHERE rowid = (SELECT MIN(rowid) FROM item_transactions
+                         WHERE timestamp = ?3 AND character_name = ?4 AND server_name = ?5
+                           AND item_name = ?6 AND quantity = ?7 AND context = 'loot'
+                           AND source = 'chat_status'
+                           AND from_name IS NULL AND from_entity_id IS NULL
+                           AND (source_details IS NULL
+                                OR json_extract(source_details, '$.json_twin') IS NULL))",
+                    rusqlite::params![
+                        from_name,
+                        from_entity_id,
+                        timestamp,
+                        character,
+                        server,
+                        item_name,
+                        quantity as i32
+                    ],
+                );
+                match claimed {
+                    Ok(n) => stamped = n > 0,
+                    Err(e) => {
+                        eprintln!(
+                            "[dispatch] twin-claim update failed, receipt left for retry: {e}"
+                        );
+                        return JsonReceiptWrite::Unchanged;
+                    }
+                }
             }
         } else {
             // Legacy None line_id: keep match-any collapse (first row).
