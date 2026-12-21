@@ -12,7 +12,11 @@ use rusqlite::Connection;
 /// pickup: same file prefix, distinct numeric offsets, and no same-key row
 /// (of *any* kind or pairing status) with an offset strictly between them.
 /// Order-agnostic: English may precede or follow JSON in the log.
-pub fn are_loot_twins(english_line_id: &str, json_line_id: &str, same_key_offsets: &[i64]) -> bool {
+pub fn are_loot_twins(
+    english_line_id: &str,
+    json_line_id: &str,
+    same_key_offsets: &[(String, i64)],
+) -> bool {
     let (e_file, e_off) = match english_line_id.split_once(':') {
         Some((f, o)) => (f, o.parse::<i64>().ok()),
         None => return false,
@@ -31,8 +35,8 @@ pub fn are_loot_twins(english_line_id: &str, json_line_id: &str, same_key_offset
         return false;
     }
     let (lo, hi) = if eo < jo { (eo, jo) } else { (jo, eo) };
-    for &o in same_key_offsets {
-        if o > lo && o < hi {
+    for (f, o) in same_key_offsets {
+        if f == e_file && *o > lo && *o < hi {
             return false;
         }
     }
@@ -49,7 +53,7 @@ pub fn collect_same_key_offsets(
     server: &str,
     item_name: &str,
     quantity: i32,
-) -> Option<Vec<i64>> {
+) -> Option<Vec<(String, i64)>> {
     let mut stmt = match conn.prepare(
         "SELECT source_line_id FROM item_transactions
          WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -72,8 +76,9 @@ pub fn collect_same_key_offsets(
                     .into_iter()
                     .flatten()
                     .filter_map(|lid| {
-                        let (_, o) = lid.split_once(':')?;
-                        o.parse().ok()
+                        let (f, o) = lid.split_once(':')?;
+                        let off: i64 = o.parse().ok()?;
+                        Some((f.to_string(), off))
                     })
                     .collect(),
             )
@@ -86,7 +91,7 @@ pub fn collect_same_key_offsets(
 pub fn find_twin_candidate(
     candidates: &[(i64, String)],
     line_id: &str,
-    same_key_offsets: &[i64],
+    same_key_offsets: &[(String, i64)],
 ) -> Option<i64> {
     candidates
         .iter()

@@ -5454,12 +5454,12 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             })?;
             let all_rows: Vec<Option<String>> =
                 allrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
-            let mut all_offsets: Vec<i64> = Vec::new();
+            let mut all_offsets: Vec<(String, i64)> = Vec::new();
             for lid in all_rows.into_iter().flatten() {
                 #[allow(clippy::collapsible_if)]
-                if let Some((_, o)) = lid.split_once(':') {
+                if let Some((f, o)) = lid.split_once(':') {
                     if let Ok(off) = o.parse::<i64>() {
-                        all_offsets.push(off);
+                        all_offsets.push((f.to_string(), off));
                     }
                 }
             }
