@@ -49,7 +49,7 @@ pub fn collect_same_key_offsets(
     server: &str,
     item_name: &str,
     quantity: i32,
-) -> Vec<i64> {
+) -> Option<Vec<i64>> {
     let mut stmt = match conn.prepare(
         "SELECT source_line_id FROM item_transactions
          WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -57,24 +57,28 @@ pub fn collect_same_key_offsets(
            AND source = 'chat_status'",
     ) {
         Ok(s) => s,
-        Err(_) => return Vec::new(),
+        Err(_) => return None,
     };
     let rows = stmt.query_map(
         rusqlite::params![timestamp, character, server, item_name, quantity],
         |r| r.get::<_, Option<String>>(0),
     );
     match rows {
-        Ok(rs) => rs
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap_or_default()
-            .into_iter()
-            .flatten()
-            .filter_map(|lid| {
-                let (_, o) = lid.split_once(':')?;
-                o.parse().ok()
-            })
-            .collect(),
-        Err(_) => Vec::new(),
+        Ok(rs) => {
+            let collected: Vec<Option<String>> =
+                rs.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            Some(
+                collected
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|lid| {
+                        let (_, o) = lid.split_once(':')?;
+                        o.parse().ok()
+                    })
+                    .collect(),
+            )
+        }
+        Err(_) => None,
     }
 }
 /// Find the first candidate (by rowid order) that is a twin of `line_id`

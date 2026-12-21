@@ -1006,14 +1006,16 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             }
         }
         // Collect ALL same-key offsets (any row kind, any pairing status).
-        let same_key_offsets = crate::chat_twin::collect_same_key_offsets(
+        let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
             &conn,
             item.timestamp,
             item.character,
             item.server,
             item.item_name,
             item.quantity as i32,
-        );
+        ) else {
+            return false;
+        };
         // Find the first candidate that is a twin (immediate successor).
         let twin_rowid =
             crate::chat_twin::find_twin_candidate(&candidates, line_id, &same_key_offsets);
@@ -1171,14 +1173,16 @@ fn insert_json_receipt_guarded(
     if !exact_exists {
         if let Some(line_id) = source_line_id {
             // Collect ALL same-key offsets (any row kind, any pairing status).
-            let same_key_offsets = crate::chat_twin::collect_same_key_offsets(
+            let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
                 &conn,
                 timestamp,
                 character,
                 server,
                 item_name,
                 quantity as i32,
-            );
+            ) else {
+                return JsonReceiptWrite::Unchanged;
+            };
             // Find candidate English twins (from_name IS NULL, no json_twin marker).
             let mut cstmt = match conn.prepare(
                 "SELECT rowid, source_line_id FROM item_transactions
