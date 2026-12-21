@@ -5452,8 +5452,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let allrows = allstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
             })?;
-            let all_rows: Vec<Option<String>> =
-                allrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            let all_rows: Vec<Option<String>> = allrows.collect::<Result<Vec<_>, _>>()?;
             let mut all_offsets: Vec<(String, i64)> = Vec::new();
             for lid in all_rows.into_iter().flatten() {
                 #[allow(clippy::collapsible_if)]
@@ -5468,7 +5467,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let mut used_eng: std::collections::HashSet<i64> = std::collections::HashSet::new();
             for (j_lid, _j_off) in &json_candidates {
                 // Find nearest unpaired English preceding this JSON.
-                let mut best: Option<(i64, i64)> = None; // (rowid, offset)
+                let mut best: Option<(i64, i64)> = None; // (rowid, distance)
                 for (rowid, e_lid) in &eng_candidates {
                     let e_off = match e_lid
                         .split_once(':')
@@ -5481,9 +5480,14 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                         continue;
                     }
                     if crate::chat_twin::are_loot_twins(e_lid, j_lid, &all_offsets) {
-                        // Pick the one with the largest offset < j_off (nearest predecessor).
-                        if best.is_none() || e_off > best.unwrap().1 {
-                            best = Some((*rowid, e_off));
+                        // Pick the nearest by absolute offset distance.
+                        let j_off = j_lid
+                            .split_once(':')
+                            .and_then(|(_, o)| o.parse::<i64>().ok())
+                            .unwrap_or(0);
+                        let dist = (e_off - j_off).abs();
+                        if best.is_none() || dist < best.unwrap().1 {
+                            best = Some((*rowid, dist));
                         }
                     }
                 }

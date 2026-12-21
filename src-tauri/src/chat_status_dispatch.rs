@@ -985,7 +985,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                AND (?7 IS NULL OR from_entity_id IS ?7)
                AND json_extract(source_details, '$.json_twin') IS NOT NULL
                AND (json_extract(source_details, '$.english_claimed_by') IS NULL
-                    OR json_extract(source_details, '$.english_claimed_by') IS ?8)",
+                    OR json_extract(source_details, '$.english_claimed_by') IS ?8)
+             ORDER BY rowid",
         ) {
             if let Ok(rows) = cstmt.query_map(
                 rusqlite::params![
@@ -1193,7 +1194,8 @@ fn insert_json_receipt_guarded(
                    AND (source_details IS NULL
                         OR json_extract(source_details, '$.json_twin') IS NULL)
                    AND (json_extract(source_details, '$.claimed_by') IS NULL
-                        OR json_extract(source_details, '$.claimed_by') = ?6)",
+                        OR json_extract(source_details, '$.claimed_by') = ?6)
+             ORDER BY rowid",
             ) {
                 Ok(s) => s,
                 Err(_) => return JsonReceiptWrite::Unchanged,
@@ -1223,37 +1225,6 @@ fn insert_json_receipt_guarded(
                         source_details = json_set(COALESCE(source_details, '{}'), '$.claimed_by', ?4)
                      WHERE rowid = ?3",
                     rusqlite::params![from_name, from_entity_id, rowid, line_id],
-                );
-                match claimed {
-                    Ok(n) => stamped = n > 0,
-                    Err(e) => {
-                        eprintln!(
-                            "[dispatch] twin-claim update failed, receipt left for retry: {e}"
-                        );
-                        return JsonReceiptWrite::Unchanged;
-                    }
-                }
-            } else {
-                // Fallback: legacy NULL-line-id English row (no candidate had
-                // a parseable source_line_id). Use match-any MIN(rowid) claim.
-                let claimed = conn.execute(
-                    "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2
-                     WHERE rowid = (SELECT MIN(rowid) FROM item_transactions
-                         WHERE timestamp = ?3 AND character_name = ?4 AND server_name = ?5
-                           AND item_name = ?6 AND quantity = ?7 AND context = 'loot'
-                           AND source = 'chat_status'
-                           AND from_name IS NULL AND from_entity_id IS NULL
-                           AND (source_details IS NULL
-                                OR json_extract(source_details, '$.json_twin') IS NULL))",
-                    rusqlite::params![
-                        from_name,
-                        from_entity_id,
-                        timestamp,
-                        character,
-                        server,
-                        item_name,
-                        quantity as i32
-                    ],
                 );
                 match claimed {
                     Ok(n) => stamped = n > 0,
