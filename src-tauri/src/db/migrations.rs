@@ -5434,6 +5434,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 jrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
             let mut json_candidates: Vec<(String, i64)> = Vec::new();
             for lid in json_rows.into_iter().flatten() {
+                #[allow(clippy::collapsible_if)]
                 if let Some((_, o)) = lid.split_once(':') {
                     if let Ok(off) = o.parse::<i64>() {
                         json_candidates.push((lid, off));
@@ -5455,6 +5456,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 allrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
             let mut all_offsets: Vec<i64> = Vec::new();
             for lid in all_rows.into_iter().flatten() {
+                #[allow(clippy::collapsible_if)]
                 if let Some((_, o)) = lid.split_once(':') {
                     if let Ok(off) = o.parse::<i64>() {
                         all_offsets.push(off);
