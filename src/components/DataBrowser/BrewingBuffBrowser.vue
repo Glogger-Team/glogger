@@ -196,14 +196,14 @@
             class="text-[0.65rem] uppercase tracking-widest text-text-dim border-b border-surface-card pb-0.5"
           >
             Tiers ({{ tierRows.length }})
-            <span v-if="resolution.loading" class="text-accent-gold">⟳</span>
+            <span v-if="resolutionLoading" class="text-accent-gold">⟳</span>
           </div>
           <div
-            v-if="resolution.error"
+            v-if="resolutionError"
             class="text-accent-red text-xs"
             role="alert"
           >
-            {{ resolution.error }}
+            {{ resolutionError }}
           </div>
           <div class="flex flex-col gap-2">
             <div
@@ -289,6 +289,9 @@ const loading = ref(false);
 const loadError = ref<string | null>(null);
 const resolvedTiers = ref<Record<string, TsysPowerInfo>>({});
 const resolution = useLatestRequest();
+// Template only unwraps top-level refs; alias so v-if sees the value, not the ref.
+const resolutionLoading = resolution.loading;
+const resolutionError = resolution.error;
 
 const availableSkills = computed(() => {
   const skills = new Set<string>();

@@ -157,14 +157,16 @@ mod tests {
     const CLIENT_INFO: &str = r#"{
         "power_1": {"InternalName": "BrewingBoostAcid"},
         "power_2": {"InternalName": "BrewingMaxHealth"},
-        "power_3": {"InternalName": "ArcheryBoost"}
+        "power_3": {"InternalName": "ArcheryBoost"},
+        "power_4": {"InternalName": "BrewingObsolete"},
+        "power_5": {"InternalName": "BrewingAnglingFaster"}
     }"#;
 
     #[test]
     fn brewing_profile_entries_resolves_only_profile_names() {
         let tsys = TsysData::parse(
             CLIENT_INFO,
-            r#"{"Brewing": ["BrewingMaxHealth", "BrewingBoostAcid", "BrewingMissing"]}"#,
+            r#"{"Brewing": ["BrewingMaxHealth", "BrewingBoostAcid", "BrewingAnglingFaster", "BrewingMissing"]}"#,
         )
         .expect("parse tsys data");
         let names: Vec<&str> = tsys
@@ -172,7 +174,17 @@ mod tests {
             .iter()
             .map(|(_, info)| info.internal_name.as_deref().expect("named entry"))
             .collect();
-        assert_eq!(names, vec!["BrewingBoostAcid", "BrewingMaxHealth"]);
+        // BrewingObsolete is Brewing-prefixed but absent from the profile: a
+        // prefix heuristic must not leak it in. Three matches make the exact
+        // order assertion a meaningful sort check.
+        assert_eq!(
+            names,
+            vec![
+                "BrewingAnglingFaster",
+                "BrewingBoostAcid",
+                "BrewingMaxHealth"
+            ]
+        );
     }
 
     #[test]
