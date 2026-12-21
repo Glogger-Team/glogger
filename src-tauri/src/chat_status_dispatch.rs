@@ -979,9 +979,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // the claim and leaves the other pickup's English row uncollapsed.
     // Legacy `None` line ids skip the guard (match-any).
     if let Some(line_id) = item.source_line_id {
-        let english_offset: Option<i64> = line_id
-            .rsplit_once(':')
-            .and_then(|(_, o)| o.parse().ok());
+        let english_offset: Option<i64> =
+            line_id.rsplit_once(':').and_then(|(_, o)| o.parse().ok());
         let claimed = conn.execute(
             "UPDATE item_transactions
                 SET source_details = json_set(COALESCE(source_details, '{}'), '$.english_claimed_by', ?8)
