@@ -5,7 +5,13 @@ import type { EntityType } from "../composables/useEntityNavigation";
 
 /** Extends EntityType with browser-only types that don't support entity navigation */
 export type BrowserEntityType =
-  EntityType | "effect" | "lorebook" | "title" | "treasure" | "achievement";
+  | EntityType
+  | "effect"
+  | "lorebook"
+  | "title"
+  | "treasure"
+  | "achievement"
+  | "brewing-buff";
 
 export interface FavoriteEntry {
   type: BrowserEntityType;
@@ -32,6 +38,7 @@ export const browserTypes = [
   { id: "enemies", label: "Enemies" },
   { id: "areas", label: "Areas" },
   { id: "effects", label: "Effects" },
+  { id: "brewing-buffs", label: "Brewing Buffs" },
   { id: "lorebooks", label: "Lorebooks" },
   { id: "titles", label: "Titles" },
   { id: "achievements", label: "Achievements" },
@@ -48,6 +55,7 @@ export const entityTypeToTab: Record<string, string> = {
   enemy: "enemies",
   area: "areas",
   effect: "effects",
+  "brewing-buff": "brewing-buffs",
   lorebook: "lorebooks",
   title: "titles",
   achievement: "achievements",

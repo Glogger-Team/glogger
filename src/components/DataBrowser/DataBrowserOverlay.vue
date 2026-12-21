@@ -150,6 +150,14 @@
               >
                 <EffectBrowser />
               </div>
+
+              <div
+                v-if="visitedTypes.has('brewing-buffs')"
+                v-show="store.activeType === 'brewing-buffs'"
+                class="h-full"
+              >
+                <BrewingBuffBrowser />
+              </div>
               <div
                 v-if="visitedTypes.has('lorebooks')"
                 v-show="store.activeType === 'lorebooks'"
@@ -231,6 +239,7 @@ import NpcBrowser from "./NpcBrowser.vue";
 import EnemyBrowser from "./EnemyBrowser.vue";
 import AreaBrowser from "./AreaBrowser.vue";
 import EffectBrowser from "./EffectBrowser.vue";
+import BrewingBuffBrowser from "./BrewingBuffBrowser.vue";
 import LoreBrowser from "./LoreBrowser.vue";
 import TitleBrowser from "./TitleBrowser.vue";
 import AchievementBrowser from "./AchievementBrowser.vue";

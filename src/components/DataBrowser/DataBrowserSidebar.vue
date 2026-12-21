@@ -313,7 +313,8 @@ function navigate(entry: FavoriteEntry | HistoryEntry | PinnedEntity) {
   if (
     entry.type !== "effect" &&
     entry.type !== "title" &&
-    entry.type !== "treasure"
+    entry.type !== "treasure" &&
+    entry.type !== "brewing-buff"
   ) {
     emit("navigate", { type: entry.type as EntityType, id: entry.reference });
   }
@@ -340,6 +341,7 @@ const typeBadgeClasses: Record<BrowserEntityType, string> = {
   title: "bg-amber-500/15 text-amber-400",
   achievement: "bg-violet-500/15 text-violet-400",
   treasure: "bg-emerald-500/15 text-emerald-400",
+  "brewing-buff": "bg-lime-500/15 text-lime-400",
 };
 
 function typeBadgeClass(type: BrowserEntityType): string {
@@ -360,6 +362,7 @@ const typeLabels: Record<BrowserEntityType, string> = {
   title: "TTL",
   achievement: "ACH",
   treasure: "TRS",
+  "brewing-buff": "BRW",
 };
 
 function typeLabel(type: BrowserEntityType): string {

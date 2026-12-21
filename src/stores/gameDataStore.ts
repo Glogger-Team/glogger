@@ -480,6 +480,10 @@ export const useGameDataStore = defineStore("gameData", () => {
     return invoke<TsysBrowserEntry[]>("get_all_tsys");
   }
 
+  async function getBrewingBuffs(): Promise<TsysBrowserEntry[]> {
+    return invoke<TsysBrowserEntry[]>("get_brewing_buffs");
+  }
+
   async function searchTsys(
     query: string,
     limit = 100,
@@ -702,6 +706,7 @@ export const useGameDataStore = defineStore("gameData", () => {
     searchEffects,
     getEffect,
     getAllTsys,
+    getBrewingBuffs,
     searchTsys,
     getAllLorebooks,
     getLorebookCategories,
