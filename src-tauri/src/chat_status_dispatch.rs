@@ -896,6 +896,46 @@ fn is_older_than_retention(timestamp: &str) -> bool {
 /// written. Survey attribution stamps `survey_chat` rows when the live hook
 /// supplied a use id; scan paths leave rows untagged for the tracker's
 /// retro-claim step.
+/// Shared twin-pairing resolver for chat-loot receipts. Returns `true` when
+/// `english_line_id` and `json_line_id` refer to the same pickup, i.e.:
+///   * both parse as `file:offset` with the same file prefix,
+///   * both offsets are numeric,
+///   * no same-key row has an offset strictly between them (immediate
+///     successor / predecessor — handles any line length, unlike a fixed
+///     byte threshold).
+/// `same_key_offsets` is the list of byte offsets of all `item_transactions`
+/// rows sharing the same (timestamp, character, server, item, quantity) key.
+/// Callers pass the offsets they already have; this function does no I/O.
+pub(crate) fn are_loot_twins(
+    english_line_id: &str,
+    json_line_id: &str,
+    same_key_offsets: &[i64],
+) -> bool {
+    let (e_file, e_off) = match english_line_id.split_once(':') {
+        Some((f, o)) => (f, o.parse::<i64>().ok()),
+        None => return false,
+    };
+    let (j_file, j_off) = match json_line_id.split_once(':') {
+        Some((f, o)) => (f, o.parse::<i64>().ok()),
+        None => return false,
+    };
+    let (Some(eo), Some(jo)) = (e_off, j_off) else {
+        return false;
+    };
+    if e_file != j_file {
+        return false;
+    }
+    if eo >= jo {
+        return false;
+    }
+    // Immediate successor: no same-key offset strictly between eo and jo.
+    for &o in same_key_offsets {
+        if o > eo && o < jo {
+            return false;
+        }
+    }
+    true
+}
 fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool {
     // Kill-only ledger: scans never write provisional rows that are already
     // past the link-up window — the end-of-scan sweep would delete them in

@@ -5370,37 +5370,67 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     // Delete orphaned English (Status) rows that have an adjacent JSON twin
     // row with the same timestamp/character/server/item/quantity. Adjacency
     // is computed from the stored source_line_id byte offsets.
-    conn.execute(
-        "DELETE FROM item_transactions
-         WHERE context = 'loot' AND source = 'chat_status'
-           AND from_name IS NULL AND from_entity_id IS NULL
-           AND (source_details IS NULL
-                OR json_extract(source_details, '$.json_twin') IS NULL)
-           AND EXISTS (
-               SELECT 1 FROM item_transactions j
-               WHERE j.context = 'loot' AND j.source = 'chat_status'
-                 AND j.timestamp = item_transactions.timestamp
-                 AND j.character_name = item_transactions.character_name
-                 AND j.server_name = item_transactions.server_name
-                 AND j.item_name = item_transactions.item_name
-                 AND j.quantity = item_transactions.quantity
-                 AND json_extract(j.source_details, '$.json_twin') IS NOT NULL
-                 AND j.rowid <> item_transactions.rowid
-                 AND j.source_line_id IS NOT NULL
-                 AND item_transactions.source_line_id IS NOT NULL
-                 AND substr(j.source_line_id, 1, instr(j.source_line_id, ':'))
-                     = substr(item_transactions.source_line_id, 1, instr(item_transactions.source_line_id, ':'))
-                 AND substr(j.source_line_id, instr(j.source_line_id, ':')+1) GLOB '[0-9]*'
-                 AND length(trim(substr(j.source_line_id, instr(j.source_line_id, ':')+1), '0123456789')) = 0
-                 AND length(substr(j.source_line_id, instr(j.source_line_id, ':')+1)) > 0
-                 AND substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) GLOB '[0-9]*'
-                 AND length(trim(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1), '0123456789')) = 0
-                 AND length(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1)) > 0
-                 AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
-                       - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 100
-           )",
-        [],
-    )?;
+    // Collect rowids of orphaned English twins that have an immediately-
+    // following JSON twin with the same (timestamp, character, server, item,
+    // quantity). Use the shared `are_loot_twins` resolver so the migration's
+    // notion of "twin" matches the live code path.
+    let mut to_delete: Vec<i64> = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id
+             FROM item_transactions
+             WHERE context = 'loot' AND source = 'chat_status'
+               AND from_name IS NULL AND from_entity_id IS NULL
+               AND (source_details IS NULL
+                    OR json_extract(source_details, '$.json_twin') IS NULL)",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, Option<String>>(6)?,
+            ))
+        })?;
+        let english_rows: Vec<_> = rows.collect::<Result<Vec<_>, _>>()?;
+        for (e_rowid, ts, char_name, server, item, qty, e_line_id) in &english_rows {
+            let Some(e_lid) = e_line_id else {
+                continue;
+            };
+            // Query same-key JSON twins.
+            let mut jstmt = conn.prepare(
+                "SELECT source_line_id FROM item_transactions
+                 WHERE context = 'loot' AND source = 'chat_status'
+                   AND timestamp = ?1 AND character_name = ?2
+                   AND server_name = ?3 AND item_name = ?4 AND quantity = ?5
+                   AND json_extract(source_details, '$.json_twin') IS NOT NULL",
+            )?;
+            let jrows = jstmt
+                .query_map(rusqlite::params![ts, char_name, server, item, qty], |r| {
+                    r.get::<_, Option<String>>(0)
+                })?;
+            let json_lids: Vec<String> = jrows.filter_map(|r| r.ok().flatten()).collect();
+            let json_offsets: Vec<i64> = json_lids
+                .iter()
+                .filter_map(|lid| lid.split_once(':').and_then(|(_, o)| o.parse().ok()))
+                .collect();
+            for j_lid in &json_lids {
+                if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &json_offsets) {
+                    to_delete.push(*e_rowid);
+                    break;
+                }
+            }
+        }
+    }
+    for rowid in &to_delete {
+        conn.execute(
+            "DELETE FROM item_transactions WHERE rowid = ?1",
+            rusqlite::params![rowid],
+        )?;
+    }
     Ok(())
 }
 fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
