@@ -5432,15 +5432,14 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             })?;
             let json_rows: Vec<Option<String>> =
                 jrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
-            let mut json_candidates: Vec<(String, i64)> = json_rows
-                .into_iter()
-                .flatten()
-                .filter_map(|lid| {
-                    lid.split_once(':')
-                        .and_then(|(_, o)| o.parse::<i64>().ok())
-                        .map(|o| (lid, o))
-                })
-                .collect();
+            let mut json_candidates: Vec<(String, i64)> = Vec::new();
+            for lid in json_rows.into_iter().flatten() {
+                if let Some((_, o)) = lid.split_once(':') {
+                    if let Ok(off) = o.parse::<i64>() {
+                        json_candidates.push((lid, off));
+                    }
+                }
+            }
             json_candidates.sort_by_key(|(_, o)| *o);
             // Collect ALL same-key offsets for blocking.
             let mut allstmt = conn.prepare(
@@ -5452,10 +5451,16 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let allrows = allstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
             })?;
-            let all_offsets: Vec<i64> = allrows
-                .filter_map(|r| r.ok().flatten())
-                .filter_map(|lid| lid.split_once(':').and_then(|(_, o)| o.parse().ok()))
-                .collect();
+            let all_rows: Vec<Option<String>> =
+                allrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            let mut all_offsets: Vec<i64> = Vec::new();
+            for lid in all_rows.into_iter().flatten() {
+                if let Some((_, o)) = lid.split_once(':') {
+                    if let Ok(off) = o.parse::<i64>() {
+                        all_offsets.push(off);
+                    }
+                }
+            }
             // Greedy pairing: for each JSON (in offset order), find nearest
             // unpaired preceding English.
             let mut used_eng: std::collections::HashSet<i64> = std::collections::HashSet::new();
