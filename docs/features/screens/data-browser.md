@@ -2,7 +2,7 @@
 
 ## Overview
 
-A multi-tab reference browser for exploring all CDN game data, presented as a **popup overlay** that can be opened from any screen. Eleven tabs cover the major entity types: Items, Skills, Abilities, Recipes, Quests, NPCs, Enemies, Effects, Lorebooks, Titles, and Treasure (TSys mods). The overlay uses a three-panel layout: search/filter list on the left (from each browser's own PaneLayout), detail view in the center, and a sidebar on the right with History, Favorites, and Pinned tabs.
+A multi-tab reference browser for exploring all CDN game data, presented as a **popup overlay** that can be opened from any screen. Tabs cover the major entity types: Items, Skills, Abilities, Recipes, Quests, NPCs, Enemies, Areas, Effects, Brewing Buffs, Lorebooks, Titles, Achievements, and Treasure (TSys mods). The overlay uses a three-panel layout: search/filter list on the left (from each browser's own PaneLayout), detail view in the center, and a sidebar on the right with History, Favorites, and Pinned tabs.
 
 **Opening the Data Browser:** Click "Data Browser" in the nav bar, press `Ctrl+D`, or click any entity inline link (ItemInline, SkillInline, etc.) to open the overlay targeting that entity.
 
@@ -11,6 +11,7 @@ A multi-tab reference browser for exploring all CDN game data, presented as a **
 ### Files
 
 **Frontend (Vue/TS):**
+
 - `src/components/DataBrowser/DataBrowserOverlay.vue` — teleported overlay shell with type selector tabs
 - `src/components/DataBrowser/DataBrowserSidebar.vue` — right panel with History/Favorites/Pinned tabs
 - `src/components/DataBrowser/ItemSearch.vue` — items browser
@@ -21,22 +22,25 @@ A multi-tab reference browser for exploring all CDN game data, presented as a **
 - `src/components/DataBrowser/NpcBrowser.vue` — NPCs browser
 - `src/components/DataBrowser/EnemyBrowser.vue` — enemies (AI) browser
 - `src/components/DataBrowser/EffectBrowser.vue` — effects browser
+- `src/components/DataBrowser/BrewingBuffBrowser.vue` — brewing buffs browser (TSys Brewing profile)
 - `src/components/DataBrowser/LoreBrowser.vue` — lorebooks browser (book reader with category filter)
 - `src/components/DataBrowser/TitleBrowser.vue` — titles browser
 - `src/components/DataBrowser/TsysBrowser.vue` — treasure system mods browser
 
 **Stores:**
+
 - `src/stores/dataBrowserStore.ts` — overlay state (open/close, active type), favorites, history, persistence
 - `src/stores/gameDataStore.ts` — CDN data loading, entity resolution, query methods, icon caching
 - `src/stores/referenceShelfStore.ts` — pinned entities (used by the Pinned tab)
 
 **Backend (Rust):**
+
 - `src-tauri/src/cdn_commands.rs` — all Tauri query commands (async, reading from shared `GameDataState`)
 - `src-tauri/src/game_data/` — CDN JSON parsing into typed Rust structs with `raw_json` preservation
 
 ### Component Hierarchy
 
-```
+```text
 DataBrowserOverlay.vue              — teleported overlay, type tabs, ESC/Ctrl+D
 ├── ItemSearch.vue                  — items with advanced filters
 ├── SkillBrowser.vue                — skills with abilities
@@ -46,6 +50,7 @@ DataBrowserOverlay.vue              — teleported overlay, type tabs, ESC/Ctrl+
 ├── NpcBrowser.vue                  — NPCs with area filter
 ├── EnemyBrowser.vue                — enemies (AI) with strategy filter
 ├── EffectBrowser.vue               — effects
+├── BrewingBuffBrowser.vue         — brewing buffs (TSys Brewing profile)
 ├── LoreBrowser.vue                 — lorebooks with category filter + book reader
 ├── TitleBrowser.vue                — titles with color rendering
 ├── TsysBrowser.vue                 — treasure mods with skill filter + tier breakdown
@@ -64,17 +69,20 @@ The overlay is teleported to `<body>` with `position: fixed; inset: 1rem` (nearl
 ## Sidebar Tabs
 
 ### History
+
 - Automatically populated when any entity is selected in any browser
 - Shows the most recent N entries (default 30, configurable in Settings > Advanced)
 - Each entry shows entity type badge, label, and relative timestamp
 - Click navigates to that entity within the overlay
 
 ### Favorites
+
 - Every browser detail view has a star (&#x2605;) button to toggle favorites
 - Searchable by name, filterable by entity type chips
 - Persisted across sessions in `settings.viewPreferences.dataBrowser`
 
 ### Pinned
+
 - Mirrors the Reference Shelf pins (from `referenceShelfStore`)
 - Click navigates within the overlay
 - Individual unpin buttons + "Clear all pins" action
@@ -84,11 +92,13 @@ The overlay is teleported to `<body>` with `position: fixed; inset: 1rem` (nearl
 All browsers follow a consistent two-panel layout (via their own PaneLayout):
 
 **Left Panel (~360px fixed width):**
+
 - Search input (with optional loading spinner)
 - Results list with keyboard navigation via `useKeyboard` composable
 - Selected item highlighted with gold left border
 
 **Right Panel (flex):**
+
 - Detail view of selected entity
 - Icon display (with loading state and fallback)
 - Favorite star button + close button in header
@@ -96,6 +106,7 @@ All browsers follow a consistent two-panel layout (via their own PaneLayout):
 - Raw JSON view at the bottom of every detail panel (hidden by default; enable via Settings > Advanced > "Show Raw JSON in Data Browser")
 
 **Common behaviors:**
+
 - Keyboard navigation (arrow keys, Enter to select, scroll sync)
 - Status banner while CDN data is loading
 - Entity resolution via unified `resolve*` store methods
@@ -113,6 +124,7 @@ All browsers follow a consistent two-panel layout (via their own PaneLayout):
 - [data-browser-npcs.md](data-browser/data-browser-npcs.md) — NPCs
 - [data-browser-enemies.md](data-browser/data-browser-enemies.md) — Enemies (AI)
 - [data-browser-effects.md](data-browser/data-browser-effects.md) — Effects
+- [data-browser-brewing-buffs.md](data-browser/data-browser-brewing-buffs.md) — Brewing Buffs
 - [data-browser-titles.md](data-browser/data-browser-titles.md) — Titles
 - [data-browser-treasure.md](data-browser/data-browser-treasure.md) — Treasure (TSys)
 
@@ -128,6 +140,7 @@ All browsers follow a consistent two-panel layout (via their own PaneLayout):
 | NPCs | Text (name, description) | Area | Computed |
 | Enemies | Text (key, comment, abilities) | Strategy | Computed |
 | Effects | Text (name) | — | 250ms |
+| Brewing Buffs | Text (name, prefix, suffix, skill) | Skill | Computed |
 | Titles | Text (title, tooltip) | — | Computed |
 | Treasure | Text (name, skill, prefix, suffix, slot, key) | Skill | 250ms |
 
@@ -165,30 +178,39 @@ The `provideEntityNavigation` composable enables other parts of the app to open 
 ## Tauri Commands
 
 ### Items
+
 - `get_item(id)` / `get_item_by_name(name)` / `search_items(query, limit?)` / `get_items_batch(ids)`
 
 ### Skills
+
 - `get_all_skills()` / `get_skill_by_name(name)`
 
 ### Abilities
+
 - `get_abilities_for_skill(skill)`
 
 ### Recipes
+
 - `get_recipe_by_name(name)` / `search_recipes(query, limit?)` / `get_recipes_for_skill(skill)` / `get_recipes_for_item(item_id)` / `get_recipes_using_item(item_id)`
 
 ### Quests
+
 - `get_all_quests()` / `search_quests(query)` / `get_quest_by_key(key)`
 
 ### NPCs
+
 - `get_all_npcs()` / `search_npcs(query)` / `get_npcs_in_area(area)`
 
 ### Enemies (AI)
+
 - `get_all_enemies()` / `search_enemies(query)` / `get_enemy(key)`
 
 ### Treasure (TSys)
-- `get_all_tsys()` / `search_tsys(query, limit?)` / `get_tsys_profiles()`
+
+- `get_all_tsys()` / `search_tsys(query, limit?)` / `get_tsys_profiles()` / `get_brewing_buffs()`
 
 ### Cross-References
+
 - `get_npcs_wanting_item(item_id)` — NPCs with favor preference for item (by name and keyword match)
 - `get_npcs_training_skill(skill)` — NPCs that train a given skill
 - `get_quests_for_npc(npc_key)` — quests associated with an NPC (via FavorNpc)
@@ -196,6 +218,7 @@ The `provideEntityNavigation` composable enables other parts of the app to open 
 - `get_recipes_for_keyword(keyword)` — recipes accepting keyword-based ingredients
 
 ### Icons
+
 - `get_icon_path(icon_id)` — filesystem path; fetches from CDN if not cached
 
 ## CDN Data Lifecycle

@@ -144,6 +144,7 @@ Per-screen documentation organized by view.
   - [data-browser-enemies.md](features/screens/data-browser/data-browser-enemies.md) — Enemies tab (translation strings + AI data).
   - [data-browser-areas.md](features/screens/data-browser/data-browser-areas.md) — Areas tab (NPCs, monsters, storage vaults).
   - [data-browser-effects.md](features/screens/data-browser/data-browser-effects.md) — Effects tab.
+  - [data-browser-brewing-buffs.md](features/screens/data-browser/data-browser-brewing-buffs.md) — Brewing Buffs tab (all potential brewing TSys powers).
   - [data-browser-lorebooks.md](features/screens/data-browser/data-browser-lorebooks.md) — Lorebooks tab (book reader).
   - [data-browser-titles.md](features/screens/data-browser/data-browser-titles.md) — Titles tab.
 

@@ -3929,6 +3929,20 @@ pub async fn get_tsys_profiles(state: State<'_, GameDataState>) -> Result<Value,
     Ok(data.tsys.profiles.clone())
 }
 
+/// Get every TSys power the Brewing profile can grant, for the Data Browser.
+#[tauri::command]
+pub async fn get_brewing_buffs(
+    state: State<'_, GameDataState>,
+) -> Result<Vec<TsysBrowserEntry>, String> {
+    let data = state.read().await;
+    Ok(data
+        .tsys
+        .brewing_profile_entries()
+        .into_iter()
+        .map(|(key, info)| TsysBrowserEntry::from_entry(key, info))
+        .collect())
+}
+
 // ── Cross-reference commands for data browser linking ──────────────────────
 
 /// NPC favor entry returned to the frontend.

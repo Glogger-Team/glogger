@@ -75,6 +75,32 @@ impl TsysData {
             profiles,
         })
     }
+
+    /// `(key, info)` for every client-info entry whose `InternalName` is listed
+    /// in the "Brewing" profile, sorted by internal name. The profile is the
+    /// authoritative set of powers brewing can grant; names with no client-info
+    /// entry are skipped.
+    pub fn brewing_profile_entries(&self) -> Vec<(&str, &TsysClientInfo)> {
+        let Some(names) = self.profiles.get("Brewing").and_then(|v| v.as_array()) else {
+            return Vec::new();
+        };
+        let wanted: std::collections::HashSet<&str> =
+            names.iter().filter_map(|v| v.as_str()).collect();
+        let mut entries: Vec<(&str, &TsysClientInfo)> = self
+            .client_info
+            .iter()
+            .filter_map(|(key, info)| {
+                let name = info.internal_name.as_deref()?;
+                if wanted.contains(name) {
+                    Some((key.as_str(), info))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        entries.sort_by(|a, b| a.1.internal_name.cmp(&b.1.internal_name));
+        entries
+    }
 }
 
 // ── Tier parsing ────────────────────────────────────────────────────────────
@@ -122,4 +148,36 @@ fn str_array_field(value: &Value, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLIENT_INFO: &str = r#"{
+        "power_1": {"InternalName": "BrewingBoostAcid"},
+        "power_2": {"InternalName": "BrewingMaxHealth"},
+        "power_3": {"InternalName": "ArcheryBoost"}
+    }"#;
+
+    #[test]
+    fn brewing_profile_entries_resolves_only_profile_names() {
+        let tsys = TsysData::parse(
+            CLIENT_INFO,
+            r#"{"Brewing": ["BrewingMaxHealth", "BrewingBoostAcid", "BrewingMissing"]}"#,
+        )
+        .expect("parse tsys data");
+        let names: Vec<&str> = tsys
+            .brewing_profile_entries()
+            .iter()
+            .map(|(_, info)| info.internal_name.as_deref().expect("named entry"))
+            .collect();
+        assert_eq!(names, vec!["BrewingBoostAcid", "BrewingMaxHealth"]);
+    }
+
+    #[test]
+    fn brewing_profile_entries_empty_without_profile() {
+        let tsys = TsysData::parse(CLIENT_INFO, "{}").expect("parse tsys data");
+        assert!(tsys.brewing_profile_entries().is_empty());
+    }
 }
