@@ -5400,6 +5400,22 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let Some(e_lid) = e_line_id else {
                 continue;
             };
+            // Collect ALL same-key offsets (any row kind) so the
+            // immediate-successor check sees intermediate English rows.
+            let mut allstmt = conn.prepare(
+                "SELECT source_line_id FROM item_transactions
+                 WHERE context = 'loot' AND source = 'chat_status'
+                   AND timestamp = ?1 AND character_name = ?2
+                   AND server_name = ?3 AND item_name = ?4 AND quantity = ?5",
+            )?;
+            let allrows = allstmt
+                .query_map(rusqlite::params![ts, char_name, server, item, qty], |r| {
+                    r.get::<_, Option<String>>(0)
+                })?;
+            let all_offsets: Vec<i64> = allrows
+                .filter_map(|r| r.ok().flatten())
+                .filter_map(|lid| lid.split_once(':').and_then(|(_, o)| o.parse().ok()))
+                .collect();
             // Query same-key JSON twins.
             let mut jstmt = conn.prepare(
                 "SELECT source_line_id FROM item_transactions
@@ -5413,12 +5429,8 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                     r.get::<_, Option<String>>(0)
                 })?;
             let json_lids: Vec<String> = jrows.filter_map(|r| r.ok().flatten()).collect();
-            let json_offsets: Vec<i64> = json_lids
-                .iter()
-                .filter_map(|lid| lid.split_once(':').and_then(|(_, o)| o.parse().ok()))
-                .collect();
             for j_lid in &json_lids {
-                if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &json_offsets) {
+                if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &all_offsets) {
                     to_delete.push(*e_rowid);
                     break;
                 }
