@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Shared chat-loot twin-pairing helpers.
 //!
 //! A single pickup produces two log lines — an English `[Status] X added to
@@ -78,35 +77,6 @@ pub fn collect_same_key_offsets(
         Err(_) => Vec::new(),
     }
 }
-
-/// Returns `true` if a row's `source_details` JSON contains a `json_twin`
-/// key and no `english_claimed_by` key (i.e. an unpaired JSON twin).
-pub fn is_unpaired_json(details: Option<&str>) -> bool {
-    let Some(d) = details else {
-        return false;
-    };
-    // Use json_extract semantics via simple key presence (the stored form is
-    // compact JSON).  A row is an unpaired JSON twin iff it carries the
-    // json_twin marker and has not been consumed.
-    d.contains("\"json_twin\"") && !d.contains("\"english_claimed_by\"")
-}
-
-/// Returns `true` if a row is an unpaired English (Status) row: no
-/// `from_name`, no `from_entity_id`, no `json_twin` marker, no `claimed_by`.
-pub fn is_unpaired_english(
-    details: Option<&str>,
-    from_name: Option<&str>,
-    from_entity_id: Option<i64>,
-) -> bool {
-    if from_name.is_some() || from_entity_id.is_some() {
-        return false;
-    }
-    let Some(d) = details else {
-        return true; // NULL details → unpaired English
-    };
-    !d.contains("\"json_twin\"") && !d.contains("\"claimed_by\"")
-}
-
 /// Find the first candidate (by rowid order) that is a twin of `line_id`
 /// using the immediate-successor check against `same_key_offsets`.
 pub fn find_twin_candidate(

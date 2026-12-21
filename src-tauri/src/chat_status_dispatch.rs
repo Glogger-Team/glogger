@@ -1015,10 +1015,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             item.quantity as i32,
         );
         // Find the first candidate that is a twin (immediate successor).
-        let twin_rowid = candidates
-            .iter()
-            .find(|(_, sid)| crate::chat_twin::are_loot_twins(line_id, sid, &same_key_offsets))
-            .map(|(rowid, _)| *rowid);
+        let twin_rowid =
+            crate::chat_twin::find_twin_candidate(&candidates, line_id, &same_key_offsets);
         if let Some(rowid) = twin_rowid {
             let claimed = conn.execute(
                 "UPDATE item_transactions
@@ -1207,16 +1205,14 @@ fn insert_json_receipt_guarded(
                 ],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
             );
-            let mut twin_rowid: Option<i64> = None;
+            let mut cand_vec: Vec<(i64, String)> = Vec::new();
             if let Ok(rows) = crow_rows {
                 for (rowid, sid) in rows.flatten() {
-                    // English twin is the immediate predecessor of this JSON.
-                    if crate::chat_twin::are_loot_twins(&sid, line_id, &same_key_offsets) {
-                        twin_rowid = Some(rowid);
-                        break;
-                    }
+                    cand_vec.push((rowid, sid));
                 }
             }
+            let twin_rowid =
+                crate::chat_twin::find_twin_candidate(&cand_vec, line_id, &same_key_offsets);
             if let Some(rowid) = twin_rowid {
                 let claimed = conn.execute(
                     "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
@@ -3851,6 +3847,96 @@ mod tests {
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
+    }
+
+    #[test]
+    fn json_before_english_symmetric_pair_collapses() {
+        // JSON line precedes English line in file order (reversed offset).
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        // JSON arrives first with lower offset.
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        // English arrives second with higher offset.
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:200"),
+        );
+        assert_eq!(out1.staged_gains.len(), 1);
+        assert!(out2.staged_gains.is_empty());
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn negative_intervening_offset_blocks_pairing() {
+        // An intervening same-key row blocks pairing even if endpoints
+        // would otherwise be adjacent.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+
+        let ts = "26-11-17 08:50:27";
+        let english1 = status_msg("Toxic Sludge added to inventory.", ts);
+        let english2 = status_msg("Toxic Sludge added to inventory.", ts);
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        // E1(100), E2(150), JSON(200): E1 should NOT pair with JSON
+        // because E2 is between them.
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english1,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english2,
+            ts,
+            &mut st,
+            Some("Chat.log:150"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        let _out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:200"),
+        );
+        // The JSON should pair with E2 (nearest predecessor), not E1.
+        // E1 remains as a separate row.
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 2, "intervening row prevents full collapse");
     }
 
     #[test]
