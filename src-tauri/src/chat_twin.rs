@@ -151,12 +151,15 @@ mod tests {
     fn fifo_batch_pairs_correctly() {
         // Batch: E100, E160, J150, J170. FIFO pairs (100,150),(160,170).
         // Nearest-distance would mispair J150→E160 (distance 10 vs 50).
-        let offsets = vec![("f".to_string(), 100), ("f".to_string(), 150),
-                           ("f".to_string(), 160), ("f".to_string(), 170)];
+        let offsets = vec![
+            ("f".to_string(), 100),
+            ("f".to_string(), 150),
+            ("f".to_string(), 160),
+            ("f".to_string(), 170),
+        ];
         let candidates = vec![(1, "f:100".to_string()), (2, "f:160".to_string())];
         // J150 should pick E100 (earliest), not E160 (nearest).
         assert_eq!(find_twin_candidate(&candidates, "f:150", &offsets), Some(1));
-        let candidates2 = vec![(1, "f:100".to_string()), (2, "f:160".to_string())];
         // After E100 consumed, J170 should pick E160.
         let remaining = vec![(2, "f:160".to_string())];
         assert_eq!(find_twin_candidate(&remaining, "f:170", &offsets), Some(2));
@@ -166,8 +169,11 @@ mod tests {
     fn fifo_out_of_order_rowid() {
         // E160 has lower rowid than E100 (out-of-order dispatch).
         // Rowid-order would pick E160; FIFO picks E100 (earliest offset).
-        let offsets = vec![("f".to_string(), 100), ("f".to_string(), 160),
-                           ("f".to_string(), 150)];
+        let offsets = vec![
+            ("f".to_string(), 100),
+            ("f".to_string(), 160),
+            ("f".to_string(), 150),
+        ];
         let candidates = vec![(2, "f:160".to_string()), (1, "f:100".to_string())];
         assert_eq!(find_twin_candidate(&candidates, "f:150", &offsets), Some(1));
     }
