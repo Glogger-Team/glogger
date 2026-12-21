@@ -5430,8 +5430,11 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             let jrows = jstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
             })?;
-            let mut json_candidates: Vec<(String, i64)> = jrows
-                .filter_map(|r| r.ok().flatten())
+            let json_rows: Vec<Option<String>> =
+                jrows.collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            let mut json_candidates: Vec<(String, i64)> = json_rows
+                .into_iter()
+                .flatten()
                 .filter_map(|lid| {
                     lid.split_once(':')
                         .and_then(|(_, o)| o.parse::<i64>().ok())
@@ -8579,7 +8582,7 @@ mod _v112_extra {
                 .prepare("SELECT source_line_id FROM item_transactions ORDER BY source_line_id")
                 .unwrap();
             let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
-            rows.filter_map(|r| r.ok()).collect()
+            rows.collect::<Result<Vec<_>, _>>().unwrap_or_default()
         };
         assert_eq!(
             surviving,
