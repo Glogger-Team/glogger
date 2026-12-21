@@ -88,16 +88,22 @@ pub fn collect_same_key_offsets(
         Err(_) => None,
     }
 }
-/// Find the first candidate (by rowid order) that is a twin of `line_id`
+/// Find the earliest (by offset) candidate that is a twin of `line_id`
 /// using the immediate-successor check against `same_key_offsets`.
+///
+/// Note: this is correct for in-order dispatch and batch-arrival.
+/// For out-of-order dispatch where a looking line sits between two
+/// qualifying candidates, the true twin may be the later one; no online
+/// greedy can resolve this without deferring the claim.
 pub fn find_twin_candidate(
     candidates: &[(i64, String)],
     line_id: &str,
     same_key_offsets: &[(String, i64)],
 ) -> Option<i64> {
     // FIFO: pair with the earliest unpaired candidate in offset order.
-    // This is correct for both interleaved and batch-arrival, and stays
-    // correct when dispatch order diverges from offset order.
+    // Correct for in-order dispatch and batch-arrival. For out-of-order
+    // dispatch where a looking line sits between two qualifying candidates,
+    // the true twin may be the later one (inherent limitation).
     let mut best: Option<(i64, i64)> = None; // (rowid, offset)
     for (rowid, sid) in candidates {
         if are_loot_twins(line_id, sid, same_key_offsets) {
@@ -167,7 +173,7 @@ mod tests {
 
     #[test]
     fn fifo_out_of_order_rowid() {
-        // E160 has lower rowid than E100 (out-of-order dispatch).
+        // E100 has lower rowid; E160 has higher rowid (out-of-order iteration).
         // Rowid-order would pick E160; FIFO picks E100 (earliest offset).
         let offsets = vec![
             ("f".to_string(), 100),

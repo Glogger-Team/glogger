@@ -3925,7 +3925,7 @@ mod tests {
             &mut st,
             Some("Chat.log:200"),
         );
-        // The JSON should pair with E2 (nearest predecessor), not E1.
+        // The JSON should pair with E2 (nearest candidate), not E1.
         // E1 remains as a separate row.
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 2, "intervening row prevents full collapse");

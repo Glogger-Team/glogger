@@ -5433,7 +5433,8 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                    AND source_details IS NOT NULL
                    AND json_valid(source_details) = 1
                    AND json_extract(source_details, '$.json_twin') IS NOT NULL
-                   AND (json_extract(source_details, '$.english_claimed_by') IS NULL)",
+                   AND (json_extract(source_details, '$.english_claimed_by') IS NULL)
+                   AND survey_use_id IS NULL",
             )?;
             let jrows = jstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
