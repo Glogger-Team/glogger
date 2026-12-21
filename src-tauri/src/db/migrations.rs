@@ -5473,18 +5473,23 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             // unpaired preceding English.
             let mut used_eng: std::collections::HashSet<i64> = std::collections::HashSet::new();
             for (j_lid, _j_off) in &json_candidates {
-                // Find the first (by rowid) unpaired English twin.
-                let mut best: Option<i64> = None;
+                // FIFO: pair with the earliest unpaired English in offset order.
+                let mut best: Option<(i64, i64)> = None; // (rowid, offset)
                 for (rowid, e_lid) in &eng_candidates {
                     if used_eng.contains(rowid) {
                         continue;
                     }
                     if crate::chat_twin::are_loot_twins(e_lid, j_lid, &all_offsets) {
-                        best = Some(*rowid);
-                        break;
+                        let e_off = e_lid
+                            .rsplit_once(':')
+                            .and_then(|(_, o)| o.parse::<i64>().ok())
+                            .unwrap_or(i64::MAX);
+                        if best.is_none() || e_off < best.unwrap().1 {
+                            best = Some((*rowid, e_off));
+                        }
                     }
                 }
-                if let Some(rowid) = best {
+                if let Some((rowid, _)) = best {
                     to_delete.push(rowid);
                     used_eng.insert(rowid);
                 }

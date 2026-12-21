@@ -95,12 +95,22 @@ pub fn find_twin_candidate(
     line_id: &str,
     same_key_offsets: &[(String, i64)],
 ) -> Option<i64> {
-    // Pick the first twin by rowid order (insertion order). This preserves
-    // correct pairing for both interleaved and batch-arrival cases.
-    candidates
-        .iter()
-        .find(|(_, sid)| are_loot_twins(line_id, sid, same_key_offsets))
-        .map(|(rowid, _)| *rowid)
+    // FIFO: pair with the earliest unpaired candidate in offset order.
+    // This is correct for both interleaved and batch-arrival, and stays
+    // correct when dispatch order diverges from offset order.
+    let mut best: Option<(i64, i64)> = None; // (rowid, offset)
+    for (rowid, sid) in candidates {
+        if are_loot_twins(line_id, sid, same_key_offsets) {
+            let off = sid
+                .rsplit_once(':')
+                .and_then(|(_, o)| o.parse::<i64>().ok())
+                .unwrap_or(i64::MAX);
+            if best.is_none() || off < best.unwrap().1 {
+                best = Some((*rowid, off));
+            }
+        }
+    }
+    best.map(|(rowid, _)| rowid)
 }
 
 #[cfg(test)]
