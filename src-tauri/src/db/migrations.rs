@@ -5485,12 +5485,12 @@ mod tests {
         let c = setup_legacy_chat_fts();
         c.execute(
             "INSERT INTO chat_messages(message, sender) VALUES ('hello world', 'alice')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         c.execute(
             "INSERT INTO chat_messages(message, sender) VALUES ('goodbye world', 'bob')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
 
@@ -5748,7 +5748,7 @@ mod tests {
              ON CONFLICT(character_name, server_name, cow_name) DO UPDATE SET
                 last_milked_at = MAX(excluded.last_milked_at, milking_timers.last_milked_at),
                 zone = CASE WHEN excluded.zone != '' THEN excluded.zone ELSE milking_timers.zone END",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let homer_rows: i64 = c
@@ -5769,7 +5769,7 @@ mod tests {
              ON CONFLICT(character_name, server_name, cow_name) DO UPDATE SET
                 last_milked_at = MAX(excluded.last_milked_at, milking_timers.last_milked_at),
                 zone = CASE WHEN excluded.zone != '' THEN excluded.zone ELSE milking_timers.zone END",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         c.execute(
@@ -5778,7 +5778,7 @@ mod tests {
              ON CONFLICT(character_name, server_name, cow_name) DO UPDATE SET
                 last_milked_at = MAX(excluded.last_milked_at, milking_timers.last_milked_at),
                 zone = CASE WHEN excluded.zone != '' THEN excluded.zone ELSE milking_timers.zone END",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let (zone, last): (String, String) = c
@@ -5852,7 +5852,7 @@ mod tests {
         // as known (it ages out at the cow's next milk).
         c.execute(
             "INSERT INTO milking_timers VALUES ('Me','Alpha','Cookie','Serbule','2026-07-20T10:00:00+00:00')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
 
@@ -6690,7 +6690,7 @@ mod tests {
         c.execute(
             "INSERT INTO stall_inventory_baseline (owner, item, quantity, price_unit, note)
              VALUES ('Deradon', 'Quality Reins', 5, 4500.0, 'counted')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let (qty, price): (i64, Option<f64>) = c
@@ -6831,7 +6831,7 @@ mod tests {
         c.execute(
             "UPDATE character_npc_favor SET gifts_this_week = 9
              WHERE snapshot_id = 1 AND npc_key = 'Elune'",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         backfill_gifts_this_week(&c).unwrap();
@@ -7063,7 +7063,7 @@ mod tests {
         c.execute(
             "INSERT INTO item_transactions (timestamp, item_name, quantity, source_line_id)
              VALUES ('2026-11-17 12:01:00', 'Salad', 2, 'Chat.log:42')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let carried: String = c
@@ -7125,7 +7125,7 @@ mod tests {
             "INSERT OR IGNORE INTO favor_events
                 (character_name, server_name, npc_key, timestamp, delta, source_line_id)
              VALUES ('Alice', 'Dreva', 'NPC_Elune', '2026-11-17 08:32:34', 18.06948, NULL)",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         // ... a stamped twin inserts, and its own replay collapses.
@@ -7133,14 +7133,14 @@ mod tests {
             "INSERT OR IGNORE INTO favor_events
                 (character_name, server_name, npc_key, timestamp, delta, source_line_id)
              VALUES ('Alice', 'Dreva', 'NPC_Elune', '2026-11-17 08:32:34', 18.06948, 'Chat.log:200')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         c.execute(
             "INSERT OR IGNORE INTO favor_events
                 (character_name, server_name, npc_key, timestamp, delta, source_line_id)
              VALUES ('Alice', 'Dreva', 'NPC_Elune', '2026-11-17 08:32:34', 18.06948, 'Chat.log:200')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let count: i64 = c
@@ -7438,14 +7438,14 @@ mod tests {
             "INSERT INTO chat_xp_awards
                  (character_name, server_name, skill_id, awarded_at, xp, level)
              VALUES ('Alice', 'Dreva', 7, '2026-11-17 12:05:00', 50, 5)",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         c.execute(
             "INSERT OR IGNORE INTO chat_xp_awards
                  (character_name, server_name, skill_id, awarded_at, xp, level)
              VALUES ('Alice', 'Dreva', 7, '2026-11-17 12:05:00', 50, 5)",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         let n: i64 = c
@@ -7671,14 +7671,14 @@ mod tests {
         // Fill-only: a value already on the row wins, new NULL rows backfill.
         c.execute(
             "UPDATE game_state_storage SET rarity = 'ManualOverride' WHERE item_name = 'Manual'",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         c.execute(
             "INSERT INTO game_state_storage
                 (character_name, server_name, vault_key, instance_id, item_name, item_type_id, last_confirmed_at, source)
              VALUES ('Alice','Dreva','Vault',-5,'LateGift',14,'2026-01-02','log')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         migration_v105_storage_item_rarity(&c).unwrap();
@@ -7777,7 +7777,7 @@ mod tests {
         // The newly added column is readable by the backfill.
         c.execute(
             "UPDATE character_snapshot_items SET rarity = 'Epic' WHERE item_name = 'Gift'",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
         migration_v105_storage_item_rarity(&c).unwrap();
@@ -8167,7 +8167,7 @@ mod tests {
             "INSERT INTO build_remembered_gear
                 (character_id, equip_slot, item_id, fingerprint)
              VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
     }
@@ -8190,7 +8190,7 @@ mod tests {
             "INSERT INTO build_remembered_gear
                 (character_id, equip_slot, item_id, fingerprint)
              VALUES ('A@Dreva', 'Head', 42, '42|Item|Legendary|')",
-            [],
+            rusqlite::params![],
         )
         .unwrap();
     }
@@ -8465,3 +8465,66 @@ mod tests {
         assert_eq!(count, 2);
     }
 }
+    #[test]
+    fn v112_collapses_orphaned_english_twin_with_adjacent_json() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (111);
+             CREATE TABLE item_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                item_name TEXT NOT NULL,
+                quantity INTEGER NOT NULL,
+                context TEXT NOT NULL,
+                source TEXT NOT NULL,
+                from_name TEXT,
+                from_entity_id INTEGER,
+                source_line_id TEXT,
+                source_details TEXT
+             );",
+        )
+        .unwrap();
+        // E1(100) < E2(160) < J1(220): only E1 should be deleted
+        // (E2 is a genuine second pickup, not adjacent to J1).
+        c.execute(
+            "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:100', NULL)",
+            (),
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:160', NULL)",
+            (),
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
+             VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:220', '{\"json_twin\":true}')",
+            (),
+        )
+        .unwrap();
+        let before: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, 3);
+        run_migrations(&c, None).unwrap();
+        let after: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after, 2, "exactly one orphaned English twin deleted");
+        // Re-run must be idempotent.
+        run_migrations(&c, None).unwrap();
+        let after2: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after2, 2, "idempotent re-run deletes nothing");
+    }
+
+
