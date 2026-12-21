@@ -5480,7 +5480,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                     if used_eng.contains(rowid) {
                         continue;
                     }
-                    if crate::chat_status_dispatch::are_loot_twins(e_lid, j_lid, &all_offsets) {
+                    if crate::chat_twin::are_loot_twins(e_lid, j_lid, &all_offsets) {
                         // Pick the one with the largest offset < j_off (nearest predecessor).
                         if best.is_none() || e_off > best.unwrap().1 {
                             best = Some((*rowid, e_off));

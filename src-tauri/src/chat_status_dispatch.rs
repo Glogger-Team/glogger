@@ -891,53 +891,6 @@ fn is_older_than_retention(timestamp: &str) -> bool {
     timestamp < format_db_timestamp(cutoff).as_str()
 }
 
-/// Insert a chat-sourced item ledger row, skipping when the identical row
-/// already exists (replay-safe re-scan). Returns `true` when a row was
-/// written. Survey attribution stamps `survey_chat` rows when the live hook
-/// supplied a use id; scan paths leave rows untagged for the tracker's
-/// retro-claim step.
-/// Shared twin-pairing resolver for chat-loot receipts. Returns `true` when
-/// `english_line_id` and `json_line_id` refer to the same pickup, i.e.:
-///
-/// - both parse as `file:offset` with the same file prefix,
-/// - both offsets are numeric,
-/// - no same-key row has an offset strictly between them (immediate
-///   successor / predecessor, handles any line length).
-///
-/// `same_key_offsets` is the list of byte offsets of all `item_transactions`
-/// rows sharing the same (timestamp, character, server, item, quantity) key.
-/// Callers pass the offsets they already have; this function does no I/O.
-pub(crate) fn are_loot_twins(
-    english_line_id: &str,
-    json_line_id: &str,
-    same_key_offsets: &[i64],
-) -> bool {
-    let (e_file, e_off) = match english_line_id.split_once(':') {
-        Some((f, o)) => (f, o.parse::<i64>().ok()),
-        None => return false,
-    };
-    let (j_file, j_off) = match json_line_id.split_once(':') {
-        Some((f, o)) => (f, o.parse::<i64>().ok()),
-        None => return false,
-    };
-    let (Some(eo), Some(jo)) = (e_off, j_off) else {
-        return false;
-    };
-    if e_file != j_file {
-        return false;
-    }
-    if eo == jo {
-        return false;
-    }
-    let (lo, hi) = if eo < jo { (eo, jo) } else { (jo, eo) };
-    for &o in same_key_offsets {
-        if o > lo && o < hi {
-            return false;
-        }
-    }
-    true
-}
-
 fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool {
     // Kill-only ledger: scans never write provisional rows that are already
     // past the link-up window — the end-of-scan sweep would delete them in
@@ -1052,71 +1005,19 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 }
             }
         }
-        // Collect offsets of still-competing (unpaired) same-key rows for
-        // the immediate-successor check. Only unpaired rows (JSON twins not
-        // yet consumed, English rows not yet claimed) are included so that
-        // already-paired rows from other pickups don't falsely block.
-        let same_key_offsets: Vec<i64> = {
-            let mut stmt = match conn.prepare(
-                "SELECT source_line_id, source_details, from_name, from_entity_id FROM item_transactions
-                 WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
-                   AND item_name = ?4 AND quantity = ?5 AND context = ?6
-                   AND source = 'chat_status'",
-            ) {
-                Ok(s) => s,
-                Err(_) => return false,
-            };
-            let rows = stmt.query_map(
-                rusqlite::params![
-                    item.timestamp,
-                    item.character,
-                    item.server,
-                    item.item_name,
-                    item.quantity as i32,
-                    item.context,
-                ],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                    ))
-                },
-            );
-            match rows {
-                Ok(rs) => rs
-                    .filter_map(|r| r.ok())
-                    .filter(|(_sid, details, from_name, from_entity)| {
-                        let is_unpaired_json = details
-                            .as_ref()
-                            .map(|d| d.contains("json_twin") && !d.contains("english_claimed_by"))
-                            .unwrap_or(false);
-                        let is_unpaired_english = from_name.is_none()
-                            && from_entity.is_none()
-                            && details
-                                .as_ref()
-                                .map(|d| !d.contains("json_twin"))
-                                .unwrap_or(true)
-                            && details
-                                .as_ref()
-                                .map(|d| !d.contains("claimed_by"))
-                                .unwrap_or(true);
-                        is_unpaired_json || is_unpaired_english
-                    })
-                    .filter_map(|(sid, _, _, _)| {
-                        sid.and_then(|s| s.split_once(':').and_then(|(_, o)| o.parse().ok()))
-                    })
-                    .collect(),
-                Err(_) => Vec::new(),
-            }
-        };
+        // Collect ALL same-key offsets (any row kind, any pairing status).
+        let same_key_offsets = crate::chat_twin::collect_same_key_offsets(
+            &conn,
+            item.timestamp,
+            item.character,
+            item.server,
+            item.item_name,
+            item.quantity as i32,
+        );
         // Find the first candidate that is a twin (immediate successor).
         let twin_rowid = candidates
             .iter()
-            .find(|(_, sid)| {
-                crate::chat_status_dispatch::are_loot_twins(line_id, sid, &same_key_offsets)
-            })
+            .find(|(_, sid)| crate::chat_twin::are_loot_twins(line_id, sid, &same_key_offsets))
             .map(|(rowid, _)| *rowid);
         if let Some(rowid) = twin_rowid {
             let claimed = conn.execute(
@@ -1271,52 +1172,15 @@ fn insert_json_receipt_guarded(
     let mut stamped = false;
     if !exact_exists {
         if let Some(line_id) = source_line_id {
-            // Collect same-key offsets of still-competing (unpaired) rows.
-            let mut off_stmt = match conn.prepare(
-                "SELECT source_line_id, source_details, from_name, from_entity_id FROM item_transactions
-                 WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
-                   AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
-                   AND source = 'chat_status'",
-            ) {
-                Ok(s) => s,
-                Err(_) => return JsonReceiptWrite::Unchanged,
-            };
-            let same_key_offsets: Vec<i64> = match off_stmt.query_map(
-                rusqlite::params![timestamp, character, server, item_name, quantity as i32],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                    ))
-                },
-            ) {
-                Ok(rows) => rows
-                    .filter_map(|r| r.ok())
-                    .filter(|(_sid, details, from_name, from_entity)| {
-                        let is_unpaired_json = details
-                            .as_ref()
-                            .map(|d| d.contains("json_twin") && !d.contains("english_claimed_by"))
-                            .unwrap_or(false);
-                        let is_unpaired_english = from_name.is_none()
-                            && from_entity.is_none()
-                            && details
-                                .as_ref()
-                                .map(|d| !d.contains("json_twin"))
-                                .unwrap_or(true)
-                            && details
-                                .as_ref()
-                                .map(|d| !d.contains("claimed_by"))
-                                .unwrap_or(true);
-                        is_unpaired_json || is_unpaired_english
-                    })
-                    .filter_map(|(sid, _, _, _)| {
-                        sid.and_then(|s| s.split_once(':').and_then(|(_, o)| o.parse().ok()))
-                    })
-                    .collect(),
-                Err(_) => Vec::new(),
-            };
+            // Collect ALL same-key offsets (any row kind, any pairing status).
+            let same_key_offsets = crate::chat_twin::collect_same_key_offsets(
+                &conn,
+                timestamp,
+                character,
+                server,
+                item_name,
+                quantity as i32,
+            );
             // Find candidate English twins (from_name IS NULL, no json_twin marker).
             let mut cstmt = match conn.prepare(
                 "SELECT rowid, source_line_id FROM item_transactions
@@ -1347,8 +1211,7 @@ fn insert_json_receipt_guarded(
             if let Ok(rows) = crow_rows {
                 for (rowid, sid) in rows.flatten() {
                     // English twin is the immediate predecessor of this JSON.
-                    if crate::chat_status_dispatch::are_loot_twins(&sid, line_id, &same_key_offsets)
-                    {
+                    if crate::chat_twin::are_loot_twins(&sid, line_id, &same_key_offsets) {
                         twin_rowid = Some(rowid);
                         break;
                     }
