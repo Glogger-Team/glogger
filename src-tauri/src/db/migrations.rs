@@ -8465,11 +8465,16 @@ mod tests {
         assert_eq!(count, 2);
     }
 }
-#[test]
-fn v112_collapses_orphaned_english_twin_with_adjacent_json() {
-    let c = Connection::open_in_memory().unwrap();
-    c.execute_batch(
-        "CREATE TABLE schema_migrations (
+#[cfg(test)]
+mod _v112_extra {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn v112_collapses_orphaned_english_twin_with_adjacent_json() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
              );
@@ -8488,41 +8493,42 @@ fn v112_collapses_orphaned_english_twin_with_adjacent_json() {
                 source_line_id TEXT,
                 source_details TEXT
              );",
-    )
-    .unwrap();
-    // E1(100) < E2(160) < J1(220): only E1 should be deleted
-    // (E2 is a genuine second pickup, not adjacent to J1).
-    c.execute(
+        )
+        .unwrap();
+        // E1(100) < E2(160) < J1(220): only E1 should be deleted
+        // (E2 is a genuine second pickup, not adjacent to J1).
+        c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
              VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:100', NULL)",
             (),
         )
         .unwrap();
-    c.execute(
+        c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
              VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:160', NULL)",
             (),
         )
         .unwrap();
-    c.execute(
+        c.execute(
             "INSERT INTO item_transactions (timestamp, character_name, server_name, item_name, quantity, context, source, from_name, from_entity_id, source_line_id, source_details)
              VALUES ('ts', 'Alice', 'Dreva', 'Sludge', 1, 'loot', 'chat_status', NULL, NULL, 'Chat.log:220', '{\"json_twin\":true}')",
             (),
         )
         .unwrap();
-    let before: i64 = c
-        .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(before, 3);
-    run_migrations(&c, None).unwrap();
-    let after: i64 = c
-        .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(after, 2, "exactly one orphaned English twin deleted");
-    // Re-run must be idempotent.
-    run_migrations(&c, None).unwrap();
-    let after2: i64 = c
-        .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(after2, 2, "idempotent re-run deletes nothing");
+        let before: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, 3);
+        run_migrations(&c, None).unwrap();
+        let after: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after, 2, "exactly one orphaned English twin deleted");
+        // Re-run must be idempotent.
+        run_migrations(&c, None).unwrap();
+        let after2: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after2, 2, "idempotent re-run deletes nothing");
+    }
 }
