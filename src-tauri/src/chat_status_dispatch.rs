@@ -1006,8 +1006,12 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             Ok(r) => r,
             Err(_) => return false,
         };
-        for row in rows {
-            if let Ok((rowid, Some(sid))) = row {
+        let collected: Vec<(i64, Option<String>)> = match rows.collect::<Result<Vec<_>, _>>() {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        for (rowid, sid_opt) in collected {
+            if let Some(sid) = sid_opt {
                 candidates.push((rowid, sid));
             }
         }
@@ -1220,8 +1224,13 @@ fn insert_json_receipt_guarded(
                 Err(_) => return JsonReceiptWrite::Unchanged,
             };
             let mut cand_vec: Vec<(i64, String)> = Vec::new();
-            for row in crow_rows {
-                if let Ok((rowid, Some(sid))) = row {
+            let collected: Vec<(i64, Option<String>)> =
+                match crow_rows.collect::<Result<Vec<_>, _>>() {
+                    Ok(v) => v,
+                    Err(_) => return JsonReceiptWrite::Unchanged,
+                };
+            for (rowid, sid_opt) in collected {
+                if let Some(sid) = sid_opt {
                     cand_vec.push((rowid, sid));
                 }
             }

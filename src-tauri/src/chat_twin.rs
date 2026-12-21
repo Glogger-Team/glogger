@@ -95,26 +95,12 @@ pub fn find_twin_candidate(
     line_id: &str,
     same_key_offsets: &[(String, i64)],
 ) -> Option<i64> {
-    // Pick the nearest twin by absolute offset distance (consistent with
-    // the migration's greedy selection).
-    let e_off = line_id
-        .rsplit_once(":")
-        .and_then(|(_, o)| o.parse::<i64>().ok())
-        .unwrap_or(0);
-    let mut best: Option<(i64, i64)> = None; // (rowid, distance)
-    for (rowid, sid) in candidates {
-        if are_loot_twins(line_id, sid, same_key_offsets) {
-            let j_off = sid
-                .rsplit_once(":")
-                .and_then(|(_, o)| o.parse::<i64>().ok())
-                .unwrap_or(0);
-            let dist = (e_off - j_off).abs();
-            if best.is_none() || dist < best.unwrap().1 {
-                best = Some((*rowid, dist));
-            }
-        }
-    }
-    best.map(|(rowid, _)| rowid)
+    // Pick the first twin by rowid order (insertion order). This preserves
+    // correct pairing for both interleaved and batch-arrival cases.
+    candidates
+        .iter()
+        .find(|(_, sid)| are_loot_twins(line_id, sid, same_key_offsets))
+        .map(|(rowid, _)| *rowid)
 }
 
 #[cfg(test)]

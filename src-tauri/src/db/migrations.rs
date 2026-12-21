@@ -5430,10 +5430,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                  WHERE context = 'loot' AND source = 'chat_status'
                    AND timestamp = ?1 AND character_name = ?2
                    AND server_name = ?3 AND item_name = ?4 AND quantity = ?5
+                   AND source_details IS NOT NULL
+                   AND json_valid(source_details) = 1
                    AND json_extract(source_details, '$.json_twin') IS NOT NULL
-                   AND (source_details IS NULL
-                        OR (json_valid(source_details) = 1
-                            AND json_extract(source_details, '$.english_claimed_by') IS NULL))",
+                   AND (json_extract(source_details, '$.english_claimed_by') IS NULL)",
             )?;
             let jrows = jstmt.query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
                 r.get::<_, Option<String>>(0)
@@ -5473,32 +5473,18 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             // unpaired preceding English.
             let mut used_eng: std::collections::HashSet<i64> = std::collections::HashSet::new();
             for (j_lid, _j_off) in &json_candidates {
-                // Find nearest unpaired English preceding this JSON.
-                let mut best: Option<(i64, i64)> = None; // (rowid, distance)
+                // Find the first (by rowid) unpaired English twin.
+                let mut best: Option<i64> = None;
                 for (rowid, e_lid) in &eng_candidates {
-                    let e_off = match e_lid
-                        .rsplit_once(":")
-                        .and_then(|(_, o)| o.parse::<i64>().ok())
-                    {
-                        Some(o) => o,
-                        None => continue,
-                    };
                     if used_eng.contains(rowid) {
                         continue;
                     }
                     if crate::chat_twin::are_loot_twins(e_lid, j_lid, &all_offsets) {
-                        // Pick the nearest by absolute offset distance.
-                        let j_off = j_lid
-                            .rsplit_once(":")
-                            .and_then(|(_, o)| o.parse::<i64>().ok())
-                            .unwrap_or(0);
-                        let dist = (e_off - j_off).abs();
-                        if best.is_none() || dist < best.unwrap().1 {
-                            best = Some((*rowid, dist));
-                        }
+                        best = Some(*rowid);
+                        break;
                     }
                 }
-                if let Some((rowid, _)) = best {
+                if let Some(rowid) = best {
                     to_delete.push(rowid);
                     used_eng.insert(rowid);
                 }
