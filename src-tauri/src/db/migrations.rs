@@ -5386,23 +5386,18 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                  AND j.quantity = item_transactions.quantity
                  AND json_extract(j.source_details, '$.json_twin') IS NOT NULL
                  AND j.rowid <> item_transactions.rowid
-                 AND (
-                       (j.source_line_id IS NULL AND item_transactions.source_line_id IS NULL)
-                       OR (
-                           j.source_line_id IS NOT NULL
-                           AND item_transactions.source_line_id IS NOT NULL
-                           AND substr(j.source_line_id, 1, instr(j.source_line_id, ':'))
-                               = substr(item_transactions.source_line_id, 1, instr(item_transactions.source_line_id, ':'))
-                           AND substr(j.source_line_id, instr(j.source_line_id, ':')+1) GLOB '[0-9]*'
-                           AND length(trim(substr(j.source_line_id, instr(j.source_line_id, ':')+1), '0123456789')) = 0
-                           AND length(substr(j.source_line_id, instr(j.source_line_id, ':')+1)) > 0
-                           AND substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) GLOB '[0-9]*'
-                           AND length(trim(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1), '0123456789')) = 0
-                           AND length(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1)) > 0
-                           AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
-                                 - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 100
-                       )
-                 )
+                 AND j.source_line_id IS NOT NULL
+                 AND item_transactions.source_line_id IS NOT NULL
+                 AND substr(j.source_line_id, 1, instr(j.source_line_id, ':'))
+                     = substr(item_transactions.source_line_id, 1, instr(item_transactions.source_line_id, ':'))
+                 AND substr(j.source_line_id, instr(j.source_line_id, ':')+1) GLOB '[0-9]*'
+                 AND length(trim(substr(j.source_line_id, instr(j.source_line_id, ':')+1), '0123456789')) = 0
+                 AND length(substr(j.source_line_id, instr(j.source_line_id, ':')+1)) > 0
+                 AND substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) GLOB '[0-9]*'
+                 AND length(trim(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1), '0123456789')) = 0
+                 AND length(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1)) > 0
+                 AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
+                       - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 100
            )",
         [],
     )?;

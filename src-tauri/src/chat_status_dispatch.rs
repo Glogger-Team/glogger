@@ -992,7 +992,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                         OR json_extract(source_details, '$.english_claimed_by') IS ?8)
                    AND substr(source_line_id, 1, instr(source_line_id, ':')) = substr(?8, 1, instr(?8, ':'))
                    AND (?9 IS NULL
-                        OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9)  < 100))",
+                        OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 100))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -1167,7 +1167,7 @@ fn insert_json_receipt_guarded(
                             OR json_extract(source_details, '$.claimed_by') = ?8)
                        AND substr(source_line_id, 1, instr(source_line_id, ':')) = substr(?8, 1, instr(?8, ':'))
                        AND (?9 IS NULL
-                            OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9)  < 100))",
+                            OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 100))",
                 rusqlite::params![
                     from_name,
                     from_entity_id,
