@@ -601,6 +601,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 111)?;
     }
 
+    if current_version < 112 {
+        migration_v112_collapse_orphaned_loot_twins(conn)?;
+        super::record_migration(conn, 112)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5344,6 +5349,50 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 /// Presets are user-authored and all follow in place; remembered gear
 /// conflicts keep the existing canonical/real-server row. Missing tables in
 /// minimal fixtures are skipped.
+/// Migration V112: collapse orphaned chat-loot English twins left behind by
+/// the pre-fix twin-convergence logic. Before the fix, an English (Status)
+/// line and its JSON twin could fail to collapse when two pickups shared an
+/// identical timestamp/item/quantity, leaving a spurious extra receipt row
+/// (and an inflated "drops" count). This migration removes the orphaned
+/// English rows that have a corresponding adjacent JSON twin, so historical
+/// databases are repaired. Adjacency (byte-offset difference < 80) ensures
+/// only genuine twin pairs are collapsed, not separate pickups.
+fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
+    let has_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
+            [],
+            |r| r.get(0),
+        )?;
+    if !has_table {
+        return Ok(());
+    }
+    // Delete orphaned English (Status) rows that have an adjacent JSON twin
+    // row with the same timestamp/character/server/item/quantity. Adjacency
+    // is computed from the stored source_line_id byte offsets.
+    conn.execute(
+        "DELETE FROM item_transactions
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND from_name IS NULL AND from_entity_id IS NULL
+           AND (source_details IS NULL
+                OR json_extract(source_details, '$.json_twin') IS NULL)
+           AND EXISTS (
+               SELECT 1 FROM item_transactions j
+               WHERE j.context = 'loot' AND j.source = 'chat_status'
+                 AND j.timestamp = item_transactions.timestamp
+                 AND j.character_name = item_transactions.character_name
+                 AND j.server_name = item_transactions.server_name
+                 AND j.item_name = item_transactions.item_name
+                 AND j.quantity = item_transactions.quantity
+                 AND json_extract(j.source_details, '$.json_twin') IS NOT NULL
+                 AND j.rowid <> item_transactions.rowid
+                 AND ABS(CAST(substr(j.source_line_id, instr(j.source_line_id, ':')+1) AS INTEGER)
+                       - CAST(substr(item_transactions.source_line_id, instr(item_transactions.source_line_id, ':')+1) AS INTEGER)) < 80
+           )",
+        [],
+    )?;
+    Ok(())
+}
 fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
     super::character_identity::canonicalize_planner_identities(conn)
 }
@@ -5811,13 +5860,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            111,
+            112,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 111);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 112);
     }
 
     #[test]
@@ -5959,7 +6008,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 111, "migration chain head");
+        assert_eq!(head, 112, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6022,7 +6071,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 111, "migration chain head");
+        assert_eq!(head, 112, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8075,7 +8124,7 @@ mod tests {
     fn fresh_db_runs_remembered_gear_migrations_to_v111() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -8140,7 +8189,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 111);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()

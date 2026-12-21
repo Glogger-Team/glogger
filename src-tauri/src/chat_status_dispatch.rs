@@ -972,7 +972,16 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // failed UPDATE reports and stops: falling through to the INSERT on a
     // broken connection would duplicate the gain (same fail-closed shape as
     // the JSON twin claim).
+    // Adjacency guard: a JSON twin and its English line are consecutive
+    // lines in the chat log (offset difference ≈ one line length). A
+    // pending JSON row from a DIFFERENT pickup (same timestamp/item/qty
+    // but non-adjacent offset) must never be consumed — that misattributes
+    // the claim and leaves the other pickup's English row uncollapsed.
+    // Legacy `None` line ids skip the guard (match-any).
     if let Some(line_id) = item.source_line_id {
+        let english_offset: Option<i64> = line_id
+            .rsplit_once(':')
+            .and_then(|(_, o)| o.parse().ok());
         let claimed = conn.execute(
             "UPDATE item_transactions
                 SET source_details = json_set(COALESCE(source_details, '{}'), '$.english_claimed_by', ?8)
@@ -982,7 +991,9 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                    AND (?7 IS NULL OR from_entity_id IS ?7)
                    AND json_extract(source_details, '$.json_twin') IS NOT NULL
                    AND (json_extract(source_details, '$.english_claimed_by') IS NULL
-                        OR json_extract(source_details, '$.english_claimed_by') IS ?8))",
+                        OR json_extract(source_details, '$.english_claimed_by') IS ?8)
+                   AND (?9 IS NULL
+                        OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 80))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -992,6 +1003,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.context,
                 item.from_entity_id,
                 line_id,
+                english_offset,
             ],
         );
         match claimed {
@@ -1137,7 +1149,10 @@ fn insert_json_receipt_guarded(
     // A failed UPDATE reports and stops: falling through to the insert on a
     // broken connection would record a duplicate of the English gain.
     let mut stamped = false;
-    if !exact_exists && from_entity_id.is_some() {
+    if !exact_exists {
+        let json_offset: Option<i64> = source_line_id
+            .and_then(|s| s.rsplit_once(':'))
+            .and_then(|(_, o)| o.parse().ok());
         let claimed = if let Some(line_id) = source_line_id {
             conn.execute(
                 "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
@@ -1150,7 +1165,9 @@ fn insert_json_receipt_guarded(
                        AND (source_details IS NULL
                             OR json_extract(source_details, '$.json_twin') IS NULL)
                        AND (json_extract(source_details, '$.claimed_by') IS NULL
-                            OR json_extract(source_details, '$.claimed_by') = ?8))",
+                            OR json_extract(source_details, '$.claimed_by') = ?8)
+                       AND (?9 IS NULL
+                            OR ABS(CAST(substr(source_line_id, instr(source_line_id, ':')+1) AS INTEGER) - ?9) < 80))",
                 rusqlite::params![
                     from_name,
                     from_entity_id,
@@ -1159,7 +1176,8 @@ fn insert_json_receipt_guarded(
                     server,
                     item_name,
                     quantity as i32,
-                    line_id
+                    line_id,
+                    json_offset,
                 ],
             )
         } else {
