@@ -898,11 +898,12 @@ fn is_older_than_retention(timestamp: &str) -> bool {
 /// retro-claim step.
 /// Shared twin-pairing resolver for chat-loot receipts. Returns `true` when
 /// `english_line_id` and `json_line_id` refer to the same pickup, i.e.:
-///   * both parse as `file:offset` with the same file prefix,
-///   * both offsets are numeric,
-///   * no same-key row has an offset strictly between them (immediate
-///     successor / predecessor — handles any line length, unlike a fixed
-///     byte threshold).
+///
+/// - both parse as `file:offset` with the same file prefix,
+/// - both offsets are numeric,
+/// - no same-key row has an offset strictly between them (immediate
+///   successor / predecessor, handles any line length).
+///
 /// `same_key_offsets` is the list of byte offsets of all `item_transactions`
 /// rows sharing the same (timestamp, character, server, item, quantity) key.
 /// Callers pass the offsets they already have; this function does no I/O.
@@ -1021,6 +1022,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     if let Some(line_id) = item.source_line_id {
         // Query candidate JSON-twin rows (unconsumed, same entity scope).
         let mut candidates: Vec<(i64, String)> = Vec::new();
+        #[allow(clippy::collapsible_if)]
         if let Ok(mut cstmt) = conn.prepare(
             "SELECT rowid, source_line_id FROM item_transactions
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -1044,10 +1046,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 ],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
             ) {
-                for r in rows {
-                    if let Ok((rowid, sid)) = r {
-                        candidates.push((rowid, sid));
-                    }
+                for (rowid, sid) in rows.flatten() {
+                    candidates.push((rowid, sid));
                 }
             }
         }
@@ -1086,7 +1086,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             match rows {
                 Ok(rs) => rs
                     .filter_map(|r| r.ok())
-                    .filter(|(sid, details, from_name, from_entity)| {
+                    .filter(|(_sid, details, from_name, from_entity)| {
                         let is_unpaired_json = details
                             .as_ref()
                             .map(|d| d.contains("json_twin") && !d.contains("english_claimed_by"))
@@ -1268,7 +1268,6 @@ fn insert_json_receipt_guarded(
     // A failed UPDATE reports and stops: falling through to the insert on a
     // broken connection would record a duplicate of the English gain.
     let mut stamped = false;
-    let mut stamped = false;
     if !exact_exists {
         if let Some(line_id) = source_line_id {
             // Collect same-key offsets of still-competing (unpaired) rows.
@@ -1294,7 +1293,7 @@ fn insert_json_receipt_guarded(
             ) {
                 Ok(rows) => rows
                     .filter_map(|r| r.ok())
-                    .filter(|(sid, details, from_name, from_entity)| {
+                    .filter(|(_sid, details, from_name, from_entity)| {
                         let is_unpaired_json = details
                             .as_ref()
                             .map(|d| d.contains("json_twin") && !d.contains("english_claimed_by"))
@@ -1345,17 +1344,12 @@ fn insert_json_receipt_guarded(
             );
             let mut twin_rowid: Option<i64> = None;
             if let Ok(rows) = crow_rows {
-                for r in rows {
-                    if let Ok((rowid, sid)) = r {
-                        // English twin is the immediate predecessor of this JSON.
-                        if crate::chat_status_dispatch::are_loot_twins(
-                            &sid,
-                            line_id,
-                            &same_key_offsets,
-                        ) {
-                            twin_rowid = Some(rowid);
-                            break;
-                        }
+                for (rowid, sid) in rows.flatten() {
+                    // English twin is the immediate predecessor of this JSON.
+                    if crate::chat_status_dispatch::are_loot_twins(&sid, line_id, &same_key_offsets)
+                    {
+                        twin_rowid = Some(rowid);
+                        break;
                     }
                 }
             }
