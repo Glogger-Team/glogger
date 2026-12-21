@@ -31,12 +31,12 @@ pub fn are_loot_twins(
     if e_file != j_file {
         return false;
     }
-    if eo == jo {
+    // English (Status) always precedes JSON (AddItem) in the game log.
+    if eo >= jo {
         return false;
     }
-    let (lo, hi) = if eo < jo { (eo, jo) } else { (jo, eo) };
     for (f, o) in same_key_offsets {
-        if f == e_file && *o > lo && *o < hi {
+        if f == e_file && *o > eo && *o < jo {
             return false;
         }
     }
@@ -129,6 +129,12 @@ mod tests {
     }
 
     #[test]
+    fn reversed_order_returns_false() {
+        // English must precede JSON; reversed returns false.
+        assert!(!are_loot_twins("f:20", "f:10", &[]));
+    }
+
+    #[test]
     fn non_numeric_offset_returns_false() {
         assert!(!are_loot_twins("f:abc", "f:20", &[]));
         assert!(!are_loot_twins("f:10", "f:xyz", &[]));
@@ -156,31 +162,31 @@ mod tests {
     #[test]
     fn fifo_batch_pairs_correctly() {
         // Batch: E100, E160, J150, J170. FIFO pairs (100,150),(160,170).
-        // Nearest-distance would mispair J150→E160 (distance 10 vs 50).
+        // Incoming English E100 looks for JSON twin among J150, J170.
         let offsets = vec![
             ("f".to_string(), 100),
             ("f".to_string(), 150),
             ("f".to_string(), 160),
             ("f".to_string(), 170),
         ];
-        let candidates = vec![(1, "f:100".to_string()), (2, "f:160".to_string())];
-        // J150 should pick E100 (earliest), not E160 (nearest).
-        assert_eq!(find_twin_candidate(&candidates, "f:150", &offsets), Some(1));
-        // After E100 consumed, J170 should pick E160.
-        let remaining = vec![(2, "f:160".to_string())];
-        assert_eq!(find_twin_candidate(&remaining, "f:170", &offsets), Some(2));
+        let candidates = vec![(1, "f:150".to_string()), (2, "f:170".to_string())];
+        // E100 should pick J150 (earliest JSON), not J170.
+        assert_eq!(find_twin_candidate(&candidates, "f:100", &offsets), Some(1));
+        // E160 should pick J170.
+        let remaining = vec![(2, "f:170".to_string())];
+        assert_eq!(find_twin_candidate(&remaining, "f:160", &offsets), Some(2));
     }
 
     #[test]
     fn fifo_out_of_order_rowid() {
-        // E100 has lower rowid; E160 has higher rowid (out-of-order iteration).
-        // Rowid-order would pick E160; FIFO picks E100 (earliest offset).
+        // Incoming English E100, candidates J150 and J170 (out-of-order rowids).
+        // FIFO picks J150 (earliest offset) regardless of rowid order.
         let offsets = vec![
             ("f".to_string(), 100),
-            ("f".to_string(), 160),
             ("f".to_string(), 150),
+            ("f".to_string(), 170),
         ];
-        let candidates = vec![(2, "f:160".to_string()), (1, "f:100".to_string())];
-        assert_eq!(find_twin_candidate(&candidates, "f:150", &offsets), Some(1));
+        let candidates = vec![(2, "f:170".to_string()), (1, "f:150".to_string())];
+        assert_eq!(find_twin_candidate(&candidates, "f:100", &offsets), Some(1));
     }
 }

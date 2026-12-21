@@ -1234,8 +1234,11 @@ fn insert_json_receipt_guarded(
                     cand_vec.push((rowid, sid));
                 }
             }
-            let twin_rowid =
-                crate::chat_twin::find_twin_candidate(&cand_vec, line_id, &same_key_offsets);
+            // JSON arrives: find English twin (English < JSON).
+            let twin_rowid = cand_vec
+                .iter()
+                .find(|(_, sid)| crate::chat_twin::are_loot_twins(sid, line_id, &same_key_offsets))
+                .map(|(rowid, _)| *rowid);
             if let Some(rowid) = twin_rowid {
                 let claimed = conn.execute(
                     "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
@@ -3843,7 +3846,7 @@ mod tests {
 
     #[test]
     fn json_before_english_symmetric_pair_collapses() {
-        // JSON line precedes English line in file order (reversed offset).
+        // JSON arrives first in dispatch order; English has lower offset (Status before JSON in log).
         let (_guard, pool) = test_pool();
         let gd = game_data();
         let mut arena = ArenaTracker::new();
@@ -3853,7 +3856,8 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        // JSON arrives first with lower offset.
+        // JSON arrives first in dispatch order, but English has lower offset
+        // (Status always precedes JSON in the log).
         let out1 = dispatch_with_line(
             &pool,
             &gd,
@@ -3861,10 +3865,10 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:100"),
+            Some("Chat.log:200"),
         );
         let mut st = state(&mut arena, &mut dmg);
-        // English arrives second with higher offset.
+        // English arrives second in dispatch order, lower offset.
         let out2 = dispatch_with_line(
             &pool,
             &gd,
@@ -3872,7 +3876,7 @@ mod tests {
             &english,
             ts,
             &mut st,
-            Some("Chat.log:200"),
+            Some("Chat.log:100"),
         );
         assert_eq!(out1.staged_gains.len(), 1);
         assert!(out2.staged_gains.is_empty());
