@@ -3,7 +3,9 @@
 > **Superseded in part (PR feature/loot-twin-collapse):** the `MIN(rowid)`
 > twin-claim contract below is replaced by the offset-based FIFO resolver in
 > `chat_twin` (English offset strictly before JSON, no same-key row between)
-> and by one canonical English-shaped survivor carrying both line ids. See
+> and by one canonical English-shaped survivor carrying both line ids. The
+> claim also no longer requires a known entity; entity scoping applies when
+> the JSON line carries one. See
 > `docs/features/vip-json-logging.md` §Twin rule. The rest is kept as design
 > history.
 
