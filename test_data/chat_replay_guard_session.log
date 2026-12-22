@@ -17,7 +17,8 @@
 #     0 pushes. Scan pass: 0 hero pushes (staging only; scan may skip old
 #     entity-less receipts).
 #   CURRENCY delta_since (GOLD, anchor row): 11719 (20 coin lines, all newer).
-#   SKILLS: Carpentry L57 xp=500, Aberration Anatomy L39 xp=60 (JSON awards).
+#   SKILLS: Carpentry L57 xp=500 (JSON awards), Aberration Anatomy L39 xp=60
+#     (English level-up arm).
 #   XP_OUTCOMES (emission only, no DB row): 45 events, amount sum 4460.
 #   PRODIGY_OUTCOMES: 6 events, amount sum 4005.
 #   LEVELUP_OUTCOMES: 1 (Aberration Anatomy; first award at that level).
