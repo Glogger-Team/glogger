@@ -327,7 +327,7 @@ mod tests {
             "alt has no wallet row"
         );
 
-        // Provenance: every survivor is an English row carrying its JSON
+        // Provenance: every hero survivor is an English row carrying its JSON
         // claim. A single-side line-id loss shows up as a JSON substitute row
         // or as unclaimed survivors, both invisible to the aggregate tallies.
         {
@@ -339,7 +339,8 @@ mod tests {
                             COALESCE(SUM(json_extract(source_details, '$.claimed_by')
                                          IS NOT NULL), 0),
                             COALESCE(SUM(source_line_id IS NULL), 0)
-                     FROM item_transactions",
+                     FROM item_transactions
+                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'",
                     [],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
@@ -348,8 +349,20 @@ mod tests {
                 json_marked, 0,
                 "no JSON receipt inserted as a substitute row"
             );
-            assert_eq!(claimed, 54, "every survivor carries its JSON claim");
-            assert_eq!(null_ids, 0, "every survivor carries a line id");
+            assert_eq!(claimed, 54, "every hero survivor carries its JSON claim");
+            assert_eq!(null_ids, 0, "every hero survivor carries a line id");
+            let (alt_rows, alt_claimed): (i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'OtherAlt'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
         }
 
         // Pass 2: live-mode replay over the same lines converges - nothing
