@@ -1,58 +1,236 @@
-# chat_replay_guard_session.log — compact full-session Chat.log for the
+# chat_replay_guard_session.log - curated real-session Chat.log excerpt for the
 # dataset-scale chat replay guard (see src-tauri/src/chat_replay_guard.rs).
 #
-# Session A: GuardHero @ Dreva (login 08:00:01). Session B: OtherAlt @
-# OtherAltServer (login 08:30:01) — its gains must not bleed into A's tallies.
-# Lines starting with '#' are harness comments, never dispatched.
+# Source: a real Project Gorgon Chat.log session (2026-12-17), trimmed to the
+# lines the guard exercises and anonymized (player names replaced; item, skill
+# and mob names are game data). Line ids are synthetic "Chat.log:<line>"
+# offsets preserving file order, so English/JSON twin order is the real one.
 #
-# GROUND TRUTH — Session A (GuardHero@Dreva):
-#   LEDGER_ROWS (item_transactions, source='chat_status'): 11
-#   LEDGER_QTY: Tiny Brain Bug Meat=1, Mandrake Root=6 (2 rows),
-#     Silver Ring=2, Toxic Sludge=2 (1 twin-stamped row), Serpentine=3
-#     (1 twin row), Peridot=4 (1 row; same-second resend collapses),
-#     Copper Ore=6, Oak Wood=8, Spider Silk=1, Button Mushroom=5.
-#     TOTAL_QTY=38.
-#   STAGED_GAINS pass 1: 11 pushes (10 English + 1 JSON-first twin), qty sum 38.
-#     Pass 2 (rescan): 0 pushes, 0 new rows.
-#   CURRENCY delta_since (GOLD, anchor 1000 @ 2026-11-22 07:00:00): +16
-#     (+10 received, +5 coins, -4 used, -2 sent, +7 recovered).
-#   SKILLS: Sword L5 xp=192 (single level-up; English XP lines have no writer
-#     and persist nothing). Endurance L3 xp=600 (250+350 JSON awards).
-#   XP_OUTCOMES (emission only, no DB row): 2 events, amount sum 102.
-#   LEVELUP_OUTCOMES: 1 event (Sword L5).
-# GROUND TRUTH — Session B (OtherAlt@OtherAltServer):
+# GROUND TRUTH - Session A (GuardHero@Dreva):
+#   LEDGER_ROWS (item_transactions, source='chat_status'): 54
+#   LEDGER_QTY: Grass=272, Giant Spider Leg=3, Spider Egg=1, Spiderweb=3,
+#     Cedar Wood=13, Maple Wood=12, Oak Wood=9, Spruce Wood=11. TOTAL_QTY=324.
+#   STAGED_GAINS pass 1: 54 pushes, qty sum 324. Pass 2 (rescan): 0 pushes.
+#   CURRENCY delta_since (GOLD, anchor row): 0 (no councils lines here).
+#   SKILLS: Carpentry L57 xp=500 (JSON EarnedXP awards).
+#   XP_OUTCOMES (emission only, no DB row): 44 events, amount sum 4400.
+#   LEVELUP_OUTCOMES: 0 (the JSON awards already advanced the skill).
+# GROUND TRUTH - Session B (OtherAlt@OtherAltServer):
 #   LEDGER_ROWS: 1 (Mandrake Root x5). Hero tallies unchanged.
 #   Councils +100 with no anchor row: accrue no-op (no bleed into hero delta).
-26-11-22 08:00:01	**************************************** Logged In As GuardHero. Server Dreva. Timezone Offset -05:00:00.
-26-11-22 08:01:10	[Status] Tiny Brain Bug Meat added to inventory.
-26-11-22 08:02:15	[Status] Mandrake Root x3 added to inventory.
-26-11-22 08:03:20	[Status] Silver Ring x2 added to inventory.
-26-11-22 08:04:30	[Status] Toxic Sludge x2 added to inventory.
-26-11-22 08:04:30	[JSON:AddItem] {"Name": "Toxic Sludge", "Stack": 2, "FromName": "Olugax The Ever-Pudding", "FromEntityId": 257400}
-26-11-22 08:05:40	[JSON:AddItem] {"Name": "Serpentine", "Stack": 3, "FromName": "Olugax The Ever-Pudding", "FromEntityId": 257400}
-26-11-22 08:05:40	[Status] Serpentine x3 added to inventory.
-26-11-22 08:06:12	[Status] Peridot x4 added to inventory.
-26-11-22 08:06:12	[Status] Peridot x4 added to inventory.
-26-11-22 08:07:25	[Status] Mandrake Root x3 added to inventory.
-26-11-22 08:08:01	[Status] You earned 62 XP in Sword.
-26-11-22 08:09:02	[Status] You earned 40 XP in Sword.
-26-11-22 08:10:03	[Status] You earned 192 XP and reached level 5 in Sword!
-26-11-22 08:11:04	[JSON:EarnedXP] {"Skill": "Endurance", "XP": 250, "OldLevel": 3, "NewLevel": 3}
-26-11-22 08:12:05	[JSON:EarnedXP] {"Skill": "Endurance", "XP": 350, "OldLevel": 3, "NewLevel": 3}
-26-11-22 08:13:06	[Status] You received 10 Councils.
-26-11-22 08:14:07	[Status] You receive 5 coins.
-26-11-22 08:15:08	[Status] You used 4 councils.
-26-11-22 08:16:09	[Status] Sent 2 coins to Bob.
-26-11-22 08:17:10	[Status] You recovered 7 Councils stolen by Ratkin Mugger.
-26-11-22 08:18:11	[Guild] Bob: anyone running Gazluk tonight?
-26-11-22 08:19:12	[Tell] Alice->GuardHero: gl on the survey grind
-26-11-22 08:20:13	[Guild] GuardHero: one more loop then turn-in
-26-11-22 08:21:14	[Status] Copper Ore x6 added to inventory.
-26-11-22 08:22:15	[Status] Oak Wood x8 added to inventory.
-26-11-22 08:23:16	[Status] Spider Silk added to inventory.
-26-11-22 08:24:17	[Status] Button Mushroom x5 added to inventory.
-26-11-22 08:25:18	[Guild] Bob: nice haul
-26-11-22 08:30:01	**************************************** Logged In As OtherAlt. Server OtherAltServer. Timezone Offset -05:00:00.
-26-11-22 08:31:10	[Status] Mandrake Root x5 added to inventory.
-26-11-22 08:32:11	[Status] You received 100 Councils.
-26-11-22 08:33:12	[Guild] OtherAlt: alt session check
+26-12-17 20:48:57	**************************************** Logged In As GuardHero. Server Dreva. Timezone Offset -05:00:00.
+26-12-17 21:39:21	[JSON:ParagonXP] {"Skill":"Cow", "XP": 29, "OldLevel": 2, "NewLevel": 2}
+26-12-17 21:39:21	[Status] You earned 29 Prodigy XP in Cow.
+26-12-17 21:39:21	[JSON:ParagonXP] {"Skill":"Cow", "XP": 29, "OldLevel": 2, "NewLevel": 2}
+26-12-17 21:39:21	[Status] You earned 29 Prodigy XP in Cow.
+26-12-17 21:39:21	[JSON:ParagonXP] {"Skill":"Cow", "XP": 29, "OldLevel": 2, "NewLevel": 2}
+26-12-17 21:39:21	[Status] You earned 29 Prodigy XP in Cow.
+26-12-17 21:39:22	[Status] You bury the corpse.
+26-12-17 21:39:22	[Status] Spiderweb added to inventory.
+26-12-17 21:39:22	[JSON:AddItem] {"Name": "Spiderweb", "TypeId": 1011, "Stack": 1, "Flags": [], "FromName": "Black Widow Spider", "FromEntityId": 158873}
+26-12-17 21:39:22	[Status] You bury the corpse.
+26-12-17 21:39:22	[Status] Giant Spider Leg x3 added to inventory.
+26-12-17 21:39:22	[JSON:AddItem] {"Name": "Giant Spider Leg", "TypeId": 1018, "Stack": 3, "Flags": [], "FromName": "Black Widow Spider", "FromEntityId": 158025}
+26-12-17 21:39:23	[Status] You bury the corpse.
+26-12-17 21:39:23	[Status] Spider Egg added to inventory.
+26-12-17 21:39:23	[JSON:AddItem] {"Name": "Spider Egg", "TypeId": 1298, "Stack": 1, "Flags": [], "FromName": "Black Widow Spider", "FromEntityId": 156410}
+26-12-17 21:39:26	[Status] You bury the corpse.
+26-12-17 21:39:26	[Status] Spiderweb x2 added to inventory.
+26-12-17 21:39:26	[JSON:AddItem] {"Name": "Spiderweb", "TypeId": 1011, "Stack": 2, "Flags": [], "FromName": "Black Widow Spider", "FromEntityId": 100552}
+26-12-17 21:41:36	[JSON:CompleteQuest] {"QuestId":10052}
+26-12-17 21:41:42	[Status] You received 1 Live Event Credit.
+26-12-17 21:42:19	[Status] Stowed 15 items across 2 storages.
+26-12-17 21:42:41	[Status] You cannot mount inside buildings!
+26-12-17 21:43:17	[Status] Grass x19 added to inventory.
+26-12-17 21:43:17	[JSON:AddItem] {"Name": "Grass", "TypeId": 1009, "Stack": 19, "Flags": []}
+26-12-17 21:43:17	[Status] Grass x53 added to inventory.
+26-12-17 21:43:17	[JSON:AddItem] {"Name": "Grass", "TypeId": 1009, "Stack": 53, "Flags": []}
+26-12-17 21:43:17	[Status] Grass x47 added to inventory.
+26-12-17 21:43:17	[JSON:AddItem] {"Name": "Grass", "TypeId": 1009, "Stack": 47, "Flags": []}
+26-12-17 21:43:17	[Status] Grass x53 added to inventory.
+26-12-17 21:43:17	[JSON:AddItem] {"Name": "Grass", "TypeId": 1009, "Stack": 53, "Flags": []}
+26-12-17 21:43:27	[Status] Grass x100 added to inventory.
+26-12-17 21:43:27	[JSON:AddItem] {"Name": "Grass", "TypeId": 1009, "Stack": 100, "Flags": []}
+26-12-17 21:44:13	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:13	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:13	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:13	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:20	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:20	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:20	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:20	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:21	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:21	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:21	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:21	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:22	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:22	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:22	[Status] Oak Wood added to inventory.
+26-12-17 21:44:22	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:23	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:23	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:23	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:23	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:25	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:25	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:25	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:25	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:26	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:26	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:26	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:26	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:27	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:27	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:27	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:27	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Oak Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Maple Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Oak Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Maple Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:28	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:28	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:28	[Status] Maple Wood added to inventory.
+26-12-17 21:44:28	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:29	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:29	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:29	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:29	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:30	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:30	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:30	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:30	[Status] Oak Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:30	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:30	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:30	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:30	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 56}
+26-12-17 21:44:30	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:30	[Status] Maple Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:30	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 56, "NewLevel": 57}
+26-12-17 21:44:30	[Status] You earned 100 XP and reached level 57 in Carpentry!
+26-12-17 21:44:30	[Status] Maple Wood added to inventory.
+26-12-17 21:44:30	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Oak Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Maple Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Oak Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Maple Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:31	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:31	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:31	[Status] Maple Wood added to inventory.
+26-12-17 21:44:31	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:32	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:32	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:32	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:32	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:32	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:32	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:32	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:32	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:32	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:32	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:32	[Status] Maple Wood added to inventory.
+26-12-17 21:44:32	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Oak Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Maple Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Oak Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Cedar Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Cedar Wood", "TypeId": 13103, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Maple Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:33	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:33	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:33	[Status] Maple Wood added to inventory.
+26-12-17 21:44:33	[JSON:AddItem] {"Name": "Maple Wood", "TypeId": 13102, "Stack": 1, "Flags": []}
+26-12-17 21:44:34	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:34	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:34	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:34	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:34	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:34	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:34	[Status] Spruce Wood added to inventory.
+26-12-17 21:44:34	[JSON:AddItem] {"Name": "Spruce Wood", "TypeId": 13104, "Stack": 1, "Flags": []}
+26-12-17 21:44:34	[JSON:EarnedXP] {"Skill":"Carpentry", "XP": 100, "OldLevel": 57, "NewLevel": 57}
+26-12-17 21:44:34	[Status] You earned 100 XP in Carpentry.
+26-12-17 21:44:34	[Status] Oak Wood added to inventory.
+26-12-17 21:44:34	[JSON:AddItem] {"Name": "Oak Wood", "TypeId": 13101, "Stack": 1, "Flags": []}
+26-12-17 23:30:01	**************************************** Logged In As OtherAlt. Server OtherAltServer. Timezone Offset -05:00:00.
+26-12-17 23:31:00	[Status] Mandrake Root x5 added to inventory.
+26-12-17 23:32:00	[Status] You received 100 Councils.
