@@ -5359,8 +5359,9 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 ///    unclaimed English rows paired FIFO by offset with an unclaimed pending
 ///    JSON row of the same key. The repair is one-shot (version-gated) and
 ///    irreversible: adjacency plus key is necessary but not sufficient
-///    evidence of twin identity, and the deleted rows are announced to users
-///    in the release notes.
+///    evidence of twin identity, and the deleted rows are queued for a
+///    user-facing release-notes note (TODO reminder). A direct re-run is not
+///    idempotent: a JSON peer left pending can pair another English row.
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     let has_table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
@@ -8615,7 +8616,9 @@ mod v112_twin_repair_tests {
             vec!["Chat.log:160", "Chat.log:300", "Chat.log:360"]
         );
         assert!(!table_exists(&c, "item_transactions_quarantine"));
-        // Direct re-run finds no English candidate left: no further deletion.
+        // Direct re-run: this fixture leaves no unclaimed English candidate,
+        // so nothing further is deleted. Not a general guarantee: a pending
+        // JSON peer can pair another row on a re-run (one-shot, version-gated).
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
         assert_eq!(
             column(&c, "item_transactions"),
