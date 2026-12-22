@@ -368,8 +368,8 @@ mod tests {
         }
 
         // Pass 2: live-mode replay over the same lines converges - nothing
-        // new. Scan mode below would retention-skip every old row and mask
-        // the replay guard, so replay is pinned in live mode.
+        // new. Scan mode below could retention-skip old entity-less receipts
+        // and mask the replay guard, so replay is pinned in live mode.
         let second = dispatch_pass(&pool, &gd, &lines, false, false);
         assert_eq!(second.staged_pushes, 0, "replay stages nothing");
         assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
@@ -400,7 +400,8 @@ mod tests {
         assert_eq!(alt_councils, 1, "alt councils line writes its event row");
         // Scan pass: no new hero writes on the converged DB. Scan mode may
         // retention-skip old entity-less receipts (entity-bearing ones still
-        // reach the JSON replay check), so this pins no-new-writes, not replay.
+        // reach the JSON replay check), so this pins no new hero staging, not
+        // replay (the scan assertion checks staged pushes only).
         let scan = dispatch_pass(&pool, &gd, &lines, true, false);
         assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
 
