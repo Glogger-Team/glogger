@@ -3703,6 +3703,29 @@ mod tests {
             .collect()
     }
 
+    /// Canonical-survivor shape: English line id, JSON claim, no twin markers.
+    fn assert_canonical_pair(pool: &DbPool, english_line: &str, json_line: &str) {
+        let conn = pool.get().unwrap();
+        let (src, claimed, twin_json, english_claimed): (
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = conn
+            .query_row(
+                "SELECT source_line_id, json_extract(source_details, '$.claimed_by'),
+                        json_extract(source_details, '$.json_twin'),
+                        json_extract(source_details, '$.english_claimed_by')
+                 FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(src, english_line);
+        assert_eq!(claimed.as_deref(), Some(json_line));
+        assert_eq!((twin_json, english_claimed), (None, None));
+    }
+
     const LOOT_BODY: &str = "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": [], \"FromName\": \"Olugax The Ever-Pudding\", \"FromEntityId\": 257400}";
 
     #[test]
@@ -3716,9 +3739,25 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch(&pool, &gd, Some(&id()), &english, ts, &mut st);
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
         // Exactly one staging across the pair: no double attribution.
         assert_eq!(out1.staged_gains.len(), 1);
         assert!(out2.staged_gains.is_empty());
@@ -3729,6 +3768,7 @@ mod tests {
         // The JSON twin enriched the English row with the entity.
         assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
         assert_eq!(rows[0].3, Some(257400));
+        assert_canonical_pair(&pool, "Chat.log:100", "Chat.log:110");
     }
     #[test]
     fn entity_less_json_claims_english_twin_without_stamping_entity() {
@@ -3978,9 +4018,25 @@ mod tests {
         let english = status_msg("Toxic Sludge added to inventory.", ts);
         let json = json_msg("AddItem", LOOT_BODY, ts);
         let mut st = state(&mut arena, &mut dmg);
-        let out1 = dispatch(&pool, &gd, Some(&id()), &json, ts, &mut st);
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
         let mut st = state(&mut arena, &mut dmg);
-        let out2 = dispatch(&pool, &gd, Some(&id()), &english, ts, &mut st);
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
         assert_eq!(out1.staged_gains.len(), 1);
         // English-second finds the JSON twin's row and stages nothing:
         // conditional staging holds in both twin orders.
@@ -3988,6 +4044,97 @@ mod tests {
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
+        assert_canonical_pair(&pool, "Chat.log:100", "Chat.log:110");
+    }
+
+    #[test]
+    fn peer_offsets_survive_canonicalization() {
+        // After a pair canonicalizes, the JSON peer offset lives only in the
+        // `claimed_by` marker; cross-pair blocking must still see it.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        let conn = pool.get_write().unwrap();
+        let (ts_db, ch, srv, item, qty): (String, String, String, String, i32) = conn
+            .query_row(
+                "SELECT timestamp, character_name, server_name, item_name, quantity
+                 FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        let offsets =
+            crate::chat_twin::collect_same_key_offsets(&conn, &ts_db, &ch, &srv, &item, qty)
+                .expect("offsets readable");
+        let lines: Vec<String> = offsets
+            .iter()
+            .map(|o| format!("{}:{}", o.file, o.offset))
+            .collect();
+        assert!(lines.contains(&"Chat.log:100".to_string()), "{lines:?}");
+        assert!(lines.contains(&"Chat.log:110".to_string()), "{lines:?}");
+    }
+
+    #[test]
+    fn fifo_never_reuses_a_claimed_english_twin() {
+        // Independent no-reuse pin: entity-less JSON keeps `from_name`/
+        // `from_entity_id` NULL after the first claim, so the entity predicate
+        // cannot exclude the row on the second JSON; only the `claimed_by`
+        // exclusion stops it. No same-key offset sits between the rows either.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let entity_less =
+            "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": []}";
+        let json = json_msg("AddItem", entity_less, ts);
+        for line in ["Chat.log:100", "Chat.log:150", "Chat.log:120"] {
+            let msg = if line == "Chat.log:100" {
+                &english
+            } else {
+                &json
+            };
+            let mut st = state(&mut arena, &mut dmg);
+            dispatch_with_line(&pool, &gd, Some(&id()), msg, ts, &mut st, Some(line));
+        }
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by')
+                 FROM item_transactions WHERE source_line_id = 'Chat.log:100'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:150"));
+        // The second JSON was not absorbed into the claim: it kept its own row.
+        assert_eq!(item_rows(&pool).len(), 2);
     }
 
     #[test]
@@ -4578,8 +4725,8 @@ mod tests {
     #[test]
     fn english_consume_respects_entity_when_known() {
         // Mutant-killing for the entity predicate: an entity-aware English
-        // line must not consume another entity's pending `json_twin` row —
-        // that would complete the wrong pair and leave its own twin pending.
+        // line must not consume another entity's pending `json_twin` row even
+        // when offset order alone would pair them (English 100 < JSON 110).
         // Production English always passes `None` (match-any, unchanged).
         let (_guard, pool) = test_pool();
         pool.get_write()
@@ -4589,26 +4736,73 @@ mod tests {
                     (timestamp, character_name, server_name, item_name, quantity,
                      context, source, from_name, from_entity_id, source_details, source_line_id)
                  VALUES ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
-                     'loot', 'chat_status', 'Olugax', 1002, '{\"json_twin\":true}', 'Chat.log:300')",
+                     'loot', 'chat_status', 'Olugax', 1002, '{\"json_twin\":true}', 'Chat.log:110')",
                 [],
             )
             .unwrap();
         assert!(
-            insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:301"))),
+            insert_item_transaction_guarded(&pool, english_ctx(Some(1001), Some("Chat.log:100"))),
             "different-entity English inserts instead of consuming"
         );
         assert_eq!(item_rows(&pool).len(), 2);
-        let marked: i64 = pool
+        let claimed: i64 = pool
             .get()
             .unwrap()
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions
-                 WHERE json_extract(source_details, '$.english_claimed_by') IS NOT NULL",
+                 WHERE json_extract(source_details, '$.claimed_by') IS NOT NULL",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(marked, 0, "no row consumed by the wrong-entity line");
+        assert_eq!(claimed, 0, "no row consumed by the wrong-entity line");
+    }
+
+    #[test]
+    fn legacy_null_line_id_english_twin_is_claimed() {
+        // Pre-identity English rows (NULL source_line_id) stay claimable via
+        // the bounded legacy fallback when no offset-bearing candidate exists.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert!(out.staged_gains.is_empty());
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].3, Some(257400));
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
     }
 
     #[test]
