@@ -3730,6 +3730,103 @@ mod tests {
         assert_eq!(rows[0].2.as_deref(), Some("Olugax The Ever-Pudding"));
         assert_eq!(rows[0].3, Some(257400));
     }
+    #[test]
+    fn entity_less_json_claims_english_twin_without_stamping_entity() {
+        // Contract A: a JSON `AddItem` with no `From*` fields (every non-loot
+        // acquisition) still claims the adjacent English twin by offset FIFO.
+        // It records `claimed_by` and writes no entity. The pre-PR gate
+        // (`from_entity_id.is_some()`) would have inserted a second row here.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let entity_less =
+            "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": []}";
+        let json = json_msg("AddItem", entity_less, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out1 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        let out2 = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert_eq!(out1.staged_gains.len(), 1);
+        assert!(out2.staged_gains.is_empty(), "claim must not stage again");
+        let rows = item_rows(&pool);
+        assert_eq!(
+            rows.len(),
+            1,
+            "entity-less JSON must not insert a second row"
+        );
+        assert_eq!((rows[0].2.as_deref(), rows[0].3), (None, None));
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+    }
+
+    #[test]
+    fn entity_less_json_claims_one_english_twin_per_line() {
+        // FIFO one-to-one: each entity-less JSON line claims exactly one
+        // English twin, in offset order, never reusing an already-claimed row.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let entity_less =
+            "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": []}";
+        let json = json_msg("AddItem", entity_less, ts);
+        for line in ["Chat.log:100", "Chat.log:200"] {
+            let mut st = state(&mut arena, &mut dmg);
+            dispatch_with_line(&pool, &gd, Some(&id()), &english, ts, &mut st, Some(line));
+        }
+        for line in ["Chat.log:110", "Chat.log:210"] {
+            let mut st = state(&mut arena, &mut dmg);
+            dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some(line));
+        }
+        let conn = pool.get().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT source_line_id, json_extract(source_details, '$.claimed_by')
+                 FROM item_transactions ORDER BY id",
+            )
+            .unwrap();
+        let pairs: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("Chat.log:100".to_string(), "Chat.log:110".to_string()),
+                ("Chat.log:200".to_string(), "Chat.log:210".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn json_receipt_enrichment_stamps_single_row() {
