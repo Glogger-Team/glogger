@@ -10,9 +10,9 @@
 //! double-count on English/JSON twins, no cross-session bleed (identical
 //! same-second English lines are distinct receipts by line identity) — and
 //! that a second full pass in live mode (replay-equivalent) converges
-//! without writing anything new. A scan pass is pinned too, but rows older
-//! than the retention window are skipped there, so it proves no new writes,
-//! not replay.
+//! without writing anything new. A scan pass is pinned too: on the converged
+//! DB it asserts no new hero staging, but scan mode may retention-skip old
+//! entity-less receipts, so it does not prove replay.
 
 #[cfg(test)]
 mod tests {
@@ -245,8 +245,9 @@ mod tests {
         let (pool, path) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
-        // Wallet anchor for the hero only: the excerpt has no councils lines,
-        // so the delta stays 0; the anchor-less alt session stays a no-op.
+        // Wallet anchor for the hero only: the hero has no councils line, so
+        // its delta stays 0; the alt's line has no anchor row, so it moves no
+        // wallet (it still writes its own event row).
         pool.get_write()
             .unwrap()
             .execute(
@@ -301,8 +302,9 @@ mod tests {
         assert_eq!(first.staged_pushes, 54, "exactly-once staging");
         assert_eq!(first.staged_qty, 324, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
-        // No councils lines in the session: the anchor row keeps the delta at
-        // zero and the anchor-less alt stays a no-op (no bleed).
+        // The hero has no councils line: the anchor row keeps its delta at
+        // zero. The alt's line has no anchor row (no bleed into the hero),
+        // though it writes its own event row.
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
             Some(0),
@@ -396,8 +398,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(alt_councils, 1, "alt councils line writes its event row");
-        // Scan pass: no new writes. Old rows are retention-skipped here, so
-        // this pins the scan path's behaviour, not the replay guard.
+        // Scan pass: no new hero writes on the converged DB. Scan mode may
+        // retention-skip old entity-less receipts (entity-bearing ones still
+        // reach the JSON replay check), so this pins no-new-writes, not replay.
         let scan = dispatch_pass(&pool, &gd, &lines, true, false);
         assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
 

@@ -11,7 +11,8 @@
 #   LEDGER_QTY: Grass=272, Giant Spider Leg=3, Spider Egg=1, Spiderweb=3,
 #     Cedar Wood=13, Maple Wood=12, Oak Wood=9, Spruce Wood=11. TOTAL_QTY=324.
 #   STAGED_GAINS pass 1: 54 pushes, qty sum 324. Pass 2 (live replay):
-#     0 pushes. Scan pass: 0 pushes (old rows are retention-skipped).
+#     0 pushes. Scan pass: 0 hero pushes (no-new-writes; scan may skip old
+#     entity-less receipts).
 #   CURRENCY delta_since (GOLD, anchor row): 0 (no councils lines here).
 #   SKILLS: Carpentry L57 xp=500 (JSON EarnedXP awards).
 #   XP_OUTCOMES (emission only, no DB row): 44 events, amount sum 4400.
