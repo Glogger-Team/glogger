@@ -4,8 +4,10 @@
 > twin-claim contract below is replaced by the offset-based FIFO resolver in
 > `chat_twin` (English offset strictly before JSON, no same-key row between)
 > and by one canonical English-shaped survivor carrying both line ids. The
-> claim also no longer requires a known entity; entity scoping applies when
-> the JSON line carries one. See
+> claim also no longer requires a known entity: the exact-replay check is
+> entity-scoped when the JSON line carries one, while the offset-based claim
+> matches unstamped English rows with no entity predicate (they carry none
+> by definition). See
 > `docs/features/vip-json-logging.md` §Twin rule. The rest is kept as design
 > history.
 
