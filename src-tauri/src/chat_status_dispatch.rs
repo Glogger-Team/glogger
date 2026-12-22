@@ -916,11 +916,14 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // row's identity: legacy match-any collapse, preserving replay collapse.
     // `Some` line id collapses only across representations or onto this
     // line's own trace: a true replay (a row carrying this line's id) or a
-    // row this line already consumed (`english_claimed_by`, set below) still
-    // skips. The two line-blind disjuncts (`from_entity_id IS NOT NULL`,
-    // `json_twin IS NOT NULL`) are gone: a stamped/JSON row from another
-    // line no longer collapses a genuine second receipt — that receipt falls
-    // through to the consume step and inserts its own row.
+    // row this line already consumed still skips. The `english_claimed_by`
+    // disjunct is historical only: no live writer sets that marker (V112
+    // canonicalizes completed pairs onto `claimed_by`), but pre-V112 rows
+    // keep the arm meaningful. The two line-blind disjuncts
+    // (`from_entity_id IS NOT NULL`, `json_twin IS NOT NULL`) are gone: a
+    // stamped/JSON row from another line no longer collapses a genuine
+    // second receipt — that receipt falls through to the consume step and
+    // inserts its own row.
     // Pre-identity (`NULL`) rows keep match-any collapse so the first
     // post-upgrade rescan cannot duplicate history. No UNIQUE index exists
     // (adding one would reindex every install), so the check is an explicit
@@ -954,10 +957,11 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // twin-second stages nothing because the JSON receipt already staged the
     // gain. Pending = carries the `json_twin` marker and is not already
     // consumed by another line (`english_claimed_by` NULL-or-self).
-    // Completed pairs are never consumable: a JSON-first completed row
-    // carries an `english_claimed_by` trace, and an English-first completed
-    // row carries the JSON claim (`claimed_by`) with no `json_twin` marker,
-    // so neither is a consume candidate. The claim is entity-scoped exactly
+    // Completed pairs are never consumable: an English-first completed row
+    // carries the JSON claim (`claimed_by`) with no `json_twin` marker, and a
+    // pre-V112 JSON-first completed row carries an `english_claimed_by` trace
+    // (V112 canonicalizes those onto `claimed_by`), so neither is a consume
+    // candidate. The claim is entity-scoped exactly
     // like the replay check (`None` matches any row), so an
     // entity-knowing caller only consumes its own entity's row — sourced-JSON
     // twin-second convergence is unchanged (`None` match-any). A genuine
@@ -4514,8 +4518,9 @@ mod tests {
     fn english_consume_replay_is_stable() {
         // Preservation lock (stable pre- and post-fix): replay the full
         // consume interleave with original line ids — nothing restages,
-        // nothing duplicates. Each replay hits its own trace (insert line,
-        // JSON `claimed_by`, or English `english_claimed_by`).
+        // nothing duplicates. Each replay hits its own trace (insert line or
+        // JSON `claimed_by`; the English `english_claimed_by` trace exists
+        // only on pre-V112 rows).
         let (_guard, pool) = test_pool();
         let gd = game_data();
         let mut arena = ArenaTracker::new();

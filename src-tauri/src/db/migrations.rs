@@ -5406,6 +5406,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     // Completed JSON-first pairs: canonicalize to the English-first shape.
     // UPDATE assignment expressions read the pre-update row, so the
     // `source_line_id` on the json_set right-hand side is the JSON line id.
+    // `source_line_id IS NOT NULL` guards a malformed pair whose JSON line id
+    // was unparseable at write time: `json_set(..., '$.claimed_by', NULL)`
+    // stores JSON null, which would erase the peer reference and strip the
+    // markers that keep the row out of the orphan pass.
     conn.execute(
         "UPDATE item_transactions
             SET source_line_id = twin_english_claimed_by,
@@ -5415,7 +5419,8 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                     '$.claimed_by', source_line_id)
           WHERE context = 'loot' AND source = 'chat_status'
             AND twin_json IS NOT NULL
-            AND twin_english_claimed_by IS NOT NULL",
+            AND twin_english_claimed_by IS NOT NULL
+            AND source_line_id IS NOT NULL",
         [],
     )?;
     conn.execute(
@@ -8302,7 +8307,7 @@ mod tests {
     }
 
     #[test]
-    fn fresh_db_runs_remembered_gear_migrations_to_v111() {
+    fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
@@ -8718,6 +8723,32 @@ mod v112_twin_repair_tests {
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
         assert!(column(&c, "item_transactions_quarantine").is_empty());
         assert_eq!(column(&c, "item_transactions").len(), 2);
+    }
+
+    /// Mutant-killing pin for the canonicalization NULL guard: a completed
+    /// pair whose JSON line id is unparseable-at-write (NULL) keeps its peer
+    /// reference and markers instead of being rewritten to a marker-less row.
+    #[test]
+    fn canonicalization_skips_completed_pair_with_null_json_line_id() {
+        let c = migrated();
+        insert(
+            &c,
+            None,
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}"),
+            None,
+        );
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(column(&c, "item_transactions"), vec!["NULL"]);
+        let (json, english): (Option<i64>, Option<String>) = c
+            .query_row(
+                "SELECT twin_json, twin_english_claimed_by FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(json, Some(1));
+        assert_eq!(english.as_deref(), Some("Chat.log:100"));
+        assert!(column(&c, "item_transactions_quarantine").is_empty());
     }
 
     /// Mutant-killing pin for the direct re-run: without the quarantine peer
