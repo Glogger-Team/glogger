@@ -34,7 +34,9 @@ then a FIFO one-to-one claim over unstamped ENGLISH twins (`from_name`/`from_ent
 Twin identity is offset-based (`chat_twin::are_loot_twins`): same file, English offset strictly before
 JSON offset (the game always writes the Status line first), and no same-key row offset strictly between.
 A completed pair canonicalizes onto ONE English-shaped row carrying both line ids (`source_line_id` =
-English line, `claimed_by` = JSON line), so the survivor never looks like a pending JSON receipt.
+English line, `claimed_by` = JSON line). Exception: the V112 orphan repair deletes the orphaned English
+row and keeps the JSON receipt, so that survivor still carries its JSON line id and `json_twin` marker
+(it self-heals on rescan).
 JSON-originated rows carry `{"json_twin":true}` in `source_details` and are never claimed as English
 twins (pre-marker rows have NULL details and stay claimable); the marker vocabulary is also exposed as
 VIRTUAL generated columns (`twin_json`, `twin_claimed_by`, `twin_english_claimed_by`, V112) for typed reads:

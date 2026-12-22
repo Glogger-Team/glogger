@@ -5355,12 +5355,13 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 ///    (its JSON peer claimed it), so the English line id becomes
 ///    `source_line_id` and the JSON line id moves into `claimed_by` — the
 ///    shape the English-first path already writes.
-/// 3. Quarantines orphaned English rows left by the pre-fix convergence bug:
+/// 3. Deletes orphaned English rows left by the pre-fix convergence bug:
 ///    unclaimed English rows paired FIFO by offset with an unclaimed pending
-///    JSON row of the same key. Rows are MOVED to
-///    `item_transactions_quarantine`, never deleted: adjacency plus key is
-///    necessary but not sufficient evidence of twin identity, so the repair
-///    stays reversible.
+///    JSON row of the same key. The repair is one-shot (version-gated) and
+///    irreversible: adjacency plus key is necessary but not sufficient
+///    evidence of twin identity, and the deleted rows are queued for a
+///    user-facing release-notes note (TODO reminder). A direct re-run is not
+///    idempotent: a JSON peer left pending can pair another English row.
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     let has_table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
@@ -5423,28 +5424,6 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             AND source_line_id IS NOT NULL",
         [],
     )?;
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS item_transactions_quarantine AS
-         SELECT 'v112_orphan_english_twin' AS reason,
-                CURRENT_TIMESTAMP AS quarantined_at,
-                * FROM item_transactions WHERE 0",
-        [],
-    )?;
-    // Peer line of the paired JSON receipt, so a direct re-run cannot reuse
-    // it and quarantine the next English row (production is version-gated;
-    // tests call this function repeatedly). Appended after `*` so the INSERT
-    // column order is stable whether the table is fresh or pre-created.
-    let has_peer_column: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions_quarantine')
-                        WHERE name = 'paired_json_line_id')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !has_peer_column {
-        conn.execute_batch(
-            "ALTER TABLE item_transactions_quarantine ADD COLUMN paired_json_line_id TEXT",
-        )?;
-    }
     // Group unclaimed English receipts once (was O(K^2) key scans).
     let mut english_stmt = conn.prepare(
         "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id
@@ -5493,8 +5472,6 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
            AND t.item_name = ?4 AND t.quantity = ?5
            AND t.twin_json IS NOT NULL AND t.twin_english_claimed_by IS NULL
            AND t.survey_use_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM item_transactions_quarantine q
-                           WHERE q.paired_json_line_id = t.source_line_id)
          ORDER BY t.rowid",
     )?;
     let mut all_stmt = conn.prepare(
@@ -5511,8 +5488,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 r.get::<_, Option<String>>(0)
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        // Indices stay aligned with `raw_json` (enumerate before filter_map)
-        // so a pair's JSON line is recoverable for the quarantine peer mark.
+        // Row indices identify JSON entries for pair_twins; it sorts by offset.
         let json: Vec<(i64, crate::chat_twin::LineId)> = raw_json
             .iter()
             .enumerate()
@@ -5538,26 +5514,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 }
             }
         }
-        for (english_rowid, json_idx) in crate::chat_twin::pair_twins(eng, &json, &offsets) {
-            let Some(peer_line_id) = raw_json
-                .get(json_idx as usize)
-                .and_then(|raw| raw.as_deref())
-            else {
-                continue;
-            };
-            let quarantined = conn.execute(
-                "INSERT INTO item_transactions_quarantine
-                 SELECT 'v112_orphan_english_twin', CURRENT_TIMESTAMP, t.*, ?2
-                   FROM item_transactions t
-                  WHERE t.rowid = ?1
-                    AND NOT EXISTS (SELECT 1 FROM item_transactions_quarantine q
-                                    WHERE q.id = t.id)",
-                rusqlite::params![english_rowid, peer_line_id],
-            )?;
-            // Never delete a row the quarantine did not capture.
-            if quarantined == 0 {
-                continue;
-            }
+        for (english_rowid, _json_idx) in crate::chat_twin::pair_twins(eng, &json, &offsets) {
             conn.execute(
                 "DELETE FROM item_transactions WHERE rowid = ?1",
                 [english_rowid],
@@ -5566,9 +5523,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         }
     }
     if repaired > 0 {
-        eprintln!(
-            "[migrations] v112 quarantined {repaired} orphaned chat-loot English twin row(s)"
-        );
+        eprintln!("[migrations] v112 removed {repaired} orphaned chat-loot English twin row(s)");
     }
     Ok(())
 }
@@ -8639,8 +8594,17 @@ mod v112_twin_repair_tests {
             .unwrap()
     }
 
+    fn table_exists(c: &Connection, table: &str) -> bool {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn quarantines_orphaned_english_and_keeps_claimed_rows() {
+    fn deletes_orphaned_english_and_keeps_claimed_rows() {
         let c = migrated();
         insert(&c, Some("Chat.log:100"), None, None); // orphan English
         insert(&c, Some("Chat.log:160"), Some("{\"json_twin\":true}"), None);
@@ -8651,15 +8615,14 @@ mod v112_twin_repair_tests {
             column(&c, "item_transactions"),
             vec!["Chat.log:160", "Chat.log:300", "Chat.log:360"]
         );
-        assert_eq!(
-            column(&c, "item_transactions_quarantine"),
-            vec!["Chat.log:100"]
-        );
-        // Direct re-run is a no-op (columns and quarantine table are guarded).
+        assert!(!table_exists(&c, "item_transactions_quarantine"));
+        // Direct re-run: this fixture leaves no unclaimed English candidate,
+        // so nothing further is deleted. Not a general guarantee: a pending
+        // JSON peer can pair another row on a re-run (one-shot, version-gated).
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
         assert_eq!(
-            column(&c, "item_transactions_quarantine"),
-            vec!["Chat.log:100"]
+            column(&c, "item_transactions"),
+            vec!["Chat.log:160", "Chat.log:300", "Chat.log:360"]
         );
     }
 
@@ -8685,7 +8648,6 @@ mod v112_twin_repair_tests {
         assert_eq!(claimed.as_deref(), Some("Chat.log:160"));
         assert_eq!(json, None);
         assert_eq!(english, None);
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
     }
 
     #[test]
@@ -8696,7 +8658,6 @@ mod v112_twin_repair_tests {
         insert(&c, None, None, None);
         insert(&c, Some("b.log:200"), Some("{\"json_twin\":true}"), None);
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
         assert_eq!(column(&c, "item_transactions").len(), 4);
     }
 
@@ -8708,20 +8669,15 @@ mod v112_twin_repair_tests {
         insert(&c, Some("f:150"), Some("{\"json_twin\":true}"), None);
         insert(&c, Some("f:250"), Some("{\"json_twin\":true}"), None);
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert_eq!(
-            column(&c, "item_transactions_quarantine"),
-            vec!["f:100", "f:200"]
-        );
         assert_eq!(column(&c, "item_transactions"), vec!["f:150", "f:250"]);
     }
 
     #[test]
-    fn tagged_english_row_is_never_quarantined() {
+    fn tagged_english_row_is_never_deleted() {
         let c = migrated();
         insert(&c, Some("f:100"), Some("{\"survey_use_id\":7}"), None);
         insert(&c, Some("f:160"), Some("{\"json_twin\":true}"), None);
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
         assert_eq!(column(&c, "item_transactions").len(), 2);
     }
 
@@ -8748,21 +8704,6 @@ mod v112_twin_repair_tests {
             .unwrap();
         assert_eq!(json, Some(1));
         assert_eq!(english.as_deref(), Some("Chat.log:100"));
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
-    }
-
-    /// Mutant-killing pin for the direct re-run: without the quarantine peer
-    /// mark, run 2 reuses the pending JSON row and quarantines `f:100` too.
-    #[test]
-    fn direct_rerun_does_not_quarantine_a_second_english_row() {
-        let c = migrated();
-        insert(&c, Some("f:100"), None, None);
-        insert(&c, Some("f:200"), None, None);
-        insert(&c, Some("f:250"), Some("{\"json_twin\":true}"), None);
-        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert_eq!(column(&c, "item_transactions_quarantine"), vec!["f:200"]);
-        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert_eq!(column(&c, "item_transactions_quarantine"), vec!["f:200"]);
     }
 
     #[test]
@@ -8784,7 +8725,6 @@ mod v112_twin_repair_tests {
             })
             .unwrap();
         assert_eq!(survey_use_id, Some(7));
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
     }
 
     #[test]
@@ -8794,7 +8734,9 @@ mod v112_twin_repair_tests {
         insert(&c, Some("f:150"), None, Some(42)); // same-key row between
         insert(&c, Some("f:200"), Some("{\"json_twin\":true}"), None); // pending JSON
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        assert!(column(&c, "item_transactions_quarantine").is_empty());
-        assert_eq!(column(&c, "item_transactions").len(), 3);
+        assert_eq!(
+            column(&c, "item_transactions"),
+            vec!["f:100", "f:150", "f:200"]
+        );
     }
 }
