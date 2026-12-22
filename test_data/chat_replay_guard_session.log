@@ -6,20 +6,25 @@
 # and mob names are game data). Line ids are synthetic "Chat.log:<line>"
 # line numbers preserving file order, so English/JSON twin order is the real one.
 #
-# GROUND TRUTH - Session A (GuardHero@Dreva):
-#   LEDGER_ROWS (item_transactions, source='chat_status'): 54
-#   LEDGER_QTY: Grass=272, Giant Spider Leg=3, Spider Egg=1, Spiderweb=3,
-#     Cedar Wood=13, Maple Wood=12, Oak Wood=9, Spruce Wood=11. TOTAL_QTY=324.
-#   STAGED_GAINS pass 1: 54 pushes, qty sum 324. Pass 2 (live replay):
+# GROUND TRUTH - Session A (GuardHero@Dreva, 2026-12-17) + Session C
+# (GuardHero@Dreva, 2026-12-20; same identity, later login marker):
+#   LEDGER_ROWS (item_transactions, source='chat_status'): 57
+#   LEDGER_QTY: Cedar Wood=13, Spruce Wood=11, Maple Wood=12,
+#     Gigantic Coin Sack=20, Giant Spider Leg=3, Oak Wood=9, Spider Egg=1,
+#     Spiderweb=3, Eyestalk=1, Bovine Amulet of the Rugged Traveler=1,
+#     Grass=272. TOTAL_QTY=346.
+#   STAGED_GAINS pass 1: 57 pushes, qty sum 346. Pass 2 (live replay):
 #     0 pushes. Scan pass: 0 hero pushes (staging only; scan may skip old
 #     entity-less receipts).
-#   CURRENCY delta_since (GOLD, anchor row): 0 (no councils lines here).
-#   SKILLS: Carpentry L57 xp=500 (JSON EarnedXP awards).
-#   XP_OUTCOMES (emission only, no DB row): 44 events, amount sum 4400.
-#   LEVELUP_OUTCOMES: 0 (the JSON awards already advanced the skill).
+#   CURRENCY delta_since (GOLD, anchor row): 11719 (20 coin lines, all newer).
+#   SKILLS: Carpentry L57 xp=500, Aberration Anatomy L39 xp=60 (JSON awards).
+#   XP_OUTCOMES (emission only, no DB row): 45 events, amount sum 4460.
+#   PRODIGY_OUTCOMES: 6 events, amount sum 4005.
+#   LEVELUP_OUTCOMES: 1 (Aberration Anatomy; first award at that level).
 # GROUND TRUTH - Session B (OtherAlt@OtherAltServer):
 #   LEDGER_ROWS: 1 (Mandrake Root x5). Hero tallies unchanged.
-#   Councils +100 with no anchor row: accrue no-op (no bleed into hero delta).
+#   Councils +100 with no anchor row: no wallet move (no bleed into hero
+#   delta), but it writes one council_events row.
 26-12-17 20:48:57	**************************************** Logged In As GuardHero. Server Dreva. Timezone Offset -05:00:00.
 26-12-17 21:39:21	[JSON:ParagonXP] {"Skill":"Cow", "XP": 29, "OldLevel": 2, "NewLevel": 2}
 26-12-17 21:39:21	[Status] You earned 29 Prodigy XP in Cow.
@@ -236,3 +241,42 @@
 26-12-17 23:30:01	**************************************** Logged In As OtherAlt. Server OtherAltServer. Timezone Offset -05:00:00.
 26-12-17 23:31:00	[Status] Mandrake Root x5 added to inventory.
 26-12-17 23:32:00	[Status] You received 100 Councils.
+26-12-20 12:38:43	**************************************** Logged In As GuardHero. Server Dreva. Timezone Offset -05:00:00.
+26-12-20 16:20:15	[Status] Asking to trade...
+26-12-20 16:20:23	[Status] Gigantic Coin Sack x20 added to inventory.
+26-12-20 16:20:23	[JSON:AddItem] {"Name": "Gigantic Coin Sack", "TypeId": 1371, "Stack": 20, "Flags": []}
+26-12-20 16:20:41	[Status] You receive 636 coins.
+26-12-20 16:20:41	[Status] You receive 577 coins.
+26-12-20 16:20:41	[Status] You receive 586 coins.
+26-12-20 16:20:41	[Status] You receive 770 coins.
+26-12-20 16:20:41	[Status] You receive 374 coins.
+26-12-20 16:20:42	[Status] You receive 520 coins.
+26-12-20 16:20:42	[Status] You receive 672 coins.
+26-12-20 16:20:42	[Status] You receive 417 coins.
+26-12-20 16:20:42	[Status] You receive 494 coins.
+26-12-20 16:20:42	[Status] You receive 740 coins.
+26-12-20 16:20:42	[Status] You receive 816 coins.
+26-12-20 16:20:42	[Status] You receive 375 coins.
+26-12-20 16:20:42	[Status] You receive 460 coins.
+26-12-20 16:20:43	[Status] You receive 497 coins.
+26-12-20 16:20:43	[Status] You receive 643 coins.
+26-12-20 16:20:43	[Status] You receive 611 coins.
+26-12-20 16:20:43	[Status] You receive 582 coins.
+26-12-20 16:20:43	[Status] You receive 599 coins.
+26-12-20 16:20:43	[Status] You receive 689 coins.
+26-12-20 16:20:44	[Status] You receive 661 coins.
+26-12-20 19:47:37	[JSON:ParagonXP] {"Skill":"Cow", "XP": 1744, "OldLevel": 2, "NewLevel": 2}
+26-12-20 19:47:37	[Status] You earned 1744 Prodigy XP in Cow.
+26-12-20 19:47:38	[JSON:EarnedXP] {"Skill":"Anatomy_Aberrations", "XP": 60, "OldLevel": 38, "NewLevel": 39}
+26-12-20 19:47:38	[Status] You earned 60 XP and reached level 39 in Aberration Anatomy!
+26-12-20 19:47:38	[Status] You bury the corpse.
+26-12-20 19:47:38	[Status] Eyestalk added to inventory.
+26-12-20 19:47:38	[JSON:AddItem] {"Name": "Eyestalk", "TypeId": 1188, "Stack": 1, "Flags": [], "FromName": "Dark Gazer", "FromEntityId": 2145356}
+26-12-20 19:47:38	[Status] Bovine Amulet of the Rugged Traveler added to inventory.
+26-12-20 19:47:38	[JSON:AddItem] {"Name": "Bovine Amulet of the Rugged Traveler", "TypeId": 48053, "Stack": 1, "Flags": [], "FromName": "Dark Gazer", "FromEntityId": 2145356}
+26-12-20 19:47:45	[JSON:ParagonXP] {"Skill":"Cow", "XP": 1087, "OldLevel": 2, "NewLevel": 2}
+26-12-20 19:47:45	[Status] You earned 1087 Prodigy XP in Cow.
+26-12-20 19:47:45	[JSON:ParagonXP] {"Skill":"Unarmed", "XP": 1087, "OldLevel": 3, "NewLevel": 3}
+26-12-20 19:47:45	[Status] You earned 1087 Prodigy XP in Unarmed.
+26-12-20 19:47:46	[JSON:EarnedXP] {"Skill":"Anatomy_Ruminants", "XP": 60, "OldLevel": 39, "NewLevel": 39}
+26-12-20 19:47:46	[Status] You earned 60 XP in Ruminant Anatomy.

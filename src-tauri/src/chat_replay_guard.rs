@@ -126,6 +126,8 @@ mod tests {
         xp_events: u32,
         xp_sum: u32,
         levelups: u32,
+        prodigy_events: u32,
+        prodigy_sum: u32,
     }
 
     fn dispatch_pass(
@@ -144,6 +146,8 @@ mod tests {
             xp_events: 0,
             xp_sum: 0,
             levelups: 0,
+            prodigy_events: 0,
+            prodigy_sum: 0,
         };
         for line in lines {
             let mut st = DispatchState {
@@ -186,6 +190,10 @@ mod tests {
                     totals.xp_sum += *amount;
                 }
                 Some(ChatStatusEvent::LevelUp { .. }) => totals.levelups += 1,
+                Some(ChatStatusEvent::ProdigyXpGained { amount, .. }) => {
+                    totals.prodigy_events += 1;
+                    totals.prodigy_sum += *amount;
+                }
                 _ => {}
             }
         }
@@ -245,9 +253,10 @@ mod tests {
         let (pool, path) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
-        // Wallet anchor for the hero only: the hero has no councils line, so
-        // its delta stays 0; the alt's line has no anchor row, so it moves no
-        // wallet (it still writes its own event row).
+        seed_skill(&gd, "Aberration Anatomy", 39);
+        // Wallet anchor for the hero only: every coin line in the excerpt is
+        // newer, so they all accrue; the alt's councils line has no anchor row,
+        // so it moves no wallet (it still writes its own event row).
         pool.get_write()
             .unwrap()
             .execute(
@@ -263,52 +272,58 @@ mod tests {
         // Pass 1: live-equivalent drain over the whole session.
         let first = dispatch_pass(&pool, &gd, &lines, false, true);
 
-        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 54, "hero ledger rows");
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
         let qty = ledger_qty(&pool);
         let expected: HashMap<String, i64> = [
-            ("Grass", 272),
+            ("Cedar Wood", 13),
+            ("Spruce Wood", 11),
+            ("Maple Wood", 12),
+            ("Gigantic Coin Sack", 20),
             ("Giant Spider Leg", 3),
+            ("Oak Wood", 9),
             ("Spider Egg", 1),
             ("Spiderweb", 3),
-            ("Cedar Wood", 13),
-            ("Maple Wood", 12),
-            ("Oak Wood", 9),
-            ("Spruce Wood", 11),
+            ("Eyestalk", 1),
+            ("Bovine Amulet of the Rugged Traveler", 1),
+            ("Grass", 272),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         assert_eq!(qty, expected, "hero per-item tallies");
-        assert_eq!(qty.values().sum::<i64>(), 324, "hero total gained quantity");
+        assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
         // Entity-bearing twins collapse to one stamped row.
         for (twin, from_name, from_entity) in [
             ("Giant Spider Leg", "Black Widow Spider", 158025),
             ("Spider Egg", "Black Widow Spider", 156410),
+            ("Spiderweb", "Black Widow Spider", 158873),
+            ("Spiderweb", "Black Widow Spider", 100552),
         ] {
             let conn = pool.get_write().unwrap();
             let (n, name, entity): (i64, Option<String>, Option<i64>) = conn
                 .query_row(
                     "SELECT COUNT(*), MAX(from_name), MAX(from_entity_id) FROM item_transactions
                      WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
-                       AND item_name = ?1 AND source = 'chat_status'",
-                    rusqlite::params![twin],
+                       AND item_name = ?1 AND from_entity_id = ?2
+                       AND source = 'chat_status'",
+                    rusqlite::params![twin, from_entity],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .unwrap();
-            assert_eq!(n, 1, "{twin} twin collapses to one row");
+            assert_eq!(n, 1, "{twin}@{from_entity} collapses to one row");
             assert_eq!(name.as_deref(), Some(from_name));
             assert_eq!(entity, Some(from_entity));
         }
-        assert_eq!(first.staged_pushes, 54, "exactly-once staging");
-        assert_eq!(first.staged_qty, 324, "staged quantity matches ledger");
+        assert_eq!(first.staged_pushes, 57, "exactly-once staging");
+        assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
-        // The hero has no councils line: the anchor row keeps its delta at
-        // zero. The alt's line has no anchor row (no bleed into the hero),
+        // Every hero coin line is newer than the anchor, so the delta
+        // accrues. The alt's line has no anchor row (no bleed into the hero),
         // though it writes its own event row.
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(0),
-            "no currency movement"
+            Some(11719),
+            "coin lines accrue"
         );
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
@@ -316,13 +331,33 @@ mod tests {
             "Carpentry awards"
         );
         // English XP lines emit live events but persist nothing.
-        assert_eq!((first.xp_events, first.xp_sum), (44, 4400));
-        // The JSON awards already advanced these skills, so the English
-        // level-up lines emit no LevelUp outcome.
-        assert_eq!(first.levelups, 0);
+        assert_eq!((first.xp_events, first.xp_sum), (45, 4460));
+        // The Aberration Anatomy level-up is the first award at that level,
+        // so the English line emits a LevelUp outcome.
+        assert_eq!(first.levelups, 1);
+        assert_eq!((first.prodigy_events, first.prodigy_sum), (6, 4005));
         // Cross-session bleed: the alt session wrote exactly its own gain,
         // and its anchor-less councils line accrued nowhere.
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
+        let alt_qty: HashMap<String, i64> = {
+            let conn = pool.get_write().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT item_name, SUM(quantity) FROM item_transactions
+                     WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                     GROUP BY item_name",
+                )
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            alt_qty,
+            HashMap::from([("Mandrake Root".to_string(), 5)]),
+            "alt survivor item/qty"
+        );
         assert_eq!(
             currency_delta(&pool, ALT.0, ALT.1),
             None,
@@ -351,7 +386,7 @@ mod tests {
                 json_marked, 0,
                 "no JSON receipt inserted as a substitute row"
             );
-            assert_eq!(claimed, 54, "every hero survivor carries its JSON claim");
+            assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
             assert_eq!(null_ids, 0, "every hero survivor carries a line id");
             let (alt_rows, alt_claimed): (i64, i64) = conn
                 .query_row(
@@ -359,7 +394,8 @@ mod tests {
                             COALESCE(SUM(json_extract(source_details, '$.claimed_by')
                                          IS NOT NULL), 0)
                      FROM item_transactions
-                     WHERE character_name = 'OtherAlt'",
+                     WHERE character_name = 'OtherAlt'
+                       AND server_name = 'OtherAltServer'",
                     [],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
@@ -376,13 +412,18 @@ mod tests {
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(0),
+            Some(11719),
             "wallet stable"
         );
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
             (57, 500),
             "Carpentry stable"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Aberration Anatomy"),
+            (39, 60),
+            "Aberration Anatomy stable"
         );
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
         // The alt councils line has no wallet anchor, but it is a real event
