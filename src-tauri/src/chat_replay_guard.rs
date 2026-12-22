@@ -9,8 +9,10 @@
 //! then asserts receipt counts and tallies equal ground truth — no
 //! double-count on English/JSON twins, no cross-session bleed (identical
 //! same-second English lines are distinct receipts by line identity) — and
-//! that a second full pass (scan-equivalent) converges without writing
-//! anything new.
+//! that a second full pass in live mode (replay-equivalent) converges
+//! without writing anything new. A scan pass is pinned too, but rows older
+//! than the retention window are skipped there, so it proves no new writes,
+//! not replay.
 
 #[cfg(test)]
 mod tests {
@@ -325,10 +327,37 @@ mod tests {
             "alt has no wallet row"
         );
 
-        // Pass 2: full rescan over the same lines converges — nothing new.
-        let second = dispatch_pass(&pool, &gd, &lines, true, false);
-        assert_eq!(second.staged_pushes, 0, "rescan stages nothing");
-        assert_eq!(second.alt_staged, 0, "rescan stages nothing for alt");
+        // Provenance: every survivor is an English row carrying its JSON
+        // claim. A single-side line-id loss shows up as a JSON substitute row
+        // or as unclaimed survivors, both invisible to the aggregate tallies.
+        {
+            let conn = pool.get_write().unwrap();
+            let (json_marked, claimed, null_ids): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(json_extract(source_details, '$.json_twin')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(source_line_id IS NULL), 0)
+                     FROM item_transactions",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                json_marked, 0,
+                "no JSON receipt inserted as a substitute row"
+            );
+            assert_eq!(claimed, 54, "every survivor carries its JSON claim");
+            assert_eq!(null_ids, 0, "every survivor carries a line id");
+        }
+
+        // Pass 2: live-mode replay over the same lines converges - nothing
+        // new. Scan mode below would retention-skip every old row and mask
+        // the replay guard, so replay is pinned in live mode.
+        let second = dispatch_pass(&pool, &gd, &lines, false, false);
+        assert_eq!(second.staged_pushes, 0, "replay stages nothing");
+        assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
@@ -341,6 +370,23 @@ mod tests {
             "Carpentry stable"
         );
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
+        // The alt councils line has no wallet anchor, but it is a real event
+        // write: the currency delta no-op is not a zero-write claim.
+        let alt_councils: i64 = pool
+            .get_write()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM council_events
+                 WHERE character_name = 'OtherAlt' AND delta = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(alt_councils, 1, "alt councils line writes its event row");
+        // Scan pass: no new writes. Old rows are retention-skipped here, so
+        // this pins the scan path's behaviour, not the replay guard.
+        let scan = dispatch_pass(&pool, &gd, &lines, true, false);
+        assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {

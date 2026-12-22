@@ -4,7 +4,7 @@
 # Source: a real Project Gorgon Chat.log session (2026-12-17), trimmed to the
 # lines the guard exercises and anonymized (player names replaced; item, skill
 # and mob names are game data). Line ids are synthetic "Chat.log:<line>"
-# offsets preserving file order, so English/JSON twin order is the real one.
+# line numbers preserving file order, so English/JSON twin order is the real one.
 #
 # GROUND TRUTH - Session A (GuardHero@Dreva):
 #   LEDGER_ROWS (item_transactions, source='chat_status'): 54
