@@ -5488,7 +5488,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 r.get::<_, Option<String>>(0)
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        // Indices stay aligned with `raw_json` (enumerate before filter_map).
+        // Row indices identify JSON entries for pair_twins; it sorts by offset.
         let json: Vec<(i64, crate::chat_twin::LineId)> = raw_json
             .iter()
             .enumerate()
