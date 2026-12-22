@@ -193,7 +193,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 - [x] RETIRED: V112 deletes directly (no quarantine table), so there is nothing to restore.
 - [x] RETIRED: no DB on hand carries the residue (Release 107, Dev 111, headless 111); nothing to drop. Revisit only if a dev DB that ran the pre-rewrite V112 surfaces.
 - [x] FIXED + PR #589: V112 orphan-pass survivor is the JSON-shaped row — documented as the exception to the English-shaped canonicalization claim (`docs/features/vip-json-logging.md:36-39`).
-- [ ] `chat_replay_guard` dispatches with `source_line_id: None` (P2, Medium): the dataset-scale guard cannot catch line-id/NULL-id twin regressions. Feed real `file:offset` ids from the fixture. Suspects: `src-tauri/src/chat_replay_guard.rs:162`. Effort: Small | Impact: Medium
+- [x] FIXED + PR #591: `chat_replay_guard` now dispatches real per-line ids over a re-recorded real session, so it catches line-id/NULL-id twin regressions.
 - [ ] Stored (non-generated) twin marker columns (P3, Low): generated columns keep `source_details` single-source; retiring the JSON twin keys needs a real-column cutover in one PR. Suspects: `src-tauri/src/db/migrations.rs` (V112), `src-tauri/src/chat_status_dispatch.rs`. Effort: Medium | Impact: Low
 - [ ] `legacy_null_id` claim fallback should only run when no offset-bearing candidate exists (P3, Low): the claim is pinned by `legacy_null_line_id_english_twin_is_claimed`; still open: gate the fallback on `candidates.is_empty()` so a parseable-but-non-adjacent candidate cannot degrade into a match-any `MIN(rowid)` stamp. Suspects: `src-tauri/src/chat_status_dispatch.rs:1250-1279`. Effort: Small | Impact: Low
 - [x] FIXED + PR #588 — V112 pending-JSON query now orders by rowid.
