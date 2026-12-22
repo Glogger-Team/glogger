@@ -39,8 +39,8 @@ JSON-originated rows carry `{"json_twin":true}` in `source_details` and are neve
 twins (pre-marker rows have NULL details and stay claimable); the marker vocabulary is also exposed as
 VIRTUAL generated columns (`twin_json`, `twin_claimed_by`, `twin_english_claimed_by`, V112) for typed reads:
 
-- JSON first: JSON inserts with entity; English twin consumes and canonicalizes it → skip, no new row.
-- English first: English inserts; JSON claims it (entity + `claimed_by`) → no JSON row.
+- JSON first: JSON inserts (with entity when the line carries one); English twin consumes and canonicalizes it → skip, no new row.
+- English first: English inserts; JSON claims it (`claimed_by`, plus the entity when the line carries one) → no JSON row.
 - Rescan: either twin re-fires → line-id guard-hit (own id or peer marker) → no new rows, no stamping.
 - Schema: V91 adds `item_transactions.from_name/from_entity_id` (looted-from entity), the `favor_events` per-line log (one row per line — the log IS the guard; the `cumulative_delta` integral is retired, session sums by query), and `character_npc_favor.gifts_this_week`.
 
