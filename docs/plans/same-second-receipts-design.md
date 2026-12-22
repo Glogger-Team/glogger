@@ -1,5 +1,16 @@
 # Same-second same-corpse receipts: ledger-guard collapse — design
 
+> **Superseded in part (PR feature/loot-twin-collapse):** the `MIN(rowid)`
+> twin-claim contract below is replaced by the offset-based FIFO resolver in
+> `chat_twin` (English offset strictly before JSON, no same-key row between)
+> and by one canonical English-shaped survivor carrying both line ids. The
+> claim also no longer requires a known entity: the exact-replay check is
+> entity-scoped when the JSON line carries one, while the offset-based claim
+> matches unstamped English rows with no entity predicate (they carry none
+> by definition). See
+> `docs/features/vip-json-logging.md` §Twin rule. The rest is kept as design
+> history.
+
 ## Problem
 
 Two genuine loot receipts for the same item + quantity off the same corpse

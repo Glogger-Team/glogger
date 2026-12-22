@@ -11,6 +11,7 @@ mod chat_replay_guard;
 mod chat_resuscitate_parser;
 mod chat_status_dispatch;
 mod chat_status_parser;
+mod chat_twin;
 mod coordinator;
 mod db;
 mod debug_capture;

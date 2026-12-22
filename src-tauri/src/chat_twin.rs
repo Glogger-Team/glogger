@@ -1,0 +1,245 @@
+//! Shared chat-loot twin-pairing helpers.
+//!
+//! A single pickup produces two log lines — an English `[Status] X added to
+//! inventory.` line and a `[JSON:AddItem]` line. The English line always
+//! physically precedes the JSON line (the game writes Status first), so twin
+//! identity is: same file, English offset strictly before JSON offset, and no
+//! same-key row offset strictly between them. This module is the single
+//! source of truth for that predicate, for the offset set it consults, and
+//! for the deterministic one-to-one pairing shared by the live dispatch paths
+//! and the V112 repair migration.
+
+use rusqlite::Connection;
+
+/// A parsed `file:offset` source line id (the `source_line_id` family).
+///
+/// Parsing happens once, here: call sites must not re-split the string or
+/// invent their own fallback for unparseable ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineId {
+    pub file: String,
+    pub offset: i64,
+}
+
+impl LineId {
+    /// Parse `file:offset`. The file may itself contain colons (Windows drive
+    /// letters, rotated names), so split at the last one; the offset must be a
+    /// non-negative decimal integer.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let (file, offset) = raw.rsplit_once(':')?;
+        let offset: i64 = offset.parse().ok()?;
+        if file.is_empty() || offset < 0 {
+            return None;
+        }
+        Some(Self {
+            file: file.to_string(),
+            offset,
+        })
+    }
+}
+
+/// Returns `true` when `english` and `json` describe the same pickup: same
+/// file, English strictly before JSON, and no same-key row offset strictly
+/// between them. Order is a hard invariant, not a preference: the English
+/// `[Status]` line is always written before its `[JSON:AddItem]` line, so a
+/// JSON offset at or before the English one is a different pair. Paired rows
+/// still physically sit between pickups in the log and must block
+/// cross-pairing, which is why the offset set includes every same-key row.
+pub fn are_loot_twins(english: &LineId, json: &LineId, same_key_offsets: &[LineId]) -> bool {
+    if english.file != json.file || english.offset >= json.offset {
+        return false;
+    }
+    !same_key_offsets
+        .iter()
+        .any(|id| id.file == english.file && id.offset > english.offset && id.offset < json.offset)
+}
+
+/// Collect **all** same-key line offsets (any row kind, any pairing status):
+/// the row's own `source_line_id` plus the peer line ids recorded in the
+/// `claimed_by` / `english_claimed_by` markers. Canonicalized rows keep the
+/// peer's offset only in a marker, and a completed pair must still block
+/// cross-pairing, so both sources are unioned here.
+///
+/// Returns `None` on any DB error (fail closed: a caller that cannot see the
+/// offsets must not pair).
+pub fn collect_same_key_offsets(
+    conn: &Connection,
+    timestamp: &str,
+    character: &str,
+    server: &str,
+    item_name: &str,
+    quantity: i32,
+) -> Option<Vec<LineId>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT source_line_id,
+                    CASE WHEN json_valid(source_details)
+                         THEN json_extract(source_details, '$.claimed_by') END,
+                    CASE WHEN json_valid(source_details)
+                         THEN json_extract(source_details, '$.english_claimed_by') END
+             FROM item_transactions
+             WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
+               AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
+               AND source = 'chat_status'",
+        )
+        .ok()?;
+    let rows = stmt.query_map(
+        rusqlite::params![timestamp, character, server, item_name, quantity],
+        |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        },
+    );
+    let collected: Vec<(Option<String>, Option<String>, Option<String>)> =
+        match rows.ok()?.collect::<Result<Vec<_>, _>>() {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+    Some(
+        collected
+            .into_iter()
+            .flat_map(|(own, claimed, english_claimed)| [own, claimed, english_claimed])
+            .flatten()
+            .filter_map(|lid| LineId::parse(&lid))
+            .collect(),
+    )
+}
+
+/// Deterministic one-to-one pairing: each JSON row is matched with the
+/// earliest unpaired English row that is its twin (FIFO by offset, rowid
+/// breaking ties). Returns `(english_rowid, json_rowid)` pairs.
+///
+/// Both sides are sorted by `(file, offset, rowid)` first, so the result does
+/// not depend on caller or rowid order. Correct for in-order dispatch and
+/// batch arrival; for out-of-order dispatch where a looking line sits between
+/// two qualifying candidates the true twin may be the later one, which no
+/// online greedy can resolve without deferring the claim.
+pub fn pair_twins(
+    english: &[(i64, LineId)],
+    json: &[(i64, LineId)],
+    same_key_offsets: &[LineId],
+) -> Vec<(i64, i64)> {
+    fn sorted(rows: &[(i64, LineId)]) -> Vec<&(i64, LineId)> {
+        let mut v: Vec<&(i64, LineId)> = rows.iter().collect();
+        v.sort_by(|a, b| {
+            a.1.file
+                .cmp(&b.1.file)
+                .then(a.1.offset.cmp(&b.1.offset))
+                .then(a.0.cmp(&b.0))
+        });
+        v
+    }
+    let eng = sorted(english);
+    let js = sorted(json);
+    let mut used = vec![false; eng.len()];
+    let mut pairs = Vec::new();
+    for (j_rowid, j_line) in js {
+        let hit = eng.iter().enumerate().find(|(idx, (_, e_line))| {
+            !used[*idx] && are_loot_twins(e_line, j_line, same_key_offsets)
+        });
+        if let Some((idx, (e_rowid, _))) = hit {
+            used[idx] = true;
+            pairs.push((*e_rowid, *j_rowid));
+        }
+    }
+    pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lid(raw: &str) -> LineId {
+        LineId::parse(raw).expect("valid fixture line id")
+    }
+
+    #[test]
+    fn parses_last_colon_and_rejects_malformed() {
+        let id = lid("Chat.log:123");
+        assert_eq!(id.file, "Chat.log");
+        assert_eq!(id.offset, 123);
+        // Windows drive letters / dots in the file part survive.
+        let id = lid(r"C:\Games\Project Gorgon\Chat.log:45");
+        assert_eq!(id.file, r"C:\Games\Project Gorgon\Chat.log");
+        assert_eq!(id.offset, 45);
+        assert_eq!(LineId::parse("no-colon"), None);
+        assert_eq!(LineId::parse("Chat.log:abc"), None);
+        assert_eq!(LineId::parse("Chat.log:-5"), None);
+        assert_eq!(LineId::parse(":12"), None);
+    }
+
+    #[test]
+    fn same_offset_returns_false() {
+        assert!(!are_loot_twins(&lid("f:10"), &lid("f:10"), &[]));
+    }
+
+    #[test]
+    fn reversed_order_returns_false() {
+        // English must precede JSON; reversed returns false.
+        assert!(!are_loot_twins(&lid("f:20"), &lid("f:10"), &[]));
+    }
+
+    #[test]
+    fn different_files_not_blocked() {
+        // Same numeric offsets but different file prefixes: not blocked.
+        let offsets = vec![lid("other.log:15")];
+        assert!(are_loot_twins(&lid("f:10"), &lid("f:20"), &offsets));
+    }
+
+    #[test]
+    fn intervening_offset_blocks() {
+        let offsets = vec![lid("f:15")];
+        assert!(!are_loot_twins(&lid("f:10"), &lid("f:20"), &offsets));
+    }
+
+    #[test]
+    fn adjacent_pair_passes() {
+        let offsets = vec![lid("f:10"), lid("f:20")];
+        assert!(are_loot_twins(&lid("f:10"), &lid("f:20"), &offsets));
+    }
+
+    #[test]
+    fn fifo_picks_earliest_offset_not_first_rowid() {
+        // Sparse offset set (only the looking line): both JSON candidates
+        // qualify, so the tie-break must be offset FIFO, not rowid order.
+        // Candidate rowids are deliberately reversed (2 is the later offset).
+        let offsets = vec![lid("f:100")];
+        let json = vec![(2, lid("f:170")), (3, lid("f:150"))];
+        assert_eq!(
+            pair_twins(&[(1, lid("f:100"))], &json, &offsets),
+            vec![(1, 3)]
+        );
+    }
+
+    #[test]
+    fn crossed_pairing_is_impossible_with_complete_offsets() {
+        let offsets = vec![lid("f:100"), lid("f:101"), lid("f:200"), lid("f:201")];
+        let english = vec![(1, lid("f:100")), (2, lid("f:200"))];
+        let json = vec![(3, lid("f:101")), (4, lid("f:201"))];
+        assert_eq!(pair_twins(&english, &json, &offsets), vec![(1, 3), (2, 4)]);
+    }
+
+    #[test]
+    fn pairing_never_crosses_files() {
+        let offsets = vec![lid("a.log:100"), lid("b.log:120")];
+        let english = vec![(1, lid("a.log:100"))];
+        let json = vec![(2, lid("b.log:120"))];
+        assert!(pair_twins(&english, &json, &offsets).is_empty());
+    }
+
+    #[test]
+    fn pairing_is_deterministic_under_input_order() {
+        let offsets = vec![lid("f:100"), lid("f:150"), lid("f:160"), lid("f:170")];
+        let english = vec![(1, lid("f:100")), (2, lid("f:160"))];
+        let json_fwd = vec![(3, lid("f:150")), (4, lid("f:170"))];
+        let mut json_rev = json_fwd.clone();
+        json_rev.reverse();
+        assert_eq!(
+            pair_twins(&english, &json_fwd, &offsets),
+            pair_twins(&english, &json_rev, &offsets)
+        );
+    }
+}

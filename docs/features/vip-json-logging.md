@@ -30,13 +30,18 @@ Line shape: `YY-MM-DD HH:MM:SS\t[JSON:Type] {single-line JSON}` — no sender pr
 
 English-twin identity key stays `(timestamp, character, server, item, qty, context, source='chat_status')`, narrowed by per-occurrence `file:offset` (`source_line_id`) line identity plus stamped-entity/`json_twin`/`claimed_by`/`english_claimed_by` traces.
 The English guard never sees entities. The JSON guard is entity-aware: exact-entity `EXISTS` first,
-then a single-row unstamped-ENGLISH-twin claim (`from_name`/`from_entity_id` enrichment, `MIN(rowid)`).
-JSON-originated rows carry `{"json_twin":true}` in `source_details` and are never claimed — an unsourced
-JSON row is not an English twin, so the claim requires the marker's absence (pre-marker rows have NULL
-details and stay claimable):
+then a FIFO one-to-one claim over unstamped ENGLISH twins (`from_name`/`from_entity_id` enrichment).
+Twin identity is offset-based (`chat_twin::are_loot_twins`): same file, English offset strictly before
+JSON offset (the game always writes the Status line first), and no same-key row offset strictly between.
+A completed pair canonicalizes onto ONE English-shaped row carrying both line ids (`source_line_id` =
+English line, `claimed_by` = JSON line), so the survivor never looks like a pending JSON receipt.
+JSON-originated rows carry `{"json_twin":true}` in `source_details` and are never claimed as English
+twins (pre-marker rows have NULL details and stay claimable); the marker vocabulary is also exposed as
+VIRTUAL generated columns (`twin_json`, `twin_claimed_by`, `twin_english_claimed_by`, V112) for typed reads:
 
-- JSON first: JSON inserts with entity; English twin guard-hits → skip without nulling enrichment.
-- Rescan: both twins re-fire → exact-entity guard-hit → no new rows, no stamping.
+- JSON first: JSON inserts (with entity when the line carries one); English twin consumes and canonicalizes it → skip, no new row.
+- English first: English inserts; JSON claims it (`claimed_by`, plus the entity when the line carries one) → no JSON row.
+- Rescan: either twin re-fires → line-id guard-hit (own id or peer marker) → no new rows, no stamping.
 - Schema: V91 adds `item_transactions.from_name/from_entity_id` (looted-from entity), the `favor_events` per-line log (one row per line — the log IS the guard; the `cumulative_delta` integral is retired, session sums by query), and `character_npc_favor.gifts_this_week`.
 
 ## Rescan / replay / scan parity
