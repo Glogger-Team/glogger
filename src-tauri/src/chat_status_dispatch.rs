@@ -611,7 +611,8 @@ fn dispatch_status_event(
                     // Replay (or twin-second): the ledger row already exists,
                     // so nothing stages. A missing row (retention skip, failed
                     // insert write) stages nothing either: the next rescan
-                    // retries the insert first.
+                    // retries the insert first -- unless a same-key marker is
+                    // unreadable, which fails closed and never retries.
                     false
                 }
             } else {
@@ -1544,7 +1545,8 @@ fn dispatch_json_event(
                     // failed write: nothing stages and no refresh signal
                     // fires. A sourced English-first twin second stamps and
                     // takes the `Stamped` arm above. A missing row is retried
-                    // by the next rescan's receipt insert.
+                    // by the next rescan's receipt insert, unless a same-key
+                    // marker is unreadable (fail-closed, never retried).
                     JsonReceiptWrite::Unchanged => {}
                 }
             }
@@ -3757,9 +3759,10 @@ mod tests {
     /// Marker-removal pin for a claimed/canonical row: the English line id
     /// survives, the JSON peer is recorded in `claimed_by`, and neither
     /// pending-twin marker is left behind. Kills the mutant that drops
-    /// `'$.json_twin'` (or `'$.english_claimed_by'`) from the consume
-    /// UPDATE's `json_remove`: the survivor would stay a pending twin and
-    /// could be consumed (or block pairing) again.
+    /// `'$.json_twin'` from the consume UPDATE's `json_remove`: the survivor
+    /// would stay a pending twin and could be consumed (or block pairing)
+    /// again. The `'$.english_claimed_by'` half is documentary: no live
+    /// writer seeds that key, so no test can kill its removal mutant.
     fn assert_no_twin_markers(pool: &DbPool, english_line: &str, json_line: &str) {
         let conn = pool.get().unwrap();
         let (src, claimed, twin_json, english_claimed): (
@@ -4259,7 +4262,8 @@ mod tests {
         // Marker-removal pin: the consume rewrites the survivor to the
         // canonical shape. Kills the mutant that drops '$.json_twin' from
         // the consume UPDATE's json_remove (the row would stay a pending
-        // twin) and the one that drops '$.english_claimed_by'.
+        // twin). The '$.english_claimed_by' removal has no killing test: no
+        // live writer seeds that key.
         assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:200");
     }
 
