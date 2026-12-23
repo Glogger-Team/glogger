@@ -611,6 +611,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 113)?;
     }
 
+    if current_version < 114 {
+        migration_v114_rebuild_twin_marker_columns(conn)?;
+        super::record_migration(conn, 114)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5576,6 +5581,65 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Migration V114: rebuild the V112 twin marker columns with the tolerant
+/// `json_valid(..., 6)` guard.
+///
+/// V112 originally created the three marker columns with strict
+/// `json_valid(source_details)`. SQLite cannot alter a generated column, and
+/// V112's column-exists guard skips the DDL, so a DB that already applied the
+/// strict version would keep it forever. Rebuild exactly like V113 did for
+/// `survey_use_id`: the columns are VIRTUAL with no stored data and no
+/// index, so dropping and re-adding them is lossless.
+fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
+    let table_sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    let Some(table_sql) = table_sql else {
+        return Ok(()); // Minimal fixtures may not have the ledger.
+    };
+    // The strict expression has no comma before the closing paren.
+    if !table_sql.contains("json_valid(source_details)") {
+        return Ok(());
+    }
+    let has = |name: &str| -> Result<bool> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions')
+                            WHERE name = ?1)",
+            [name],
+            |r| r.get(0),
+        )
+    };
+    if has("twin_json")? {
+        conn.execute_batch(
+            "ALTER TABLE item_transactions DROP COLUMN twin_json;
+             ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                     THEN json_extract(source_details, '$.json_twin') END) VIRTUAL;",
+        )?;
+    }
+    if has("twin_claimed_by")? {
+        conn.execute_batch(
+            "ALTER TABLE item_transactions DROP COLUMN twin_claimed_by;
+             ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                     THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL;",
+        )?;
+    }
+    if has("twin_english_claimed_by")? {
+        conn.execute_batch(
+            "ALTER TABLE item_transactions DROP COLUMN twin_english_claimed_by;
+             ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                     THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL;",
+        )?;
+    }
+    Ok(())
+}
+
 /// Canonicalize every distinct raw build-planner key during the v111 upgrade
 /// through the shared canonicalizer. Covers legacy `Name@Unknown` fallback
 /// keys as well as whitespace-padded/non-canonical legacy server scopes.
@@ -5665,6 +5729,60 @@ mod tests {
             index_sql.contains("WHERE survey_use_id IS NOT NULL"),
             "{index_sql}"
         );
+    }
+
+    #[test]
+    fn v114_rebuilds_strict_twin_marker_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 source_details TEXT
+             );
+             ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                     THEN json_extract(source_details, '$.json_twin') END) VIRTUAL;
+             ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                     THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL;
+             ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                     THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL;
+             INSERT INTO item_transactions (source_details)
+                 VALUES ('{\"json_twin\":1,\"claimed_by\":\"x:2\",}');",
+        )
+        .unwrap();
+        // Strict flags hide a JSON5 row from the marker columns.
+        let before: Option<i64> = c
+            .query_row("SELECT twin_json FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, None);
+        migration_v114_rebuild_twin_marker_columns(&c).unwrap();
+        let (json, claimed): (Option<i64>, Option<String>) = c
+            .query_row(
+                "SELECT twin_json, twin_claimed_by FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((json, claimed.as_deref()), (Some(1), Some("x:2")));
+        let table_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !table_sql.contains("json_valid(source_details)"),
+            "{table_sql}"
+        );
+        // Second run is a no-op (no strict expression left).
+        migration_v114_rebuild_twin_marker_columns(&c).unwrap();
+        let again: Option<i64> = c
+            .query_row("SELECT twin_json FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(again, Some(1));
     }
 
     /// Recreate the original chat_messages + external-content FTS setup with the
@@ -6125,13 +6243,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            113,
+            114,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 114);
     }
 
     #[test]
@@ -6265,7 +6383,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 113) plus the purge itself on the three aggregate source tables.
+        // 114) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6273,7 +6391,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6325,7 +6443,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 113. The dispatch
+        // Chain wiring: full run_migrations head must be 114. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6336,7 +6454,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8389,7 +8507,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -8454,7 +8572,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()
