@@ -5519,11 +5519,15 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         let mut offset_rows = all_stmt.query(rusqlite::params![ts, cn, sv, it, q])?;
         while let Some(row) = offset_rows.next()? {
             for idx in 0..3 {
-                if let Some(line) = row
-                    .get::<_, Option<String>>(idx)?
-                    .as_deref()
-                    .and_then(crate::chat_twin::LineId::parse)
-                {
+                // Invalid UTF-8 in a marker (adversarial JSONB) is treated as
+                // absent instead of aborting the whole upgrade.
+                let raw: Option<String> = match row.get_ref(idx)? {
+                    rusqlite::types::ValueRef::Null => None,
+                    rusqlite::types::ValueRef::Text(t) => String::from_utf8(t.to_vec()).ok(),
+                    rusqlite::types::ValueRef::Blob(b) => String::from_utf8(b.to_vec()).ok(),
+                    _ => None,
+                };
+                if let Some(line) = raw.as_deref().and_then(crate::chat_twin::LineId::parse) {
                     offsets.push(line);
                 }
             }
@@ -5600,8 +5604,8 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
 /// non-idempotent, so it is not replayed. Released installs never ran an
 /// earlier version (V112 is unreleased), so the exposure is dev DBs only.
 ///
-/// The rebuild is unconditional (columns are VIRTUAL), so it converges DBs
-/// below version 114 whatever guard an earlier version installed. A DB already
+/// The rebuild is unconditional for DBs below 114: existing marker columns are
+/// dropped and re-added at flag 10, and missing ones are created. A DB already
 /// recorded at 114 by an intermediate unreleased build keeps its columns
 /// (dev-only: wipe it). Repeated runs are lossless.
 fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
@@ -5613,30 +5617,33 @@ fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
             |r| r.get(0),
         )
     };
+    if !has("source_details")? {
+        return Ok(()); // Minimal fixtures may not have the ledger.
+    }
     if has("twin_json")? {
-        conn.execute_batch(
-            "ALTER TABLE item_transactions DROP COLUMN twin_json;
-             ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.json_twin') END) VIRTUAL;",
-        )?;
+        conn.execute_batch("ALTER TABLE item_transactions DROP COLUMN twin_json;")?;
     }
+    conn.execute_batch(
+        "ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
+             GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
+                 THEN json_extract(source_details, '$.json_twin') END) VIRTUAL;",
+    )?;
     if has("twin_claimed_by")? {
-        conn.execute_batch(
-            "ALTER TABLE item_transactions DROP COLUMN twin_claimed_by;
-             ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL;",
-        )?;
+        conn.execute_batch("ALTER TABLE item_transactions DROP COLUMN twin_claimed_by;")?;
     }
+    conn.execute_batch(
+        "ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
+             GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
+                 THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL;",
+    )?;
     if has("twin_english_claimed_by")? {
-        conn.execute_batch(
-            "ALTER TABLE item_transactions DROP COLUMN twin_english_claimed_by;
-             ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL;",
-        )?;
+        conn.execute_batch("ALTER TABLE item_transactions DROP COLUMN twin_english_claimed_by;")?;
     }
+    conn.execute_batch(
+        "ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
+             GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
+                 THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL;",
+    )?;
     Ok(())
 }
 
@@ -5807,6 +5814,23 @@ mod tests {
             .query_row("SELECT twin_json FROM item_transactions", [], |r| r.get(0))
             .unwrap();
         assert_eq!(again, Some(1));
+        // Missing marker columns are created, not skipped.
+        c.execute_batch(
+            "ALTER TABLE item_transactions DROP COLUMN twin_json;
+             ALTER TABLE item_transactions DROP COLUMN twin_claimed_by;
+             ALTER TABLE item_transactions DROP COLUMN twin_english_claimed_by;",
+        )
+        .unwrap();
+        migration_v114_rebuild_twin_marker_columns(&c).unwrap();
+        let created: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_xinfo('item_transactions')
+                 WHERE name IN ('twin_json', 'twin_claimed_by', 'twin_english_claimed_by')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(created, 3);
     }
 
     /// Recreate the original chat_messages + external-content FTS setup with the
