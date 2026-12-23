@@ -5634,8 +5634,10 @@ mod tests {
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
         };
-        // JSON5 and JSONB rows kept their id: json_valid(x, 6) matches the
-        // tolerance of json_extract, unlike the strict default.
+        // JSON5 and JSONB rows kept their id: json_valid(x, 6) accepts JSON5
+        // text and JSONB, unlike the strict default. Flag 6 is "superficial"
+        // for JSONB, so exact parity with json_extract is not expressible via
+        // flags; malformed JSONB can still error at write time either way.
         assert_eq!(ids, vec![Some(7), Some(8), Some(9), None]);
         let index: i64 = c
             .query_row(
