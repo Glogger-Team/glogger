@@ -308,16 +308,17 @@ pub fn basic_use_is_chained(
 
 /// Stamp `$.is_speed_bonus` on the untagged chat-status ledger row the live
 /// attribution just resolved. Same newest-row match predicate the
-/// coordinator's tag UPDATE uses (timestamp/identity/item/quantity,
-/// `source_kind IS NULL`, `ORDER BY rowid DESC LIMIT 1`), so both hit the
-/// same row when run back-to-back in one transaction. Runs BEFORE the
-/// coordinator tags the row: its `json_set(..., '$.survey_use_id', …)`
-/// merge preserves the flag, and its `source_kind IS NULL` guard still
-/// matches because this only touches `source_details`.
+/// aggregator's tag UPDATE (`attribute_and_tag_chat_gain`) uses
+/// (timestamp/identity/item/quantity, `source_kind IS NULL`,
+/// `ORDER BY rowid DESC LIMIT 1`), so both hit the same row when run
+/// back-to-back in one transaction. Runs BEFORE the tag: its
+/// `json_set(..., '$.survey_use_id', …)` merge preserves the flag, and its
+/// `source_kind IS NULL` guard still matches because this only touches
+/// `source_details`.
 ///
 /// Best-effort: returns rows stamped (0 when the row vanished between
-/// checkouts — the coordinator's zero-match arm then rolls back and a later
-/// pass reclaims the gain). Callers log failures, never propagate.
+/// checkouts — the tag's zero-match arm then rolls back and a later pass
+/// reclaims the gain). Callers log failures, never propagate.
 pub fn mark_live_chat_gain_as_speed_bonus(
     conn: &Connection,
     character: &str,
@@ -948,6 +949,23 @@ mod tests {
         .unwrap()
     }
 
+    fn insert_chat_loot_with_details(
+        conn: &Connection,
+        ts: &str,
+        item: &str,
+        qty: u32,
+        details: &str,
+    ) {
+        conn.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_details)
+             VALUES (?1, 'Zenith', 'Dreva', ?2, ?3, 'loot', 'chat_status', ?4)",
+            params![ts, item, qty, details],
+        )
+        .unwrap();
+    }
+
     #[test]
     fn chained_use_detects_back_to_back_chain() {
         let conn = fresh_db();
@@ -1122,6 +1140,141 @@ mod tests {
         .unwrap();
         assert_eq!(claimed, 3);
         assert_eq!(speed_bonus_flag(&conn, "Iron Ore"), None);
+    }
+
+    #[test]
+    fn speed_bonus_stamp_keeps_malformed_source_details_a_json_object() {
+        // Kills a revert of mark_live_chat_gain_as_speed_bonus's guarded CASE
+        // (json_valid(source_details, 10) + json_type = 'object') to a plain
+        // json_set(source_details, ...) or COALESCE(source_details, '{}'):
+        // 'not-json' makes json_set raise and '[]' silently drops the key.
+        for details in ["not-json", "[]"] {
+            let conn = fresh_db();
+            insert_chat_loot_with_details(&conn, "2026-04-15 12:00:00", "Iron Ore", 2, details);
+            let stamped = mark_live_chat_gain_as_speed_bonus(
+                &conn,
+                "Zenith",
+                "Dreva",
+                "2026-04-15 12:00:00",
+                "Iron Ore",
+                2,
+            )
+            .unwrap_or_else(|e| panic!("speed-bonus stamp failed for {details:?}: {e}"));
+            assert_eq!(stamped, 1, "source_details={details}");
+            let (valid, ty, flag): (i64, String, Option<i64>) = conn
+                .query_row(
+                    "SELECT json_valid(source_details), json_type(source_details),
+                            json_extract(source_details, '$.is_speed_bonus')
+                     FROM item_transactions WHERE item_name = 'Iron Ore'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (valid, ty.as_str(), flag),
+                (1, "object", Some(1)),
+                "source_details={details}"
+            );
+        }
+    }
+
+    #[test]
+    fn claim_keeps_malformed_source_details_a_json_object() {
+        // Kills a revert of claim_unlinked_chat_loot_near's non-bonus UPDATE
+        // guard (json_valid(source_details, 10) + json_type = 'object') to a
+        // plain json_set(source_details, ...) or COALESCE(source_details, '{}'):
+        // 'not-json' makes json_set raise and '[]' silently drops the key.
+        for details in ["not-json", "[]"] {
+            let conn = fresh_db();
+            let session = insert_session(
+                &conn,
+                "Zenith",
+                "Dreva",
+                "2026-04-15 12:00:00",
+                SessionStartTrigger::Manual,
+                None,
+            )
+            .unwrap();
+            let use_id = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:00");
+            insert_chat_loot_with_details(&conn, "2026-04-15 12:00:00", "Iron Ore", 3, details);
+            let claimed = claim_unlinked_chat_loot_near(
+                &conn,
+                use_id,
+                "Zenith",
+                "Dreva",
+                "2026-04-15 12:00:00",
+                5,
+                false,
+                true,
+            )
+            .unwrap_or_else(|e| panic!("claim failed for {details:?}: {e}"));
+            assert_eq!(claimed, 3, "source_details={details}");
+            let (valid, ty, linked, flag): (i64, String, Option<i64>, Option<i64>) = conn
+                .query_row(
+                    "SELECT json_valid(source_details), json_type(source_details),
+                            survey_use_id, json_extract(source_details, '$.is_speed_bonus')
+                     FROM item_transactions WHERE item_name = 'Iron Ore'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (valid, ty.as_str()),
+                (1, "object"),
+                "source_details={details}"
+            );
+            assert_eq!(linked, Some(use_id), "source_details={details}");
+            assert_eq!(flag, None, "non-bonus claim must not set the flag");
+        }
+    }
+
+    #[test]
+    fn bonus_claim_keeps_malformed_source_details_a_json_object() {
+        // Same guard on the is_speed_bonus arm of claim_unlinked_chat_loot_near:
+        // kills a revert to plain json_set / COALESCE, which errors on
+        // 'not-json' and drops both keys on '[]'.
+        for details in ["not-json", "[]"] {
+            let conn = fresh_db();
+            let session = insert_session(
+                &conn,
+                "Zenith",
+                "Dreva",
+                "2026-04-15 12:00:00",
+                SessionStartTrigger::Manual,
+                None,
+            )
+            .unwrap();
+            let use_id = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:00");
+            insert_chat_loot_with_details(&conn, "2026-04-15 12:00:00", "Iron Ore", 3, details);
+            let claimed = claim_unlinked_chat_loot_near(
+                &conn,
+                use_id,
+                "Zenith",
+                "Dreva",
+                "2026-04-15 12:00:00",
+                5,
+                true,
+                true,
+            )
+            .unwrap_or_else(|e| panic!("bonus claim failed for {details:?}: {e}"));
+            assert_eq!(claimed, 3, "source_details={details}");
+            let (valid, ty, linked, flag): (i64, String, Option<i64>, Option<i64>) = conn
+                .query_row(
+                    "SELECT json_valid(source_details), json_type(source_details),
+                            survey_use_id, json_extract(source_details, '$.is_speed_bonus')
+                     FROM item_transactions WHERE item_name = 'Iron Ore'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (valid, ty.as_str()),
+                (1, "object"),
+                "source_details={details}"
+            );
+            assert_eq!(linked, Some(use_id), "source_details={details}");
+            assert_eq!(flag, Some(1), "bonus claim stamps the flag");
+        }
     }
 
     #[test]

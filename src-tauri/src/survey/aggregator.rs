@@ -1833,4 +1833,61 @@ mod tests {
             .expect("use present");
         assert_eq!(stored.loot_qty, 2);
     }
+
+    #[test]
+    fn tag_write_keeps_malformed_source_details_a_json_object() {
+        // Kills a revert of the tag UPDATE's guarded CASE
+        // (json_valid(source_details, 10) + json_type = 'object') to a plain
+        // json_set(source_details, ...) or COALESCE(source_details, '{}'):
+        // 'not-json' makes json_set raise (the whole unit rolls back, so the
+        // call returns Err) and '[]' is valid JSON but not an object, so the
+        // key is silently dropped and the survey_use_id assertion fails.
+        for details in ["not-json", "[]"] {
+            let conn = fresh_db();
+            let mut agg = empty_aggregator();
+            let use_id = record_basic(&mut agg, &conn, "2026-04-15 12:00:00");
+            conn.execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details)
+                 VALUES ('2026-04-15 12:00:00', 'Zenith', 'Dreva', 'Iron Ore', 2,
+                         'loot', 'chat_status', ?1)",
+                rusqlite::params![details],
+            )
+            .expect("insert gain with malformed source_details");
+            let tagged = agg
+                .attribute_and_tag_chat_gain(
+                    &conn,
+                    "Zenith",
+                    "Dreva",
+                    Some("IronOre"),
+                    2,
+                    "2026-04-15 12:00:00",
+                    Some("Iron Ore"),
+                )
+                .unwrap_or_else(|e| panic!("tag write failed for {details:?}: {e}"));
+            assert_eq!(tagged, Some(use_id), "source_details={details}");
+            let (kind, valid, ty, linked): (Option<String>, i64, String, Option<i64>) = conn
+                .query_row(
+                    "SELECT source_kind, json_valid(source_details),
+                            json_type(source_details),
+                            json_extract(source_details, '$.survey_use_id')
+                     FROM item_transactions WHERE item_name = 'Iron Ore'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .expect("read tagged row");
+            assert_eq!(
+                kind.as_deref(),
+                Some("survey_chat"),
+                "source_details={details}"
+            );
+            assert_eq!(
+                (valid, ty.as_str()),
+                (1, "object"),
+                "source_details={details}"
+            );
+            assert_eq!(linked, Some(use_id), "source_details={details}");
+        }
+    }
 }
