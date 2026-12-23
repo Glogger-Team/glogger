@@ -606,6 +606,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 112)?;
     }
 
+    if current_version < 113 {
+        migration_v113_survey_use_id_json_valid(conn)?;
+        super::record_migration(conn, 113)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -5528,6 +5533,48 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     Ok(())
 }
 
+/// Migration V113: guard the V60 `survey_use_id` generated column with
+/// `json_valid`.
+///
+/// V60 materialized `CAST(json_extract(source_details, '$.survey_use_id') AS
+/// INTEGER)` as a VIRTUAL generated column. SQLite evaluates a generated
+/// column on every INSERT/UPDATE of the row, so a row with malformed
+/// `source_details` (a truncated write, an import) aborts the whole statement
+/// with "malformed JSON" before any application-level guard runs. The V112
+/// marker columns already guard themselves; this closes the last unguarded
+/// generated column.
+///
+/// SQLite cannot alter a generated column's expression, so the repair drops
+/// the partial index, drops the column, re-adds it guarded and recreates the
+/// index. No stored data is touched (the column is VIRTUAL); the index is
+/// rebuilt once.
+fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
+    // Minimal fixtures may not have the ledger (or the V60 column): skip.
+    let has_column: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions')
+                        WHERE name = 'survey_use_id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_column {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "DROP INDEX IF EXISTS idx_item_tx_survey_use;
+         ALTER TABLE item_transactions DROP COLUMN survey_use_id;
+         ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
+             GENERATED ALWAYS AS
+             (CASE WHEN json_valid(source_details, 6)
+                   THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER)
+              END)
+             VIRTUAL;
+         CREATE INDEX IF NOT EXISTS idx_item_tx_survey_use
+             ON item_transactions(survey_use_id)
+             WHERE survey_use_id IS NOT NULL;",
+    )?;
+    Ok(())
+}
+
 /// Canonicalize every distinct raw build-planner key during the v111 upgrade
 /// through the shared canonicalizer. Covers legacy `Name@Unknown` fallback
 /// keys as well as whitespace-padded/non-canonical legacy server scopes.
@@ -5542,6 +5589,82 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
 mod tests {
     use super::*;
     use rusqlite::Connection;
+
+    #[test]
+    fn v113_guards_survey_use_id_against_malformed_details() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 source_details TEXT
+             );
+             INSERT INTO item_transactions (source_details)
+                 VALUES ('{\"survey_use_id\":7}'),
+                        ('{\"survey_use_id\":8,}'),
+                        (jsonb('{\"survey_use_id\":9}'));
+             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
+                 GENERATED ALWAYS AS
+                 (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER))
+                 VIRTUAL;
+             CREATE INDEX idx_item_tx_survey_use
+                 ON item_transactions(survey_use_id)
+                 WHERE survey_use_id IS NOT NULL;",
+        )
+        .unwrap();
+        // Pre-V113, a malformed row aborts the write at the generated column.
+        assert!(
+            c.execute(
+                "INSERT INTO item_transactions (source_details) VALUES ('not-json')",
+                [],
+            )
+            .is_err()
+        );
+        migration_v113_survey_use_id_json_valid(&c).unwrap();
+        c.execute(
+            "INSERT INTO item_transactions (source_details) VALUES ('not-json')",
+            [],
+        )
+        .unwrap();
+        let ids: Vec<Option<i64>> = {
+            let mut stmt = c
+                .prepare("SELECT survey_use_id FROM item_transactions ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        // JSON5 and JSONB rows kept their id: json_valid(x, 6) accepts JSON5
+        // text and JSONB, unlike the strict default. Flag 6 is "superficial"
+        // for JSONB, so exact parity with json_extract is not expressible via
+        // flags; malformed JSONB can still error at write time either way.
+        assert_eq!(ids, vec![Some(7), Some(8), Some(9), None]);
+        let index: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_item_tx_survey_use'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(index, 1, "partial index recreated");
+        let index_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_item_tx_survey_use'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            index_sql.contains("ON item_transactions(survey_use_id)"),
+            "{index_sql}"
+        );
+        assert!(
+            index_sql.contains("WHERE survey_use_id IS NOT NULL"),
+            "{index_sql}"
+        );
+    }
 
     /// Recreate the original chat_messages + external-content FTS setup with the
     /// *old, buggy* delete trigger, so we can prove v57 repairs it.
@@ -6001,13 +6124,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            112,
+            113,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 113);
     }
 
     #[test]
@@ -6141,7 +6264,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 112) plus the purge itself on the three aggregate source tables.
+        // 113) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6149,7 +6272,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 112, "migration chain head");
+        assert_eq!(head, 113, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6201,7 +6324,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 112. The dispatch
+        // Chain wiring: full run_migrations head must be 113. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6212,7 +6335,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 112, "migration chain head");
+        assert_eq!(head, 113, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8265,7 +8388,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -8330,7 +8453,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()
@@ -8725,6 +8848,25 @@ mod v112_twin_repair_tests {
             })
             .unwrap();
         assert_eq!(survey_use_id, Some(7));
+    }
+    /// Mutant-killing pin for the generated-column `json_valid` guard: a row
+    /// with malformed `source_details` reads as NULL markers (never an SQL
+    /// error) through the whole migration.
+    #[test]
+    fn generated_twin_markers_tolerate_malformed_source_details() {
+        let c = migrated();
+        insert(&c, Some("f:100"), Some("not-json"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(column(&c, "item_transactions"), vec!["f:100"]);
+        let (json, claimed, english): (Option<i64>, Option<String>, Option<String>) = c
+            .query_row(
+                "SELECT twin_json, twin_claimed_by, twin_english_claimed_by
+                   FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((json, claimed, english), (None, None, None));
     }
 
     #[test]
