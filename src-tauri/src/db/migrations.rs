@@ -5388,19 +5388,19 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         (
             "twin_json",
             "ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.json_twin') END) VIRTUAL",
         ),
         (
             "twin_claimed_by",
             "ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL",
         ),
         (
             "twin_english_claimed_by",
             "ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL",
         ),
     ];
@@ -5445,7 +5445,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
          WHERE context = 'loot' AND source = 'chat_status'
            AND from_name IS NULL AND from_entity_id IS NULL
            AND twin_json IS NULL AND twin_claimed_by IS NULL
-           AND (source_details IS NULL OR json_valid(source_details, 6) = 1)
+           AND (source_details IS NULL OR json_valid(source_details, 10) = 1)
            AND survey_use_id IS NULL",
     )?;
     type EnglishRow = (i64, String, String, String, String, i64, Option<String>);
@@ -5595,25 +5595,14 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
 /// index, so dropping and re-adding them is lossless.
 ///
 /// This rebuilds the marker columns only; it does not re-run V112's
-/// one-time data pass. A DB that applied the strict version can keep
+/// one-time data pass. A DB that applied an earlier version can keep
 /// non-canonical JSON5 rows that pass skipped, and the pass is explicitly
-/// non-idempotent, so it is not replayed. Released installs never ran the
-/// strict version (V112 is unreleased), so the exposure is dev DBs only.
+/// non-idempotent, so it is not replayed. Released installs never ran an
+/// earlier version (V112 is unreleased), so the exposure is dev DBs only.
+///
+/// The rebuild is unconditional (columns are VIRTUAL), so it converges DBs
+/// whatever guard an earlier version installed; repeated runs are lossless.
 fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
-    let table_sql: Option<String> = conn
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions'",
-            [],
-            |r| r.get(0),
-        )
-        .ok();
-    let Some(table_sql) = table_sql else {
-        return Ok(()); // Minimal fixtures may not have the ledger.
-    };
-    // The strict expression has no comma before the closing paren.
-    if !table_sql.contains("json_valid(source_details)") {
-        return Ok(());
-    }
     let has = |name: &str| -> Result<bool> {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions')
@@ -5626,7 +5615,7 @@ fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "ALTER TABLE item_transactions DROP COLUMN twin_json;
              ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.json_twin') END) VIRTUAL;",
         )?;
     }
@@ -5634,7 +5623,7 @@ fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "ALTER TABLE item_transactions DROP COLUMN twin_claimed_by;
              ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL;",
         )?;
     }
@@ -5642,7 +5631,7 @@ fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "ALTER TABLE item_transactions DROP COLUMN twin_english_claimed_by;
              ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
                      THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL;",
         )?;
     }
@@ -5786,7 +5775,31 @@ mod tests {
             !table_sql.contains("json_valid(source_details)"),
             "{table_sql}"
         );
-        // Second run is a no-op (no strict expression left).
+        assert!(
+            table_sql.contains("json_valid(source_details, 10)"),
+            "{table_sql}"
+        );
+        // A superficial JSONB object is rejected by flag 10: the row inserts
+        // and its markers read NULL instead of aborting.
+        let crafted: Vec<u8> = vec![
+            0xCC, 0x1E, 0xC7, 0x0D, 0x73, 0x75, 0x72, 0x76, 0x65, 0x79, 0x5F, 0x75, 0x73, 0x65,
+            0x5F, 0x69, 0x64, 0x13, 0x35, 0x00, 0x63, 0x6C, 0x61, 0x69, 0x6D, 0x65, 0x64, 0x5F,
+            0x62, 0x79, 0x17, 0x78,
+        ];
+        c.execute(
+            "INSERT INTO item_transactions (source_details) VALUES (?1)",
+            rusqlite::params![crafted],
+        )
+        .unwrap();
+        let (json, claimed): (Option<i64>, Option<String>) = c
+            .query_row(
+                "SELECT twin_json, twin_claimed_by FROM item_transactions WHERE id = 2",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((json, claimed), (None, None));
+        // A second rebuild is lossless (unconditional by design).
         migration_v114_rebuild_twin_marker_columns(&c).unwrap();
         let again: Option<i64> = c
             .query_row("SELECT twin_json FROM item_transactions", [], |r| r.get(0))
