@@ -5601,7 +5601,9 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
 /// earlier version (V112 is unreleased), so the exposure is dev DBs only.
 ///
 /// The rebuild is unconditional (columns are VIRTUAL), so it converges DBs
-/// whatever guard an earlier version installed; repeated runs are lossless.
+/// below version 114 whatever guard an earlier version installed. A DB already
+/// recorded at 114 by an intermediate unreleased build keeps its columns
+/// (dev-only: wipe it). Repeated runs are lossless.
 fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
     let has = |name: &str| -> Result<bool> {
         conn.query_row(
