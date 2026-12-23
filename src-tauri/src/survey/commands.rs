@@ -1586,7 +1586,8 @@ mod tests {
         conn.execute(
             "UPDATE item_transactions
                 SET source_details = json_set(
-                    COALESCE(source_details, '{}'),
+                    CASE WHEN json_valid(source_details, 6)
+                         THEN source_details ELSE '{}' END,
                     '$.is_speed_bonus', json('true'))
               WHERE item_name = ?2
                 AND survey_use_id = ?1",

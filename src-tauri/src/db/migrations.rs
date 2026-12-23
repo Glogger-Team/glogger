@@ -5383,19 +5383,19 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         (
             "twin_json",
             "ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
                      THEN json_extract(source_details, '$.json_twin') END) VIRTUAL",
         ),
         (
             "twin_claimed_by",
             "ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
                      THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL",
         ),
         (
             "twin_english_claimed_by",
             "ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details)
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 6)
                      THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL",
         ),
     ];
@@ -5419,8 +5419,9 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     conn.execute(
         "UPDATE item_transactions
             SET source_line_id = twin_english_claimed_by,
-                source_details = json_set(
-                    json_remove(COALESCE(source_details, '{}'),
+               source_details = json_set(
+                    json_remove(CASE WHEN json_valid(source_details, 6)
+                                     THEN source_details ELSE '{}' END,
                                 '$.json_twin', '$.english_claimed_by'),
                     '$.claimed_by', source_line_id)
           WHERE context = 'loot' AND source = 'chat_status'
@@ -5436,7 +5437,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
          WHERE context = 'loot' AND source = 'chat_status'
            AND from_name IS NULL AND from_entity_id IS NULL
            AND twin_json IS NULL AND twin_claimed_by IS NULL
-           AND (source_details IS NULL OR json_valid(source_details) = 1)
+           AND (source_details IS NULL OR json_valid(source_details, 6) = 1)
            AND survey_use_id IS NULL",
     )?;
     type EnglishRow = (i64, String, String, String, String, i64, Option<String>);

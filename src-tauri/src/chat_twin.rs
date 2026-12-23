@@ -74,9 +74,9 @@ pub fn collect_same_key_offsets(
     let mut stmt = conn
         .prepare(
             "SELECT source_line_id,
-                    CASE WHEN json_valid(source_details)
+                    CASE WHEN json_valid(source_details, 6)
                          THEN json_extract(source_details, '$.claimed_by') END,
-                    CASE WHEN json_valid(source_details)
+                    CASE WHEN json_valid(source_details, 6)
                          THEN json_extract(source_details, '$.english_claimed_by') END
              FROM item_transactions
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3

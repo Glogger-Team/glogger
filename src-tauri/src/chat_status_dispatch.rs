@@ -1058,7 +1058,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     "UPDATE item_transactions
                         SET source_line_id = ?2,
                             source_details = json_set(
-                                json_remove(COALESCE(source_details, '{}'),
+                                json_remove(CASE WHEN json_valid(source_details, 6)
+                                                 THEN source_details ELSE '{}' END,
                                             '$.json_twin', '$.english_claimed_by'),
                                 '$.claimed_by', ?3)
                       WHERE rowid = ?1",
@@ -1282,7 +1283,9 @@ fn insert_json_receipt_guarded(
                 if let Some(rowid) = twin_rowid {
                     let claimed = conn.execute(
                         "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
-                            source_details = json_set(COALESCE(source_details, '{}'), '$.claimed_by', ?4)
+                            source_details = json_set(
+                                CASE WHEN json_valid(source_details, 6)
+                                     THEN source_details ELSE '{}' END, '$.claimed_by', ?4)
                          WHERE rowid = ?3",
                         rusqlite::params![from_name, from_entity_id, rowid, raw_line_id],
                     );
@@ -4807,6 +4810,52 @@ mod tests {
         assert!(out.staged_gains.is_empty());
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].3, Some(257400));
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+    }
+
+    #[test]
+    fn json_claim_tolerates_malformed_english_details() {
+        // A malformed source_details blob is insertable since V113 and must
+        // not abort the twin claim: the marker write normalizes it to '{}'.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', 'not-json')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1, "claim must not insert a second row");
         assert_eq!(rows[0].3, Some(257400));
         let claimed: Option<String> = pool
             .get()
