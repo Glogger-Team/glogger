@@ -65,6 +65,8 @@ Vue 3 + Pinia frontend (src/)  ◄────────  lib.rs generate_hand
 
 ## Code review loop
 
+- **Dev DB residue is never a finding.** A schema or data state reachable only by a dev build (`glogger.Dev`/`Experimental`, an intermediate commit of an unmerged PR) is not a blocker: never file it in `TODO.md`, and never add a migration, test, or convergence path for it. Wipe the dev DB instead (see `skill://glogger-smoke`).
+
 **`/skill:frozen-review` is this repo's review call** — a user-level skill (agents-standard root) that owns the whole loop: freeze invariant, target grammar, facts-once, intake, report contract, closing rule. This section keeps only glogger's *values* the skill reads from here: the fact rows, the gate commands, and the accepted-drift ledger below. A bare `/frozen` is literal text (no repo command shadows the skill).
 Reviewer judgement rules live in `CODING_STANDARDS.md`; load them for review passes.
 
