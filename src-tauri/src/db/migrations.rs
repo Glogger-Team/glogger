@@ -5353,6 +5353,16 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
     normalize_planner_character_identity(conn)
 }
 
+/// Marker/line-id columns may hold adversarial JSONB text: decode text or
+/// blob as UTF-8, treating anything undecodable as absent.
+fn utf8_marker(value: rusqlite::types::ValueRef<'_>) -> Option<String> {
+    match value {
+        rusqlite::types::ValueRef::Text(t) => String::from_utf8(t.to_vec()).ok(),
+        rusqlite::types::ValueRef::Blob(b) => String::from_utf8(b.to_vec()).ok(),
+        _ => None,
+    }
+}
+
 /// Migration V112: repair historical chat-loot twin rows and expose typed
 /// twin markers.
 ///
@@ -5373,16 +5383,6 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
 ///    user-facing release-notes note (TODO reminder). A direct re-run is not
 ///    idempotent: a JSON peer left pending can pair another English row.
 ///
-/// Marker/line-id columns may hold adversarial JSONB text: decode text or
-/// blob as UTF-8, treating anything undecodable as absent.
-fn utf8_marker(value: rusqlite::types::ValueRef<'_>) -> Option<String> {
-    match value {
-        rusqlite::types::ValueRef::Text(t) => String::from_utf8(t.to_vec()).ok(),
-        rusqlite::types::ValueRef::Blob(b) => String::from_utf8(b.to_vec()).ok(),
-        _ => None,
-    }
-}
-
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     let has_table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
