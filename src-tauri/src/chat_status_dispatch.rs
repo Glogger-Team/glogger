@@ -612,7 +612,8 @@ fn dispatch_status_event(
                     // so nothing stages. A missing row (retention skip, failed
                     // insert write) stages nothing either: the next rescan
                     // retries the insert first -- unless a same-key marker is
-                    // unreadable, which fails closed and never retries.
+                    // unreadable, which fails closed: the rescan retries but
+                    // can never succeed while the marker stays unreadable.
                     false
                 }
             } else {
@@ -1547,7 +1548,8 @@ fn dispatch_json_event(
                     // fires. A sourced English-first twin second stamps and
                     // takes the `Stamped` arm above. A missing row is retried
                     // by the next rescan's receipt insert, unless a same-key
-                    // marker is unreadable (fail-closed, never retried).
+                    // marker is unreadable (fail-closed; the retry can never
+                    // succeed while the marker stays unreadable).
                     JsonReceiptWrite::Unchanged => {}
                 }
             }

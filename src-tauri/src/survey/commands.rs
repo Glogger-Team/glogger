@@ -373,8 +373,8 @@ fn list_recent_sessions<C: DbRead + ?Sized>(
 
 /// Per-item loot totals across all uses in one session. Joins
 /// `item_transactions` to `survey_uses` on the generated
-/// `item_transactions.survey_use_id` column (materialized from
-/// `source_details->>'survey_use_id'` by migration V60), restricted to the
+/// `item_transactions.survey_use_id` column (created by migration V60 and
+/// re-created guarded by V112), restricted to the
 /// session's uses.
 ///
 /// Each row carries the primary/bonus split (from `is_speed_bonus`) and
@@ -1075,7 +1075,7 @@ fn zone_summaries<C: DbRead + ?Sized>(
 ) -> SqlResult<Vec<ZoneSummary>> {
     // survey-bonus-dark: $.is_speed_bonus stamps at claim time for chained Basic uses (issue #211); unchained uses read NULL — NEVER infer from quantity patterns.
     // Bonus stats join item_transactions to survey_uses through the
-    // survey_use_id in source_details, filter to is_speed_bonus, and
+    // generated survey_use_id column, filter to is_speed_bonus, and
     // aggregate by (area, use). Left-joined into the per-area rollup so
     // zones with no bonuses still appear with zeros.
     let mut stmt = conn.prepare(
