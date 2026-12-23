@@ -1035,6 +1035,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.server,
                 item.item_name,
                 item.quantity as i32,
+                item.context,
             ) else {
                 return false;
             };
@@ -1220,6 +1221,7 @@ fn insert_json_receipt_guarded(
                     server,
                     item_name,
                     quantity as i32,
+                    "loot",
                 ) else {
                     return JsonReceiptWrite::Unchanged;
                 };
@@ -4099,9 +4101,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
-        let offsets =
-            crate::chat_twin::collect_same_key_offsets(&conn, &ts_db, &ch, &srv, &item, qty)
-                .expect("offsets readable");
+        let offsets = crate::chat_twin::collect_same_key_offsets(
+            &conn, &ts_db, &ch, &srv, &item, qty, "loot",
+        )
+        .expect("offsets readable");
         let lines: Vec<String> = offsets
             .iter()
             .map(|o| format!("{}:{}", o.file, o.offset))

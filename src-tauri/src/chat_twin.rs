@@ -69,6 +69,7 @@ pub fn collect_same_key_offsets(
     server: &str,
     item_name: &str,
     quantity: i32,
+    context: &str,
 ) -> Option<Vec<LineId>> {
     let mut stmt = conn
         .prepare(
@@ -79,12 +80,12 @@ pub fn collect_same_key_offsets(
                          THEN json_extract(source_details, '$.english_claimed_by') END
              FROM item_transactions
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
-               AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
+               AND item_name = ?4 AND quantity = ?5 AND context = ?6
                AND source = 'chat_status'",
         )
         .ok()?;
     let rows = stmt.query_map(
-        rusqlite::params![timestamp, character, server, item_name, quantity],
+        rusqlite::params![timestamp, character, server, item_name, quantity, context],
         |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?,
@@ -154,6 +155,27 @@ mod tests {
 
     fn lid(raw: &str) -> LineId {
         LineId::parse(raw).expect("valid fixture line id")
+    }
+
+    #[test]
+    fn collects_offsets_for_the_requested_context_only() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',NULL),
+                ('t','Ch','Srv','Item',1,'summoned','chat_status','Chat.log:200',NULL);",
+        )
+        .unwrap();
+        let loot = collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot").unwrap();
+        let summoned =
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "summoned").unwrap();
+        assert_eq!(loot, vec![lid("Chat.log:100")]);
+        assert_eq!(summoned, vec![lid("Chat.log:200")]);
     }
 
     #[test]
