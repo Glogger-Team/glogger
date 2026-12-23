@@ -2294,11 +2294,12 @@ mod tests {
         ]
     }
 
-    /// A ledger shaped like a pre-V112 database: `survey_use_id` is a plain
-    /// column, so a row with malformed source_details can still join its use
-    /// and reach the read guards. With today's guarded generated column the
-    /// link is NULL for malformed details, so the row is filtered out by the
-    /// join before any guard runs and the pins would be vacuous.
+    /// A test-only ledger shape: `survey_use_id` is a plain column (both V60
+    /// and V112 create it generated), so a row with malformed source_details
+    /// can still join its use and reach the read guards. With today's guarded
+    /// generated column the link is NULL for malformed details, so the row is
+    /// filtered out by the join before any guard runs and the pins would be
+    /// vacuous.
     fn guard_reachable_db() -> Connection {
         let conn = fresh_db();
         conn.execute_batch(
@@ -2336,9 +2337,9 @@ mod tests {
         .unwrap();
         persistence::set_use_status(conn, use_id, SurveyUseStatus::Completed).unwrap();
         persistence::add_loot_qty(conn, use_id, 3).unwrap();
-        // The pre-V112 shape (plain `survey_use_id`) cannot exist in the
-        // schema the static-SQL gate replays (there the column is generated),
-        // so this test-only INSERT is assembled dynamically.
+        // The plain-column test shape cannot exist in the schema the
+        // static-SQL gate replays (there `survey_use_id` is generated), so
+        // this test-only INSERT is assembled dynamically.
         let sql = format!(
             "INSERT INTO item_transactions
                 (timestamp, character_name, server_name, item_name, item_type_id,

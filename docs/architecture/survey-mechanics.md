@@ -23,7 +23,7 @@ Tracking, attribution, and UX vary by kind:
 **Loot pattern in logs:**
 
 - One `[Status] X added to inventory` per item (primary + each speed-bonus item as separate lines).
-- One `ProcessScreenText(ImportantInfo, "X collected! Also found Y …")` per use.
+- The old Player.log `ProcessScreenText(ImportantInfo, "X collected! Also found Y …")` survey line is no longer parsed (no such parser exists).
 - Survey map is consumed (`ProcessDeleteItem`) on successful collection.
 
 **Maps:**
