@@ -5590,6 +5590,12 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
 /// strict version would keep it forever. Rebuild exactly like V113 did for
 /// `survey_use_id`: the columns are VIRTUAL with no stored data and no
 /// index, so dropping and re-adding them is lossless.
+///
+/// This rebuilds the marker columns only; it does not re-run V112's
+/// one-time data pass. A DB that applied the strict version can keep
+/// non-canonical JSON5 rows that pass skipped, and the pass is explicitly
+/// non-idempotent, so it is not replayed. Released installs never ran the
+/// strict version (V112 is unreleased), so the exposure is dev DBs only.
 fn migration_v114_rebuild_twin_marker_columns(conn: &Connection) -> Result<()> {
     let table_sql: Option<String> = conn
         .query_row(
