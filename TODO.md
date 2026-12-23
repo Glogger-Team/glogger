@@ -204,7 +204,7 @@ Pastes from user conversations, parsed into entries; quoted wording is the user'
 - [x] FIXED + PR #592: Currency anchor sits mid-cluster, so the `> anchor_at` filter is pinned (4282 vs 11719 vs 8776).
 - [x] FIXED + PR #592: Entity-twin asserts are quantity-scoped and cover all six entity-bearing pairs.
 - [x] FIXED + PR #592: Level-up mechanism documented in the comment and fixture header.
-- [x] FIXED + PR #596: `json_valid` flags aligned to 6 at the six pre-existing sites; a malformed row no longer aborts marker writes.
+- [x] FIXED + PR #596: `json_valid` flags aligned to 10 (JSON5 text or strict JSONB) at the read/generated guards; V113's `survey_use_id` column remains at 6 and is filed.
 - [x] FIXED + PR #596: `json_set` marker writes normalize malformed `source_details` to `{}` at seven sites; the claim path is pinned by `json_claim_tolerates_malformed_english_details`.
 - [ ] Pass 2 runs live-minus-currency (P3, Low): `count_currency=false`, so the "wallet stable" assert cannot observe currency replay; the scan pass now asserts alt staging too (retention-masked, annotated). Suspects: `src-tauri/src/chat_replay_guard.rs:399-427`. Effort: Trivial | Impact: Low
 - [ ] Replay-guard fixture uses local timestamps (P3, Low): `parse_fixture` never applies the login timezone offset, unlike production, so the mid-cluster anchor literal depends on that convention; a future UTC correction would silently restore full accrual. Suspects: `src-tauri/src/chat_replay_guard.rs:93-118,264-266`. Effort: Small | Impact: Low

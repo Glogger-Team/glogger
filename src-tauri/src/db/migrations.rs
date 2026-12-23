@@ -5585,7 +5585,7 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
 }
 
 /// Migration V114: rebuild the V112 twin marker columns with the tolerant
-/// `json_valid(..., 6)` guard.
+/// `json_valid(..., 10)` guard.
 ///
 /// V112 originally created the three marker columns with strict
 /// `json_valid(source_details)`. SQLite cannot alter a generated column, and
