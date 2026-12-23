@@ -5564,7 +5564,7 @@ fn migration_v113_survey_use_id_json_valid(conn: &Connection) -> Result<()> {
          ALTER TABLE item_transactions DROP COLUMN survey_use_id;
          ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
              GENERATED ALWAYS AS
-             (CASE WHEN json_valid(source_details)
+             (CASE WHEN json_valid(source_details, 6)
                    THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER)
               END)
              VIRTUAL;
@@ -5599,7 +5599,9 @@ mod tests {
                  source_details TEXT
              );
              INSERT INTO item_transactions (source_details)
-                 VALUES ('{\"survey_use_id\":7}');
+                 VALUES ('{\"survey_use_id\":7}'),
+                        ('{\"survey_use_id\":8,}'),
+                        (jsonb('{\"survey_use_id\":9}'));
              ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
                  GENERATED ALWAYS AS
                  (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER))
@@ -5632,7 +5634,9 @@ mod tests {
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
         };
-        assert_eq!(ids, vec![Some(7), None]);
+        // JSON5 and JSONB rows kept their id: json_valid(x, 6) matches the
+        // tolerance of json_extract, unlike the strict default.
+        assert_eq!(ids, vec![Some(7), Some(8), Some(9), None]);
         let index: i64 = c
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master
@@ -5642,6 +5646,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(index, 1, "partial index recreated");
+        let index_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_item_tx_survey_use'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            index_sql.contains("ON item_transactions(survey_use_id)"),
+            "{index_sql}"
+        );
+        assert!(
+            index_sql.contains("WHERE survey_use_id IS NOT NULL"),
+            "{index_sql}"
+        );
     }
 
     /// Recreate the original chat_messages + external-content FTS setup with the
