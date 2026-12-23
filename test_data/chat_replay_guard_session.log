@@ -1,7 +1,8 @@
 # chat_replay_guard_session.log - curated real-session Chat.log excerpt for the
 # dataset-scale chat replay guard (see src-tauri/src/chat_replay_guard.rs).
 #
-# Source: a real Project Gorgon Chat.log session (2026-12-17), trimmed to the
+# Source: real Project Gorgon Chat.log sessions (2026-12-17 and 2026-12-20)
+# plus a synthetic second-session bleed check, trimmed to the
 # lines the guard exercises and anonymized (player names replaced; item, skill
 # and mob names are game data). Line ids are synthetic "Chat.log:<line>"
 # line numbers preserving file order, so English/JSON twin order is the real one.
@@ -16,7 +17,8 @@
 #   STAGED_GAINS pass 1: 57 pushes, qty sum 346. Pass 2 (live replay):
 #     0 pushes. Scan pass: 0 hero pushes (staging only; scan may skip old
 #     entity-less receipts).
-#   CURRENCY delta_since (GOLD, anchor row): 11719 (20 coin lines, all newer).
+#   CURRENCY delta_since (GOLD, anchor row): 4282 (anchor mid-cluster; only
+#     coin lines strictly newer than it accrue).
 #   SKILLS: Carpentry L57 xp=500 (JSON awards), Aberration Anatomy L39 xp=60
 #     (English level-up arm).
 #   XP_OUTCOMES (emission only, no DB row): 45 events, amount sum 4460.

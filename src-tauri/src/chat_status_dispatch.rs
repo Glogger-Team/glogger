@@ -4087,6 +4087,18 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .unwrap();
+        let row_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(row_count, 1, "pair must not have inserted a second row");
+        let claimed: Option<String> = conn
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
         let offsets =
             crate::chat_twin::collect_same_key_offsets(&conn, &ts_db, &ch, &srv, &item, qty)
                 .expect("offsets readable");

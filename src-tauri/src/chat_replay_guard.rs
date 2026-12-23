@@ -254,15 +254,16 @@ mod tests {
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
-        // Wallet anchor for the hero only: every coin line in the excerpt is
-        // newer, so they all accrue; the alt's councils line has no anchor row,
-        // so it moves no wallet (it still writes its own event row).
+        // Wallet anchor for the hero only, placed mid coin cluster so both
+        // sides of the `> anchor_at` filter are exercised: only strictly newer
+        // lines accrue. The alt's councils line has no anchor row, so it moves
+        // no wallet (it still writes its own event row).
         pool.get_write()
             .unwrap()
             .execute(
                 "INSERT INTO currency_estimate
                     (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
-                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-11-22 07:00:00',0)",
+                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-12-20 16:20:42',0)",
                 [],
             )
             .unwrap();
@@ -293,37 +294,44 @@ mod tests {
         assert_eq!(qty, expected, "hero per-item tallies");
         assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
         // Entity-bearing twins collapse to one stamped row.
-        for (twin, from_name, from_entity) in [
-            ("Giant Spider Leg", "Black Widow Spider", 158025),
-            ("Spider Egg", "Black Widow Spider", 156410),
-            ("Spiderweb", "Black Widow Spider", 158873),
-            ("Spiderweb", "Black Widow Spider", 100552),
+        for (twin, from_name, from_entity, qty) in [
+            ("Giant Spider Leg", "Black Widow Spider", 158025, 3),
+            ("Spider Egg", "Black Widow Spider", 156410, 1),
+            ("Spiderweb", "Black Widow Spider", 158873, 1),
+            ("Spiderweb", "Black Widow Spider", 100552, 2),
+            ("Eyestalk", "Dark Gazer", 2145356, 1),
+            (
+                "Bovine Amulet of the Rugged Traveler",
+                "Dark Gazer",
+                2145356,
+                1,
+            ),
         ] {
             let conn = pool.get_write().unwrap();
             let (n, name, entity): (i64, Option<String>, Option<i64>) = conn
                 .query_row(
                     "SELECT COUNT(*), MAX(from_name), MAX(from_entity_id) FROM item_transactions
                      WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
-                       AND item_name = ?1 AND from_entity_id = ?2
+                       AND item_name = ?1 AND from_entity_id = ?2 AND quantity = ?3
                        AND source = 'chat_status'",
-                    rusqlite::params![twin, from_entity],
+                    rusqlite::params![twin, from_entity, qty],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .unwrap();
-            assert_eq!(n, 1, "{twin}@{from_entity} collapses to one row");
+            assert_eq!(n, 1, "{twin}@{from_entity} x{qty} collapses to one row");
             assert_eq!(name.as_deref(), Some(from_name));
             assert_eq!(entity, Some(from_entity));
         }
         assert_eq!(first.staged_pushes, 57, "exactly-once staging");
         assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
-        // Every hero coin line is newer than the anchor, so the delta
-        // accrues. The alt's line has no anchor row (no bleed into the hero),
-        // though it writes its own event row.
+        // Only hero coin lines newer than the anchor accrue (the anchor sits
+        // mid-cluster). The alt's line has no anchor row (no bleed into the
+        // hero), though it writes its own event row.
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(11719),
-            "coin lines accrue"
+            Some(4282),
+            "only coins newer than the anchor accrue"
         );
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
@@ -332,8 +340,9 @@ mod tests {
         );
         // English XP lines emit live events but persist nothing.
         assert_eq!((first.xp_events, first.xp_sum), (45, 4460));
-        // The Aberration Anatomy level-up is the first award at that level,
-        // so the English line emits a LevelUp outcome.
+        // The JSON internal-name award for Aberration Anatomy does not resolve
+        // against the display-name-only seed, so the English level-up line is
+        // the first applicable award and emits a LevelUp outcome.
         assert_eq!(first.levelups, 1);
         assert_eq!((first.prodigy_events, first.prodigy_sum), (6, 4005));
         // Cross-session bleed: the alt session wrote exactly its own gain,
@@ -412,7 +421,7 @@ mod tests {
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(11719),
+            Some(4282),
             "wallet stable"
         );
         assert_eq!(
@@ -433,7 +442,8 @@ mod tests {
             .unwrap()
             .query_row(
                 "SELECT COUNT(*) FROM council_events
-                 WHERE character_name = 'OtherAlt' AND delta = 100",
+                 WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                   AND delta = 100",
                 [],
                 |r| r.get(0),
             )
@@ -445,6 +455,9 @@ mod tests {
         // replay (the scan assertion checks staged pushes only).
         let scan = dispatch_pass(&pool, &gd, &lines, true, false);
         assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
+        // The old alt row is retention-skipped in scan mode; live pass 2 owns
+        // alt replay. This only pins no alt staging on the scan path.
+        assert_eq!(scan.alt_staged, 0, "scan stages nothing for alt");
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {
