@@ -5353,16 +5353,6 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
     normalize_planner_character_identity(conn)
 }
 
-/// Marker/line-id columns may hold adversarial JSONB text: decode text or
-/// blob as UTF-8, treating anything undecodable as absent.
-fn utf8_marker(value: rusqlite::types::ValueRef<'_>) -> Option<String> {
-    match value {
-        rusqlite::types::ValueRef::Text(t) => String::from_utf8(t.to_vec()).ok(),
-        rusqlite::types::ValueRef::Blob(b) => String::from_utf8(b.to_vec()).ok(),
-        _ => None,
-    }
-}
-
 /// Migration V112: repair historical chat-loot twin rows and expose typed
 /// twin markers.
 ///
@@ -5446,7 +5436,8 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
           WHERE context = 'loot' AND source = 'chat_status'
             AND twin_json IS NOT NULL
             AND twin_english_claimed_by IS NOT NULL
-            AND source_line_id IS NOT NULL",
+            AND source_line_id IS NOT NULL
+            AND typeof(source_line_id) = 'text'",
         [],
     )?;
     // Group unclaimed English receipts once (was O(K^2) key scans).
@@ -5456,8 +5447,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
          WHERE context = 'loot' AND source = 'chat_status'
            AND from_name IS NULL AND from_entity_id IS NULL
            AND twin_json IS NULL AND twin_claimed_by IS NULL
-           AND (source_details IS NULL OR json_valid(source_details, 10) = 1)
-           AND survey_use_id IS NULL",
+           AND CASE WHEN source_details IS NULL THEN 1
+                    WHEN json_valid(source_details, 10) = 1
+                    THEN survey_use_id IS NULL
+                    ELSE 0 END",
     )?;
     type EnglishRow = (i64, String, String, String, String, i64, Option<String>);
     let english_rows: Vec<EnglishRow> = english_stmt
@@ -5469,7 +5462,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
-                utf8_marker(r.get_ref(6)?),
+                crate::chat_twin::utf8_marker(r.get_ref(6)?),
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -5496,7 +5489,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
            AND t.timestamp = ?1 AND t.character_name = ?2 AND t.server_name = ?3
            AND t.item_name = ?4 AND t.quantity = ?5
            AND t.twin_json IS NOT NULL AND t.twin_english_claimed_by IS NULL
-           AND t.survey_use_id IS NULL
+           AND CASE WHEN t.source_details IS NULL THEN 1
+                    WHEN json_valid(t.source_details, 10) = 1
+                    THEN t.survey_use_id IS NULL
+                    ELSE 0 END
          ORDER BY t.rowid",
     )?;
     let mut all_stmt = conn.prepare(
@@ -5510,7 +5506,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     for ((ts, cn, sv, it, q), eng) in &groups {
         let raw_json: Vec<Option<String>> = json_stmt
             .query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
-                Ok(utf8_marker(r.get_ref(0)?))
+                Ok(crate::chat_twin::utf8_marker(r.get_ref(0)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         // Row indices identify JSON entries for pair_twins; it sorts by offset.
@@ -5532,7 +5528,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             for idx in 0..3 {
                 // Invalid UTF-8 in a marker (adversarial JSONB) is treated as
                 // absent instead of aborting the whole upgrade.
-                let raw: Option<String> = utf8_marker(row.get_ref(idx)?);
+                let raw: Option<String> = crate::chat_twin::utf8_marker(row.get_ref(idx)?);
                 if let Some(line) = raw.as_deref().and_then(crate::chat_twin::LineId::parse) {
                     offsets.push(line);
                 }

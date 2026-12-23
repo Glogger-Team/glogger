@@ -1007,7 +1007,12 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     item.from_entity_id,
                     raw_line_id,
                 ],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        crate::chat_twin::utf8_marker(r.get_ref(1)?),
+                    ))
+                },
             ) {
                 Ok(r) => r,
                 Err(_) => return false,
@@ -1252,7 +1257,12 @@ fn insert_json_receipt_guarded(
                         quantity as i32,
                         raw_line_id
                     ],
-                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            crate::chat_twin::utf8_marker(r.get_ref(1)?),
+                        ))
+                    },
                 ) {
                     Ok(r) => r,
                     Err(_) => return JsonReceiptWrite::Unchanged,
@@ -4877,8 +4887,9 @@ mod tests {
     #[test]
     fn json_claim_normalizes_non_object_english_details() {
         // '[]' is valid JSON but json_set cannot add a key to it: without the
-        // object check the marker write silently no-ops and the receipt
-        // inserts a second row.
+        // object check the marker write silently no-ops (the receipt is still
+        // stamped, so the row-count assert passes) - only the claimed_by
+        // assertion below kills that mutant.
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()

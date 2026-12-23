@@ -54,6 +54,16 @@ pub fn are_loot_twins(english: &LineId, json: &LineId, same_key_offsets: &[LineI
         .any(|id| id.file == english.file && id.offset > english.offset && id.offset < json.offset)
 }
 
+/// Marker/line-id columns may hold adversarial JSONB text or blobs: decode
+/// text or blob as UTF-8, treating anything undecodable as absent.
+pub(crate) fn utf8_marker(value: rusqlite::types::ValueRef<'_>) -> Option<String> {
+    match value {
+        rusqlite::types::ValueRef::Text(t) => String::from_utf8(t.to_vec()).ok(),
+        rusqlite::types::ValueRef::Blob(b) => String::from_utf8(b.to_vec()).ok(),
+        _ => None,
+    }
+}
+
 /// Collect **all** same-key line offsets (any row kind, any pairing status):
 /// the row's own `source_line_id` plus the peer line ids recorded in the
 /// `claimed_by` / `english_claimed_by` markers. Canonicalized rows keep the
@@ -88,9 +98,9 @@ pub fn collect_same_key_offsets(
         rusqlite::params![timestamp, character, server, item_name, quantity, context],
         |r| {
             Ok((
-                r.get::<_, Option<String>>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
+                utf8_marker(r.get_ref(0)?),
+                utf8_marker(r.get_ref(1)?),
+                utf8_marker(r.get_ref(2)?),
             ))
         },
     );
