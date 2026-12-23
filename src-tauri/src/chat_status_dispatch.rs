@@ -1258,10 +1258,15 @@ fn insert_json_receipt_guarded(
                         raw_line_id
                     ],
                     |r| {
-                        Ok((
-                            r.get::<_, i64>(0)?,
-                            crate::chat_twin::utf8_marker(r.get_ref(1)?),
-                        ))
+                        let rowid = r.get::<_, i64>(0)?;
+                        // Distinguish a SQL NULL (pre-identity, legacy claim)
+                        // from a present-but-undecodable id (no offset
+                        // evidence; the English consume arm drops it too).
+                        let sid = match r.get_ref(1)? {
+                            rusqlite::types::ValueRef::Null => Ok(None),
+                            v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
+                        };
+                        Ok((rowid, sid))
                     },
                 ) {
                     Ok(r) => r,
@@ -1269,16 +1274,19 @@ fn insert_json_receipt_guarded(
                 };
                 let mut raw_candidates: Vec<(i64, String)> = Vec::new();
                 let mut legacy_null_id: Vec<i64> = Vec::new();
-                let collected: Vec<(i64, Option<String>)> =
+                let collected: Vec<(i64, Result<Option<String>, ()>)> =
                     match crow_rows.collect::<Result<Vec<_>, _>>() {
                         Ok(v) => v,
                         Err(_) => return JsonReceiptWrite::Unchanged,
                     };
-                for (rowid, sid_opt) in collected {
-                    match sid_opt {
-                        Some(sid) => raw_candidates.push((rowid, sid)),
+                for (rowid, sid) in collected {
+                    match sid {
+                        Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
                         // Pre-identity rows keep the legacy match-any claim.
-                        None => legacy_null_id.push(rowid),
+                        Ok(None) => legacy_null_id.push(rowid),
+                        // Present but undecodable: dropped, like the English
+                        // consume arm (never match-any claimed).
+                        Err(()) => {}
                     }
                 }
                 let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
