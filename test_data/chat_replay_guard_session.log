@@ -1,8 +1,8 @@
 # chat_replay_guard_session.log - curated real-session Chat.log excerpt for the
 # dataset-scale chat replay guard (see src-tauri/src/chat_replay_guard.rs).
 #
-# Source: two real Project Gorgon Chat.log sessions (2026-12-17 and
-# 2026-12-20), trimmed to the
+# Source: real Project Gorgon Chat.log sessions (2026-12-17 and 2026-12-20)
+# plus a synthetic second-session bleed check, trimmed to the
 # lines the guard exercises and anonymized (player names replaced; item, skill
 # and mob names are game data). Line ids are synthetic "Chat.log:<line>"
 # line numbers preserving file order, so English/JSON twin order is the real one.

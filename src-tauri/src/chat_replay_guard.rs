@@ -325,9 +325,9 @@ mod tests {
         assert_eq!(first.staged_pushes, 57, "exactly-once staging");
         assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
-        // Every hero coin line is newer than the anchor, so the delta
-        // accrues. The alt's line has no anchor row (no bleed into the hero),
-        // though it writes its own event row.
+        // Only hero coin lines newer than the anchor accrue (the anchor sits
+        // mid-cluster). The alt's line has no anchor row (no bleed into the
+        // hero), though it writes its own event row.
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
             Some(4282),
@@ -455,6 +455,8 @@ mod tests {
         // replay (the scan assertion checks staged pushes only).
         let scan = dispatch_pass(&pool, &gd, &lines, true, false);
         assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
+        // The old alt row is retention-skipped in scan mode; live pass 2 owns
+        // alt replay. This only pins no alt staging on the scan path.
         assert_eq!(scan.alt_staged, 0, "scan stages nothing for alt");
 
         drop(pool);
