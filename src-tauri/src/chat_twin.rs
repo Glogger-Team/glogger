@@ -5,9 +5,10 @@
 //! physically precedes the JSON line (the game writes Status first), so twin
 //! identity is: same file, English offset strictly before JSON offset, and no
 //! same-key row offset strictly between them. This module is the single
-//! source of truth for that predicate, for the offset set it consults, and
-//! for the deterministic one-to-one pairing shared by the live dispatch paths
-//! and the V112 repair migration.
+//! source of truth for that predicate, for the offset set live dispatch
+//! consults, and for the deterministic one-to-one pairing shared by the live
+//! dispatch paths and the V112 repair migration (the migration builds its own
+//! offset list and treats unreadable markers as absent by design).
 
 use rusqlite::Connection;
 
@@ -70,8 +71,8 @@ pub(crate) fn utf8_marker(value: rusqlite::types::ValueRef<'_>) -> Option<String
 /// peer's offset only in a marker, and a completed pair must still block
 /// cross-pairing, so both sources are unioned here.
 ///
-/// Returns `None` on any DB error (fail closed: a caller that cannot see the
-/// offsets must not pair).
+/// Returns `None` on any DB error or unreadable offset marker (fail closed:
+/// a caller that cannot see the offsets must not pair).
 pub fn collect_same_key_offsets(
     conn: &Connection,
     timestamp: &str,
@@ -98,25 +99,37 @@ pub fn collect_same_key_offsets(
         rusqlite::params![timestamp, character, server, item_name, quantity, context],
         |r| {
             Ok((
-                utf8_marker(r.get_ref(0)?),
-                utf8_marker(r.get_ref(1)?),
-                utf8_marker(r.get_ref(2)?),
+                r.get::<_, rusqlite::types::Value>(0)?,
+                r.get::<_, rusqlite::types::Value>(1)?,
+                r.get::<_, rusqlite::types::Value>(2)?,
             ))
         },
     );
-    let collected: Vec<(Option<String>, Option<String>, Option<String>)> =
-        match rows.ok()?.collect::<Result<Vec<_>, _>>() {
-            Ok(v) => v,
-            Err(_) => return None,
-        };
-    Some(
-        collected
-            .into_iter()
-            .flat_map(|(own, claimed, english_claimed)| [own, claimed, english_claimed])
-            .flatten()
-            .filter_map(|lid| LineId::parse(&lid))
-            .collect(),
-    )
+    let collected: Vec<(
+        rusqlite::types::Value,
+        rusqlite::types::Value,
+        rusqlite::types::Value,
+    )> = match rows.ok()?.collect::<Result<Vec<_>, _>>() {
+        Ok(v) => v,
+        Err(_) => return None,
+    };
+    let mut offsets = Vec::new();
+    for (own, claimed, english_claimed) in collected {
+        for value in [own, claimed, english_claimed] {
+            let raw = match value {
+                rusqlite::types::Value::Null => continue,
+                rusqlite::types::Value::Text(s) => s,
+                rusqlite::types::Value::Blob(b) => String::from_utf8(b).ok()?,
+                // Integer/real markers carry no line-id evidence: fail
+                // closed like every other unreadable marker.
+                _ => return None,
+            };
+            // A present marker that does not parse is invisible evidence:
+            // pairing without it could cross-pair, so fail closed.
+            offsets.push(LineId::parse(&raw)?);
+        }
+    }
+    Some(offsets)
 }
 
 /// Deterministic one-to-one pairing: each JSON row is matched with the
@@ -186,6 +199,68 @@ mod tests {
             collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "summoned").unwrap();
         assert_eq!(loot, vec![lid("Chat.log:100")]);
         assert_eq!(summoned, vec![lid("Chat.log:200")]);
+    }
+
+    #[test]
+    fn undecodable_offset_marker_fails_closed() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            -- Lone-surrogate escape: valid JSON, but json_extract returns
+            -- invalid UTF-8 (CESU-8) bytes for the marker.
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                 '{\"claimed_by\":\"\\ud800\"}');",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            None
+        );
+    }
+
+    #[test]
+    fn unparseable_offset_marker_fails_closed() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                 '{\"claimed_by\":\"garbage\"}');",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            None
+        );
+    }
+
+    #[test]
+    fn blob_line_id_still_decodes() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status',
+                 X'436861742e6c6f673a313030',NULL);",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            Some(vec![lid("Chat.log:100")])
+        );
     }
 
     #[test]

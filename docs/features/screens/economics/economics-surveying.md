@@ -107,11 +107,11 @@ Data sources:
 - Center-pane views read from `survey_tracker_analytics()`, which already carries per-zone and per-type item breakdowns.
 - The calculator reads from `survey_tracker_item_cost_analysis()`, a dedicated command that returns one row per (item, survey type, zone) with primary/bonus splits and the per-type average survey duration.
 
-All metrics derive from the `item_transactions` ↔ `survey_uses` join. Speed-bonus rates and bonus-item totals would come from the `is_speed_bonus` flag in `source_details` — but no production writer sets that flag today (only test fixtures do), so bonus metrics read zero on real data. The designed producer is a `(speed bonus!)` ScreenText handler in `chat_status_dispatch` — not yet implemented.
+All metrics derive from the `item_transactions` ↔ `survey_uses` join (on the generated `survey_use_id` column). Speed-bonus rates and bonus-item totals come from the `is_speed_bonus` flag in `source_details`, which the claim paths stamp for chained Basic uses (see [Speed-bonus attribution](#speed-bonus-attribution)); unchained uses leave it NULL.
 
 ### Speed-bonus attribution
 
-Basic surveys can grant bonus drops; the game signals this with a ScreenText line like `"Blue Spinel collected! Also found Rubywall Crystal x2 (speed bonus!)"` that arrives after the gain rows are staged. The designed consumer is a ScreenText handler in `chat_status_dispatch` that would look up the most recent Basic `survey_use_id` and patch `item_transactions.source_details` for each bonus-item row to set `is_speed_bonus: true` — that handler does not exist yet, so the flag is never set in production and the analytics below read zero on real data. `mark_speed_bonus` in `survey/commands.rs` is a test helper, not a producer.
+Basic surveys can grant bonus drops when a map is collected soon after the previous one. Chat carries no per-item bonus marker (the Player.log `(speed bonus!)` ScreenText signal is gone), so the tracker infers the bonus from chained-use timing: `basic_use_is_chained` in `survey/persistence.rs` checks whether another Basic use for the same character/server landed within the chain window (`SPEED_BONUS_CHAIN_WINDOW_SECS`, 5s) before this one. Chained uses stamp `is_speed_bonus: true` on their attributed rows at claim time: `mark_live_chat_gain_as_speed_bonus` on the live attribution path (`attribute_and_tag_chat_gain`), and the `is_speed_bonus` arm of `claim_unlinked_chat_loot_near` on the retro-claim path. Motherlode and Multihit never chain, so they never carry the flag. `mark_speed_bonus` in `survey/commands.rs` is a test helper, not a producer.
 
 ## Economics
 
@@ -119,7 +119,7 @@ Each session carries a precomputed `SessionEconomics` rollup that both the Sessi
 
 - **Cost** — sum of `survey_types.crafting_cost` for each consumed map. The CDN ingestion step populates `crafting_cost` using nominal vendor-buy pricing of fully-consumed recipe ingredients (see `cdn_persistence::insert_survey_types`).
 - **Revenue** — `Σ(item_transactions.quantity × market_values.market_value)` over this session's gains, left-joined so unpriced items contribute zero and the UI can flag the gap.
-- **Bonus revenue** — same sum but restricted to rows where `source_details.is_speed_bonus = true`. Currently zero on real data (no producer sets the flag); it will show how much of the profit came from bonus drops once the ScreenText handler lands.
+- **Bonus revenue** — same sum but restricted to rows where `source_details.is_speed_bonus = true` (chained Basic uses; see [Speed-bonus attribution](#speed-bonus-attribution)).
 - **Profit** = revenue − cost.
 - **Priced / unpriced counts** — surfaced in the UI so users know how much of the revenue estimate is tentative.
 
@@ -154,7 +154,7 @@ Follows the app-wide conventions in [time.md](../../../architecture/time.md). Al
 
 ### Session bounds are computed from events, not wall-clock
 
-`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
+`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by the generated `survey_use_id` column). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
 
 This matters for two cases:
 

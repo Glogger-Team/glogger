@@ -371,9 +371,11 @@ fn list_recent_sessions<C: DbRead + ?Sized>(
     rows.collect()
 }
 
-/// Per-item loot totals across all uses in one session. Pulls from
-/// `item_transactions` filtered by `source_details->>'survey_use_id'`
-/// matching any use.id in the session.
+/// Per-item loot totals across all uses in one session. Joins
+/// `item_transactions` to `survey_uses` on the generated
+/// `item_transactions.survey_use_id` column (created by migration V60 and
+/// re-created guarded by V112), restricted to the
+/// session's uses.
 ///
 /// Each row carries the primary/bonus split (from `is_speed_bonus`) and
 /// the per-item market value from `market_values` when available. Revenue
@@ -1073,7 +1075,7 @@ fn zone_summaries<C: DbRead + ?Sized>(
 ) -> SqlResult<Vec<ZoneSummary>> {
     // survey-bonus-dark: $.is_speed_bonus stamps at claim time for chained Basic uses (issue #211); unchained uses read NULL — NEVER infer from quantity patterns.
     // Bonus stats join item_transactions to survey_uses through the
-    // survey_use_id in source_details, filter to is_speed_bonus, and
+    // generated survey_use_id column, filter to is_speed_bonus, and
     // aggregate by (area, use). Left-joined into the per-area rollup so
     // zones with no bonuses still appear with zeros.
     let mut stmt = conn.prepare(
@@ -1306,9 +1308,11 @@ fn item_summaries<C: DbRead + ?Sized>(
 ) -> SqlResult<Vec<ItemSummary>> {
     // survey-bonus-dark: $.is_speed_bonus stamps at claim time for chained Basic uses (issue #211); unchained uses read NULL — NEVER infer from quantity patterns.
     // Items aggregated across all of this character's survey-attributed
-    // gains. Joins item_transactions to survey_uses via the same JSON
-    // path the per-session loot summary uses. The primary / bonus split
-    // falls out of a CASE on json_extract(source_details, '$.is_speed_bonus').
+    // gains. Joins item_transactions to survey_uses on the generated
+    // survey_use_id column (the same join as the per-session loot
+    // summary). The primary / bonus split falls out of a CASE on
+    // json_extract(source_details, '$.is_speed_bonus') guarded by
+    // json_valid(..., 10) so malformed source_details reads as '{}'.
     let mut stmt = conn.prepare(
         "SELECT t.item_name,
                 SUM(t.quantity) AS total_qty,

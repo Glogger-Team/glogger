@@ -611,7 +611,9 @@ fn dispatch_status_event(
                     // Replay (or twin-second): the ledger row already exists,
                     // so nothing stages. A missing row (retention skip, failed
                     // insert write) stages nothing either: the next rescan
-                    // retries the insert first.
+                    // retries the insert first -- unless a same-key marker is
+                    // unreadable, which fails closed: the rescan retries but
+                    // can never succeed while the marker stays unreadable.
                     false
                 }
             } else {
@@ -1173,8 +1175,9 @@ fn insert_json_receipt_guarded(
     // line's own trace — a row carrying this line's id (same-line replay)
     // or a row this line already claimed — or a pre-identity (`NULL`) row,
     // which keeps match-any collapse so the first post-upgrade rescan
-    // cannot duplicate history. A `None` line id (every production caller
-    // today) matches any row: the legacy exact shape, unchanged. A sourced
+    // cannot duplicate history. A `None` line id (only the degraded case
+    // now: the coordinator supplies per-line ids) matches any row: the
+    // legacy exact shape, unchanged. A sourced
     // replay hits its own row here and never stamps an unsourced twin
     // (T44); a genuine second receipt (different line, same entity) misses
     // and falls through to the claim instead of collapsing.
@@ -1258,10 +1261,15 @@ fn insert_json_receipt_guarded(
                         raw_line_id
                     ],
                     |r| {
-                        Ok((
-                            r.get::<_, i64>(0)?,
-                            crate::chat_twin::utf8_marker(r.get_ref(1)?),
-                        ))
+                        let rowid = r.get::<_, i64>(0)?;
+                        // Distinguish a SQL NULL (pre-identity, legacy claim)
+                        // from a present-but-undecodable id (no offset
+                        // evidence; the English consume arm drops it too).
+                        let sid = match r.get_ref(1)? {
+                            rusqlite::types::ValueRef::Null => Ok(None),
+                            v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
+                        };
+                        Ok((rowid, sid))
                     },
                 ) {
                     Ok(r) => r,
@@ -1269,16 +1277,19 @@ fn insert_json_receipt_guarded(
                 };
                 let mut raw_candidates: Vec<(i64, String)> = Vec::new();
                 let mut legacy_null_id: Vec<i64> = Vec::new();
-                let collected: Vec<(i64, Option<String>)> =
+                let collected: Vec<(i64, Result<Option<String>, ()>)> =
                     match crow_rows.collect::<Result<Vec<_>, _>>() {
                         Ok(v) => v,
                         Err(_) => return JsonReceiptWrite::Unchanged,
                     };
-                for (rowid, sid_opt) in collected {
-                    match sid_opt {
-                        Some(sid) => raw_candidates.push((rowid, sid)),
+                for (rowid, sid) in collected {
+                    match sid {
+                        Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
                         // Pre-identity rows keep the legacy match-any claim.
-                        None => legacy_null_id.push(rowid),
+                        Ok(None) => legacy_null_id.push(rowid),
+                        // Present but undecodable: dropped, like the English
+                        // consume arm (never match-any claimed).
+                        Err(()) => {}
                     }
                 }
                 let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
@@ -1536,7 +1547,9 @@ fn dispatch_json_event(
                     // failed write: nothing stages and no refresh signal
                     // fires. A sourced English-first twin second stamps and
                     // takes the `Stamped` arm above. A missing row is retried
-                    // by the next rescan's receipt insert.
+                    // by the next rescan's receipt insert, unless a same-key
+                    // marker is unreadable (fail-closed; the retry can never
+                    // succeed while the marker stays unreadable).
                     JsonReceiptWrite::Unchanged => {}
                 }
             }
@@ -3746,6 +3759,41 @@ mod tests {
         assert_eq!((twin_json, english_claimed), (None, None));
     }
 
+    /// Marker-removal pin for a claimed/canonical row: the English line id
+    /// survives, the JSON peer is recorded in `claimed_by`, and neither
+    /// pending-twin marker is left behind. Kills the mutant that drops
+    /// `'$.json_twin'` from the consume UPDATE's `json_remove` at the call
+    /// sites that consume (claim-only sites pass under it): the survivor
+    /// would stay a pending twin and could be consumed (or block pairing)
+    /// again. The `'$.english_claimed_by'` half is documentary: no live
+    /// writer seeds that key, so no test kills its removal mutant today
+    /// (constructible via a canonicalization-skipped BLOB-id row).
+    fn assert_no_twin_markers(pool: &DbPool, english_line: &str, json_line: &str) {
+        let conn = pool.get().unwrap();
+        let (src, claimed, twin_json, english_claimed): (
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = conn
+            .query_row(
+                "SELECT source_line_id, json_extract(source_details, '$.claimed_by'),
+                        json_extract(source_details, '$.json_twin'),
+                        json_extract(source_details, '$.english_claimed_by')
+                 FROM item_transactions WHERE source_line_id = ?1",
+                [english_line],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(src, english_line);
+        assert_eq!(claimed.as_deref(), Some(json_line));
+        assert_eq!(
+            (twin_json, english_claimed),
+            (None, None),
+            "pending-twin markers must be removed from {english_line}"
+        );
+    }
+
     const LOOT_BODY: &str = "{\"Name\": \"Toxic Sludge\", \"TypeId\": 1137, \"Stack\": 1, \"Flags\": [], \"FromName\": \"Olugax The Ever-Pudding\", \"FromEntityId\": 257400}";
 
     #[test]
@@ -3844,6 +3892,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+        // Marker-removal pin: the claim keeps the English line id and adds
+        // only `claimed_by`. Kills a claim path that reuses the consume
+        // UPDATE (which rewrites source_line_id) or leaves a pending-twin
+        // marker on the claimed row.
+        assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:110");
     }
 
     #[test]
@@ -3886,6 +3939,9 @@ mod tests {
                 ("Chat.log:200".to_string(), "Chat.log:210".to_string()),
             ]
         );
+        // Marker-removal pins: each claim carries only `claimed_by`.
+        assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:110");
+        assert_no_twin_markers(&pool, "Chat.log:200", "Chat.log:210");
     }
 
     #[test]
@@ -4208,6 +4264,12 @@ mod tests {
         assert!(out2.staged_gains.is_empty());
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
+        // Marker-removal pin: the consume rewrites the survivor to the
+        // canonical shape. Kills the mutant that drops '$.json_twin' from
+        // the consume UPDATE's json_remove (the row would stay a pending
+        // twin). The '$.english_claimed_by' removal has no killing test: no
+        // live writer seeds that key.
+        assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:200");
     }
 
     #[test]
@@ -4610,6 +4672,11 @@ mod tests {
                 rows.iter().all(|r| r.3 == Some(257400)),
                 "both rows stamped (json_first={json_first})"
             );
+            // Marker-removal pin: each consumed survivor is canonical, so
+            // it carries no pending-twin marker. Kills the mutant that drops
+            // '$.json_twin' from the consume UPDATE's json_remove.
+            assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:101");
+            assert_no_twin_markers(&pool, "Chat.log:200", "Chat.log:201");
         }
     }
 
@@ -4738,6 +4805,10 @@ mod tests {
             .unwrap();
         assert_eq!(line, "Chat.log:100", "consume leaves the English line id");
         assert_eq!(claimed, "Chat.log:101", "consume leaves the JSON line id");
+        // Marker-removal pin: the survivor no longer looks like a pending
+        // JSON receipt. Kills the mutant that drops '$.json_twin' from the
+        // consume UPDATE's json_remove.
+        assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:101");
         let mut st = state(&mut arena, &mut dmg);
         let out3 = dispatch_with_line(
             &pool,
@@ -4839,6 +4910,67 @@ mod tests {
     }
 
     #[test]
+    fn json_claim_never_legacy_claims_an_undecodable_english_line_id() {
+        // 49574b9c: a present-but-undecodable source_line_id carries no
+        // offset evidence and must never fall into the NULL-id legacy claim
+        // (the claim arm's `ValueRef::Null => Ok(None)` match). Kills the
+        // mutant that treats an unreadable id as absent while collecting
+        // offsets (the old behavior): the NULL row beside it would then be
+        // legacy-claimed. Seeded English rows: one NULL id
+        // (legacy-claimable alone, see
+        // legacy_null_line_id_english_twin_is_claimed) and one undecodable
+        // BLOB id; the unreadable BLOB fails offset collection closed, so
+        // neither row is claimed and both rows remain. NOTE: this pins the
+        // outer fail-closed contract - the claim arm's own
+        // undecodable->drop match is unreachable alone because collection
+        // fails first.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', NULL),
+                    ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', X'FF')",
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert_eq!(
+            item_rows(&pool).len(),
+            2,
+            "neither English row is replaced by a JSON receipt"
+        );
+        let claimed: i64 = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions
+                 WHERE source_details IS NOT NULL OR from_entity_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed, 0, "no English row may be legacy-claimed");
+    }
+
+    #[test]
     fn json_claim_tolerates_malformed_english_details() {
         // A malformed source_details blob is insertable since V112's
         // survey-column guard and must not abort the twin claim: the marker
@@ -4932,9 +5064,12 @@ mod tests {
     }
 
     #[test]
-    fn json_claim_normalizes_superficial_jsonb_english_details() {
-        // X'03' passes the superficial JSONB check at flag 6, but json_set
-        // rejects it: the write guard must reject it too (flag 10).
+    fn json_claim_normalizes_scalar_english_details() {
+        // A valid JSON scalar is not an object: json_set('5', ...) returns
+        // '5' unchanged (no error), so the marker write silently no-ops.
+        // Kills the mutant `json_type(source_details) = 'object'` ->
+        // `<> 'array'`: a scalar is not an array, so the mutant keeps '5'
+        // and claimed_by stays NULL.
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()
@@ -4943,7 +5078,7 @@ mod tests {
                     (timestamp, character_name, server_name, item_name, quantity,
                      context, source, source_details)
                  VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
-                     'loot', 'chat_status', X'03')",
+                     'loot', 'chat_status', '5')",
                 [],
             )
             .unwrap();
@@ -4963,16 +5098,66 @@ mod tests {
             Some("Chat.log:110"),
         );
         assert_eq!(item_rows(&pool).len(), 1, "no second row");
-        let claimed: Option<String> = pool
+        let details: Option<String> = pool
             .get()
             .unwrap()
-            .query_row(
-                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+            .query_row("SELECT source_details FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            details.as_deref(),
+            Some("{\"claimed_by\":\"Chat.log:110\"}")
+        );
+    }
+
+    #[test]
+    fn json_claim_normalizes_superficial_jsonb_english_details() {
+        // X'4c1761d031' is superficially valid JSONB at flag 6 AND
+        // json_type() reads it as 'object', so the mutant
+        // `json_valid(source_details, 10)` -> `json_valid(source_details, 6)`
+        // keeps the blob and json_set errors on it (the update aborts and
+        // claimed_by stays NULL). Flag 10 rejects it; the normalizer rewrites
+        // it to '{}' before the claim is added.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', X'4c1761d031')",
                 [],
-                |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert_eq!(item_rows(&pool).len(), 1, "no second row");
+        let details: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT source_details FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            details.as_deref(),
+            Some("{\"claimed_by\":\"Chat.log:110\"}")
+        );
     }
 
     #[test]
@@ -5014,6 +5199,12 @@ mod tests {
         }
         assert_eq!(staged_second, 0, "replays must not restage");
         assert_eq!(item_rows(&pool).len(), 2, "replays must not duplicate");
+        // Marker-removal pins survive the replay: each survivor is
+        // canonical. Kills the mutant that drops '$.json_twin' from the
+        // consume UPDATE's json_remove via the leftover-marker assertion
+        // (the replay guard, not a re-consume, keeps the replay stable).
+        assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:101");
+        assert_no_twin_markers(&pool, "Chat.log:200", "Chat.log:201");
     }
 
     #[test]
@@ -5147,6 +5338,11 @@ mod tests {
                 rows.iter().all(|r| r.3 == Some(257400)),
                 "both rows stamped (json_first={json_first})"
             );
+            // Marker-removal pin: both consumed survivors are canonical.
+            // Kills the mutant that drops '$.json_twin' from the consume
+            // UPDATE's json_remove.
+            assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:101");
+            assert_no_twin_markers(&pool, "Chat.log:200", "Chat.log:201");
         }
     }
 

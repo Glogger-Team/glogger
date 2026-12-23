@@ -8888,4 +8888,148 @@ mod v112_twin_repair_tests {
             vec!["f:100", "f:150", "f:200"]
         );
     }
+
+    /// Mutant-killing pin for `typeof(source_line_id) = 'text'` in the
+    /// canonicalization UPDATE: a completed pair whose line id is a BLOB would
+    /// feed that BLOB to `json_set`, which aborts the migration with "JSON
+    /// cannot hold BLOB values". With the guard the migration completes and
+    /// the row keeps its line id, details and markers untouched.
+    #[test]
+    fn canonicalization_skips_blob_line_id() {
+        let c = migrated();
+        let blob = [0xFFu8];
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, ?2, ?3)",
+            rusqlite::params![
+                TS,
+                &blob[..],
+                "{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}"
+            ],
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let (kind, line, details, json, english): (
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = c
+            .query_row(
+                "SELECT typeof(source_line_id), hex(source_line_id), source_details,
+                        twin_json, twin_english_claimed_by
+                   FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "blob");
+        assert_eq!(line, "FF");
+        assert_eq!(
+            details.as_deref(),
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}")
+        );
+        assert_eq!(json, Some(1));
+        assert_eq!(english.as_deref(), Some("Chat.log:100"));
+    }
+
+    /// Mutant-killing pin for `THEN t.survey_use_id IS NULL` -> `THEN 1` in
+    /// the pending-JSON survey filter: a pending JSON twin already tagged with
+    /// a survey id must not pair with (and delete) an orphan English row.
+    #[test]
+    fn pending_json_with_survey_use_id_is_not_paired() {
+        let c = migrated();
+        insert(&c, Some("f:100"), None, None); // orphan English
+        insert(
+            &c,
+            Some("f:200"),
+            Some("{\"json_twin\":true,\"survey_use_id\":7}"),
+            None,
+        ); // pending JSON already used by a survey
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(column(&c, "item_transactions"), vec!["f:100", "f:200"]);
+    }
+
+    /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in the
+    /// generated twin-marker DDL: flag 10 validates JSONB deeply, flag 6 only
+    /// superficially. This JSONB object holds a valid `json_twin` member
+    /// followed by a malformed tail byte: under flag 6 the marker evaluates
+    /// `json_extract` on it and the INSERT aborts; under flag 10 the CASE
+    /// short-circuits and all three markers read NULL.
+    #[test]
+    fn generated_twin_markers_reject_superficial_jsonb() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                 id INTEGER PRIMARY KEY,
+                 timestamp TEXT, character_name TEXT, server_name TEXT,
+                 item_name TEXT, quantity INTEGER, context TEXT, source TEXT,
+                 from_name TEXT, from_entity_id INTEGER, source_line_id TEXT,
+                 source_details BLOB, survey_use_id INTEGER
+             );",
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        // JSONB object declaring 12 payload bytes: the valid `json_twin: true`
+        // pair (11 bytes) plus a 0x03 int with no payload.
+        let mut blob = vec![0xCC, 0x0C, 0x79];
+        blob.extend_from_slice(b"json_twin");
+        blob.extend_from_slice(&[0x01, 0x03]);
+        c.execute(
+            "INSERT INTO item_transactions (source_details) VALUES (?1)",
+            rusqlite::params![blob],
+        )
+        .unwrap();
+        let (json, claimed, english): (Option<i64>, Option<String>, Option<String>) = c
+            .query_row(
+                "SELECT twin_json, twin_claimed_by, twin_english_claimed_by
+                   FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((json, claimed, english), (None, None, None));
+    }
+
+    /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in
+    /// `rebuild_survey_use_id_guarded`'s DDL: this JSONB object's first member
+    /// is a valid `survey_use_id: 7` pair followed by a malformed tail byte.
+    /// Flag 6 accepts it superficially and the marker reads 7; flag 10 rejects
+    /// it deeply and the marker reads NULL.
+    #[test]
+    fn survey_use_id_rejects_superficial_jsonb() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 source_details TEXT
+             );
+             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
+                 GENERATED ALWAYS AS
+                 (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER))
+                 VIRTUAL;",
+        )
+        .unwrap();
+        rebuild_survey_use_id_guarded(&c).unwrap();
+        // JSONB object declaring 18 payload bytes: the valid
+        // `survey_use_id: 7` pair (17 bytes) plus a 0x03 int with no payload.
+        let mut blob = vec![0xCC, 0x12, 0xC7, 0x0D];
+        blob.extend_from_slice(b"survey_use_id");
+        blob.extend_from_slice(&[0x13, 0x37, 0x03]);
+        c.execute(
+            "INSERT INTO item_transactions (source_details) VALUES (?1)",
+            rusqlite::params![blob],
+        )
+        .unwrap();
+        let survey_use_id: Option<i64> = c
+            .query_row("SELECT survey_use_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(survey_use_id, None);
+    }
 }
