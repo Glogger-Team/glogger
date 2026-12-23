@@ -3762,7 +3762,8 @@ mod tests {
     /// Marker-removal pin for a claimed/canonical row: the English line id
     /// survives, the JSON peer is recorded in `claimed_by`, and neither
     /// pending-twin marker is left behind. Kills the mutant that drops
-    /// `'$.json_twin'` from the consume UPDATE's `json_remove`: the survivor
+    /// `'$.json_twin'` from the consume UPDATE's `json_remove` at the call
+    /// sites that consume (claim-only sites pass under it): the survivor
     /// would stay a pending twin and could be consumed (or block pairing)
     /// again. The `'$.english_claimed_by'` half is documentary: no live
     /// writer seeds that key, so no test kills its removal mutant today
@@ -5200,7 +5201,8 @@ mod tests {
         assert_eq!(item_rows(&pool).len(), 2, "replays must not duplicate");
         // Marker-removal pins survive the replay: each survivor is
         // canonical. Kills the mutant that drops '$.json_twin' from the
-        // consume UPDATE's json_remove (the replay would re-consume).
+        // consume UPDATE's json_remove via the leftover-marker assertion
+        // (the replay guard, not a re-consume, keeps the replay stable).
         assert_no_twin_markers(&pool, "Chat.log:100", "Chat.log:101");
         assert_no_twin_markers(&pool, "Chat.log:200", "Chat.log:201");
     }
