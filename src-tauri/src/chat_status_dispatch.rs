@@ -1174,8 +1174,9 @@ fn insert_json_receipt_guarded(
     // line's own trace — a row carrying this line's id (same-line replay)
     // or a row this line already claimed — or a pre-identity (`NULL`) row,
     // which keeps match-any collapse so the first post-upgrade rescan
-    // cannot duplicate history. A `None` line id (every production caller
-    // today) matches any row: the legacy exact shape, unchanged. A sourced
+    // cannot duplicate history. A `None` line id (only the degraded case
+    // now: the coordinator supplies per-line ids) matches any row: the
+    // legacy exact shape, unchanged. A sourced
     // replay hits its own row here and never stamps an unsourced twin
     // (T44); a genuine second receipt (different line, same entity) misses
     // and falls through to the claim instead of collapsing.

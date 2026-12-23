@@ -120,7 +120,8 @@ pub fn collect_same_key_offsets(
                 rusqlite::types::Value::Null => continue,
                 rusqlite::types::Value::Text(s) => s,
                 rusqlite::types::Value::Blob(b) => String::from_utf8(b).ok()?,
-                // Integer/real markers carry no line-id evidence.
+                // Integer/real markers carry no line-id evidence: fail
+                // closed like every other unreadable marker.
                 _ => return None,
             };
             // A present marker that does not parse is invisible evidence:
