@@ -349,4 +349,78 @@ mod tests {
             pair_twins(&english, &json_rev, &offsets)
         );
     }
+
+    /// Every malformed `source_details` shape the marker guards must absorb:
+    /// unparseable text, valid JSON that is not an object, a shallow JSONB
+    /// fragment, and a superficially-valid JSONB object (valid prefix,
+    /// malformed tail) that flag 6 accepts but flag 10 rejects.
+    fn malformed_details() -> Vec<rusqlite::types::Value> {
+        use rusqlite::types::Value;
+        vec![
+            Value::Text("not-json".into()),
+            Value::Text("[]".into()),
+            Value::Blob(vec![0x03]),
+            Value::Blob(vec![0x4c, 0x17, 0x61, 0xd0, 0x31]),
+        ]
+    }
+
+    /// Kills a revert of either `json_valid(source_details, 10)` guard in
+    /// `collect_same_key_offsets` to a plain `json_extract(source_details, …)`:
+    /// 'not-json' and the superficial JSONB blob make json_extract raise, so
+    /// the collector fails closed (None) instead of returning the row's own
+    /// offset. Also kills the flag-10 -> flag-6 mutant: flag 6 accepts the
+    /// superficial JSONB blob and json_extract aborts on it. '[]' and X'03'
+    /// pin the documented default (a valid non-object and a shallow JSONB
+    /// read as absent markers, never an error).
+    #[test]
+    fn malformed_source_details_markers_read_as_absent() {
+        for details in malformed_details() {
+            let c = rusqlite::Connection::open_in_memory().unwrap();
+            c.execute(
+                "CREATE TABLE item_transactions (
+                    timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                    quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                    source_details TEXT
+                )",
+                [],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id, source_details)
+                 VALUES ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',?1)",
+                rusqlite::params![details],
+            )
+            .unwrap();
+            assert_eq!(
+                collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+                Some(vec![lid("Chat.log:100")]),
+                "source_details={details:?}"
+            );
+        }
+    }
+
+    /// Pins every `utf8_marker` match path: NULL/INTEGER/REAL are absent,
+    /// TEXT and BLOB decode as UTF-8, and undecodable bytes are absent rather
+    /// than lossily replaced. Kills a removed Blob arm, `_ => None` widened to
+    /// `Some(...)`, and `String::from_utf8` -> `String::from_utf8_lossy`
+    /// (which would return Some for the invalid-byte cases).
+    #[test]
+    fn utf8_marker_decodes_text_and_blob_only() {
+        use rusqlite::types::ValueRef;
+        assert_eq!(utf8_marker(ValueRef::Null), None);
+        assert_eq!(utf8_marker(ValueRef::Integer(7)), None);
+        assert_eq!(utf8_marker(ValueRef::Real(1.5)), None);
+        assert_eq!(
+            utf8_marker(ValueRef::Text(b"Chat.log:100")),
+            Some("Chat.log:100".to_string())
+        );
+        assert_eq!(utf8_marker(ValueRef::Text(&[0xff, 0xfe])), None);
+        assert_eq!(
+            utf8_marker(ValueRef::Blob(b"Chat.log:100")),
+            Some("Chat.log:100".to_string())
+        );
+        assert_eq!(utf8_marker(ValueRef::Blob(&[0xff, 0xfe])), None);
+    }
 }
