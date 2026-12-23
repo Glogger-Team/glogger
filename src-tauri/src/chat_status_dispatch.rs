@@ -4840,8 +4840,9 @@ mod tests {
 
     #[test]
     fn json_claim_tolerates_malformed_english_details() {
-        // A malformed source_details blob is insertable since V113 and must
-        // not abort the twin claim: the marker write normalizes it to '{}'.
+        // A malformed source_details blob is insertable since V112's
+        // survey-column guard and must not abort the twin claim: the marker
+        // write normalizes it to '{}'.
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()

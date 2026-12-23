@@ -5618,7 +5618,7 @@ mod tests {
                  WHERE survey_use_id IS NOT NULL;",
         )
         .unwrap();
-        // Pre-V113, a malformed row aborts the write at the generated column.
+        // Pre-V112, a malformed row aborts the write at the generated column.
         assert!(
             c.execute(
                 "INSERT INTO item_transactions (source_details) VALUES ('not-json')",
