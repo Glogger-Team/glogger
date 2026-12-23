@@ -5590,8 +5590,6 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
 
-    /// Recreate the original chat_messages + external-content FTS setup with the
-    /// *old, buggy* delete trigger, so we can prove v57 repairs it.
     #[test]
     fn v113_guards_survey_use_id_against_malformed_details() {
         let c = Connection::open_in_memory().unwrap();
@@ -5646,6 +5644,8 @@ mod tests {
         assert_eq!(index, 1, "partial index recreated");
     }
 
+    /// Recreate the original chat_messages + external-content FTS setup with the
+    /// *old, buggy* delete trigger, so we can prove v57 repairs it.
     fn setup_legacy_chat_fts() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
