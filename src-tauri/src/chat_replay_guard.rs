@@ -7,9 +7,12 @@
 //! its header) replays through the real parse+dispatch path
 //! (`parse_chat_line` → [`dispatch_chat_message`]) on a fresh migrated DB,
 //! then asserts receipt counts and tallies equal ground truth — no
-//! double-count on English/JSON twins or same-second resends, no
-//! cross-session bleed — and that a second full pass (scan-equivalent)
-//! converges without writing anything new.
+//! double-count on English/JSON twins, no cross-session bleed (identical
+//! same-second English lines are distinct receipts by line identity) — and
+//! that a second full pass in live mode (replay-equivalent) converges
+//! without writing anything new. A scan pass is pinned too: on the converged
+//! DB it asserts no new hero staging, but scan mode may retention-skip old
+//! entity-less receipts, so it does not prove replay.
 
 #[cfg(test)]
 mod tests {
@@ -77,6 +80,7 @@ mod tests {
     }
 
     struct SessionLine {
+        line_id: String,
         local_ts: String,
         msg: ChatMessage,
         identity: Option<DispatchIdentity>,
@@ -89,7 +93,7 @@ mod tests {
         let fixture = include_str!("../../test_data/chat_replay_guard_session.log");
         let mut out = Vec::new();
         let mut identity: Option<DispatchIdentity> = None;
-        for raw in fixture.lines() {
+        for (n, raw) in fixture.lines().enumerate() {
             let line = raw.trim_end_matches('\r');
             if line.trim().is_empty() || line.starts_with('#') {
                 continue;
@@ -105,6 +109,7 @@ mod tests {
                 parse_chat_line(line).unwrap_or_else(|| panic!("fixture line must parse: {line}"));
             let local_ts = line.split('\t').next().unwrap_or("").to_string();
             out.push(SessionLine {
+                line_id: format!("Chat.log:{}", n + 1),
                 local_ts,
                 msg,
                 identity: identity.clone(),
@@ -121,6 +126,8 @@ mod tests {
         xp_events: u32,
         xp_sum: u32,
         levelups: u32,
+        prodigy_events: u32,
+        prodigy_sum: u32,
     }
 
     fn dispatch_pass(
@@ -139,6 +146,8 @@ mod tests {
             xp_events: 0,
             xp_sum: 0,
             levelups: 0,
+            prodigy_events: 0,
+            prodigy_sum: 0,
         };
         for line in lines {
             let mut st = DispatchState {
@@ -156,10 +165,9 @@ mod tests {
                     local_ts: &line.local_ts,
                     watch_rules: &[],
                     auto_watch_rules: &[],
-                    // Session-scale convergence pins legacy collapse:
-                    // distinct ids would turn its same-second resends into
-                    // genuine duplicates. `None` keeps both passes stable.
-                    source_line_id: None,
+                    // Real per-line identity: the guard must exercise the
+                    // same line-id paths as production.
+                    source_line_id: Some(line.line_id.clone()),
                     is_scan,
                     is_live: !is_scan,
                 },
@@ -182,6 +190,10 @@ mod tests {
                     totals.xp_sum += *amount;
                 }
                 Some(ChatStatusEvent::LevelUp { .. }) => totals.levelups += 1,
+                Some(ChatStatusEvent::ProdigyXpGained { amount, .. }) => {
+                    totals.prodigy_events += 1;
+                    totals.prodigy_sum += *amount;
+                }
                 _ => {}
             }
         }
@@ -240,10 +252,11 @@ mod tests {
     fn session_scale_chat_replay_converges() {
         let (pool, path) = test_pool();
         let gd = game_data();
-        seed_skill(&gd, "Sword", 7);
-        seed_skill(&gd, "Endurance", 51);
-        // Wallet anchor for the hero only: every session-A councils line is
-        // newer, so each accrues; the anchor-less alt session stays a no-op.
+        seed_skill(&gd, "Carpentry", 16);
+        seed_skill(&gd, "Aberration Anatomy", 39);
+        // Wallet anchor for the hero only: every coin line in the excerpt is
+        // newer, so they all accrue; the alt's councils line has no anchor row,
+        // so it moves no wallet (it still writes its own event row).
         pool.get_write()
             .unwrap()
             .execute(
@@ -259,84 +272,179 @@ mod tests {
         // Pass 1: live-equivalent drain over the whole session.
         let first = dispatch_pass(&pool, &gd, &lines, false, true);
 
-        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 11, "hero ledger rows");
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
         let qty = ledger_qty(&pool);
         let expected: HashMap<String, i64> = [
-            ("Tiny Brain Bug Meat", 1),
-            ("Mandrake Root", 6),
-            ("Silver Ring", 2),
-            ("Toxic Sludge", 2),
-            ("Serpentine", 3),
-            ("Peridot", 4),
-            ("Copper Ore", 6),
-            ("Oak Wood", 8),
-            ("Spider Silk", 1),
-            ("Button Mushroom", 5),
+            ("Cedar Wood", 13),
+            ("Spruce Wood", 11),
+            ("Maple Wood", 12),
+            ("Gigantic Coin Sack", 20),
+            ("Giant Spider Leg", 3),
+            ("Oak Wood", 9),
+            ("Spider Egg", 1),
+            ("Spiderweb", 3),
+            ("Eyestalk", 1),
+            ("Bovine Amulet of the Rugged Traveler", 1),
+            ("Grass", 272),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         assert_eq!(qty, expected, "hero per-item tallies");
-        assert_eq!(qty.values().sum::<i64>(), 38, "hero total gained quantity");
-        // Both twin orders collapse to one stamped row.
-        for twin in ["Toxic Sludge", "Serpentine"] {
+        assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
+        // Entity-bearing twins collapse to one stamped row.
+        for (twin, from_name, from_entity) in [
+            ("Giant Spider Leg", "Black Widow Spider", 158025),
+            ("Spider Egg", "Black Widow Spider", 156410),
+            ("Spiderweb", "Black Widow Spider", 158873),
+            ("Spiderweb", "Black Widow Spider", 100552),
+        ] {
             let conn = pool.get_write().unwrap();
-            let (n, from_name, from_entity): (i64, Option<String>, Option<i64>) = conn
+            let (n, name, entity): (i64, Option<String>, Option<i64>) = conn
                 .query_row(
                     "SELECT COUNT(*), MAX(from_name), MAX(from_entity_id) FROM item_transactions
                      WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
-                       AND item_name = ?1 AND source = 'chat_status'",
-                    rusqlite::params![twin],
+                       AND item_name = ?1 AND from_entity_id = ?2
+                       AND source = 'chat_status'",
+                    rusqlite::params![twin, from_entity],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .unwrap();
-            assert_eq!(n, 1, "{twin} twin collapses to one row");
-            assert_eq!(from_name.as_deref(), Some("Olugax The Ever-Pudding"));
-            assert_eq!(from_entity, Some(257400));
+            assert_eq!(n, 1, "{twin}@{from_entity} collapses to one row");
+            assert_eq!(name.as_deref(), Some(from_name));
+            assert_eq!(entity, Some(from_entity));
         }
-        assert_eq!(first.staged_pushes, 11, "exactly-once staging");
-        assert_eq!(first.staged_qty, 38, "staged quantity matches ledger");
+        assert_eq!(first.staged_pushes, 57, "exactly-once staging");
+        assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
+        // Every hero coin line is newer than the anchor, so the delta
+        // accrues. The alt's line has no anchor row (no bleed into the hero),
+        // though it writes its own event row.
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(16),
-            "councils net"
+            Some(11719),
+            "coin lines accrue"
         );
-        assert_eq!(skill_level_xp(&pool, "Sword"), (5, 192), "Sword level-up");
         assert_eq!(
-            skill_level_xp(&pool, "Endurance"),
-            (3, 600),
-            "Endurance awards"
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry awards"
         );
         // English XP lines emit live events but persist nothing.
-        assert_eq!((first.xp_events, first.xp_sum), (2, 102));
+        assert_eq!((first.xp_events, first.xp_sum), (45, 4460));
+        // The Aberration Anatomy level-up is the first award at that level,
+        // so the English line emits a LevelUp outcome.
         assert_eq!(first.levelups, 1);
+        assert_eq!((first.prodigy_events, first.prodigy_sum), (6, 4005));
         // Cross-session bleed: the alt session wrote exactly its own gain,
         // and its anchor-less councils line accrued nowhere.
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
+        let alt_qty: HashMap<String, i64> = {
+            let conn = pool.get_write().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT item_name, SUM(quantity) FROM item_transactions
+                     WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                     GROUP BY item_name",
+                )
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            alt_qty,
+            HashMap::from([("Mandrake Root".to_string(), 5)]),
+            "alt survivor item/qty"
+        );
         assert_eq!(
             currency_delta(&pool, ALT.0, ALT.1),
             None,
             "alt has no wallet row"
         );
 
-        // Pass 2: full rescan over the same lines converges — nothing new.
-        let second = dispatch_pass(&pool, &gd, &lines, true, false);
-        assert_eq!(second.staged_pushes, 0, "rescan stages nothing");
-        assert_eq!(second.alt_staged, 0, "rescan stages nothing for alt");
+        // Provenance: every hero survivor is an English row carrying its JSON
+        // claim. A single-side line-id loss shows up as a JSON substitute row
+        // or as unclaimed survivors, both invisible to the aggregate tallies.
+        {
+            let conn = pool.get_write().unwrap();
+            let (json_marked, claimed, null_ids): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(json_extract(source_details, '$.json_twin')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(source_line_id IS NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                json_marked, 0,
+                "no JSON receipt inserted as a substitute row"
+            );
+            assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
+            assert_eq!(null_ids, 0, "every hero survivor carries a line id");
+            let (alt_rows, alt_claimed): (i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'OtherAlt'
+                       AND server_name = 'OtherAltServer'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
+        }
+
+        // Pass 2: live-mode replay over the same lines converges - nothing
+        // new. Scan mode below could retention-skip old entity-less receipts
+        // and mask the replay guard, so replay is pinned in live mode.
+        let second = dispatch_pass(&pool, &gd, &lines, false, false);
+        assert_eq!(second.staged_pushes, 0, "replay stages nothing");
+        assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(16),
+            Some(11719),
             "wallet stable"
         );
-        assert_eq!(skill_level_xp(&pool, "Sword"), (5, 192), "Sword stable");
         assert_eq!(
-            skill_level_xp(&pool, "Endurance"),
-            (3, 600),
-            "Endurance stable"
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry stable"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Aberration Anatomy"),
+            (39, 60),
+            "Aberration Anatomy stable"
         );
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
+        // The alt councils line has no wallet anchor, but it is a real event
+        // write: the currency delta no-op is not a zero-write claim.
+        let alt_councils: i64 = pool
+            .get_write()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM council_events
+                 WHERE character_name = 'OtherAlt' AND delta = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(alt_councils, 1, "alt councils line writes its event row");
+        // Scan pass: no new hero writes on the converged DB. Scan mode may
+        // retention-skip old entity-less receipts (entity-bearing ones still
+        // reach the JSON replay check), so this pins no new hero staging, not
+        // replay (the scan assertion checks staged pushes only).
+        let scan = dispatch_pass(&pool, &gd, &lines, true, false);
+        assert_eq!(scan.staged_pushes, 0, "scan stages nothing");
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {
