@@ -270,7 +270,6 @@ Add these as features need them:
 
 | Pattern | Proposed Variant |
 |---|---|
-| `X collected! Also found Y xN (speed bonus!)` | `SurveyCollected` |
 | `X was distilled into Y xN` | `Distilled` |
 | `X was decomposed into Y xN and Z xN` | `Decomposed` |
 | `Your friend X is now online/offline` | `FriendPresence` |
