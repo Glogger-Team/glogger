@@ -641,8 +641,10 @@ impl SurveySessionAggregator {
                 "UPDATE item_transactions
                                         SET source_kind = 'survey_chat',
                                             source_details = json_set(
-                                                CASE WHEN json_valid(source_details, 6)
-                                                     THEN source_details ELSE '{}' END,
+                                                CASE WHEN json_valid(source_details, 10)
+                                                     THEN CASE WHEN json_type(source_details) = 'object'
+                                                               THEN source_details ELSE '{}' END
+                                                     ELSE '{}' END,
                                                 '$.survey_use_id', ?1)
                                       WHERE rowid = (
                                         SELECT rowid FROM item_transactions

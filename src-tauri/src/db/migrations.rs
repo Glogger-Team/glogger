@@ -5425,9 +5425,12 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         "UPDATE item_transactions
             SET source_line_id = twin_english_claimed_by,
                source_details = json_set(
-                    json_remove(CASE WHEN json_valid(source_details, 6)
-                                     THEN source_details ELSE '{}' END,
-                                '$.json_twin', '$.english_claimed_by'),
+                    json_remove(
+                        CASE WHEN json_valid(source_details, 10)
+                             THEN CASE WHEN json_type(source_details) = 'object'
+                                       THEN source_details ELSE '{}' END
+                             ELSE '{}' END,
+                        '$.json_twin', '$.english_claimed_by'),
                     '$.claimed_by', source_line_id)
           WHERE context = 'loot' AND source = 'chat_status'
             AND twin_json IS NOT NULL
