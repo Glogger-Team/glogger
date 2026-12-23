@@ -397,9 +397,9 @@ fn loot_summary_for_session<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(
         "SELECT t.item_name,
                 SUM(t.quantity) AS total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE t.quantity END) AS primary_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN t.quantity ELSE 0 END) AS bonus_qty,
                 mv.market_value,
                 i.value AS vendor_value,
@@ -1044,7 +1044,7 @@ pub fn survey_tracker_analytics(
                   JOIN survey_uses u
                     ON u.id = t.survey_use_id
                  WHERE u.character_name = ?1 AND u.server_name = ?2
-                   AND json_extract(t.source_details, '$.is_speed_bonus') = 1
+                   AND json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                    AND t.quantity > 0
                  GROUP BY u.id
              )
@@ -1085,7 +1085,7 @@ fn zone_summaries<C: DbRead + ?Sized>(
               JOIN survey_uses u
                 ON u.id = t.survey_use_id
              WHERE u.character_name = ?1 AND u.server_name = ?2
-               AND json_extract(t.source_details, '$.is_speed_bonus') = 1
+               AND json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                AND t.quantity > 0
              GROUP BY u.id
          ), bonus_per_area AS (
@@ -1153,7 +1153,7 @@ fn survey_type_summaries<C: DbRead + ?Sized>(
               JOIN survey_uses u
                 ON u.id = t.survey_use_id
              WHERE u.character_name = ?1 AND u.server_name = ?2
-               AND json_extract(t.source_details, '$.is_speed_bonus') = 1
+               AND json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                AND t.quantity > 0
              GROUP BY u.id
          ), bonus_per_type AS (
@@ -1228,9 +1228,9 @@ fn items_for_zone<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(
         "SELECT t.item_name,
                 SUM(t.quantity) AS total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE t.quantity END) AS primary_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN t.quantity ELSE 0 END) AS bonus_qty,
                 COUNT(*) AS times_received
          FROM item_transactions t
@@ -1271,9 +1271,9 @@ fn items_for_survey_type<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(
         "SELECT t.item_name,
                 SUM(t.quantity) AS total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE t.quantity END) AS primary_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN t.quantity ELSE 0 END) AS bonus_qty,
                 COUNT(*) AS times_received
          FROM item_transactions t
@@ -1312,9 +1312,9 @@ fn item_summaries<C: DbRead + ?Sized>(
     let mut stmt = conn.prepare(
         "SELECT t.item_name,
                 SUM(t.quantity) AS total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE t.quantity END) AS primary_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN t.quantity ELSE 0 END) AS bonus_qty,
                 COUNT(*) AS times_received
          FROM item_transactions t
@@ -1454,7 +1454,7 @@ fn item_cost_analysis_rows<C: DbRead + ?Sized>(
                 ON u.id = t.survey_use_id
              WHERE u.character_name = ?1 AND u.server_name = ?2
                AND u.kind = 'basic'
-               AND json_extract(t.source_details, '$.is_speed_bonus') = 1
+               AND json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                AND t.quantity > 0
              GROUP BY u.map_internal_name, u.area
          )
@@ -1464,13 +1464,13 @@ fn item_cost_analysis_rows<C: DbRead + ?Sized>(
                 pts.area,
                 pts.kind,
                 pts.total_completions,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE t.quantity END) AS primary_total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 0 ELSE 1 END) AS primary_times_seen,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN t.quantity ELSE 0 END) AS bonus_total_qty,
-                SUM(CASE WHEN json_extract(t.source_details, '$.is_speed_bonus') = 1
+                SUM(CASE WHEN json_extract(CASE WHEN json_valid(t.source_details, 10) THEN t.source_details ELSE '{}' END, '$.is_speed_bonus') = 1
                          THEN 1 ELSE 0 END) AS bonus_times_seen,
                 COALESCE(ptb.uses_with_any_bonus, 0) AS uses_with_any_bonus,
                 COALESCE(td.total_seconds, 0.0) AS total_seconds,
@@ -1586,7 +1586,10 @@ mod tests {
         conn.execute(
             "UPDATE item_transactions
                 SET source_details = json_set(
-                    COALESCE(source_details, '{}'),
+                    CASE WHEN json_valid(source_details, 10)
+                         THEN CASE WHEN json_type(source_details) = 'object'
+                                   THEN source_details ELSE '{}' END
+                         ELSE '{}' END,
                     '$.is_speed_bonus', json('true'))
               WHERE item_name = ?2
                 AND survey_use_id = ?1",

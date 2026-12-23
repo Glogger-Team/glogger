@@ -328,8 +328,12 @@ pub fn mark_live_chat_gain_as_speed_bonus(
 ) -> Result<usize> {
     let updated = conn.execute(
         "UPDATE item_transactions
-            SET source_details = json_set(COALESCE(source_details, '{}'),
-                                          '$.is_speed_bonus', json('true'))
+            SET source_details = json_set(
+                    CASE WHEN json_valid(source_details, 10)
+                         THEN CASE WHEN json_type(source_details) = 'object'
+                                   THEN source_details ELSE '{}' END
+                         ELSE '{}' END,
+                    '$.is_speed_bonus', json('true'))
           WHERE rowid = (SELECT rowid FROM item_transactions
                          WHERE timestamp = ?1
                            AND character_name = ?2
@@ -399,7 +403,11 @@ pub fn claim_unlinked_chat_loot_near(
             &format!(
                 "UPDATE item_transactions
                     SET source_kind = 'survey_chat',
-                        source_details = json_set(COALESCE(source_details, '{{}}'),
+                        source_details = json_set(
+                                                  CASE WHEN json_valid(source_details, 10)
+                                                       THEN CASE WHEN json_type(source_details) = 'object'
+                                                                 THEN source_details ELSE '{{}}' END
+                                                       ELSE '{{}}' END,
                                                   '$.survey_use_id', ?1,
                                                   '$.is_speed_bonus', json('true'))
                   WHERE {predicate_ref}"
@@ -411,7 +419,11 @@ pub fn claim_unlinked_chat_loot_near(
             &format!(
                 "UPDATE item_transactions
                     SET source_kind = 'survey_chat',
-                        source_details = json_set(COALESCE(source_details, '{{}}'),
+                        source_details = json_set(
+                                                  CASE WHEN json_valid(source_details, 10)
+                                                       THEN CASE WHEN json_type(source_details) = 'object'
+                                                                 THEN source_details ELSE '{{}}' END
+                                                       ELSE '{{}}' END,
                                                   '$.survey_use_id', ?1)
                   WHERE {predicate_ref}"
             ),
