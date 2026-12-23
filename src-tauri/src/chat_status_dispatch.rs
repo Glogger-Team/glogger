@@ -3762,7 +3762,8 @@ mod tests {
     /// `'$.json_twin'` from the consume UPDATE's `json_remove`: the survivor
     /// would stay a pending twin and could be consumed (or block pairing)
     /// again. The `'$.english_claimed_by'` half is documentary: no live
-    /// writer seeds that key, so no test can kill its removal mutant.
+    /// writer seeds that key, so no test kills its removal mutant today
+    /// (constructible via a canonicalization-skipped BLOB-id row).
     fn assert_no_twin_markers(pool: &DbPool, english_line: &str, json_line: &str) {
         let conn = pool.get().unwrap();
         let (src, claimed, twin_json, english_claimed): (

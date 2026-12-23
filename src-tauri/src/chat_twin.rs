@@ -5,9 +5,10 @@
 //! physically precedes the JSON line (the game writes Status first), so twin
 //! identity is: same file, English offset strictly before JSON offset, and no
 //! same-key row offset strictly between them. This module is the single
-//! source of truth for that predicate, for the offset set it consults, and
-//! for the deterministic one-to-one pairing shared by the live dispatch paths
-//! and the V112 repair migration.
+//! source of truth for that predicate, for the offset set live dispatch
+//! consults, and for the deterministic one-to-one pairing shared by the live
+//! dispatch paths and the V112 repair migration (the migration builds its own
+//! offset list and treats unreadable markers as absent by design).
 
 use rusqlite::Connection;
 

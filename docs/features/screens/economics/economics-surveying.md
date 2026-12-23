@@ -154,7 +154,7 @@ Follows the app-wide conventions in [time.md](../../../architecture/time.md). Al
 
 ### Session bounds are computed from events, not wall-clock
 
-`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by `source_details->>'survey_use_id'`). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
+`started_at` and `ended_at` on `survey_sessions` are not sampled from `Utc::now()` at start/end time. Instead, when a session closes (manual end or auto-end on crafting-count match), the aggregator calls `recompute_session_bounds_and_end()` — this re-derives both bounds from the first and last event timestamps actually attributed to the session via `survey_uses.used_at` and `item_transactions.timestamp` (joined by the generated `survey_use_id` column). The wall-clock moment of the end event is only used as a fallback when a session had no uses at all.
 
 This matters for two cases:
 

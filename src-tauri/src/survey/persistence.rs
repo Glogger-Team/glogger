@@ -533,7 +533,7 @@ pub struct SessionTimeBounds {
 
 /// Compute the earliest/latest event timestamps associated with a session
 /// by combining `survey_uses.used_at` and `item_transactions.timestamp`
-/// for any transaction attributed via `source_details->>'survey_use_id'`.
+/// for any transaction attributed via the generated `survey_use_id` column.
 ///
 /// Used by [`recompute_session_bounds_and_end`] to correct the session
 /// header so start/end reflect when activity actually happened — important
