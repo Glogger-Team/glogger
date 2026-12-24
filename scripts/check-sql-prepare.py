@@ -153,7 +153,10 @@ def mask_non_code(text: str) -> str:
                 if text[end] == '"':
                     break
                 end += 1
-        for pos in range(off, min(end + 1, n)):
+        # Also blank the opening quote (off-1): a leftover quote breaks
+        # downstream scans (extern "C" fn on masked text).
+        start = off - 1 if off > 0 and text[off - 1] == '"' else off
+        for pos in range(start, min(end + 1, n)):
             if chars[pos] != "\n":
                 chars[pos] = " "
     i = 0
@@ -232,11 +235,17 @@ def split_statements(sql: str) -> list[str]:
 
 
 # Angle-bracket body (turbofish args, generic params): bracket/brace
-# groups may contain ';' (const generics); other chars stop before a
-# '>' that opens the following paren group, so nested generics
+# groups (one nesting level) and char literals may contain ';' (const
+# generics like [u8; 3], { 1 + 2 }, ';'); other chars stop before a '>'
+# that opens the following paren group, so nested generics
 # (Vec<Vec<()>>) and chained calls survive without swallowing the next
-# call, and bounds like Fn(&Connection) lex whole.
-_GENERIC_BODY = r"(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>"
+# call, and plain Fn(&Connection) bounds lex whole.
+_GENERIC_BODY = (
+    r"(?:\[(?:[^\]]|\[[^\]]*\])*\]"
+    r"|\{(?:[^{}']|'(?:[^'\\]|\\.)*'|\{[^{}]*\})*\}"
+    r"|'(?:[^'\\]|\\.)*'"
+    r"|(?!>\s*\()[^;])*?>"
+)
 FN_SPAN_RE = re.compile(
     r"^(?:pub(?:\s*\([^)]*\))?\s+)?"
     r"(?:(?:const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
@@ -272,10 +281,14 @@ def test_ranges(text: str) -> list[tuple[int, int]]:
 
 def fn_spans(text: str) -> list[tuple[str, int, int]]:
     """(name, start_line, end_line) for every top-level fn (0-based, end
-    exclusive). Ends at the next top-level fn or a col-0 `}`."""
+    exclusive). Ends at the next top-level fn or a col-0 `}`. Scanned on
+    masked text (offsets/newlines preserved) so a col-0 fn-shaped line
+    inside a string or comment cannot phantom-truncate a real fn."""
     lines = text.splitlines()
+    masked = mask_non_code(text)
     starts: list[tuple[str, int]] = [
-        (m.group(1), text.count("\n", 0, m.start())) for m in FN_SPAN_RE.finditer(text)
+        (m.group(1), masked.count("\n", 0, m.start()))
+        for m in FN_SPAN_RE.finditer(masked)
     ]
     bounds = sorted({s for _, s in starts})
     out: list[tuple[str, int, int]] = []
@@ -302,8 +315,9 @@ def build_schema(
     """Replay migration DDL in dispatcher order (file order is NOT version
     order — v73's def precedes v63's). run_migrations' own DDL first, then
     each called migration_vNN fn. Non-versioned helpers called from a
-    replayed fn splice their DDL in at the call position (once, at first
-    call — rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
+    replayed fn splice their DDL in at the call position (once — at the
+    first unconditional call for DDL-bearing helpers, per below;
+    rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
     no replayed fn calls, and format!-built DDL, fail closed instead of
     replaying silently wrong. A DDL-bearing helper splices only at an
     unconditional call site (fn-body top level — not in a nested block,
@@ -409,29 +423,78 @@ def build_schema(
         # behind `&&`/`||`, inside a closure argument without braces
         # (`map(|_| helper())`), or after an early `return` is reached
         # only conditionally, so splicing it replays DDL production may
-        # skip. Guarded = nested block, or a return anywhere earlier in
-        # the fn, or &&/||/closure-pipes in the call's own statement
-        # segment (text since the last `;` or the fn body's `{`).
+        # skip. Guarded = nested block, or an fn-level `return` earlier
+        # in the fn, or &&/||/closure-pipes in the call's own statement
+        # segment. One depth pass over the char-blanked head finds the
+        # segment start (after the last `;` or statement-closing `}` at
+        # fn-body level — paren/bracket interiors like `[0; 3]` or
+        # `invoke(...)` never reset it, so `false && invoke([0; 3],
+        # helper())` keeps its guard) and any return not enclosed by a
+        # closure body or nested fn item (those returns do not guard).
         if call_depth(masked, off) != 1:
             return True
         head = blank_char_lits(masked)[:off]
-        if re.search(r"\breturn\b", head):
-            return True
-        # Segment = since the last statement end at fn-body depth (or
-        # the fn body's opening brace). Braces inside the statement
-        # (struct literals, block expressions) must not truncate it —
-        # `false && invoke(Foo { .. }, helper())` is still &&-guarded —
-        # and neither may a ';' inside a brace group:
-        # `false && invoke({ let a = 1; a }, helper())` keeps its &&.
         seg_start = head.find("{") + 1
-        depth = 0
+        brace = paren = bracket = 0
+        has_return = False
+        # Block-kind stack for the return scan: a return guards later
+        # calls unless an enclosing block is a closure body or nested
+        # fn item (those returns exit only the closure/item). The fn
+        # body itself is a guarding block.
+        kind_stack: list[bool] = []
+        boundary = 0
         for i, ch in enumerate(head):
             if ch == "{":
-                depth += 1
+                if brace == 0:
+                    kind_stack.append(False)
+                else:
+                    seg0 = head[boundary + 1 : i]
+                    kind_stack.append(
+                        "||" in seg0
+                        or re.search(r"\|[^|]*\|", seg0) is not None
+                        or re.search(r"\bfn\s+\w+\s*\(", seg0) is not None
+                    )
+                brace += 1
+                boundary = i
             elif ch == "}":
-                depth -= 1
-            elif ch == ";" and depth == 1 and i + 1 > seg_start:
-                seg_start = i + 1
+                brace -= 1
+                if kind_stack:
+                    kind_stack.pop()
+                if brace == 1 and paren == 0 and bracket == 0:
+                    # Statement-level block ended. Reset only when the
+                    # next token starts a new statement (identifier,
+                    # `}`, `;`, or end) — operator/method continuations
+                    # (`{..}.foo()`, `{..} == x`) stay in this segment.
+                    nxt = head[i + 1 :].lstrip()
+                    if not nxt or nxt[0].isalnum() or nxt[0] in "_};":
+                        seg_start = i + 1
+                boundary = i
+            elif ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren -= 1
+            elif ch == "[":
+                bracket += 1
+            elif ch == "]":
+                bracket -= 1
+            elif ch == ";":
+                if brace == 1 and paren == 0 and bracket == 0:
+                    seg_start = i + 1
+                boundary = i
+            elif (
+                ch == "r"
+                and brace >= 1
+                and not any(kind_stack)
+                and head.startswith("return", i)
+                and (i == 0 or not (head[i - 1].isalnum() or head[i - 1] == "_"))
+                and (
+                    i + 6 >= len(head)
+                    or not (head[i + 6].isalnum() or head[i + 6] == "_")
+                )
+            ):
+                has_return = True
+        if has_return:
+            return True
         seg = head[seg_start:]
         if "&&" in seg or "||" in seg:
             return True
@@ -1091,6 +1154,14 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "closure-block-&&-guard",
             "    false && invoke(|_| { let a = 1; }, rebuild_thing(conn));\n",
         ),
+        (
+            "bracket-semicolon-&&-guard",
+            "    false && invoke([0; 3], rebuild_thing(conn));\n",
+        ),
+        (
+            "turbofish-array-&&-guard",
+            "    false && invoke::<[u8; 3]>(rebuild_thing(conn));\n",
+        ),
         ("closure-guarded", "    let _f = |_| rebuild_thing(conn);\n"),
         (
             "after-early-return",
@@ -1109,6 +1180,55 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         except SystemExit as exc:
             expr_ok = exc.code == 2
         check(f"{label} DDL helper call fails closed", expr_ok)
+    # Positive pins: a '}'-terminated statement before the call and a
+    # closure-local return must not over-guard an unconditional call.
+    for label, prefix_stmt in (
+        ("after-block-statement", "    if true && true { }\n"),
+        ("after-closure-return", "    let _f = || { return; };\n"),
+        ("after-nested-fn-return", "    fn inner() { return; }\n"),
+    ):
+        pos_conn = sqlite3.connect(":memory:")
+        build_schema(
+            pos_conn,
+            include_tests=False,
+            mig_text=mig_fixture.replace(
+                "    rebuild_thing(conn)?;\n",
+                prefix_stmt + "    rebuild_thing(conn)?;\n",
+            ),
+            include_app_defs=False,
+        )
+        try:
+            pos_conn.execute(
+                "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+            )
+            pos_ok = True
+        except sqlite3.Error:
+            pos_ok = False
+        check(f"unconditional call splices {label}", pos_ok)
+    check(
+        "turbofish MIG scan crosses nested brackets/braces/chars",
+        MIG_CALL_RE.findall("migration_v60_x::<Vec<[[u8; 2]; 3]>>(c);")
+        == ["migration_v60_x"]
+        and MIG_CALL_RE.findall("migration_v60_x::<{{1}; 2}>(c);")
+        == ["migration_v60_x"]
+        and MIG_CALL_RE.findall("migration_v60_x::<' ; '>(c);") == ["migration_v60_x"],
+    )
+    phantom_names = [
+        n
+        for n, _, _ in fn_spans(
+            "fn real() {\n"
+            '    let s = "line1\n'
+            "fn phantom() {\n"
+            'line3";\n'
+            "    x();\n"
+            "}\n"
+            "fn next() {}\n"
+        )
+    ]
+    check(
+        "fn-shaped line inside string does not phantom-truncate",
+        phantom_names == ["real", "next"],
+    )
     return 1 if failures else 0
 
 
