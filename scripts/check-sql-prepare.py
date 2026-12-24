@@ -325,7 +325,9 @@ def build_schema(
     replaying silently wrong. A DDL-bearing helper splices only at an
     unconditional call site (fn-body top level — not in a nested block,
     behind &&/||, inside a brace-less closure, in an if/while/for/
-    match head, or after an fn-level early return; returns enclosed
+    match head or an else if anywhere in the statement, under a
+    #[cfg] attribute or lazy macro, or after an fn-level early return;
+    returns enclosed
     by a closure body, async block, or nested fn item do not guard):
     a helper called only under a guard fails closed
     via the unplayed-helper check below, because the replay cannot model
@@ -429,11 +431,13 @@ def build_schema(
         # behind `&&`/`||`, inside a closure argument without braces
         # (`map(|_| helper())`), or after an early `return` is reached
         # only conditionally, so splicing it replays DDL production may
-        # skip. Guarded = nested block, or an fn-level `return` earlier
+        # skip. Guarded = nested block, or an fn-level bailout earlier
         # in the fn, or &&/||/closure-pipes in the call's own statement
         # segment, or a segment headed by if/else/while/for/loop/match
-        # (call in a condition/scrutinee). One depth pass over the
-        # char-blanked head finds the segment start (after the last `;`
+        # (call in a condition/scrutinee), an `else if` anywhere in the
+        # segment, or a #[cfg]/debug_assert!/matches! segment. One
+        # depth pass over the char-blanked head finds the segment start
+        # (after the last `;`
         # or statement-closing `}` at fn-body level — paren/bracket
         # interiors like `[0; 3]` or `invoke(...)` never reset it, so
         # `false && invoke([0; 3], helper())` keeps its guard) and any
@@ -468,7 +472,7 @@ def build_schema(
         seg_start = body_brace + 1
         class_start = body_brace + 1
         brace = paren = bracket = 0
-        has_return = False
+        bailouts: list[int] = []
         # Block-kind stack for the return scan: (exempt, stmt_pos) per
         # block, where stmt_pos means the block opens a statement
         # (bare block, or if/else/while/for/loop/match-headed) as
@@ -497,7 +501,9 @@ def build_schema(
                     if tail.endswith("||"):
                         before = tail[:-2].rstrip()
                         exempt = (
-                            re.search(r"\b(?:async(?:\s+move)?|move)$", before)
+                            re.search(
+                                r"\b(?:async(?:\s+move)?|move|return|match)$", before
+                            )
                             is not None
                             or not before
                             or before[-1] in "(,=;:=>[{!&"
@@ -515,7 +521,10 @@ def build_schema(
                             and ("}" not in prest or prest.endswith(">"))
                             and (
                                 not pbefore
-                                or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore)
+                                or re.search(
+                                    r"\b(?:async(?:\s+move)?|move|return|match)$",
+                                    pbefore,
+                                )
                                 is not None
                                 or pbefore[-1:]
                                 in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
@@ -566,6 +575,7 @@ def build_schema(
                         w
                         or not nxt
                         or nxt[0] in "_};"
+                        or (nxt[0] == "!" and not nxt.startswith("!="))
                         or (nxt[0] in "([" and closed[1])
                     ):
                         seg_start = i + 1
@@ -589,24 +599,43 @@ def build_schema(
                     class_start = i + 1
                 boundary = i
             elif (
-                ch == "r"
+                ch in "rpu"
                 and brace >= 1
                 and not any(k[0] for k in kind_stack)
-                and head.startswith("return", i)
                 and (i == 0 or not (head[i - 1].isalnum() or head[i - 1] == "_"))
                 and (
-                    i + 6 >= len(head)
-                    or not (head[i + 6].isalnum() or head[i + 6] == "_")
-                )
-                and not (
-                    i >= 2
-                    and head[i - 1] == "#"
-                    and head[i - 2] == "r"
-                    and (i < 3 or not (head[i - 3].isalnum() or head[i - 3] == "_"))
+                    (
+                        ch == "r"
+                        and head.startswith("return", i)
+                        and (
+                            i + 6 >= len(head)
+                            or not (head[i + 6].isalnum() or head[i + 6] == "_")
+                        )
+                        and not (
+                            i >= 2
+                            and head[i - 1] == "#"
+                            and head[i - 2] == "r"
+                            and (
+                                i < 3
+                                or not (head[i - 3].isalnum() or head[i - 3] == "_")
+                            )
+                        )
+                    )
+                    or (
+                        ch in "pu"
+                        and (
+                            head.startswith("panic!", i)
+                            or head.startswith("unreachable!", i)
+                            or head.startswith("process::exit(", i)
+                        )
+                    )
                 )
             ):
-                has_return = True
-        if has_return:
+                bailouts.append(i)
+        # A bailout guards only when a segment reset intervened after
+        # it: `return helper()` evaluates its operand unconditionally,
+        # while `if c { return; } helper()` does not reach the call.
+        if any(p < seg_start for p in bailouts):
             return True
         seg = head[seg_start:]
         # A call in an if/while/for/match head (condition or scrutinee)
@@ -618,6 +647,12 @@ def build_schema(
         # prefixes) runs only when earlier branches fall through.
         if re.search(r"\belse\s+if\b", seg):
             return True
+        # #[cfg(...)] attributes and lazy macros (debug_assert!/matches!)
+        # conditionalize evaluation in some builds/profiles.
+        if re.search(r"#\[\s*cfg\s*\(", seg):
+            return True
+        if "debug_assert!" in seg or "matches!" in seg:
+            return True
         if "&&" in seg or "||" in seg:
             return True
         # Brace-less closure in segment: a pipe pair whose opening pipe
@@ -626,7 +661,8 @@ def build_schema(
             pbefore = seg[: m.start()].rstrip()
             if (
                 not pbefore
-                or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore) is not None
+                or re.search(r"\b(?:async(?:\s+move)?|move|return|match)$", pbefore)
+                is not None
                 or pbefore[-1:] in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
             ):
                 return True
@@ -1367,6 +1403,22 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "let-else-if-condition",
             "    let _x = if a { } else if rebuild_thing(conn).is_ok() { };\n",
         ),
+        (
+            "cfg-attribute",
+            '    #[cfg(feature = "x")] rebuild_thing(conn)?;\n',
+        ),
+        (
+            "debug-assert-lazy",
+            "    debug_assert!(rebuild_thing(conn).is_ok());\n",
+        ),
+        (
+            "panic-bailout-before-call",
+            '    if true { panic!("x"); }\n    rebuild_thing(conn)?;\n',
+        ),
+        (
+            "match-scrutinee-pipe-closure",
+            "    let _f = match |_| rebuild_thing(conn) { _ => 0 };\n",
+        ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
         try:
@@ -1448,6 +1500,28 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         else_paren_ok = False
     check("paren statement after else-block splices", else_paren_ok)
+    for label, stmt in (
+        ("return-operand", "    return rebuild_thing(conn);\n"),
+        (
+            "unary-after-else-if",
+            "    if a { } else if b { } !rebuild_thing(conn).is_ok();\n",
+        ),
+    ):
+        pos2_conn = sqlite3.connect(":memory:")
+        build_schema(
+            pos2_conn,
+            include_tests=False,
+            mig_text=mig_fixture.replace("    rebuild_thing(conn)?;\n", stmt),
+            include_app_defs=False,
+        )
+        try:
+            pos2_conn.execute(
+                "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+            )
+            pos2_ok = True
+        except sqlite3.Error:
+            pos2_ok = False
+        check(f"unconditional call splices {label}", pos2_ok)
     sig_conn = sqlite3.connect(":memory:")
     build_schema(
         sig_conn,
