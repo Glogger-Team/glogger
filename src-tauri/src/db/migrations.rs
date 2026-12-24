@@ -8715,6 +8715,21 @@ mod v112_twin_repair_tests {
         c.last_insert_rowid()
     }
 
+    /// Insert a chat-status loot row whose `source_line_id` is stored as a
+    /// BLOB (the shape a bad cast or an import can leave behind).
+    fn insert_blob_line(c: &Connection, line: &[u8], details: Option<&str>) -> i64 {
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, ?2, ?3)",
+            rusqlite::params![TS, line, details],
+        )
+        .unwrap();
+        c.last_insert_rowid()
+    }
+
     fn column(c: &Connection, table: &str) -> Vec<String> {
         let sql = format!("SELECT COALESCE(source_line_id, 'NULL') FROM {table} ORDER BY id");
         let mut stmt = c.prepare(&sql).unwrap();
@@ -8935,6 +8950,126 @@ mod v112_twin_repair_tests {
         );
         assert_eq!(json, Some(1));
         assert_eq!(english.as_deref(), Some("Chat.log:100"));
+    }
+
+    /// Mutant-killing pin for the line-id asymmetry between the two V112
+    /// passes. The completed JSON-first twin's `source_line_id` is a
+    /// valid-UTF-8 BLOB, so canonicalization (which requires
+    /// `typeof(source_line_id) = 'text'`) never rewrites it: the row keeps its
+    /// BLOB id, its `json_twin`/`english_claimed_by` markers and its details.
+    /// The orphan pass, by contrast, decodes BLOB ids through `utf8_marker`
+    /// with no type filter, so the BLOB offset 500 still joins the same-key
+    /// offset set and keeps the English receipt it names from being
+    /// cross-paired with (and deleted by) the later pending twin at 600.
+    /// This asymmetry is intentional tolerance: a missed offset can pair and
+    /// delete the wrong English row, while canonicalization must never hand a
+    /// BLOB to `json_set`.
+    /// Mutant: decode only text in the orphan-pass offset read (drop the
+    /// `utf8_marker` Blob arm / add `typeof(source_line_id) = 'text'`) -> 500
+    /// vanishes -> the English row at 100 pairs with the pending twin at 600
+    /// and is DELETEd.
+    #[test]
+    fn orphan_pass_decodes_blob_offset_that_canonicalization_skips() {
+        let c = migrated();
+        insert(&c, Some("Chat.log:100"), None, None); // English receipt
+        insert_blob_line(
+            &c,
+            b"Chat.log:500",
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}"),
+        );
+        insert(&c, Some("Chat.log:600"), Some("{\"json_twin\":true}"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        // Canonicalization left the BLOB twin alone ...
+        let (kind, line, details, json, english): (
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = c
+            .query_row(
+                "SELECT typeof(source_line_id), hex(source_line_id), source_details,
+                        twin_json, twin_english_claimed_by
+                   FROM item_transactions WHERE source_details LIKE '%english_claimed_by%'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "blob");
+        assert_eq!(line, "436861742E6C6F673A353030");
+        assert_eq!(
+            details.as_deref(),
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}")
+        );
+        assert_eq!(json, Some(1));
+        assert_eq!(english.as_deref(), Some("Chat.log:100"));
+        // ... and the orphan pass still saw 500: the English row survives.
+        let english: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions WHERE source_line_id = 'Chat.log:100'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(english, 1);
+        let total: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 3);
+    }
+
+    /// Mutant-killing pin for the pending-JSON line-id read in the orphan
+    /// pass: a pending twin whose `source_line_id` is a valid-UTF-8 BLOB is
+    /// decoded by `utf8_marker`, so it pairs with the preceding English
+    /// receipt and deletes it. A text-only read would drop the twin and leave
+    /// the English row behind.
+    /// Mutant: decode only text for JSON candidates (`utf8_marker` Blob ->
+    /// None / `typeof(source_line_id) = 'text'`) -> no pair, English survives.
+    #[test]
+    fn orphan_pass_pairs_pending_blob_json_twin() {
+        let c = migrated();
+        insert(&c, Some("Chat.log:100"), None, None);
+        insert_blob_line(&c, b"Chat.log:200", Some("{\"json_twin\":true}"));
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let total: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 1);
+        let (kind, line, json): (String, String, Option<i64>) = c
+            .query_row(
+                "SELECT typeof(source_line_id), hex(source_line_id), twin_json
+                   FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "blob");
+        assert_eq!(line, "436861742E6C6F673A323030");
+        assert_eq!(json, Some(1));
+    }
+
+    /// Mutant-killing pin for the English-candidate line-id read in the
+    /// orphan pass (`utf8_marker` at `migrations.rs:5458`): an English receipt
+    /// whose `source_line_id` is a valid-UTF-8 BLOB is decoded, so it pairs
+    /// with the following pending JSON twin and is deleted.
+    /// Mutant: decode only text for English candidates (`utf8_marker` Blob ->
+    /// None / `typeof(source_line_id) = 'text'`) -> no pair, both rows stay.
+    #[test]
+    fn orphan_pass_pairs_blob_english_receipt() {
+        let c = migrated();
+        insert_blob_line(&c, b"Chat.log:100", None);
+        insert(&c, Some("Chat.log:200"), Some("{\"json_twin\":true}"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let total: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 1);
+        let line: String = c
+            .query_row("SELECT source_line_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(line, "Chat.log:200");
     }
 
     /// Mutant-killing pin for `THEN t.survey_use_id IS NULL` -> `THEN 1` in

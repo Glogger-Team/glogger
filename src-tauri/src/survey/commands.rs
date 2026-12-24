@@ -2279,4 +2279,318 @@ mod tests {
             "active sessions shouldn't contribute to the duration estimate",
         );
     }
+
+    /// Malformed `source_details` shapes the pinned read guards must absorb:
+    /// unparseable text, valid JSON that is not an object, a shallow JSONB
+    /// fragment, and a superficially-valid JSONB object (valid prefix,
+    /// malformed tail) that flag 6 accepts but flag 10 rejects.
+    fn malformed_source_details() -> Vec<rusqlite::types::Value> {
+        use rusqlite::types::Value;
+        vec![
+            Value::Text("not-json".into()),
+            Value::Text("[]".into()),
+            Value::Blob(vec![0x03]),
+            Value::Blob(vec![0x4c, 0x17, 0x61, 0xd0, 0x31]),
+        ]
+    }
+
+    /// A test-only ledger shape: `survey_use_id` is a plain column (both V60
+    /// and V112 create it generated), so a row with malformed source_details
+    /// can still join its use and reach the read guards. With today's guarded
+    /// generated column the link is NULL for malformed details, so the row is
+    /// filtered out by the join before any guard runs and the pins would be
+    /// vacuous.
+    fn guard_reachable_db() -> Connection {
+        let conn = fresh_db();
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_item_tx_survey_use;
+             ALTER TABLE item_transactions DROP COLUMN survey_use_id;
+             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER;",
+        )
+        .unwrap();
+        conn
+    }
+
+    /// One basic use with 3 looted items plus a transaction linked to it
+    /// carrying `details` as source_details. Returns the use id.
+    fn seed_guarded_gain(conn: &Connection, details: &rusqlite::types::Value) -> i64 {
+        let session = persistence::insert_session(
+            conn,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            SessionStartTrigger::Manual,
+            None,
+        )
+        .unwrap();
+        let use_id = persistence::insert_use(
+            conn,
+            Some(session),
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:05:00",
+            "GeologySurveySerbule1",
+            "Serbule Blue Mineral Survey",
+            SurveyUseKind::Basic,
+            Some("Serbule"),
+        )
+        .unwrap();
+        persistence::set_use_status(conn, use_id, SurveyUseStatus::Completed).unwrap();
+        persistence::add_loot_qty(conn, use_id, 3).unwrap();
+        // The plain-column test shape cannot exist in the schema the
+        // static-SQL gate replays (there `survey_use_id` is generated), so
+        // this test-only INSERT is assembled dynamically.
+        let sql = format!(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, item_type_id,
+                 quantity, context, source, source_kind, source_details, {})
+             VALUES ('2026-04-15 12:05:00','Zenith','Dreva','Fluorite',10,3,
+                     'loot','player_log','survey_map_use',?1,?2)",
+            "survey_use_id"
+        );
+        conn.execute(&sql, params![details, use_id]).unwrap();
+        use_id
+    }
+
+    /// Kills reverting either guarded CASE in `loot_summary_for_session`'s
+    /// SELECT to a plain json_extract: 'not-json' and the superficial JSONB
+    /// blob make SQLite raise, so the query returns Err instead of the
+    /// documented all-primary default. The flag-10 -> flag-6 mutant is killed
+    /// by the superficial JSONB row; '[]' and X'03' pin the default for valid
+    /// non-object JSON and shallow JSONB.
+    #[test]
+    fn malformed_source_details_defaults_in_loot_summary() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            let use_id = seed_guarded_gain(&conn, &details);
+            let session: i64 = conn
+                .query_row(
+                    "SELECT session_id FROM survey_uses WHERE id = ?1",
+                    [use_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let loot = loot_summary_for_session(&conn, session, "Dreva", "highest_market_vendor")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(loot.len(), 1, "source_details={details:?}");
+            assert_eq!(loot[0].total_qty, 3, "source_details={details:?}");
+            assert_eq!(loot[0].primary_qty, 3, "source_details={details:?}");
+            assert_eq!(loot[0].bonus_qty, 0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting the guarded CASE in `zone_summaries`' bonus CTE to a
+    /// plain json_extract: the zone-level bonus counters would come from an
+    /// aborted query instead of the documented zero default. The item
+    /// breakdown's two guards are pinned here too because zone_summaries
+    /// calls `items_for_zone`; the superficial JSONB row kills flag 10 -> 6.
+    #[test]
+    fn malformed_source_details_defaults_in_zone_summaries() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let zones = zone_summaries(&conn, "Zenith", "Dreva")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(zones.len(), 1, "source_details={details:?}");
+            assert_eq!(
+                zones[0].basic_uses_with_bonus, 0,
+                "source_details={details:?}"
+            );
+            assert_eq!(zones[0].bonus_items_total, 0, "source_details={details:?}");
+            assert_eq!(zones[0].items.len(), 1, "source_details={details:?}");
+            assert_eq!(
+                zones[0].items[0].primary_qty, 3,
+                "source_details={details:?}"
+            );
+            assert_eq!(zones[0].items[0].bonus_qty, 0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting either guarded CASE in `items_for_zone` to a plain
+    /// json_extract: the primary/bonus split would error out instead of
+    /// counting every unit as primary.
+    #[test]
+    fn malformed_source_details_defaults_in_items_for_zone() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let items = items_for_zone(&conn, "Zenith", "Dreva", "Serbule")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(items.len(), 1, "source_details={details:?}");
+            assert_eq!(items[0].primary_qty, 3, "source_details={details:?}");
+            assert_eq!(items[0].bonus_qty, 0, "source_details={details:?}");
+            assert_eq!(items[0].times_received, 1, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting the guarded CASE in `survey_type_summaries`' bonus CTE
+    /// to a plain json_extract, and (through the `items_for_survey_type`
+    /// call) its two SELECT guards: the type-level bonus counters and the
+    /// per-item split must stay at their zero/bonus-free defaults.
+    #[test]
+    fn malformed_source_details_defaults_in_survey_type_summaries() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let types = survey_type_summaries(&conn, "Zenith", "Dreva")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(types.len(), 1, "source_details={details:?}");
+            assert_eq!(types[0].uses_with_bonus, 0, "source_details={details:?}");
+            assert_eq!(types[0].bonus_items_total, 0, "source_details={details:?}");
+            assert_eq!(types[0].items.len(), 1, "source_details={details:?}");
+            assert_eq!(
+                types[0].items[0].primary_qty, 3,
+                "source_details={details:?}"
+            );
+            assert_eq!(types[0].items[0].bonus_qty, 0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting either guarded CASE in `items_for_survey_type` to a
+    /// plain json_extract.
+    #[test]
+    fn malformed_source_details_defaults_in_items_for_survey_type() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let items = items_for_survey_type(
+                &conn,
+                "Zenith",
+                "Dreva",
+                "GeologySurveySerbule1",
+                Some("Serbule"),
+            )
+            .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(items.len(), 1, "source_details={details:?}");
+            assert_eq!(items[0].primary_qty, 3, "source_details={details:?}");
+            assert_eq!(items[0].bonus_qty, 0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting either guarded CASE in `item_summaries` to a plain
+    /// json_extract.
+    #[test]
+    fn malformed_source_details_defaults_in_item_summaries() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let items = item_summaries(&conn, "Zenith", "Dreva")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(items.len(), 1, "source_details={details:?}");
+            assert_eq!(items[0].total_qty, 3, "source_details={details:?}");
+            assert_eq!(items[0].primary_qty, 3, "source_details={details:?}");
+            assert_eq!(items[0].bonus_qty, 0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills reverting any of the five guarded CASEs in
+    /// `item_cost_analysis_rows` (the per-type bonus CTE plus the four
+    /// primary/bonus aggregates) to a plain json_extract: the query would
+    /// error on the malformed fixtures (the bonus split itself is pinned in
+    /// `valid_jsonb_speed_bonus_is_read`).
+    #[test]
+    fn malformed_source_details_defaults_in_item_cost_analysis() {
+        for details in malformed_source_details() {
+            let conn = guard_reachable_db();
+            seed_guarded_gain(&conn, &details);
+            let rows = item_cost_analysis_rows(&conn, "Zenith", "Dreva")
+                .unwrap_or_else(|e| panic!("source_details={details:?}: {e}"));
+            assert_eq!(rows.len(), 1, "source_details={details:?}");
+            let r = &rows[0];
+            assert_eq!(r.primary_total_qty, 3, "source_details={details:?}");
+            assert_eq!(r.primary_times_seen, 1, "source_details={details:?}");
+            assert_eq!(r.bonus_total_qty, 0, "source_details={details:?}");
+            assert_eq!(r.bonus_times_seen, 0, "source_details={details:?}");
+            assert_eq!(r.bonus_avg_per_proc, 0.0, "source_details={details:?}");
+            assert_eq!(r.speed_bonus_rate, 0.0, "source_details={details:?}");
+        }
+    }
+
+    /// Kills a flag-10 -> flag-1 revert on every read helper here (15 of the
+    /// 16 guard sites; `survey_tracker_analytics` at `:1049` cannot be
+    /// constructed in a unit test, see `TODO.md:218`): a strict JSONB object
+    /// is valid under flag 10 but rejected by plain `json_valid`, so every
+    /// read path must still see `is_speed_bonus = 1` and split the row into
+    /// bonus.
+    #[test]
+    fn valid_jsonb_speed_bonus_is_read() {
+        let conn = guard_reachable_db();
+        let blob: Vec<u8> = conn
+            .query_row("SELECT jsonb(?1)", params!["{\"is_speed_bonus\":1}"], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let details = rusqlite::types::Value::Blob(blob);
+        let use_id = seed_guarded_gain(&conn, &details);
+        let session: i64 = conn
+            .query_row(
+                "SELECT session_id FROM survey_uses WHERE id = ?1",
+                [use_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+
+        let loot =
+            loot_summary_for_session(&conn, session, "Dreva", "highest_market_vendor").unwrap();
+        assert_eq!(
+            (loot[0].total_qty, loot[0].primary_qty, loot[0].bonus_qty),
+            (3, 0, 3)
+        );
+
+        let zones = zone_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (zones[0].basic_uses_with_bonus, zones[0].bonus_items_total),
+            (1, 3)
+        );
+        assert_eq!(
+            (zones[0].items[0].primary_qty, zones[0].items[0].bonus_qty),
+            (0, 3)
+        );
+
+        let items = items_for_zone(&conn, "Zenith", "Dreva", "Serbule").unwrap();
+        assert_eq!(
+            (
+                items[0].primary_qty,
+                items[0].bonus_qty,
+                items[0].times_received
+            ),
+            (0, 3, 1)
+        );
+
+        let types = survey_type_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (types[0].uses_with_bonus, types[0].bonus_items_total),
+            (1, 3)
+        );
+        assert_eq!(
+            (types[0].items[0].primary_qty, types[0].items[0].bonus_qty),
+            (0, 3)
+        );
+
+        let items = items_for_survey_type(
+            &conn,
+            "Zenith",
+            "Dreva",
+            "GeologySurveySerbule1",
+            Some("Serbule"),
+        )
+        .unwrap();
+        assert_eq!((items[0].primary_qty, items[0].bonus_qty), (0, 3));
+
+        let summaries = item_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (
+                summaries[0].total_qty,
+                summaries[0].primary_qty,
+                summaries[0].bonus_qty
+            ),
+            (3, 0, 3)
+        );
+
+        let rows = item_cost_analysis_rows(&conn, "Zenith", "Dreva").unwrap();
+        let r = &rows[0];
+        assert_eq!((r.primary_total_qty, r.primary_times_seen), (0, 0));
+        assert_eq!((r.bonus_total_qty, r.bonus_times_seen), (3, 1));
+        assert_eq!((r.bonus_avg_per_proc, r.speed_bonus_rate), (3.0, 100.0));
+    }
 }
