@@ -996,7 +996,9 @@ describe("build planner create/import/clone selection guard", () => {
     let deferList = false;
     const handlers = {
       ...baseHandlers(presets, (presetId) =>
-        presetId === imported.id ? makeFull(imported) : makeFull(PRESET_A),
+        presetId === imported.id
+          ? makeFull(imported, [{ ...AUTO_ITEM, preset_id: imported.id }])
+          : makeFull(PRESET_A),
       ),
       get_build_presets: () => {
         if (!deferList) return presets;
@@ -1053,7 +1055,9 @@ describe("build planner create/import/clone selection guard", () => {
     let deferList = false;
     const handlers = {
       ...baseHandlers(presets, (presetId) =>
-        presetId === cloned.id ? makeFull(cloned) : makeFull(PRESET_A),
+        presetId === cloned.id
+          ? makeFull(cloned, [{ ...AUTO_ITEM, preset_id: cloned.id }])
+          : makeFull(PRESET_A),
       ),
       get_build_presets: () => {
         if (!deferList) return presets;
