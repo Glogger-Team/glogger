@@ -68,6 +68,7 @@ impl CanonicalCharacterIdentity {
     /// server (none or ambiguous user-character rows). This is a canonical
     /// scope, not a compatibility alias for a known real server.
     pub fn fallback(character_name: &str) -> Self {
+        let character_name = character_name.trim();
         Self {
             character_name: character_name.to_string(),
             server_name: "Unknown".to_string(),
@@ -306,6 +307,10 @@ mod tests {
         let identity = CanonicalCharacterIdentity::resolve(&conn, " Alice ", None).unwrap();
         assert_eq!(identity.character_id, "Alice@Dreva");
         assert_eq!(identity.character_name, "Alice");
+        // fallback() builds identity keys too: trim there as well.
+        let fallback = CanonicalCharacterIdentity::fallback(" Alice ");
+        assert_eq!(fallback.character_id, "Alice@Unknown");
+        assert_eq!(fallback.character_name, "Alice");
     }
 
     #[test]

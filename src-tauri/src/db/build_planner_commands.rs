@@ -2241,7 +2241,7 @@ fn equipped_gear_candidates_with_remembered(
     let snapshot_scope = real_server_name(&identity.server_name);
     let mut slot_candidates = equipped_candidates_from_conn_with_catalog(
         conn,
-        character_name,
+        &identity.character_name,
         snapshot_scope,
         game_data,
     )?;
@@ -6010,6 +6010,30 @@ mod remembered_gear_tests {
         )
         .unwrap();
         assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+    }
+
+    /// Whitespace alignment (TODO 55): the remembered-gear wrapper must
+    /// query snapshots under the RESOLVED (trimmed) identity name, not the
+    /// raw padded argument — resolve() trims, but the exact-match snapshot
+    /// SQL needs the trimmed value too.
+    #[test]
+    fn equipped_candidates_use_trimmed_identity_name() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, " Alice ", Some("Dreva"), &data)
+            .unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert_eq!(head.slot_rarity, "Epic");
     }
 
     #[test]

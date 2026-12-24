@@ -5374,6 +5374,7 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
             is_active: i64,
             latest: Option<String>,
             login: Option<String>,
+            updated: Option<String>,
         }
         // Legacy fixtures may carry a minimal user_characters (no id /
         // meta columns): key by rowid and merge meta only when present.
@@ -5385,11 +5386,12 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
         drop(col_stmt);
         let has_meta = cols.contains("is_active")
             && cols.contains("latest_report_time")
-            && cols.contains("last_login_time");
+            && cols.contains("last_login_time")
+            && cols.contains("updated_at");
         let rows: Vec<UserRow> = if has_meta {
             let mut stmt = conn.prepare(
                 "SELECT rowid, character_name, server_name, source, is_active,
-                        latest_report_time, last_login_time
+                        latest_report_time, last_login_time, updated_at
                  FROM user_characters ORDER BY rowid",
             )?;
             let rows: Vec<UserRow> = stmt
@@ -5402,6 +5404,7 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                         is_active: r.get(4)?,
                         latest: r.get(5)?,
                         login: r.get(6)?,
+                        updated: r.get(7)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -5420,6 +5423,7 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                     is_active: 0,
                     latest: None,
                     login: None,
+                    updated: None,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?
@@ -5433,6 +5437,16 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                 .push(row);
         }
         for ((name, server), group) in &groups {
+            // Placeholder identities delete outright (v82 purge shape,
+            // extended to tab/newline-only names via the trimmed key):
+            // a whitespace-only or ??? name trimmed-to-blank must not
+            // survive as a canonical blank row.
+            if name.is_empty() || name == "???" {
+                for row in group {
+                    conn.execute("DELETE FROM user_characters WHERE rowid = ?1", [row.id])?;
+                }
+                continue;
+            }
             let clean = group
                 .iter()
                 .position(|r| &r.name == name && &r.server == server);
@@ -5452,13 +5466,19 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
             };
             let latest = group.iter().filter_map(|r| r.latest.clone()).max();
             let login = group.iter().filter_map(|r| r.login.clone()).max();
+            // updated_at is an ordering key (picker/session resolution):
+            // merge the max so a deleted extra's newer stamp is not lost.
+            let updated = group.iter().filter_map(|r| r.updated.clone()).max();
             if has_meta {
                 conn.execute(
                     "UPDATE user_characters
                      SET character_name = ?1, server_name = ?2, source = ?3,
-                         is_active = ?4, latest_report_time = ?5, last_login_time = ?6
-                     WHERE rowid = ?7",
-                    rusqlite::params![name, server, source, is_active, latest, login, canon.id],
+                         is_active = ?4, latest_report_time = ?5, last_login_time = ?6,
+                         updated_at = ?7
+                     WHERE rowid = ?8",
+                    rusqlite::params![
+                        name, server, source, is_active, latest, login, updated, canon.id
+                    ],
                 )?;
             } else {
                 conn.execute(
@@ -5495,6 +5515,21 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                 .push((id, name, server));
         }
         for ((name, server, _ts), group) in &groups {
+            if name.is_empty() || name == "???" {
+                for (id, _, _) in group {
+                    if has_items {
+                        conn.execute(
+                            "DELETE FROM character_snapshot_items WHERE item_snapshot_id = ?1",
+                            [*id],
+                        )?;
+                    }
+                    conn.execute(
+                        "DELETE FROM character_item_snapshots WHERE rowid = ?1",
+                        [*id],
+                    )?;
+                }
+                continue;
+            }
             let clean = group.iter().position(|(_, n, s)| n == name && s == server);
             let canon_id = group[clean.unwrap_or(0)].0;
             if group.len() == 1 && clean.is_some() {
@@ -9536,14 +9571,14 @@ mod v112_twin_repair_tests {
     fn v112_normalizes_padded_user_character_rows() {
         let c = migrated();
         c.execute(
-            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time)
-             VALUES ('Alice', 'Dreva', 'manual', 0, '2026-01-01 00:00:00')",
+            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time, updated_at)
+             VALUES ('Alice', 'Dreva', 'manual', 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
             [],
         )
         .unwrap();
         c.execute(
-            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time)
-             VALUES (' Alice ', '\tDreva\n', 'report', 1, '2026-02-01 00:00:00')",
+            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time, updated_at)
+             VALUES (' Alice ', '\tDreva\n', 'report', 1, '2026-02-01 00:00:00', '2026-03-01 00:00:00')",
             [],
         )
         .unwrap();
@@ -9553,38 +9588,64 @@ mod v112_twin_repair_tests {
             [],
         )
         .unwrap();
+        // Whitespace-only and placeholder names delete outright (the v82
+        // purge shape, extended to tabs/newlines) instead of surviving
+        // trimmed-to-blank.
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source)
+             VALUES ('\t', 'Dreva', 'manual')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source)
+             VALUES (' ??? ', 'Dreva', 'manual')",
+            [],
+        )
+        .unwrap();
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
         let mut stmt = c
             .prepare(
-                "SELECT character_name, server_name, source, is_active, last_login_time
+                "SELECT character_name, server_name, source, is_active, last_login_time, updated_at
                  FROM user_characters ORDER BY character_name",
             )
             .unwrap();
-        let rows: Vec<(String, String, String, i64, Option<String>)> = stmt
+        let rows: Vec<(String, String, String, i64, Option<String>, String)> = stmt
             .query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
             })
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        assert_eq!(rows.len(), 2, "placeholder rows deleted: {rows:?}");
         assert_eq!(
-            rows,
-            vec![
-                (
-                    "Alice".to_string(),
-                    "Dreva".to_string(),
-                    "report".to_string(),
-                    1,
-                    Some("2026-02-01 00:00:00".to_string())
-                ),
-                (
-                    "Bob".to_string(),
-                    "Zoltan".to_string(),
-                    "manual".to_string(),
-                    0,
-                    None
-                ),
-            ]
+            rows[0],
+            (
+                "Alice".to_string(),
+                "Dreva".to_string(),
+                "report".to_string(),
+                1,
+                Some("2026-02-01 00:00:00".to_string()),
+                "2026-03-01 00:00:00".to_string()
+            ),
+            "merged row: newest updated_at wins the ordering tie-break"
+        );
+        assert_eq!(
+            (
+                rows[1].0.as_str(),
+                rows[1].1.as_str(),
+                rows[1].2.as_str(),
+                rows[1].3,
+                rows[1].4.as_deref()
+            ),
+            ("Bob", "Zoltan", "manual", 0, None)
         );
     }
 
