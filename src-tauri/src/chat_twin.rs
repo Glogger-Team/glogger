@@ -198,11 +198,13 @@ pub(crate) type ClassifiedCandidates = (Vec<(i64, String)>, Vec<i64>);
 /// (pre-identity row), or `Err(())` for a present-but-undecodable value.
 ///
 /// Returns `(ids, null_rowids)`: decoded ids in canonical stored form
-/// (`canonical_line_id` — the form later written verbatim into
-/// `source_line_id` / `claimed_by`, so identity compares match the
-/// parsed identity), and the SQL-NULL rowids pooled for the caller's
-/// legacy fallback. Returns `None` on any undecodable candidate —
-/// fail closed, never silently drop offset evidence.
+/// (`canonical_line_id`), and the SQL-NULL rowids pooled for the
+/// caller's legacy fallback. Returns `None` on any undecodable
+/// candidate — fail closed, never silently drop offset evidence.
+/// Callers write these ids verbatim into `claimed_by`; `source_line_id`
+/// is written only by the consume/INSERT paths from their own incoming
+/// ids (the claim arm never rewrites an English candidate's
+/// `source_line_id`), each canonicalized at its dispatch entry.
 pub(crate) fn classify_candidates(
     collected: Vec<(i64, Result<Option<String>, ()>)>,
 ) -> Option<ClassifiedCandidates> {

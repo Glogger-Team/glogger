@@ -1117,7 +1117,20 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                                     '$.json_twin', '$.english_claimed_by'),
                                 '$.claimed_by', ?3)
                       WHERE rowid = ?1",
-                rusqlite::params![rowid, raw_line_id, json_line_id],
+                rusqlite::params![
+                    rowid,
+                    // Unparseable own ids store NULL (250 poison
+                    // class): a verbatim garbage `source_line_id`
+                    // would fail the collector closed on every
+                    // later same-key dispatch. Parseable ids store
+                    // their canonical form (`raw_line_id` already is).
+                    if english_line.is_some() {
+                        Some(raw_line_id)
+                    } else {
+                        None
+                    },
+                    json_line_id
+                ],
             );
             match claimed {
                 Ok(n) if n > 0 => return false,
@@ -1135,6 +1148,13 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             }
         }
     }
+    // Unparseable own ids store NULL (250 poison class, mirror of the
+    // consume UPDATE above): replay identity for such a row stays
+    // match-any via the `source_line_id IS NULL` disjuncts, and the
+    // collector tolerates NULL instead of failing the whole key.
+    let store_source_line_id = source_line_id
+        .as_deref()
+        .filter(|s| crate::chat_twin::LineId::parse(s).is_some());
     conn.execute(
         "INSERT INTO item_transactions
             (timestamp, character_name, server_name, item_name,
@@ -1153,7 +1173,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             source_kind,
             source_details,
             item.from_entity_id,
-            source_line_id.as_deref(),
+            store_source_line_id,
         ],
     )
     .is_ok()
@@ -1497,6 +1517,12 @@ fn insert_json_receipt_guarded(
             JsonReceiptWrite::Unchanged
         };
     }
+    // Unparseable own ids store NULL (250 poison class): the row's
+    // replay identity stays match-any via `source_line_id IS NULL`,
+    // and the collector tolerates NULL instead of failing the key.
+    let store_source_line_id = source_line_id
+        .as_deref()
+        .filter(|s| crate::chat_twin::LineId::parse(s).is_some());
     if conn
         .execute(
             "INSERT INTO item_transactions
@@ -1520,7 +1546,7 @@ fn insert_json_receipt_guarded(
                 // ignore unknown keys; the survey tagger merges via json_set
                 // (coordinator live-attribution block), preserving the marker.
                 "{\"json_twin\":true}",
-                source_line_id.as_deref(),
+                store_source_line_id,
             ],
         )
         .is_ok()
@@ -5259,7 +5285,7 @@ mod tests {
             Some("garbage"),
         );
         assert!(out.staged_gains.is_empty(), "consumed twin stages nothing");
-        let (line, claimed, twin_json): (String, Option<String>, Option<i64>) = pool
+        let (line, claimed, twin_json): (Option<String>, Option<String>, Option<i64>) = pool
             .get()
             .unwrap()
             .query_row(
@@ -5271,7 +5297,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap();
-        assert_eq!(line, "garbage");
+        assert_eq!(
+            line, None,
+            "unparseable own id stores NULL, not a collector-poisoning verbatim id"
+        );
         assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
         assert_eq!(twin_json, None, "pending-twin marker removed");
     }
@@ -5358,6 +5387,45 @@ mod tests {
         );
         let rows = item_rows(&pool);
         assert_eq!(rows.len(), 1);
+        let sid: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT source_line_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            sid, None,
+            "unparseable own id stores NULL, not a collector-poisoning verbatim id"
+        );
+    }
+
+    #[test]
+    fn json_unparseable_line_id_stores_null_and_replays() {
+        // 250 poison class at the JSON INSERT: an unparseable JSON id
+        // stores NULL (collector-tolerated) and a same-form rescan still
+        // collapses via the `source_line_id IS NULL` disjunct instead of
+        // duplicating. Mutant (pre-fix): stores 'garbage' verbatim.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("garbage"));
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(&pool, &gd, Some(&id()), &json, ts, &mut st, Some("garbage"));
+        let rows: Vec<Option<String>> = pool
+            .get()
+            .unwrap()
+            .prepare("SELECT source_line_id FROM item_transactions")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows, vec![None], "one NULL-id row, rescan collapsed");
     }
 
     #[test]
@@ -5919,12 +5987,16 @@ mod tests {
             3,
             "gated: JSON receipt inserts its own row"
         );
+        // The blocked fallback must leave the seeded NULL-id English
+        // row untouched. Probe excludes the inserted JSON row (which
+        // now also stores a NULL id but carries the `json_twin` marker).
         let null_claimed: i64 = pool
             .get()
             .unwrap()
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions
                  WHERE source_line_id IS NULL
+                   AND json_extract(source_details, '$.json_twin') IS NULL
                    AND (from_entity_id IS NOT NULL OR source_details IS NOT NULL)",
                 [],
                 |r| r.get(0),
