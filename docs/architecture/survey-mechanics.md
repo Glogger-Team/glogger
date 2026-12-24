@@ -24,7 +24,7 @@ Tracking, attribution, and UX vary by kind:
 
 - One `[Status] X added to inventory` per item (primary + each speed-bonus item as separate lines).
 - The old Player.log `ProcessScreenText(ImportantInfo, "X collected! Also found Y …")` survey line is no longer parsed (no such parser exists).
-- Survey map is consumed (`ProcessDeleteItem`) on successful collection.
+- Survey map consumption is not parsed: the old Player.log `ProcessDeleteItem` line has no parser.
 
 **Maps:**
 
@@ -106,30 +106,19 @@ A `survey_kind(item)` helper belongs in `game_data` next to `resolve_item`. The 
 
 For attribution that needs the area itself (e.g., disambiguating "Astounding Metal Motherlode Map" which exists in both Ilmari and Gazluk), use the player's tracked **live area** from game state rather than parsing the area token out of the internal name. Internal-name area is only a fallback when live area isn't available (replay, backfill).
 
-## Behavioral disambiguation (fallback)
+## Behavioral disambiguation (not implemented)
 
-If the CDN-based classifier above ever returns an unknown answer (new map added in a patch, unrecognized area, etc.), fall back to observing the map's lifetime in the log:
+There is no log-based fallback: `survey_kind()` (`src-tauri/src/game_data/items.rs`) classifies from CDN fields only (the `MotherlodeMap` keyword and the hand-maintained `MULTIHIT_AREAS` table), so an unrecognized survey map falls through to `Basic`. No parser for `Using <X>`, `Mining...`, `DeleteItem` or `ProcessDoDelayLoop` exists in `src-tauri/src`.
 
-| Observation | Inferred kind |
-|---|---|
-| Map consumed (`DeleteItem`) within seconds of a `Using <X>` delay loop, with `[Status]` items immediately following | `Basic` |
-| Map consumed without immediate loot, followed by one or more `Mining...` delay loops on the same/nearby entity, single mining cycle yielding loot | `Motherlode` |
-| Map consumed without immediate loot, followed by **multiple** `Mining...` delay loops on the same node before any fresh survey use | `Multihit` |
-| The current use is already `Basic` and another `Basic` use falls within the chain window (`basic_use_is_chained`, `src-tauri/src/survey/persistence.rs`; callers gate on the current use's kind) | not an inference: marks speed-bonus eligibility (only Basic surveys earn a speed bonus; no log signal is parsed) |
+One chat-observable signal exists: a Basic use that is chained — the current use is `Basic` and another `Basic` use falls within the chain window (`basic_use_is_chained`, `src-tauri/src/survey/persistence.rs`; callers gate on the current use's kind) — marks speed-bonus eligibility. Only Basic surveys earn a speed bonus, and no log signal is parsed, so chained-use timing is the only signal.
 
-## Attribution windows by kind
+## Attribution (current implementation)
 
-When chaining mining hits back to the originating survey map (Phase 5), each kind closes its attribution window differently:
+Chat gains are attributed in `SurveySessionAggregator::attribute_chat_gain` (`src-tauri/src/survey/aggregator.rs`):
 
-- **Basic** — closes on the same line that produces the loot. The survey map is consumed (`ProcessDeleteItem`) and `[Status]` lines fire immediately. Window = single tick.
-- **Motherlode** — closes after the single mining hit on the spawned node completes (one `Mining...` delay loop ending, items dropped). Window = one mining cycle.
-- **Multihit** — closes when **either** of the following occurs:
-  - The player starts a mining interaction with a **different entity_id**. The game emits no explicit "node depleted" signal, but the next `Mining...` delay loop on a different entity is concrete proof the player has moved on.
-  - **30 minutes** have elapsed since the last mining tick on the node. This safety timeout covers server disconnects, the player logging out and back in, area changes, idling, or any other case where we'd otherwise leave the window open forever.
-
-Notably, area changes / teleports / logouts do **not** themselves close a multihit window — only the two conditions above do. The 30-minute timeout makes the long-travel and disconnect cases work without special handling.
-
-This means a multihit window can legitimately stay open for a long time. That's expected and correct: a player walking between nodes might still be on the same node when they return, so we keep accumulating until we see proof of the contrary.
+- **Basic** uses get a precise window: a `[Status]` gain within `CHAT_BASIC_WINDOW_SECS` (5s) of the use's `used_at` attributes to that use (the newest use at or before the gain wins; a clock-skewed newer use is used only when nothing precedes it).
+- Everything else — including Motherlode and Multihit loot — uses the **item-identity fallback**: an item identifiable as survey yield (`is_survey_loot_item`: `Ore`/`MetalSlab`/`SemiRealHassium`/crystal keywords, or `MagicSand`/`Sulfur`/`Saltpeter` by internal name) attributes to the active session's latest use at or before the gain while a session is running. Basic uses still require the 5s window in the fallback.
+- `survey/multihit_state.rs` is dead scaffolding (`#[allow(dead_code)]` in `survey/mod.rs`) with no production callers; no per-node Multihit windows or timeouts run.
 
 ## Implications for downstream features
 
@@ -143,4 +132,4 @@ This means a multihit window can legitimately stay open for a long time. That's 
 - Some maps share names across areas (e.g., Astounding Metal Motherlode appears in both Ilmari and Gazluk) — display name alone is ambiguous; use live tracked area for attribution.
 - Hit-count distribution for Multihit nodes — currently observed as "2–20" per the user's recollection. Worth measuring once we're aggregating per-node mining cycles to confirm range and find any per-map patterns.
 - Motherlode "primary + bonus" — is it always exactly 1 or 2 items per node, or can a single node yield more? Worth a histogram once data is flowing.
-- The Basic/Multihit area table is hand-maintained and could rot if the game adds new areas. Behavioral fallback exists but a CDN signal we haven't found yet would be much better — worth a closer look at adjacent CDN files (`storagevaults.json`, `areas.json`, anything that references map item IDs) before Phase 5 lands.
+- The Basic/Multihit area table is hand-maintained and could rot if the game adds new areas. There is no behavioral fallback; a CDN signal we haven't found yet would be much better — worth a closer look at adjacent CDN files (`storagevaults.json`, `areas.json`, anything that references map item IDs).

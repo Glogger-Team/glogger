@@ -5024,6 +5024,153 @@ mod tests {
     }
 
     #[test]
+    fn english_consume_fails_closed_on_unparseable_marker() {
+        // Mutant-killing for the early return on `collect_same_key_offsets`
+        // None in the English consume: a same-key pending twin with an
+        // unparseable line id makes the collector fail closed, so the English
+        // line must not insert a duplicate row. Mutant: fall through with
+        // empty offsets instead of returning false -> the English row inserts
+        // and stages a gain.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"json_twin\":true}', 'garbage')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert!(
+            out.staged_gains.is_empty(),
+            "fail-closed consume stages nothing"
+        );
+        let rows: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "no duplicate English row");
+    }
+
+    #[test]
+    fn english_consume_pairs_pending_blob_json_twin() {
+        // Pins the `utf8_marker` read of pending JSON candidates in the
+        // English consume (`chat_status_dispatch.rs:1015`): a valid-UTF-8
+        // BLOB line id decodes and pairs with the incoming English line.
+        // Mutant: read the candidate id as `Option<String>` ->
+        // InvalidColumnType -> the consume returns false and the twin stays
+        // pending.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"json_twin\":true}',
+                     X'436861742e6c6f673a313130')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        assert!(out.staged_gains.is_empty());
+        let (line, claimed, twin_json): (String, Option<String>, Option<i64>) = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT CAST(source_line_id AS TEXT),
+                        json_extract(source_details, '$.claimed_by'),
+                        json_extract(source_details, '$.json_twin')
+                 FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(line, "Chat.log:100");
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+        assert_eq!(twin_json, None, "pending-twin marker removed");
+    }
+
+    #[test]
+    fn json_claim_pairs_blob_english_receipt() {
+        // Pins the `utf8_marker` read of English candidates in the JSON claim
+        // (`chat_status_dispatch.rs:1270`): a valid-UTF-8 BLOB line id decodes
+        // and pairs. Mutant: read the candidate id as `Option<String>` ->
+        // InvalidColumnType -> the claim returns Unchanged.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', X'436861742e6c6f673a313030')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert_eq!(item_rows(&pool).len(), 1, "no second row");
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
+    }
+
+    #[test]
     fn legacy_null_line_id_english_twin_is_claimed() {
         // Pre-identity English rows (NULL source_line_id) stay claimable via
         // the bounded legacy fallback when no offset-bearing candidate exists.

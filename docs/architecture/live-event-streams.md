@@ -66,6 +66,8 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 |---|---|---|
 | `ItemGained` | `X added to inventory.` / `X xN added to inventory.` | `item_name`, `quantity` |
 | `XpGained` | `You earned N XP in Skill.` | `skill`, `amount` |
+| `ProdigyXpGained` | `You earned N Prodigy XP in Skill.` | `skill`, `amount` |
+| `CombatWisdomEarned` | `You earned N Combat Wisdom: <reason>` | `amount`, `source_name`, `verb`, `zone` |
 | `LevelUp` | `You earned N XP and reached level L in Skill!` | `skill`, `level`, `xp` |
 | `CoinsLooted` | `You searched the corpse and found N coins.` | `amount` |
 | `CouncilsChanged` | `You received N Councils.` / `You used N councils.` | `amount` (negative for spending) |
@@ -74,6 +76,9 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 | `Summoned` | `Summoned X xN` | `item_name`, `quantity` |
 | `ItemStudied` | `You carefully study the X.` | `item_name` |
 | `ReportSaved` | `Saved report to <path>` | `file_path` |
+| `RouletteResult` | `Roulette ball ended on N!` | `number` |
+| `WordOfPowerUsed` | `You use the word of power WORD!` | `word` |
+| `MilkedBy` | `X has milked you.` | `milker` |
 
 ### Stream: `"damage-on-player"` (live-only; never replayed)
 
@@ -276,7 +281,6 @@ Add these as features need them:
 | `X joined/left the hunting party` | `PartyChange` |
 | `Your actions have caused you to gain Favor with NPC!` | `FavorGained` |
 | `You lost N.N favor with NPC` | `FavorLost` |
-| `Ratkin Mugger stole N Councils!` | `CouncilsStolen` |
 | `Stowed N items across N storages` | `BulkStowed` |
 
 ### Future: `[Combat]` channel parser
