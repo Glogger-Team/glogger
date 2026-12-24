@@ -10,9 +10,21 @@
 //! double-count on English/JSON twins, no cross-session bleed (identical
 //! same-second English lines are distinct receipts by line identity) — and
 //! that a second full pass in live mode (replay-equivalent) converges
-//! without writing anything new. A scan pass is pinned too: on the converged
+//! without new ledger rows or staging (the wallet accumulator re-accrues
+//! by design — see the currency note below). A scan pass is pinned too: on the converged
 //! DB it asserts no new hero staging, but scan mode may retention-skip old
 //! entity-less receipts, so it does not prove replay.
+//!
+//! Fixture timestamps go through the production conversion (login timezone
+//! offset applied, event stamps UTC, `local_ts` the pre-conversion wall
+//! clock), so the wallet anchor is a UTC literal. Pass 2 counts currency:
+//! the ledger converges but the accumulator re-accrues by design (the
+//! documented double-accrue limit), so the wallet assert expects exactly
+//! twice the pass-1 delta. A JSON-first sub-pass
+//! (`session_scale_replay_converges_json_first`) replays the same session
+//! with `[JSON:AddItem]` arrival reversed ahead of its English twins,
+//! reaching the consume arm and multi-candidate pairing the physical
+//! English-first order cannot.
 
 #[cfg(test)]
 mod tests {
@@ -79,6 +91,7 @@ mod tests {
         g.skill_name_index.insert(name.to_string(), sid);
     }
 
+    #[derive(Clone)]
     struct SessionLine {
         line_id: String,
         local_ts: String,
@@ -89,25 +102,41 @@ mod tests {
     /// Parse the fixture into dispatch-ready lines, tracking the login-marker
     /// session identity exactly like the watcher poll does (markers switch
     /// the attribution; marker lines themselves are never dispatched).
+    /// Timestamps mirror the coordinator drain production-faithfully
+    /// (`coordinator.rs` chat drain): `local_ts` is the pre-conversion local
+    /// wall clock (`format_db_timestamp` of the parsed stamp, the value
+    /// Combat Wisdom / arena / poop dedup keys on), and `msg.timestamp` is
+    /// UTC-converted with the login line's timezone offset before dispatch,
+    /// so event stamps (`CoinsLooted.timestamp`, item timestamps) are UTC
+    /// as production writes them. (Offset sourcing differs in one corner:
+    /// the coordinator snapshots the settings offset once per batch, this
+    /// fixture applies it per login line — equivalent here, where every
+    /// login is -05:00 and the first line is a login.) The wallet anchor
+    /// in the tests is therefore a UTC literal for the same instant.
     fn parse_fixture() -> Vec<SessionLine> {
         let fixture = include_str!("../../test_data/chat_replay_guard_session.log");
         let mut out = Vec::new();
         let mut identity: Option<DispatchIdentity> = None;
+        let mut tz_offset: i32 = 0;
         for (n, raw) in fixture.lines().enumerate() {
             let line = raw.trim_end_matches('\r');
             if line.trim().is_empty() || line.starts_with('#') {
                 continue;
             }
             if let Some(info) = parse_chat_login_line(line) {
+                if let Some(offset) = info.timezone_offset_seconds {
+                    tz_offset = offset;
+                }
                 identity = Some(DispatchIdentity {
                     character: info.character_name,
                     server: info.server_name,
                 });
                 continue;
             }
-            let msg =
+            let mut msg =
                 parse_chat_line(line).unwrap_or_else(|| panic!("fixture line must parse: {line}"));
-            let local_ts = line.split('\t').next().unwrap_or("").to_string();
+            let local_ts = crate::time_utils::format_db_timestamp(msg.timestamp);
+            msg.timestamp = crate::parsers::chat_local_to_utc(msg.timestamp, tz_offset);
             out.push(SessionLine {
                 line_id: format!("Chat.log:{}", n + 1),
                 local_ts,
@@ -237,6 +266,17 @@ mod tests {
         .ok()
     }
 
+    fn council_rows(pool: &DbPool, character: &str, server: &str) -> i64 {
+        let conn = pool.get_write().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM council_events
+             WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![character, server],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
     fn skill_level_xp(pool: &DbPool, skill: &str) -> (i64, i64) {
         let conn = pool.get_write().unwrap();
         conn.query_row(
@@ -248,34 +288,11 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn session_scale_chat_replay_converges() {
-        let (pool, path) = test_pool();
-        let gd = game_data();
-        seed_skill(&gd, "Carpentry", 16);
-        seed_skill(&gd, "Aberration Anatomy", 39);
-        // Wallet anchor for the hero only, placed mid coin cluster so both
-        // sides of the `> anchor_at` filter are exercised: only strictly newer
-        // lines accrue. The alt's councils line has no anchor row, so it moves
-        // no wallet (it still writes its own event row).
-        pool.get_write()
-            .unwrap()
-            .execute(
-                "INSERT INTO currency_estimate
-                    (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
-                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-12-20 16:20:42',0)",
-                [],
-            )
-            .unwrap();
-
-        let lines = parse_fixture();
-
-        // Pass 1: live-equivalent drain over the whole session.
-        let first = dispatch_pass(&pool, &gd, &lines, false, true);
-
-        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
-        let qty = ledger_qty(&pool);
-        let expected: HashMap<String, i64> = [
+    /// Hand-recorded ground truth for the hero tallies (fixture header),
+    /// shared by the English-first and JSON-first guards so both orders
+    /// assert against the one recorded session.
+    fn expected_hero_qty() -> HashMap<String, i64> {
+        [
             ("Cedar Wood", 13),
             ("Spruce Wood", 11),
             ("Maple Wood", 12),
@@ -290,10 +307,14 @@ mod tests {
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
-        .collect();
-        assert_eq!(qty, expected, "hero per-item tallies");
-        assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
-        // Entity-bearing twins collapse to one stamped row.
+        .collect()
+    }
+
+    /// Entity-bearing twins collapse to one stamped row with the looted-from
+    /// attribution intact. Shared by both arrival orders: the JSON-first
+    /// consume rewrite must preserve `from_name`/`from_entity_id` exactly as
+    /// the English-first claim stamp does.
+    fn assert_entity_twins(pool: &DbPool) {
         for (twin, from_name, from_entity, qty) in [
             ("Giant Spider Leg", "Black Widow Spider", 158025, 3),
             ("Spider Egg", "Black Widow Spider", 156410, 1),
@@ -322,6 +343,66 @@ mod tests {
             assert_eq!(name.as_deref(), Some(from_name));
             assert_eq!(entity, Some(from_entity));
         }
+    }
+
+    /// Out-of-order arrival for the JSON-first guard: every `[JSON:AddItem]`
+    /// line dispatched before all other lines, each side keeping its
+    /// original relative order. Physical offsets still pair English-before-
+    /// JSON per pickup, but arrival is reversed, so JSON receipts insert
+    /// pending rows and the English lines consume them (the consume arm the
+    /// English-first fixture can never reach), including same-second
+    /// multi-candidate keys (Grass x53 twice at one stamp) where pairing
+    /// must pick by offset adjacency, not by arrival.
+    fn json_first_order(lines: &[SessionLine]) -> Vec<SessionLine> {
+        let mut out: Vec<SessionLine> = lines
+            .iter()
+            .filter(|l| l.msg.json_type.as_deref() == Some("AddItem"))
+            .cloned()
+            .collect();
+        out.extend(
+            lines
+                .iter()
+                .filter(|l| l.msg.json_type.as_deref() != Some("AddItem"))
+                .cloned(),
+        );
+        out
+    }
+
+    #[test]
+    fn session_scale_chat_replay_converges() {
+        let (pool, path) = test_pool();
+        let gd = game_data();
+        seed_skill(&gd, "Carpentry", 16);
+        seed_skill(&gd, "Aberration Anatomy", 39);
+        // Wallet anchor for the hero only, placed mid coin cluster so both
+        // sides of the `> anchor_at` filter are exercised: only strictly newer
+        // lines accrue. `anchor_at` is a UTC literal: the fixture's local
+        // 16:20:42 stamp at the login offset (-05:00) converts to 21:20:42
+        // UTC before dispatch (see `parse_fixture`), so the anchor names
+        // that same instant in the convention production compares against.
+        // The alt's councils line has no anchor row, so it moves no wallet
+        // (it still writes its own event row).
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO currency_estimate
+                    (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-12-20 21:20:42',0)",
+                [],
+            )
+            .unwrap();
+
+        let lines = parse_fixture();
+
+        // Pass 1: live-equivalent drain over the whole session.
+        let first = dispatch_pass(&pool, &gd, &lines, false, true);
+
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
+        let qty = ledger_qty(&pool);
+        let expected = expected_hero_qty();
+        assert_eq!(qty, expected, "hero per-item tallies");
+        assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
+        assert_entity_twins(&pool);
         assert_eq!(first.staged_pushes, 57, "exactly-once staging");
         assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
@@ -412,17 +493,39 @@ mod tests {
             assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
         }
 
+        // Hero council ledger after pass 1: 20 coin receipts (kind
+        // `coins_looted`). Pass 2 below asserts this count is unchanged —
+        // the seen-guard must stop duplicate ledger rows even though the
+        // wallet accumulator re-accrues.
+        let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
+        assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+
         // Pass 2: live-mode replay over the same lines converges - nothing
         // new. Scan mode below could retention-skip old entity-less receipts
         // and mask the replay guard, so replay is pinned in live mode.
-        let second = dispatch_pass(&pool, &gd, &lines, false, false);
+        // Currency counts in this pass too (`count_currency=true`), so the
+        // wallet assert observes the accrual path on replay instead of
+        // passing vacuously with counting off: the council ledger's
+        // already-seen guard stops duplicate rows, but the accumulator has
+        // no per-line memory and re-accrues post-anchor amounts — the
+        // documented double-accrue limit pinned in the dispatch council
+        // tests (live dispatch assumes fresh lines; the coordinator never
+        // re-dispatches a line live, and scan/backfill paths count with
+        // the flag off). The expected delta is therefore exactly twice the
+        // pass-1 accrual, not stability.
+        let second = dispatch_pass(&pool, &gd, &lines, false, true);
         assert_eq!(second.staged_pushes, 0, "replay stages nothing");
         assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
         assert_eq!(ledger_qty(&pool), expected, "tallies stable");
         assert_eq!(
             currency_delta(&pool, HERO.0, HERO.1),
-            Some(4282),
-            "wallet stable"
+            Some(8564),
+            "wallet re-accrues on synthetic live replay (documented limit)"
+        );
+        assert_eq!(
+            council_rows(&pool, HERO.0, HERO.1),
+            hero_councils_pass1,
+            "hero council ledger converges on replay (no duplicate rows)"
         );
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
@@ -458,6 +561,123 @@ mod tests {
         // The old alt row is retention-skipped in scan mode; live pass 2 owns
         // alt replay. This only pins no alt staging on the scan path.
         assert_eq!(scan.alt_staged, 0, "scan stages nothing for alt");
+
+        drop(pool);
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut victim = path.as_os_str().to_owned();
+            victim.push(suffix);
+            let _ = std::fs::remove_file(victim);
+        }
+    }
+
+    /// Out-of-order sub-pass (TODO 198): the same recorded session with
+    /// arrival reversed for loot twins — every `[JSON:AddItem]` line
+    /// dispatches before its English twin, whose physical offset is still
+    /// lower. This reaches the arms the English-first fixture cannot: the
+    /// English consume branch (pending JSON rows consumed in place),
+    /// `pair_twins` with multiple same-key candidates pending at once
+    /// (same-second Grass x53/x1 picks queued together), and on replay the
+    /// JSON own-`source_line_id` arm (a JSON line whose row was
+    /// canonicalized by its English twin still hits via its `claimed_by`
+    /// trace). End state must equal the English-first ground truth on
+    /// every tally asserted below (ledger rows, per-item quantities,
+    /// entity attribution, canonical survivor shape, wallet, Carpentry):
+    /// the consume UPDATE rewrites the JSON-inserted row to the canonical
+    /// English shape. Alt-session quantity/provenance, the alt council
+    /// row, Aberration Anatomy, and XP/prodigy/level-up outcomes are not
+    /// re-asserted here — those lines keep their relative order, so the
+    /// English-first guard owns them.
+    #[test]
+    fn session_scale_replay_converges_json_first() {
+        let (pool, path) = test_pool();
+        let gd = game_data();
+        seed_skill(&gd, "Carpentry", 16);
+        seed_skill(&gd, "Aberration Anatomy", 39);
+        // Same UTC anchor instant as the English-first guard (local
+        // 16:20:42 at -05:00); duplicated here so this guard stands alone.
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO currency_estimate
+                    (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-12-20 21:20:42',0)",
+                [],
+            )
+            .unwrap();
+
+        let lines = json_first_order(&parse_fixture());
+        let first = dispatch_pass(&pool, &gd, &lines, false, true);
+
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
+        assert_eq!(
+            ledger_qty(&pool),
+            expected_hero_qty(),
+            "hero per-item tallies"
+        );
+        assert_eq!(first.staged_pushes, 57, "exactly-once staging (JSON side)");
+        assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
+        assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(4282),
+            "only coins newer than the anchor accrue"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry awards"
+        );
+        assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
+        // Canonical survivor shape after consume: every hero row is the
+        // English-shaped row carrying both line ids, exactly as in the
+        // English-first order — no pending JSON rows survive, none is
+        // left unclaimed, and no line identity was lost in the rewrite.
+        {
+            let conn = pool.get_write().unwrap();
+            let (json_marked, claimed, null_ids): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(json_extract(source_details, '$.json_twin')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(source_line_id IS NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(json_marked, 0, "no pending JSON receipt left unconsumed");
+            assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
+            assert_eq!(null_ids, 0, "every hero survivor carries a line id");
+        }
+        // Entity attribution survives the consume rewrite exactly as the
+        // English-first claim stamp leaves it.
+        assert_entity_twins(&pool);
+        let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
+        assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+
+        // Replay in the same JSON-first order converges: JSON lines hit
+        // their own canonicalized rows via the `claimed_by` trace, English
+        // lines hit via `source_line_id`, and nothing stages or doubles.
+        // Currency counts (as in the English-first pass 2), so the wallet
+        // re-accrues to exactly twice the pass-1 delta (documented limit).
+        let second = dispatch_pass(&pool, &gd, &lines, false, true);
+        assert_eq!(second.staged_pushes, 0, "replay stages nothing");
+        assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger stable");
+        assert_eq!(ledger_qty(&pool), expected_hero_qty(), "tallies stable");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(8564),
+            "wallet re-accrues on synthetic live replay (documented limit)"
+        );
+        assert_eq!(
+            council_rows(&pool, HERO.0, HERO.1),
+            hero_councils_pass1,
+            "hero council ledger converges on replay (no duplicate rows)"
+        );
+        assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {

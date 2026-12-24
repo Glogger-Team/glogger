@@ -15,10 +15,17 @@
 #     Spiderweb=3, Eyestalk=1, Bovine Amulet of the Rugged Traveler=1,
 #     Grass=272. TOTAL_QTY=346.
 #   STAGED_GAINS pass 1: 57 pushes, qty sum 346. Pass 2 (live replay):
-#     0 pushes. Scan pass: 0 hero pushes (staging only; scan may skip old
-#     entity-less receipts).
+#     0 pushes (currency counted: the accumulator re-accrues by design to
+#     8564, the documented double-accrue limit). Scan pass: 0 hero pushes
+#     (staging only; scan may skip old entity-less receipts).
 #   CURRENCY delta_since (GOLD, anchor row): 4282 (anchor mid-cluster; only
-#     coin lines strictly newer than it accrue).
+#     coin lines strictly newer than it accrue; the anchor is the UTC
+#     literal 2026-12-20 21:20:42 for local 16:20:42 at the -05:00 login
+#     offset — the guard converts fixture timestamps to UTC like
+#     production before dispatch).
+#   JSON-FIRST SUB-PASS: the same session dispatched with [JSON:AddItem]
+#     arrival ahead of its English twins converges to this same ground
+#     truth (57 rows, tallies above, canonical survivor shape).
 #   SKILLS: Carpentry L57 xp=500 (JSON awards), Aberration Anatomy L39 xp=60
 #     (English level-up arm).
 #   XP_OUTCOMES (emission only, no DB row): 45 events, amount sum 4460.
