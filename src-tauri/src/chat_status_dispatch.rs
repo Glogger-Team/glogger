@@ -5643,9 +5643,11 @@ mod tests {
     #[test]
     fn english_whitespace_only_line_id_stores_null() {
         // TODO 252 (B-round extension): a whitespace-only English id
-        // trims to empty and takes the legacy `None` path (NULL stored
-        // id, collector-tolerated) instead of storing `''`, which would
-        // fail the collector closed on every later same-key dispatch.
+        // stores NULL (collector-tolerated) instead of `''`. Kills the
+        // pre-fix verbatim-storage mutant; the entry empty->None filter
+        // itself is pinned by
+        // `english_whitespace_only_line_id_leaves_pending_twin_untouched`
+        // (this assert alone is masked by the INSERT storage filter).
         let (_guard, pool) = test_pool();
         let gd = game_data();
         let mut arena = ArenaTracker::new();
