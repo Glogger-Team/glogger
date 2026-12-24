@@ -443,7 +443,7 @@ def build_schema(
         # list closes — const-generic defaults in the signature come
         # first and must not anchor the segment/classification windows.
         body_brace = head.find("{")
-        _p = _b = 0
+        _p = _b = _angle = 0
         _seen_close = False
         for _j, _c in enumerate(head):
             if _c == "(":
@@ -451,8 +451,12 @@ def build_schema(
             elif _c == ")":
                 _p -= 1
                 _seen_close = _seen_close or _p == 0
+            elif _c == "<":
+                _angle += 1
+            elif _c == ">" and _angle > 0 and (_j == 0 or head[_j - 1] != "-"):
+                _angle -= 1
             elif _c == "{":
-                if _b == 0 and _seen_close:
+                if _b == 0 and _seen_close and _angle == 0:
                     body_brace = _j
                     break
                 _b += 1
@@ -495,26 +499,30 @@ def build_schema(
                             or before[-1] in "(,=;:=>[{!&"
                         )
                     else:
-                        pm = (
-                            re.search(r"\|[^|]*\|$", tail)
-                            if tail.endswith("|")
-                            else None
-                        )
+                        # Pipe pair greedy first-to-last (or-pattern
+                        # params), optionally followed by a `-> type`
+                        # return annotation before the `{`.
+                        pm = re.search(r"\|[\s\S]*\|", tail)
+                        prest = tail[pm.end() :].strip() if pm else ""
                         pbefore = tail[: pm.start()].rstrip() if pm else ""
-                        pipe_ok = pm is not None and (
-                            not pbefore
-                            or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore)
-                            is not None
-                            or pbefore[-1:]
-                            in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+                        pipe_ok = (
+                            pm is not None
+                            and (not prest or prest.startswith("->"))
+                            and (
+                                not pbefore
+                                or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore)
+                                is not None
+                                or pbefore[-1:]
+                                in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+                            )
                         )
                         exempt = (
                             pipe_ok
                             or re.search(r"\basync(?:\s+move)?$", tail) is not None
                             or re.search(
-                                r"\bfn\s+\w+\s*(?:<"
+                                r"\bfn\s+(?:r#)?\w+\s*(?:<"
                                 + _GENERIC_BODY
-                                + r")?\s*\([^;{]*$",
+                                + r")?\s*\((?:[^;{]|\[[^\]]*\])*(?:\s*->[\s\S]*)?$",
                                 tail,
                             )
                             is not None
@@ -557,10 +565,14 @@ def build_schema(
             elif ch == "]":
                 bracket -= 1
             elif ch == ";":
+                # Both windows reset only at fn-body statement ends, so
+                # a ';' inside parens/brackets (return-type [u8; 3],
+                # macro vec![1; 2]) cannot truncate the classification
+                # tail mid-annotation.
                 if brace == 1 and paren == 0 and bracket == 0:
                     seg_start = i + 1
+                    class_start = i + 1
                 boundary = i
-                class_start = i + 1
             elif (
                 ch == "r"
                 and brace >= 1
@@ -589,7 +601,17 @@ def build_schema(
             return True
         if "&&" in seg or "||" in seg:
             return True
-        return re.search(r"\|[^|]*\|", seg) is not None
+        # Brace-less closure in segment: a pipe pair whose opening pipe
+        # sits at expression start (bitwise-or pairs do not count).
+        for m in re.finditer(r"\|[^|]*\|", seg):
+            pbefore = seg[: m.start()].rstrip()
+            if (
+                not pbefore
+                or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore) is not None
+                or pbefore[-1:] in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+            ):
+                return True
+        return False
 
     def replay_body(name: str) -> None:
         s, e = spans[name]
@@ -1304,6 +1326,23 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         ),
         ("after-ref-closure-return", "    let _f = &|| { return; };\n"),
         ("after-raw-ident-return-name", "    let r#return = 1;\n"),
+        (
+            "after-annotated-closure-return",
+            "    let _f = |x| -> u8 { return 1; };\n",
+        ),
+        (
+            "after-annotated-empty-closure",
+            "    let _f = || -> u8 { return 1; };\n",
+        ),
+        (
+            "after-or-pattern-closure",
+            "    let _f = |(Some(a) | Some(b))| { return; };\n",
+        ),
+        ("after-raw-named-nested-fn", "    fn r#inner() { return; }\n"),
+        (
+            "after-array-param-nested-fn",
+            "    fn inner(x: [u8; 3]) { return; }\n",
+        ),
     ):
         pos_conn = sqlite3.connect(":memory:")
         build_schema(
@@ -1360,6 +1399,43 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         sig_ok = False
     check("signature const-generic && does not guard first call", sig_ok)
+    bitwise_conn = sqlite3.connect(":memory:")
+    build_schema(
+        bitwise_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n",
+            "    let _x = (a | b | c) == rebuild_thing(conn).is_ok();\n",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        bitwise_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        bitwise_ok = True
+    except sqlite3.Error:
+        bitwise_ok = False
+    check("bitwise-or pair in segment does not over-guard", bitwise_ok)
+    sig2_conn = sqlite3.connect(":memory:")
+    build_schema(
+        sig2_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "fn migration_v112_x(conn: &Connection) -> Result<()> {",
+            "fn migration_v112_x<const A: usize = {(1 + 2)}, "
+            "const B: bool = {true && false}>(conn: &Connection) -> Result<()> {",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        sig2_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        sig2_ok = True
+    except sqlite3.Error:
+        sig2_ok = False
+    check("second const-generic default && does not guard first call", sig2_ok)
     check(
         "turbofish MIG scan crosses nested brackets/braces/chars",
         MIG_CALL_RE.findall("migration_v60_x::<[[[u8; 1]; 2]; 3]>(c);")
