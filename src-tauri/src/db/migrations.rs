@@ -9047,6 +9047,7 @@ mod v112_twin_repair_tests {
         assert_eq!(line, "436861742E6C6F673A323030");
         assert_eq!(json, Some(1));
     }
+
     /// Mutant-killing pin for the English-candidate line-id read in the
     /// orphan pass (`utf8_marker` at `migrations.rs:5458`): an English receipt
     /// whose `source_line_id` is a valid-UTF-8 BLOB is decoded, so it pairs
