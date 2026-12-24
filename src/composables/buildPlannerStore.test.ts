@@ -5,7 +5,10 @@
  * drops a queued write while the hold is active), and a mid-create character
  * switch or generation change abandons the captured-identity apply, refresh,
  * and prompt — including when it lands while `writeChain` drains or during an
- * in-flight apply with an active preset.
+ * in-flight apply with an active preset. Create/import/clone auto-select
+ * likewise loses to a manual pick (a different preset, or a same-preset
+ * re-pick that only bumps the selection sequence) while the post-write list
+ * refresh is still pending.
  * Run: `node --test src/composables/buildPlannerStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
@@ -815,9 +818,126 @@ describe("build planner empty-state selection", () => {
       "auto-select did not read the created preset",
     );
   });
+
+  it("keeps a manual selection made while an empty-state import loads the list", async () => {
+    const { store } = setupStore();
+    const imported = makePreset(11, "Imported build");
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === imported.id ? makeFull(imported) : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      import_build_preset: () => {
+        presets.push(imported);
+        return imported.id;
+      },
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    assert.equal(store.activePreset, null);
+
+    deferList = true;
+    const importing = store.importPreset("encoded-build");
+    await listRequested.promise;
+
+    // A manual pick while the post-import list refresh is still pending owns
+    // activePreset; importPreset must not yank it to the imported preset.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await importing, imported.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "manual selection wins over import auto-select",
+    );
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id, imported.id],
+    );
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === imported.id,
+      ).length,
+      0,
+      "auto-select did not read the imported preset",
+    );
+  });
+
+  it("keeps a manual selection made while an empty-state clone loads the list", async () => {
+    const { store } = setupStore();
+    const source = makePreset(20, "Source");
+    const cloned = makePreset(12, "Cloned");
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === cloned.id ? makeFull(cloned) : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      clone_build_preset: () => {
+        presets.push(source, cloned);
+        return cloned.id;
+      },
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    assert.equal(store.activePreset, null);
+
+    deferList = true;
+    const cloning = store.clonePreset(source.id, "Cloned");
+    await listRequested.promise;
+
+    // A manual pick while the post-clone list refresh is still pending owns
+    // activePreset; clonePreset must not yank it to the cloned preset.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await cloning, cloned.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "manual selection wins over clone auto-select",
+    );
+    assert.deepEqual(
+      store.presets.map((preset) => preset.id),
+      [PRESET_A.id, source.id, cloned.id],
+    );
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === cloned.id,
+      ).length,
+      0,
+      "auto-select did not read the cloned preset",
+    );
+  });
 });
 
-describe("build planner create selection guard", () => {
+describe("build planner create/import/clone selection guard", () => {
   it("keeps an active preset re-selected while create loads the list", async () => {
     const { store } = setupStore();
     const created = makePreset(10, "New");
@@ -865,6 +985,119 @@ describe("build planner create selection guard", () => {
       "same-preset manual pick wins over create auto-select",
     );
     assert.deepEqual(store.slotItems, []);
+  });
+
+  it("keeps an active preset re-selected while import loads the list", async () => {
+    const { store } = setupStore();
+    const imported = makePreset(11, "Imported build");
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === imported.id ? makeFull(imported) : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      import_build_preset: () => {
+        presets.push(imported);
+        return imported.id;
+      },
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    deferList = true;
+    const importing = store.importPreset("encoded-build");
+    await listRequested.promise;
+
+    // Re-picking the same preset bumps selectSeq without changing the active
+    // preset id; the sequence guard alone must stop the import auto-select.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await importing, imported.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "same-preset manual pick wins over import auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === imported.id,
+      ).length,
+      0,
+      "auto-select did not read the imported preset",
+    );
+  });
+
+  it("keeps an active preset re-selected while clone loads the list", async () => {
+    const { store } = setupStore();
+    const source = makePreset(20, "Source");
+    const cloned = makePreset(12, "Cloned");
+    const presets: BuildPreset[] = [PRESET_A];
+    const listGate = Promise.withResolvers<BuildPreset[]>();
+    const listRequested = Promise.withResolvers<void>();
+    let deferList = false;
+    const handlers = {
+      ...baseHandlers(presets, (presetId) =>
+        presetId === cloned.id ? makeFull(cloned) : makeFull(PRESET_A),
+      ),
+      get_build_presets: () => {
+        if (!deferList) return presets;
+        deferList = false;
+        listRequested.resolve();
+        return listGate.promise;
+      },
+      clone_build_preset: () => {
+        presets.push(source, cloned);
+        return cloned.id;
+      },
+    };
+    const backend = installBackend(handlers);
+    await store.loadPresets();
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    deferList = true;
+    const cloning = store.clonePreset(source.id, "Cloned");
+    await listRequested.promise;
+
+    // Re-picking the same preset bumps selectSeq without changing the active
+    // preset id; the sequence guard alone must stop the clone auto-select.
+    await store.selectPreset(PRESET_A);
+    assert.equal(store.activePreset?.id, PRESET_A.id);
+
+    listGate.resolve(presets);
+    assert.equal(await cloning, cloned.id);
+
+    assert.equal(
+      store.activePreset?.id,
+      PRESET_A.id,
+      "same-preset manual pick wins over clone auto-select",
+    );
+    assert.deepEqual(store.slotItems, []);
+    assert.equal(
+      backend.calls.filter(
+        (call) =>
+          call.cmd === "get_build_preset_full" &&
+          call.args.presetId === cloned.id,
+      ).length,
+      0,
+      "auto-select did not read the cloned preset",
+    );
   });
 });
 

@@ -5530,6 +5530,37 @@ mod remembered_gear_tests {
     }
 
     #[test]
+    fn apply_old_empty_rarity_fingerprint_is_no_candidate() {
+        let conn = setup();
+        seed_preset(&conn);
+        let snapshot_id = seed_rarity_snapshot(&conn);
+        // Legacy rows can carry a blank reported rarity (`Some("")`) instead
+        // of NULL. The old fingerprint path kept that blank verbatim
+        // (None alone fell back to "Epic"), so an old stored fingerprint has
+        // an empty rarity segment. Current candidates run blank rarity
+        // through inference like NULL: 5 regular mods infer Legendary —
+        // never Epic-by-default, never the blank verbatim.
+        seed_rarity_item(&conn, snapshot_id, "Head", Some(""), 5, None, Some(false));
+        let stale = "42|Item||Power0:1:0,Power1:2:0,Power2:3:0,Power3:4:0,Power4:5:0";
+        remember_fingerprint(&conn, "Alice@Dreva", "Head", 42, stale);
+
+        let candidates = equipped_candidates_from_conn(&conn, "Alice", Some("Dreva")).unwrap();
+        let head = candidate_for(&candidates, "Head");
+        assert_eq!(head.slot_rarity, "Legendary");
+        assert_eq!(
+            gear_fingerprint(&head),
+            "42|Item|Legendary|Power0:1:0,Power1:2:0,Power2:3:0,Power3:4:0,Power4:5:0"
+        );
+
+        let result = apply_remembered_gear_in_conn(&conn, 1, "Alice@Dreva").unwrap();
+
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, "no-candidate");
+        assert_eq!(stored_fingerprint(&conn, "Alice@Dreva", "Head"), stale);
+    }
+
+    #[test]
     fn blank_imbue_power_is_treated_as_absent_for_inference_and_classification() {
         let conn = setup();
         let snapshot_id = seed_rarity_snapshot(&conn);
