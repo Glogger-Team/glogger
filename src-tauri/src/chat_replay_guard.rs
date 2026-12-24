@@ -576,9 +576,14 @@ mod tests {
     /// (same-second Grass x53/x1 picks queued together), and on replay the
     /// JSON own-`source_line_id` arm (a JSON line whose row was
     /// canonicalized by its English twin still hits via its `claimed_by`
-    /// trace). End state must equal the English-first ground truth
-    /// exactly, survivor shape included: the consume UPDATE rewrites the
-    /// JSON-inserted row to the canonical English shape.
+    /// trace). End state must equal the English-first ground truth on
+    /// every tally asserted below (ledger rows, per-item quantities,
+    /// entity attribution, canonical survivor shape, wallet, Carpentry):
+    /// the consume UPDATE rewrites the JSON-inserted row to the canonical
+    /// English shape. Alt-session quantity/provenance, the alt council
+    /// row, Aberration Anatomy, and XP/prodigy/level-up outcomes are not
+    /// re-asserted here — those lines keep their relative order, so the
+    /// English-first guard owns them.
     #[test]
     fn session_scale_replay_converges_json_first() {
         let (pool, path) = test_pool();
