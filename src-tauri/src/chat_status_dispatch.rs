@@ -1890,7 +1890,14 @@ fn dispatch_json_event(
                     // line's stamped row. Same-transaction SELECT on the
                     // pool's exclusive write checkout: no race, and the
                     // event + touch-up + gift unit stays atomic.
-                    let source_line_id = ctx.source_line_id.as_deref();
+                    // Canonical stored identity (TODO 262, mirroring 252):
+                    // sibling ledgers store the parsed `file:offset` form,
+                    // empty-after-trim becomes `None` (legacy NULL path).
+                    let source_line_id = ctx
+                        .source_line_id
+                        .as_deref()
+                        .map(crate::chat_twin::canonical_line_id)
+                        .filter(|s| !s.is_empty());
                     let seen: bool = tx
                         .query_row(
                             "SELECT EXISTS(SELECT 1 FROM favor_events
@@ -2107,7 +2114,12 @@ fn dispatch_json_event(
                 // same-second accept carries a different line id and inserts.
                 // Single statement, single table: atomic without a txn (the
                 // BEGIN IMMEDIATE rule covers multi-table arms only).
-                let source_line_id = ctx.source_line_id.as_deref();
+                // Canonical stored identity (TODO 262, mirroring 252).
+                let source_line_id = ctx
+                    .source_line_id
+                    .as_deref()
+                    .map(crate::chat_twin::canonical_line_id)
+                    .filter(|s| !s.is_empty());
                 let seen: bool = match conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM quest_accepts
                          WHERE character_name = ?1 AND server_name = ?2
@@ -2199,6 +2211,12 @@ fn accrue_currency_delta(
                 return false;
             }
         };
+    // Canonical stored identity (TODO 262, mirroring 252): the ledger
+    // seen-guard and insert below compare/store the parsed `file:offset`
+    // form; empty-after-trim becomes `None` (legacy NULL path).
+    let source_line_id = source_line_id
+        .map(crate::chat_twin::canonical_line_id)
+        .filter(|s| !s.is_empty());
     let event_ts = crate::db::game_state_commands::normalize_contract_ts(event_ts);
     // Upgrade-boundary replay guard (favor-ledger shape): a stamped line
     // matching a pre-identity (`NULL`) row is a rescan replay, not a genuine
@@ -2916,7 +2934,7 @@ mod tests {
             &councils,
             "26-04-01 05:30:53",
             &mut st,
-            Some("chat.log:100"),
+            Some(" chat.log:0100 "),
         );
         let mut st = state(&mut arena, &mut dmg);
         dispatch_with_line(
@@ -2926,7 +2944,7 @@ mod tests {
             &loot,
             "26-04-01 05:31:53",
             &mut st,
-            Some("chat.log:200"),
+            Some("chat.log: 200"),
         );
         let conn = pool.get_write().unwrap();
         let rows: Vec<(String, i64, String, Option<String>)> = conn
@@ -2983,7 +3001,7 @@ mod tests {
             &councils,
             "26-04-01 05:30:53",
             &mut st,
-            Some("chat.log:100"),
+            Some(" chat.log:0100 "),
         );
         let mut st = state(&mut arena, &mut dmg);
         dispatch_with_line(
@@ -2993,7 +3011,7 @@ mod tests {
             &loot,
             "26-04-01 05:31:53",
             &mut st,
-            Some("chat.log:200"),
+            Some("chat.log: 200"),
         );
         let conn = pool.get_write().unwrap();
         let n: i64 = conn
@@ -3498,7 +3516,7 @@ mod tests {
             &m,
             ts,
             &mut st,
-            Some("chat.log:42"),
+            Some(" chat.log:0042 "),
         );
         assert!(out.domains.contains(&"quests".to_string()));
         // Same line re-scanned: silent no-op.
@@ -3510,7 +3528,7 @@ mod tests {
             &m,
             ts,
             &mut st,
-            Some("chat.log:42"),
+            Some(" chat.log:0042 "),
         );
         assert!(!out.domains.contains(&"quests".to_string()));
         // Legacy unstamped rescan collapses too.
@@ -3533,7 +3551,17 @@ mod tests {
         );
         assert!(out.domains.contains(&"quests".to_string()));
         let conn = pool.get_write().unwrap();
-        assert_eq!(quest_rows(&conn).len(), 2);
+        let mut stored_ids: Vec<Option<String>> =
+            quest_rows(&conn).into_iter().map(|r| r.5).collect();
+        stored_ids.sort();
+        assert_eq!(
+            stored_ids,
+            vec![
+                Some("chat.log:42".to_string()),
+                Some("chat.log:97".to_string())
+            ],
+            "stored ids canonical (TODO 262)"
+        );
     }
 
     #[test]
@@ -7212,7 +7240,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:100"),
+            Some(" Chat.log:0100 "),
         );
         let mut st = state(&mut arena, &mut dmg);
         let out2 = dispatch_with_line(
@@ -7222,7 +7250,7 @@ mod tests {
             &json,
             ts,
             &mut st,
-            Some("Chat.log:200"),
+            Some("Chat.log: 200"),
         );
         assert!(out1.domains.iter().any(|d| d == "favor"));
         assert!(out2.domains.iter().any(|d| d == "favor"));
@@ -7236,6 +7264,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(events, 2);
+        // Stored ids are canonical (TODO 262): padded inputs store the
+        // parsed `file:offset` form, matching the loot ledgers (252).
+        let stored_ids: Vec<String> = {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT source_line_id FROM favor_events
+                     WHERE character_name = 'Alice' AND server_name = 'Dreva' AND npc_key = 'NPC_Elune'
+                     ORDER BY source_line_id",
+                )
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            stored_ids,
+            vec!["Chat.log:100".to_string(), "Chat.log:200".to_string()]
+        );
         let gifts: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM game_state_gift_log

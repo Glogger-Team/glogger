@@ -345,6 +345,44 @@ mod tests {
         }
     }
 
+    /// Exact claimed-pair ground truth (TODO 214): in the recorded session
+    /// every `[JSON:AddItem]` line immediately follows its English twin, so
+    /// expected survivors carry `(english_line_id, json_line_id)` pairs
+    /// derived by adjacency. A pairing swap between same-key receipts
+    /// (Grass x53 twice at one stamp) changes this set while every tally
+    /// stays green — counts alone cannot see it.
+    fn assert_claimed_pairs(pool: &DbPool) {
+        let mut expected: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        let lines = parse_fixture();
+        for pair in lines.windows(2) {
+            let [english, json] = pair else { continue };
+            if json.msg.json_type.as_deref() == Some("AddItem") {
+                expected.insert((english.line_id.clone(), json.line_id.clone()));
+            }
+        }
+        assert_eq!(
+            expected.len(),
+            57,
+            "adjacency derivation covers every hero receipt (TODO 214)"
+        );
+        let conn = pool.get_write().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT source_line_id, json_extract(source_details, '$.claimed_by')
+             FROM item_transactions
+             WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
+               AND json_extract(source_details, '$.claimed_by') IS NOT NULL",
+            )
+            .unwrap();
+        let actual: std::collections::HashSet<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(actual, expected, "exact claimed pairs (swap-sensitive)");
+    }
+
     /// Out-of-order arrival for the JSON-first guard: every `[JSON:AddItem]`
     /// line dispatched before all other lines, each side keeping its
     /// original relative order. Physical offsets still pair English-before-
@@ -492,6 +530,9 @@ mod tests {
                 .unwrap();
             assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
         }
+        // Exact pairing (TODO 214): tallies above cannot see a swap
+        // between same-key receipts; the (english, claimed_by) set can.
+        assert_claimed_pairs(&pool);
 
         // Hero council ledger after pass 1: 20 coin receipts (kind
         // `coins_looted`). Pass 2 below asserts this count is unchanged —
@@ -581,12 +622,14 @@ mod tests {
     /// canonicalized by its English twin still hits via its `claimed_by`
     /// trace). End state must equal the English-first ground truth on
     /// every tally asserted below (ledger rows, per-item quantities,
-    /// entity attribution, canonical survivor shape, wallet, Carpentry):
-    /// the consume UPDATE rewrites the JSON-inserted row to the canonical
-    /// English shape. Alt-session quantity/provenance, the alt council
-    /// row, Aberration Anatomy, and XP/prodigy/level-up outcomes are not
-    /// re-asserted here — those lines keep their relative order, so the
-    /// English-first guard owns them.
+    /// entity attribution, canonical survivor shape, exact claimed pairs,
+    /// wallet, skills, XP/prodigy/level-up, alt-session parity): the
+    /// consume UPDATE rewrites the JSON-inserted row to the canonical
+    /// English shape. Exact `(english, claimed_by)` pairs are asserted
+    /// so a same-key pairing swap cannot hide behind green tallies
+    /// (TODO 214); within-type arrival order still coincides with offset
+    /// order here, and `pair_twins` adjacency itself is pinned by
+    /// `chat_twin` unit tests.
     #[test]
     fn session_scale_replay_converges_json_first() {
         let (pool, path) = test_pool();
@@ -627,7 +670,37 @@ mod tests {
             (57, 500),
             "Carpentry awards"
         );
+        // Parity (TODO 213): XP/level-up/prodigy outcomes and the alt
+        // session's quantity/wallet equal the English-first ground truth
+        // (non-loot lines keep relative order under the partition).
+        assert_eq!((first.xp_events, first.xp_sum), (45, 4460));
+        assert_eq!(first.levelups, 1);
+        assert_eq!((first.prodigy_events, first.prodigy_sum), (6, 4005));
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
+        let alt_qty: HashMap<String, i64> = {
+            let conn = pool.get_write().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT item_name, SUM(quantity) FROM item_transactions
+                     WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                     GROUP BY item_name",
+                )
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            alt_qty,
+            HashMap::from([("Mandrake Root".to_string(), 5)]),
+            "alt survivor item/qty"
+        );
+        assert_eq!(
+            currency_delta(&pool, ALT.0, ALT.1),
+            None,
+            "alt has no wallet row"
+        );
         // Canonical survivor shape after consume: every hero row is the
         // English-shaped row carrying both line ids, exactly as in the
         // English-first order — no pending JSON rows survive, none is
@@ -650,7 +723,24 @@ mod tests {
             assert_eq!(json_marked, 0, "no pending JSON receipt left unconsumed");
             assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
             assert_eq!(null_ids, 0, "every hero survivor carries a line id");
+            // Alt parity (TODO 213): quantity/provenance equal ground truth.
+            let (alt_rows, alt_claimed): (i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'OtherAlt'
+                       AND server_name = 'OtherAltServer'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
         }
+        // Exact pairing (TODO 214): a consume-side swap between same-key
+        // receipts changes this set while tallies stay green.
+        assert_claimed_pairs(&pool);
         // Entity attribution survives the consume rewrite exactly as the
         // English-first claim stamp leaves it.
         assert_entity_twins(&pool);
@@ -677,6 +767,29 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        // Post-replay skill stability + alt council row (TODO 213 parity).
+        assert_eq!(
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry stable"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Aberration Anatomy"),
+            (39, 60),
+            "Aberration Anatomy stable"
+        );
+        let alt_councils: i64 = pool
+            .get_write()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM council_events
+                 WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                   AND delta = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(alt_councils, 1, "alt councils line writes its event row");
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
 
         drop(pool);
