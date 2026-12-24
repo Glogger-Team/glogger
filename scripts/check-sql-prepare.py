@@ -355,7 +355,46 @@ def build_schema(
         raise SystemExit(2)
     rs, re_ = spans["run_migrations"]
     dispatch = "\n".join(mig.splitlines()[rs:re_])
-    ordered = ["run_migrations"] + MIG_CALL_RE.findall(dispatch)
+    # Dispatch extraction runs on masked text: a migration name in a
+    # dispatcher comment/string must not phantom-dispatch or reorder.
+    masked_dispatch = mask_non_code(dispatch)
+    mig_calls = list(MIG_CALL_RE.finditer(masked_dispatch))
+    ordered = ["run_migrations"] + [m.group(1) for m in mig_calls]
+    # Fail closed on dispatch shapes the once-each replay cannot model:
+    # duplicates, an unconditional return before a dispatch, or a
+    # governing if stricter than the fresh-DB `current_version < N`
+    # pattern (nested non-governing ifs like `if applied` are fine).
+    if len(ordered) != len(set(ordered)):
+        print("sql-prepare: duplicate migration dispatch — replay plays each once")
+        raise SystemExit(2)
+    if mig_calls and re.search(r"\breturn\b", masked_dispatch[: mig_calls[-1].end()]):
+        print("sql-prepare: return before migration dispatch is unreachable in replay")
+        raise SystemExit(2)
+    for mcall in mig_calls:
+        for mif in re.finditer(r"\bif\b", masked_dispatch[: mcall.start()]):
+            cond_end = masked_dispatch.find("{", mif.end(), mcall.start())
+            if cond_end == -1:
+                continue
+            cond = masked_dispatch[mif.end() : cond_end]
+            rel = 0
+            still_open = True
+            for ch in masked_dispatch[cond_end : mcall.start()]:
+                if ch == "{":
+                    rel += 1
+                elif ch == "}":
+                    rel -= 1
+                    if rel < 0:
+                        still_open = False
+                        break
+            if still_open and not re.fullmatch(
+                r"\s*current_version\s*<\s*\d+\s*", cond
+            ):
+                print(
+                    "sql-prepare: nonstandard governing if in dispatch "
+                    f"({cond.strip()!r}) — replay models only "
+                    "`current_version < N` gates"
+                )
+                raise SystemExit(2)
     mig_re = re.compile(r"migration_v\d+_\w+$")
     helper_names = sorted(
         (n for n in spans if not mig_re.match(n) and n != "run_migrations"),
@@ -393,7 +432,7 @@ def build_schema(
         n
         for n in helper_names
         if any(
-            DDL_RE.match(st)
+            DDL_RE.match(lstrip_sql_comments(st))
             for _, content in lex_strings(span_body(n))
             for st in split_statements(content)
         )
@@ -675,6 +714,7 @@ def build_schema(
             or "debug_assert_eq!" in seg
             or "debug_assert_ne!" in seg
             or "matches!" in seg
+            or "stringify!" in seg
         ):
             return True
         if "&&" in seg or "||" in seg:
@@ -696,12 +736,15 @@ def build_schema(
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
         for lit in FORMAT_DDL_RE.findall(body):
-            if DDL_RE.match(lit):
+            if DDL_RE.match(lstrip_sql_comments(lit)):
                 print(f"sql-prepare: dynamic DDL in {name} — inline it for replay")
                 raise SystemExit(2)
         events: list[tuple[int, str, str]] = []
         for off, content in lex_strings(body):
-            if any(DDL_RE.match(st) for st in split_statements(content)):
+            if any(
+                DDL_RE.match(lstrip_sql_comments(st))
+                for st in split_statements(content)
+            ):
                 events.append((off, "lit", content))
         masked = mask_non_code(body)
         if helper_call_re is not None:
@@ -716,12 +759,28 @@ def build_schema(
                         f"sql-prepare: schema replay failed in {name}: {err}\n---\n{payload[:400]}"
                     )
                     raise SystemExit(2)
-            elif payload not in played_helpers and payload != name:
-                if payload in ddl_bearing and is_guarded_call(masked, off):
-                    guarded_skips.add(payload)
-                    continue
-                played_helpers.add(payload)
-                replay_body(payload)
+            elif payload != name:
+                if payload in ddl_bearing:
+                    if is_guarded_call(masked, off):
+                        guarded_skips.add(payload)
+                        continue
+                    if payload in played_helpers or payload in guarded_skips:
+                        # Played-once replay cannot model a second
+                        # unconditional call (intervening DDL may make
+                        # production re-create dropped schema) or a
+                        # guarded-then-unconditional pair (production
+                        # position depends on the guard) — fail closed.
+                        print(
+                            f"sql-prepare: DDL-bearing helper {payload} is "
+                            "called more than once unconditionally (or "
+                            "both guarded and unconditionally) — replay "
+                            "position is ambiguous; call it once, "
+                            "unconditionally"
+                        )
+                        raise SystemExit(2)
+                if payload not in played_helpers:
+                    played_helpers.add(payload)
+                    replay_body(payload)
 
     seen: set[str] = set()
     for name in ordered:
@@ -737,7 +796,7 @@ def build_schema(
             continue
         body = "\n".join(mig.splitlines()[s:e])
         has_direct_ddl = any(
-            DDL_RE.match(st)
+            DDL_RE.match(lstrip_sql_comments(st))
             for _, lit in literals(body)
             for st in split_statements(lit)
         )
@@ -1266,27 +1325,42 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except SystemExit as exc:
         guarded_only_ok = exc.code == 2
     check("guarded-only DDL helper call fails closed", guarded_only_ok)
-    guarded_then_uncond_conn = sqlite3.connect(":memory:")
-    build_schema(
-        guarded_then_uncond_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n",
-            "    if false { rebuild_thing(conn)?; }\n    rebuild_thing(conn)?;\n",
-        ),
-        include_app_defs=False,
-    )
+    # Guarded-then-unconditional: production position depends on the
+    # guard, so the replay fails closed instead of guessing a site.
     try:
-        guarded_then_uncond_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=mig_fixture.replace(
+                "    rebuild_thing(conn)?;\n",
+                "    if false { rebuild_thing(conn)?; }\n    rebuild_thing(conn)?;\n",
+            ),
+            include_app_defs=False,
         )
-        guarded_then_uncond_ok = True
-    except sqlite3.Error:
         guarded_then_uncond_ok = False
+    except SystemExit as exc:
+        guarded_then_uncond_ok = exc.code == 2
     check(
-        "guarded-then-unconditional call splices at unconditional site",
+        "guarded-then-unconditional DDL helper fails closed (ambiguous site)",
         guarded_then_uncond_ok,
     )
+    # Played-twice: a DDL-bearing helper called unconditionally in two
+    # migrations replays once in production order only if the second
+    # call is idempotent — the gate cannot prove that, so it fails closed.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=mig_fixture.replace(
+                ";\n    Ok(())\n}\nfn migration_v112_x",
+                ";\n    rebuild_thing(conn)?;\n    Ok(())\n}\nfn migration_v112_x",
+            ),
+            include_app_defs=False,
+        )
+        played_twice_ok = False
+    except SystemExit as exc:
+        played_twice_ok = exc.code == 2
+    check("DDL helper called twice unconditionally fails closed", played_twice_ok)
     early_return_conn = sqlite3.connect(":memory:")
     build_schema(
         early_return_conn,
@@ -1438,6 +1512,10 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         (
             "debug-assert-eq-lazy",
             "    debug_assert_eq!(rebuild_thing(conn).is_ok(), true);\n",
+        ),
+        (
+            "stringify-lazy",
+            "    let _s = stringify!(rebuild_thing(conn));\n",
         ),
         (
             "same-segment-block-bailout",
@@ -1659,6 +1737,53 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         col0_ok = False
     check("col-0 } inside string does not truncate helper span", col0_ok)
+    # Comment-led DDL: a header comment before the only DDL statement
+    # must not make the literal invisible to replay/ddl_bearing.
+    comment_led_conn = sqlite3.connect(":memory:")
+    build_schema(
+        comment_led_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            'conn.execute_batch("DROP INDEX',
+            'conn.execute_batch("-- rebuild aux\\nDROP INDEX',
+        ),
+        include_app_defs=False,
+    )
+    try:
+        comment_led_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        comment_led_ok = True
+    except sqlite3.Error:
+        comment_led_ok = False
+    check("comment-led DDL literal replays (guarded column)", comment_led_ok)
+    # Dispatcher comment mention must not phantom-dispatch/reorder:
+    # v60 creates aux(v), v112 creates aux(v2) IF NOT EXISTS — production
+    # order leaves aux(v); a phantom v112-first dispatch would leave v2.
+    mention_conn = sqlite3.connect(":memory:")
+    build_schema(
+        mention_conn,
+        include_tests=False,
+        mig_text=(
+            "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+            "    // see migration_v112_x(conn) for the aux shape\n"
+            "    migration_v60_x(conn)?;\n"
+            "    migration_v112_x(conn)?;\n"
+            "    Ok(())\n"
+            "}\n"
+            "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+            '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+            "    Ok(())\n"
+            "}\n"
+            "fn migration_v112_x(conn: &Connection) -> Result<()> {\n"
+            '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v2 TEXT);")?;\n'
+            "    Ok(())\n"
+            "}\n"
+        ),
+        include_app_defs=False,
+    )
+    aux_cols = {r[1] for r in mention_conn.execute("PRAGMA table_info(aux)")}
+    check("dispatcher comment mention does not reorder replay", aux_cols == {"v"})
     return 1 if failures else 0
 
 
