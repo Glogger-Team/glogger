@@ -1028,12 +1028,16 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     raw_candidates.push((rowid, sid));
                 }
             }
-            let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
-                .iter()
-                .filter_map(|(rowid, sid)| {
-                    crate::chat_twin::LineId::parse(sid).map(|l| (*rowid, l))
-                })
-                .collect();
+            // Fail closed on a present-but-unparseable candidate id
+            // (collection below would fail on the same row; never
+            // silently drop offset evidence). Same shape as the claim arm.
+            let mut candidates: Vec<(i64, crate::chat_twin::LineId)> = Vec::new();
+            for (rowid, sid) in &raw_candidates {
+                match crate::chat_twin::LineId::parse(sid) {
+                    Some(line) => candidates.push((*rowid, line)),
+                    None => return false,
+                }
+            }
             // Collect ALL same-key offsets (any row kind, any pairing status).
             let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
                 &conn,
@@ -1219,27 +1223,35 @@ fn insert_json_receipt_guarded(
     // — never overwriting `source_line_id`, which stays the English line's
     // so its own rescan still same-line hits). A `None` line id keeps the
     // legacy UPDATE verbatim (no details touch): byte-identical legacy path.
+    // The NULL-id fallback inside the `Some` path is gated: it runs only
+    // when no offset-bearing candidate exists, so a parseable-but-non-twin
+    // candidate cannot degrade into a match-any stamp. A present-but-
+    // unparseable JSON id no longer skips that fallback (collection runs
+    // first and still fails closed), it just cannot pair by adjacency.
     // A failed UPDATE reports and stops: falling through to the insert on a
     // broken connection would record a duplicate of the English gain.
     let mut stamped = false;
     if !exact_exists {
         if let Some(raw_line_id) = source_line_id {
-            if let Some(json_line) = crate::chat_twin::LineId::parse(raw_line_id) {
-                // Collect ALL same-key offsets (any row kind, any pairing status).
-                let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
-                    &conn,
-                    timestamp,
-                    character,
-                    server,
-                    item_name,
-                    quantity as i32,
-                    "loot",
-                ) else {
-                    return JsonReceiptWrite::Unchanged;
-                };
-                // Find candidate English twins (from_name IS NULL, no json_twin marker).
-                let mut cstmt = match conn.prepare(
-                    "SELECT rowid, source_line_id FROM item_transactions
+            // Parse is a value, not a gate: a present-but-unparseable id
+            // still collects offsets (fail-closed) and still reaches the
+            // gated legacy fallback below; it just cannot pair.
+            let json_line = crate::chat_twin::LineId::parse(raw_line_id);
+            // Collect ALL same-key offsets (any row kind, any pairing status).
+            let Some(same_key_offsets) = crate::chat_twin::collect_same_key_offsets(
+                &conn,
+                timestamp,
+                character,
+                server,
+                item_name,
+                quantity as i32,
+                "loot",
+            ) else {
+                return JsonReceiptWrite::Unchanged;
+            };
+            // Find candidate English twins (from_name IS NULL, no json_twin marker).
+            let mut cstmt = match conn.prepare(
+                "SELECT rowid, source_line_id FROM item_transactions
                      WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
                        AND item_name = ?4 AND quantity = ?5 AND context = 'loot'
                        AND source = 'chat_status'
@@ -1247,82 +1259,103 @@ fn insert_json_receipt_guarded(
                        AND twin_json IS NULL
                        AND (twin_claimed_by IS NULL OR twin_claimed_by = ?6)
                  ORDER BY rowid",
-                ) {
-                    Ok(s) => s,
-                    Err(_) => return JsonReceiptWrite::Unchanged,
-                };
-                let crow_rows = match cstmt.query_map(
-                    rusqlite::params![
-                        timestamp,
-                        character,
-                        server,
-                        item_name,
-                        quantity as i32,
-                        raw_line_id
-                    ],
-                    |r| {
-                        let rowid = r.get::<_, i64>(0)?;
-                        // Distinguish a SQL NULL (pre-identity, legacy claim)
-                        // from a present-but-undecodable id (no offset
-                        // evidence; the English consume arm drops it too).
-                        let sid = match r.get_ref(1)? {
-                            rusqlite::types::ValueRef::Null => Ok(None),
-                            v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
-                        };
-                        Ok((rowid, sid))
-                    },
-                ) {
-                    Ok(r) => r,
-                    Err(_) => return JsonReceiptWrite::Unchanged,
-                };
-                let mut raw_candidates: Vec<(i64, String)> = Vec::new();
-                let mut legacy_null_id: Vec<i64> = Vec::new();
-                let collected: Vec<(i64, Result<Option<String>, ()>)> =
-                    match crow_rows.collect::<Result<Vec<_>, _>>() {
-                        Ok(v) => v,
-                        Err(_) => return JsonReceiptWrite::Unchanged,
+            ) {
+                Ok(s) => s,
+                Err(_) => return JsonReceiptWrite::Unchanged,
+            };
+            let crow_rows = match cstmt.query_map(
+                rusqlite::params![
+                    timestamp,
+                    character,
+                    server,
+                    item_name,
+                    quantity as i32,
+                    raw_line_id
+                ],
+                |r| {
+                    let rowid = r.get::<_, i64>(0)?;
+                    // Distinguish a SQL NULL (pre-identity, legacy claim)
+                    // from a present-but-undecodable id (no offset
+                    // evidence; the English consume arm drops it too).
+                    let sid = match r.get_ref(1)? {
+                        rusqlite::types::ValueRef::Null => Ok(None),
+                        v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
                     };
-                for (rowid, sid) in collected {
-                    match sid {
-                        Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
-                        // Pre-identity rows keep the legacy match-any claim.
-                        Ok(None) => legacy_null_id.push(rowid),
-                        // Present but undecodable: dropped, like the English
-                        // consume arm (never match-any claimed).
-                        Err(()) => {}
-                    }
+                    Ok((rowid, sid))
+                },
+            ) {
+                Ok(r) => r,
+                Err(_) => return JsonReceiptWrite::Unchanged,
+            };
+            let mut raw_candidates: Vec<(i64, String)> = Vec::new();
+            let mut legacy_null_id: Vec<i64> = Vec::new();
+            let collected: Vec<(i64, Result<Option<String>, ()>)> =
+                match crow_rows.collect::<Result<Vec<_>, _>>() {
+                    Ok(v) => v,
+                    Err(_) => return JsonReceiptWrite::Unchanged,
+                };
+            for (rowid, sid) in collected {
+                match sid {
+                    Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
+                    // Pre-identity rows keep the legacy match-any claim.
+                    Ok(None) => legacy_null_id.push(rowid),
+                    // Present but undecodable: fail closed, never
+                    // match-any claimed. Collection normally fails
+                    // first (it scans these same rows); this arm is
+                    // the fail-closed backstop if a row lands between
+                    // collection and this query.
+                    Err(()) => return JsonReceiptWrite::Unchanged,
                 }
-                let candidates: Vec<(i64, crate::chat_twin::LineId)> = raw_candidates
-                    .iter()
-                    .filter_map(|(rowid, sid)| {
-                        crate::chat_twin::LineId::parse(sid).map(|l| (*rowid, l))
-                    })
-                    .collect();
-                // JSON arrives: FIFO-pair against English (English < JSON).
-                let twin_rowid =
-                    crate::chat_twin::pair_twins(&candidates, &[(0, json_line)], &same_key_offsets)
-                        .first()
-                        .map(|(english_rowid, _)| *english_rowid)
-                        .or_else(|| legacy_null_id.iter().min().copied());
-                if let Some(rowid) = twin_rowid {
-                    let claimed = conn.execute(
-                        "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
+            }
+            // A present-but-unparseable candidate id fails closed
+            // (collection normally fails first; same backstop shape
+            // as the undecodable arm above -- never silently drop
+            // offset evidence).
+            let mut candidates: Vec<(i64, crate::chat_twin::LineId)> = Vec::new();
+            for (rowid, sid) in &raw_candidates {
+                match crate::chat_twin::LineId::parse(sid) {
+                    Some(line) => candidates.push((*rowid, line)),
+                    None => return JsonReceiptWrite::Unchanged,
+                }
+            }
+            // JSON arrives: FIFO-pair against English (English < JSON).
+            // An unparseable JSON id (json_line None) cannot pair.
+            let paired_rowid = json_line.as_ref().and_then(|json_line| {
+                crate::chat_twin::pair_twins(
+                    &candidates,
+                    &[(0, json_line.clone())],
+                    &same_key_offsets,
+                )
+                .first()
+                .map(|(english_rowid, _)| *english_rowid)
+            });
+            // Legacy fallback only when no offset-bearing candidate
+            // exists: a parseable non-twin candidate blocks match-any.
+            let twin_rowid = paired_rowid.or_else(|| {
+                if candidates.is_empty() {
+                    legacy_null_id.iter().min().copied()
+                } else {
+                    None
+                }
+            });
+            if let Some(rowid) = twin_rowid {
+                let claimed = conn.execute(
+                    "UPDATE item_transactions SET from_name = ?1, from_entity_id = ?2,
                             source_details = json_set(
                                 CASE WHEN json_valid(source_details, 10)
                                      THEN CASE WHEN json_type(source_details) = 'object'
                                                THEN source_details ELSE '{}' END
                                      ELSE '{}' END, '$.claimed_by', ?4)
                          WHERE rowid = ?3",
-                        rusqlite::params![from_name, from_entity_id, rowid, raw_line_id],
-                    );
-                    match claimed {
-                        Ok(n) => stamped = n > 0,
-                        Err(e) => {
-                            eprintln!(
-                                "[dispatch] twin-claim update failed, receipt left for retry: {e}"
-                            );
-                            return JsonReceiptWrite::Unchanged;
-                        }
+                    rusqlite::params![from_name, from_entity_id, rowid, raw_line_id],
+                );
+                match claimed {
+                    Ok(n) => stamped = n > 0,
+                    Err(e) => {
+                        eprintln!(
+                            "[dispatch] twin-claim update failed, receipt left for retry: {e}"
+                        );
+                        return JsonReceiptWrite::Unchanged;
                     }
                 }
             }
@@ -5229,9 +5262,9 @@ mod tests {
         // legacy_null_line_id_english_twin_is_claimed) and one undecodable
         // BLOB id; the unreadable BLOB fails offset collection closed, so
         // neither row is claimed and both rows remain. NOTE: this pins the
-        // outer fail-closed contract - the claim arm's own
-        // undecodable->drop match is unreachable alone because collection
-        // fails first.
+        // outer fail-closed contract - the claim arm's own undecodable
+        // arm is a backstop that collection normally pre-empts (the
+        // collector's Integer/Real arms are pinned directly in chat_twin).
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()
@@ -5264,6 +5297,228 @@ mod tests {
             item_rows(&pool).len(),
             2,
             "neither English row is replaced by a JSON receipt"
+        );
+        let claimed: i64 = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions
+                 WHERE source_details IS NOT NULL OR from_entity_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed, 0, "no English row may be legacy-claimed");
+    }
+
+    #[test]
+    fn legacy_null_claim_blocked_by_parseable_non_twin_candidate() {
+        // TODO 227: a parseable-but-non-twin English candidate (here it
+        // sits AFTER the JSON line, so pair_twins cannot match it) must
+        // block the legacy NULL-id fallback: the fallback only runs when
+        // no offset-bearing candidate exists. Mutant: ungated
+        // `.or_else(|| legacy_null_id.iter().min())` stamps the NULL row.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', NULL),
+                    ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', 'Chat.log:120')",
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(
+            rows.len(),
+            3,
+            "no legacy claim: JSON receipt inserts its own row"
+        );
+        let null_claimed: i64 = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions
+                 WHERE source_line_id IS NULL
+                   AND (from_entity_id IS NOT NULL OR source_details IS NOT NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(null_claimed, 0, "NULL-id row must stay untouched");
+        let twin_claimed: i64 = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions
+                 WHERE source_line_id = 'Chat.log:120'
+                   AND (from_entity_id IS NOT NULL OR source_details IS NOT NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(twin_claimed, 0, "non-twin candidate must stay untouched");
+    }
+
+    #[test]
+    fn unparseable_json_line_id_still_legacy_claims_null_twin() {
+        // TODO 247: a present-but-unparseable JSON line id must not skip
+        // the legacy NULL-id fallback entirely. With no offset-bearing
+        // candidate, the NULL row is claimed (claimed_by records the raw
+        // id verbatim) instead of inserting a duplicate JSON row.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:abc"),
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 1, "legacy claim must not insert a second row");
+        assert_eq!(rows[0].3, Some(257400));
+        let claimed: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.claimed_by') FROM item_transactions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:abc"));
+    }
+
+    #[test]
+    fn unparseable_json_line_id_legacy_claim_blocked_by_parseable_candidate() {
+        // TODO 247+227: the hoisted fallback is still gated on no
+        // offset-bearing candidate. A parseable English candidate beside
+        // the NULL row blocks it (adjacency is undecidable without a
+        // parseable JSON offset, so match-any must not claim).
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', NULL),
+                    ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', 'Chat.log:120')",
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:abc"),
+        );
+        assert_eq!(
+            item_rows(&pool).len(),
+            3,
+            "gated: JSON receipt inserts its own row"
+        );
+        let null_claimed: i64 = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions
+                 WHERE source_line_id IS NULL
+                   AND (from_entity_id IS NOT NULL OR source_details IS NOT NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(null_claimed, 0, "NULL-id row must stay untouched");
+    }
+
+    #[test]
+    fn unparseable_json_line_id_fails_closed_on_unreadable_candidate() {
+        // TODO 247: the hoisted fallback runs only after offset
+        // collection succeeds. An undecodable candidate id fails
+        // collection closed, so nothing is claimed and nothing is
+        // inserted (the #597 fail-closed contract, extended to the
+        // unparseable-id path). Mutant: hoisting the fallback ahead of
+        // collection legacy-claims the NULL row.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', NULL),
+                    ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', X'FF')",
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:abc"),
+        );
+        assert_eq!(
+            item_rows(&pool).len(),
+            2,
+            "fail closed: no claim and no insert"
         );
         let claimed: i64 = pool
             .get()
