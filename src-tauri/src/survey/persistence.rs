@@ -424,12 +424,10 @@ pub fn claim_unlinked_chat_loot_near(
             if other_kind == "basic" {
                 set_use_status(conn, other_id, SurveyUseStatus::Completed)?;
             }
-            if let Some(su) = get_use(conn, other_id)? {
-                if let Some(sid) = su.session_id {
-                    update_first_loot_at(conn, sid, &other_used_at)?;
-                    update_last_loot_at(conn, sid, &other_used_at)?;
-                    tighten_started_at(conn, sid, &other_used_at)?;
-                }
+            if let Some(sid) = get_use(conn, other_id)?.and_then(|su| su.session_id) {
+                update_first_loot_at(conn, sid, &other_used_at)?;
+                update_last_loot_at(conn, sid, &other_used_at)?;
+                tighten_started_at(conn, sid, &other_used_at)?;
             }
         }
     }
