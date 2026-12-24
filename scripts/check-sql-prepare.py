@@ -614,6 +614,10 @@ def build_schema(
         # with the keyword because no reset intervenes.
         if re.match(r"(if|else|while|for|loop|match)\b", seg.lstrip()):
             return True
+        # An else-if condition (bare or behind let/assignment/argument
+        # prefixes) runs only when earlier branches fall through.
+        if re.search(r"\belse\s+if\b", seg):
+            return True
         if "&&" in seg or "||" in seg:
             return True
         # Brace-less closure in segment: a pipe pair whose opening pipe
@@ -1358,6 +1362,10 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         (
             "method-call-is-not-helper-call",
             "    something.rebuild_thing(conn)?;\n",
+        ),
+        (
+            "let-else-if-condition",
+            "    let _x = if a { } else if rebuild_thing(conn).is_ok() { };\n",
         ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
