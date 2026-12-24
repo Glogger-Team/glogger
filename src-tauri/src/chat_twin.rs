@@ -370,8 +370,8 @@ mod tests {
     /// the collector fails closed (None) instead of returning the row's own
     /// offset. Also kills the flag-10 -> flag-6 mutant: flag 6 accepts the
     /// superficial JSONB blob and json_extract aborts on it. '[]' and X'03'
-    /// pin the documented default (a valid non-object and a shallow JSONB
-    /// read as absent markers, never an error).
+    /// pin the default read (a valid non-object and a shallow JSONB read as
+    /// absent markers, never an error).
     #[test]
     fn malformed_source_details_markers_read_as_absent() {
         for details in malformed_details() {

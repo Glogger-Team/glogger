@@ -5322,6 +5322,55 @@ mod tests {
     }
 
     #[test]
+    fn json_claim_normalizes_jsonb_english_details() {
+        // Kills a flag-10 -> flag-1 revert at the JSON claim UPDATE: a strict
+        // JSONB candidate is accepted by flag 10 but rejected by plain
+        // `json_valid`, which would take the '{}' arm and drop `keep`.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_line_id, source_details)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', 'Chat.log:100',
+                     jsonb('{\"keep\":7}'))",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        assert_eq!(item_rows(&pool).len(), 1, "no second row");
+        let details: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT source_details FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&details.unwrap()).unwrap();
+        assert_eq!(v.get("keep"), Some(&serde_json::json!(7)));
+        assert_eq!(
+            v.get("claimed_by"),
+            Some(&serde_json::json!("Chat.log:110"))
+        );
+    }
+
+    #[test]
     fn english_consume_replay_is_stable() {
         // Preservation lock (stable pre- and post-fix): replay the full
         // consume interleave with original line ids — nothing restages,

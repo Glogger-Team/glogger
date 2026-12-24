@@ -9047,6 +9047,30 @@ mod v112_twin_repair_tests {
         assert_eq!(line, "436861742E6C6F673A323030");
         assert_eq!(json, Some(1));
     }
+    /// Mutant-killing pin for the English-candidate line-id read in the
+    /// orphan pass (`utf8_marker` at `migrations.rs:5458`): an English receipt
+    /// whose `source_line_id` is a valid-UTF-8 BLOB is decoded, so it pairs
+    /// with the following pending JSON twin and is deleted.
+    /// Mutant: decode only text for English candidates (`utf8_marker` Blob ->
+    /// None / `typeof(source_line_id) = 'text'`) -> no pair, both rows stay.
+    #[test]
+    fn orphan_pass_pairs_blob_english_receipt() {
+        let c = migrated();
+        insert_blob_line(&c, b"Chat.log:100", None);
+        insert(&c, Some("Chat.log:200"), Some("{\"json_twin\":true}"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let total: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 1);
+        let line: String = c
+            .query_row("SELECT source_line_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(line, "Chat.log:200");
+    }
+
     /// Mutant-killing pin for `THEN t.survey_use_id IS NULL` -> `THEN 1` in
     /// the pending-JSON survey filter: a pending JSON twin already tagged with
     /// a survey id must not pair with (and delete) an orphan English row.

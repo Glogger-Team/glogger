@@ -2280,7 +2280,7 @@ mod tests {
         );
     }
 
-    /// Malformed `source_details` shapes every read guard must absorb:
+    /// Malformed `source_details` shapes the pinned read guards must absorb:
     /// unparseable text, valid JSON that is not an object, a shallow JSONB
     /// fragment, and a superficially-valid JSONB object (valid prefix,
     /// malformed tail) that flag 6 accepts but flag 10 rejects.
@@ -2505,10 +2505,12 @@ mod tests {
         }
     }
 
-    /// Kills a flag-10 -> flag-1 revert on every read guard: a strict JSONB
-    /// object is valid under flag 10 but rejected by plain `json_valid`, so
-    /// every read path must still see `is_speed_bonus = 1` and split the row
-    /// into bonus.
+    /// Kills a flag-10 -> flag-1 revert on every read helper here (15 of the
+    /// 16 guard sites; `survey_tracker_analytics` at `:1049` cannot be
+    /// constructed in a unit test, see `TODO.md:218`): a strict JSONB object
+    /// is valid under flag 10 but rejected by plain `json_valid`, so every
+    /// read path must still see `is_speed_bonus = 1` and split the row into
+    /// bonus.
     #[test]
     fn valid_jsonb_speed_bonus_is_read() {
         let conn = guard_reachable_db();
