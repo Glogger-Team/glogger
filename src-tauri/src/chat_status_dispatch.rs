@@ -5673,6 +5673,125 @@ mod tests {
     }
 
     #[test]
+    fn english_inner_spacing_line_id_canonicalizes_on_consume() {
+        // TODO 252 (full-B pin): the English entry canonicalizes parsed
+        // identity (inner spacing / leading zeros), not just outer trim.
+        // Mutant: English entry trim-only stores 'Chat.log : 0100'
+        // verbatim (past the parseable storage filter), the consumed
+        // row keeps that form, and a clean-form rescan misses the
+        // replay guard and duplicates. The JSON mirror pin alone does
+        // not kill an English-entry-only revert.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"json_twin\":true}', 'Chat.log:110')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log : 0100"),
+        );
+        assert!(out.staged_gains.is_empty());
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:100"),
+        );
+        let rows: Vec<String> = pool
+            .get()
+            .unwrap()
+            .prepare("SELECT CAST(source_line_id AS TEXT) FROM item_transactions")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec!["Chat.log:100".to_string()],
+            "one canonical row, clean rescan collapsed"
+        );
+    }
+
+    #[test]
+    fn english_whitespace_only_line_id_leaves_pending_twin_untouched() {
+        // TODO 252 (full-B pin): a whitespace-only English id takes the
+        // legacy `None` path, so the replay guard collapses match-any
+        // and the pending twin is left untouched. Mutant: Some("")
+        // storage path reaches the consume gate, sole-consumes the
+        // pending twin (marker removed, claimed_by written) — the
+        // no-pending-twin NULL assert alone cannot distinguish these.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"json_twin\":true}', 'Chat.log:110')",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some(" \t\n"),
+        );
+        let (twin_json, claimed): (Option<i64>, Option<String>) = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT json_extract(source_details, '$.json_twin'),
+                        json_extract(source_details, '$.claimed_by')
+                 FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(twin_json, Some(1), "pending twin left pending");
+        assert_eq!(claimed, None, "no consume marker written");
+        let rows: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "no English row inserted");
+    }
+
+    #[test]
     fn json_claim_pairs_blob_english_receipt() {
         // Pins the `utf8_marker` read of English candidates in the JSON claim
         // (`chat_status_dispatch.rs:1270`): a valid-UTF-8 BLOB line id decodes
