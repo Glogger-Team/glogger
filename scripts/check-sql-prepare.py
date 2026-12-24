@@ -327,9 +327,10 @@ def build_schema(
     behind &&/||, inside a brace-less closure, in an if/while/for/
     match head or an else if anywhere in the statement, under a
     #[cfg] attribute or lazy macro, or after an fn-level bailout
-    (return, panic!, unreachable!, or process::exit gated by a segment
-    reset); bailouts enclosed by a closure body, async block, or
-    nested fn item do not guard):
+    (return, panic!, unreachable!, or process::exit, gated by a segment
+    reset or by its subexpression closing before the call); bailouts
+    enclosed by a closure body, async block, or nested fn item do not
+    guard):
     a helper called only under a guard fails closed
     via the unplayed-helper check below, because the replay cannot model
     the guard. Guards inside the helper body itself (early returns like
@@ -432,11 +433,12 @@ def build_schema(
         # behind `&&`/`||`, inside a closure argument without braces
         # (`map(|_| helper())`), or after an early `return` is reached
         # only conditionally, so splicing it replays DDL production may
-        # skip. Guarded = nested block, or an fn-level bailout earlier
-        # in the fn, or &&/||/closure-pipes in the call's own statement
-        # segment, or a segment headed by if/else/while/for/loop/match
-        # (call in a condition/scrutinee), an `else if` anywhere in the
-        # segment, or a #[cfg]/debug_assert!/matches! segment. One
+        # skip. Guarded = nested block, or an fn-level bailout gated by
+        # a segment reset or subexpression close, or
+        # &&/||/closure-pipes in the call's own statement segment, or a
+        # segment headed by if/else/while/for/loop/match (call in a
+        # condition/scrutinee), an `else if` anywhere in the segment,
+        # or a #[cfg]/debug_assert!* /matches! segment. One
         # depth pass over the char-blanked head finds the segment start
         # (after the last `;`
         # or statement-closing `}` at fn-body level — paren/bracket
@@ -478,7 +480,8 @@ def build_schema(
         # block, where stmt_pos means the block opens a statement
         # (bare block, or if/else/while/for/loop/match-headed) as
         # opposed to an expression block — it gates the `(`/`[` reset
-        # after `}`. A bailout guards later calls unless an enclosing
+        # after `}`. A bailout guards later calls (once gated by a
+        # segment reset or subexpression close) unless an enclosing
         # block is a closure body, async block, or nested fn item
         # (those bailouts exit only the closure/future/item).
         # Classification is
