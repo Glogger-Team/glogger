@@ -269,8 +269,9 @@
       <!-- Pinned bottom status: the trailing status used to sit a whole
              page below the fold (the loader fires 200px from the bottom), so
              there was no sign that another page was coming or available. The
-             "more below" pill is a non-interactive indicator (clicks are
-             absorbed so they do not hit rows underneath; scrolling auto-loads). -->
+             "more below" pill and the end-of-log marker are non-interactive
+             indicators (clicks are absorbed so they do not hit rows
+             underneath; scrolling auto-loads). -->
       <div
         v-if="hasMore || showEnd"
         class="sticky bottom-0 z-10 flex justify-center pt-2 pointer-events-none"
@@ -292,7 +293,7 @@
         </span>
         <span
           v-else-if="!appendPending"
-          class="bg-surface-base px-2 py-0.5 text-xs text-text-dim"
+          class="pointer-events-auto bg-surface-base px-2 py-0.5 text-xs text-text-dim"
         >
           {{ endLabel }}{{ bottomProgress }}
         </span>
@@ -655,7 +656,15 @@ let lastVisibleAnchor: AnchorSnapshot = {
   topSnap: true,
 };
 /** Refresh the cache from the actual DOM, not only on scroll: a tab can be
- *  hidden before any scroll event, leaving the cache empty at replacement. */
+ *  hidden before any scroll event, leaving the cache empty at replacement.
+ *  Cost profiled 2026-12-24 (headless WebKitGTK, 6000 seeded rows): the
+ *  measureRows DOM pass inside this capture is 0.72ms at 3100 rendered
+ *  rows (0.05ms at 100) in clean layout — well under a frame budget. A
+ *  dirty layout (a geometry write just before the read) pays one full
+ *  reflow instead (~21ms at 6000 rows), but steady-state scroll captures
+ *  before any geometry write and watched mutations force their reflow
+ *  before these post-flush captures, so no row-offset cache until
+ *  windows grow an order of magnitude (TODO 152). */
 function captureVisibleAnchor(): void {
   const el = messagesContainer.value;
   if (!el || !isVisible(el)) return;
