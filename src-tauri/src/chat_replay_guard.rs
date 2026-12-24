@@ -35,7 +35,7 @@ mod tests {
     use crate::chat_status_dispatch::{
         DispatchCtx, DispatchIdentity, DispatchState, dispatch_chat_message,
     };
-    use crate::chat_status_parser::ChatStatusEvent;
+    use crate::chat_status_parser::{ChatStatusEvent, parse_status_message};
     use crate::db::{DbPool, init_pool};
     use std::collections::HashMap;
 
@@ -358,6 +358,18 @@ mod tests {
         for pair in lines.windows(2) {
             let [english, json] = pair else { continue };
             if json.msg.json_type.as_deref() == Some("AddItem") {
+                // Derivation guard: the predecessor must be the English
+                // gained-item twin itself — a fixture edit inserting an
+                // unrelated line between twins must fail here loudly
+                // instead of deriving a wrong expected set (TODO 214).
+                assert!(
+                    matches!(
+                        parse_status_message(&english.msg),
+                        Some(ChatStatusEvent::ItemGained { .. })
+                    ),
+                    "AddItem predecessor {} is not an English gained-item line",
+                    english.line_id
+                );
                 expected.insert((english.line_id.clone(), json.line_id.clone()));
             }
         }
