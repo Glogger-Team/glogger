@@ -5801,6 +5801,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
         ),
         (
             "twin_english_claimed_by",
+            // Same present-null '' sentinel as twin_claimed_by above
+            // (TODO 237): readers must treat '' as present-unreadable
+            // evidence, never as an id (the canonicalization UPDATE
+            // below excludes it explicitly).
             "ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
                  GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10) THEN
                      CASE WHEN json_type(source_details, '$.english_claimed_by') IS NULL THEN NULL

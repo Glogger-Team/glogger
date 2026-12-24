@@ -101,6 +101,10 @@ pub fn collect_same_key_offsets(
     quantity: i32,
     context: &str,
 ) -> Option<Vec<LineId>> {
+    // Present-but-null markers read as the '' sentinel via COALESCE
+    // (TODO 237): json_type distinguishes erased-present from absent,
+    // and '' fails LineId::parse below, failing the collect closed —
+    // never treat '' as absent evidence (SQL NULL) or copy it anywhere.
     let mut stmt = conn
         .prepare(
             "SELECT source_line_id,

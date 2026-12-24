@@ -57,10 +57,12 @@
 /// in `chat_commands.rs` and replaying history into it would corrupt live
 /// gating. Scan-inserted loot rows instead land untagged
 /// (`source_kind IS NULL`), which is exactly the shape the tracker's
-/// `claim_unlinked_chat_loot_near` retro-tag step consumes: the next
-/// recorded survey use of any kind within ±5s of the chat row claims it,
-/// bumps `loot_qty` once, and stamps `source_kind =
-/// 'survey_chat'`. Mining-swing-window and identity-fallback attribution do
+/// `claim_unlinked_chat_loot_near` retro-tag step consumes: the nearest
+/// recorded survey use within ±5s of the chat row claims it (ties to
+/// the lower use id; a later use's claim re-runs nearer recorded uses
+/// first, so late scan rows tag to their nearest use and bump its
+/// `loot_qty` once), and stamps `source_kind = 'survey_chat'`. Rows
+/// nearer a not-yet-recorded use stay with the claiming use. Mining-swing-window and identity-fallback attribution do
 /// not apply retroactively — accepted gap, same as any late-arriving log.
 ///
 /// # ReportSaved (documented exclusion)
