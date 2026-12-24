@@ -36,7 +36,9 @@ JSON offset (the game always writes the Status line first), and no same-key row 
 A completed pair canonicalizes onto ONE English-shaped row carrying both line ids (`source_line_id` =
 English line, `claimed_by` = JSON line). Exception: the V112 orphan repair deletes the orphaned English
 row and keeps the JSON receipt, so that survivor still carries its JSON line id and `json_twin` marker
-(it self-heals on rescan).
+(it self-heals on rescan). V112 also canonicalizes legacy whitespace/zero-padded text `source_line_id` and
+`claimed_by`/`english_claimed_by` markers on loot/chat-status rows to canonical `file:offset` form (blob ids
+untouched), so pre-canonicalization rows guard-hit on rescan.
 JSON-originated rows carry `{"json_twin":true}` in `source_details` and are never claimed as English
 twins (pre-marker rows have NULL details and stay claimable); the marker vocabulary is also exposed as
 VIRTUAL generated columns (`twin_json`, `twin_claimed_by`, `twin_english_claimed_by`, V112) for typed reads:
