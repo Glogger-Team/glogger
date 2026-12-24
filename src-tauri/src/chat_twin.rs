@@ -104,10 +104,14 @@ pub fn collect_same_key_offsets(
     let mut stmt = conn
         .prepare(
             "SELECT source_line_id,
-                    CASE WHEN json_valid(source_details, 10)
-                         THEN json_extract(source_details, '$.claimed_by') END,
-                    CASE WHEN json_valid(source_details, 10)
-                         THEN json_extract(source_details, '$.english_claimed_by') END
+                    CASE WHEN json_valid(source_details, 10) THEN
+                        CASE WHEN json_type(source_details, '$.claimed_by') IS NULL THEN NULL
+                             ELSE COALESCE(json_extract(source_details, '$.claimed_by'), '') END
+                    END,
+                    CASE WHEN json_valid(source_details, 10) THEN
+                        CASE WHEN json_type(source_details, '$.english_claimed_by') IS NULL THEN NULL
+                             ELSE COALESCE(json_extract(source_details, '$.english_claimed_by'), '') END
+                    END
              FROM item_transactions
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
                AND item_name = ?4 AND quantity = ?5 AND context = ?6
@@ -284,6 +288,33 @@ mod tests {
             INSERT INTO item_transactions VALUES
                 ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
                  '{\"claimed_by\":\"garbage\"}');",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            None
+        );
+    }
+
+    /// Erased-null markers (TODO 237): `{"claimed_by":null}` extracts to
+    /// SQL NULL exactly like an absent key, but the marker was written
+    /// and erased — present-but-null must fail closed like every other
+    /// unreadable marker, not read as absent evidence. One row per
+    /// marker so both CASEs are exercised.
+    #[test]
+    fn erased_null_marker_fails_closed() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                 '{\"claimed_by\":null}'),
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:200',
+                 '{\"english_claimed_by\":null}');",
         )
         .unwrap();
         assert_eq!(

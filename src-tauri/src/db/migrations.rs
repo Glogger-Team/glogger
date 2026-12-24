@@ -5779,21 +5779,33 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     let marker_columns: [(&str, &str); 3] = [
         (
             "twin_json",
+            // Only a JSON `true` counts as pending (TODO 242): 0/false
+            // markers read NULL so `twin_json IS NOT NULL` filters mean
+            // truly pending. Writers only ever write `true`.
             "ALTER TABLE item_transactions ADD COLUMN twin_json INTEGER
                  GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.json_twin') END) VIRTUAL",
+                     AND json_type(source_details, '$.json_twin') = 'true'
+                     THEN 1 END) VIRTUAL",
         ),
         (
             "twin_claimed_by",
+            // Present-but-null markers read as the empty sentinel, not
+            // SQL NULL (TODO 237): an erased marker is unreadable
+            // evidence and collectors fail closed on the unparseable
+            // sentinel; an absent key stays NULL.
             "ALTER TABLE item_transactions ADD COLUMN twin_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.claimed_by') END) VIRTUAL",
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10) THEN
+                     CASE WHEN json_type(source_details, '$.claimed_by') IS NULL THEN NULL
+                          ELSE COALESCE(json_extract(source_details, '$.claimed_by'), '') END
+                 END) VIRTUAL",
         ),
         (
             "twin_english_claimed_by",
             "ALTER TABLE item_transactions ADD COLUMN twin_english_claimed_by TEXT
-                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10)
-                     THEN json_extract(source_details, '$.english_claimed_by') END) VIRTUAL",
+                 GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10) THEN
+                     CASE WHEN json_type(source_details, '$.english_claimed_by') IS NULL THEN NULL
+                          ELSE COALESCE(json_extract(source_details, '$.english_claimed_by'), '') END
+                 END) VIRTUAL",
         ),
     ];
     for (name, ddl) in marker_columns {
@@ -5819,9 +5831,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                source_details = json_set(
                     json_remove(
                         CASE WHEN json_valid(source_details, 10)
-                             THEN CASE WHEN json_type(source_details) = 'object'
-                                       THEN source_details ELSE '{}' END
-                             ELSE '{}' END,
+                             THEN source_details ELSE '{}' END,
                         '$.json_twin', '$.english_claimed_by'),
                     '$.claimed_by', source_line_id)
           WHERE context = 'loot' AND source = 'chat_status'
@@ -5835,7 +5845,9 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     canonicalize_legacy_twin_line_ids(conn)?;
     // Group unclaimed English receipts once (was O(K^2) key scans).
     let mut english_stmt = conn.prepare(
-        "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id
+        "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id,
+                CASE WHEN source_details IS NULL THEN NULL
+                     ELSE CAST(json(source_details) AS BLOB) END
          FROM item_transactions
          WHERE context = 'loot' AND source = 'chat_status'
            AND from_name IS NULL AND from_entity_id IS NULL
@@ -5845,7 +5857,16 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                     THEN survey_use_id IS NULL
                     ELSE 0 END",
     )?;
-    type EnglishRow = (i64, String, String, String, String, i64, Option<String>);
+    type EnglishRow = (
+        i64,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        Option<String>,
+        Option<Vec<u8>>,
+    );
     let english_rows: Vec<EnglishRow> = english_stmt
         .query_map([], |r| {
             Ok((
@@ -5856,6 +5877,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
                 r.get(4)?,
                 r.get(5)?,
                 crate::chat_twin::utf8_marker(r.get_ref(6)?),
+                r.get(7)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -5866,7 +5888,20 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     type TwinKey = (String, String, String, String, i64);
     let mut groups: std::collections::HashMap<TwinKey, Vec<(i64, crate::chat_twin::LineId)>> =
         std::collections::HashMap::new();
-    for (rowid, ts, cn, sv, it, q, lid) in english_rows {
+    for (rowid, ts, cn, sv, it, q, lid, details_text) in english_rows {
+        // Deep-validate before eligibility by absence (TODO 245/230):
+        // corrupted-structure JSONB can pass json_valid(...,10) and
+        // json_type='object' while members become unextractable (a
+        // flipped key byte renames the member), so a survey-tagged row
+        // would read untagged above and be DELETED here. The JSON text
+        // form re-parsed by serde rejects invalid-UTF-8 payloads and
+        // structurally broken members SQL validation tolerates; such
+        // rows stay, exactly like the SQL-ineligible ones.
+        if let Some(bytes) = &details_text
+            && serde_json::from_slice::<serde_json::Value>(bytes).is_err()
+        {
+            continue;
+        }
         let Some(line) = lid.as_deref().and_then(crate::chat_twin::LineId::parse) else {
             continue;
         };
@@ -9244,6 +9279,39 @@ mod v112_twin_repair_tests {
         assert_eq!(column(&c, "item_transactions").len(), 2);
     }
 
+    /// Corrupted-structure JSONB (TODO 245): a flipped byte inside the
+    /// `survey_use_id` member name keeps `json_valid(...,10)=1` and
+    /// `json_type='object'` while the member becomes unextractable, so
+    /// the SQL eligibility filter alone would treat the tagged row as
+    /// untagged and the orphan pass would DELETE it. The pass
+    /// deep-validates details (serde over the JSON text form) and keeps
+    /// unparseable rows. Pre-fix this row is deleted.
+    #[test]
+    fn orphan_pass_keeps_corrupted_structure_tagged_row() {
+        let c = migrated();
+        let blob: Vec<u8> = c
+            .query_row("SELECT jsonb('{\"survey_use_id\":7}')", [], |r| r.get(0))
+            .unwrap();
+        let mut bad = blob.clone();
+        bad[5] = 0xFF; // inside the "survey_use_id" member name bytes
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, 'f:100', ?2)",
+            rusqlite::params![TS, bad],
+        )
+        .unwrap();
+        insert(&c, Some("f:200"), Some("{\"json_twin\":true}"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(
+            column(&c, "item_transactions"),
+            vec!["f:100", "f:200"],
+            "corrupted-structure tagged row survives (deep-validate gate)"
+        );
+    }
+
     /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in
     /// the English orphan filter: a superficial JSONB blob is flag-6 valid
     /// but flag-10 invalid. Correct code takes the `ELSE 0` branch
@@ -9626,6 +9694,68 @@ mod v112_twin_repair_tests {
         assert_eq!((json, claimed, english), (None, None, None));
     }
 
+    /// Marker truthiness + erased-null sentinel (TODO 237/242): only a
+    /// JSON `true` twin_json counts as pending (0/false read NULL, so
+    /// `twin_json IS NOT NULL` candidate filters mean truly pending);
+    /// a present-but-null claimed_by reads as the empty sentinel (the
+    /// collector fails closed on it) while an absent key reads NULL.
+    /// Duplicate keys stay first-wins for extract (producers never emit
+    /// them — every marker write is json_set on a fresh object), pinned
+    /// here as the accepted corrupt-only shape.
+    #[test]
+    fn generated_markers_require_true_and_sentinel_present_null() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                 id INTEGER PRIMARY KEY,
+                 timestamp TEXT, character_name TEXT, server_name TEXT,
+                 item_name TEXT, quantity INTEGER, context TEXT, source TEXT,
+                 from_name TEXT, from_entity_id INTEGER, source_line_id TEXT,
+                 source_details BLOB, survey_use_id INTEGER
+             );",
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        for details in [
+            "{\"json_twin\":0}",
+            "{\"json_twin\":false}",
+            "{\"json_twin\":true}",
+            "{\"claimed_by\":null}",
+            "{\"english_claimed_by\":null}",
+            "{\"json_twin\":true,\"json_twin\":true}",
+            "{}",
+        ] {
+            c.execute(
+                "INSERT INTO item_transactions (source_details) VALUES (?1)",
+                [details],
+            )
+            .unwrap();
+        }
+        let mut stmt = c
+            .prepare(
+                "SELECT twin_json, twin_claimed_by, twin_english_claimed_by
+                 FROM item_transactions ORDER BY id",
+            )
+            .unwrap();
+        let rows: Vec<(Option<i64>, Option<String>, Option<String>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (None, None, None),
+                (None, None, None),
+                (Some(1), None, None),
+                (None, Some(String::new()), None),
+                (None, None, Some(String::new())),
+                (Some(1), None, None),
+                (None, None, None),
+            ]
+        );
+    }
+
     /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in
     /// `rebuild_survey_use_id_guarded`'s DDL: this JSONB object's first member
     /// is a valid `survey_use_id: 7` pair followed by a malformed tail byte.
@@ -9945,6 +10075,50 @@ mod v112_twin_repair_tests {
             })
             .unwrap();
         assert_eq!(council_id, "council.log:300");
+    }
+
+    /// Invalid-UTF-8 payload round-trip (TODO 230): a JSONB string
+    /// member carrying 0xFF passes `json_valid(...,10)` and survives
+    /// V112 canonicalization's `json_set` rewrite byte-for-byte, while
+    /// the marker members stay readable. Documents the SQLite
+    /// validator limit: flag 10 cannot express payload-UTF-8 validity,
+    /// so preservation (not rejection) is the contract — every
+    /// production marker read decodes via `utf8_marker` and fails
+    /// closed on undecodable values instead of trusting the bytes.
+    #[test]
+    fn v112_canonicalization_preserves_invalid_utf8_payload_bytes() {
+        let c = migrated();
+        let blob: Vec<u8> = c
+            .query_row(
+                "SELECT jsonb('{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\",\"s\":\"aaaa\"}')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut bad = blob.clone();
+        let pos = bad.iter().rposition(|b| *b == b'a').expect("payload byte");
+        bad[pos] = 0xFF;
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, 'Chat.log:160', ?2)",
+            rusqlite::params![TS, bad],
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let (sid, claimed, hex): (String, Option<String>, String) = c
+            .query_row(
+                "SELECT source_line_id, twin_claimed_by, hex(CAST(json(source_details) AS BLOB))
+                 FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(sid, "Chat.log:100");
+        assert_eq!(claimed.as_deref(), Some("Chat.log:160"));
+        assert!(hex.contains("FF"), "0xFF payload byte preserved: {hex}");
     }
 
     /// Heal placement pin: the sibling-ledger heal runs even when

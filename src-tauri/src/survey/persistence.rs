@@ -368,6 +368,12 @@ pub fn claim_unlinked_chat_loot_near(
     is_speed_bonus: bool,
     cdn_available: bool,
 ) -> Result<u32> {
+    // Nearest-use assignment (TODO 248): a row inside several uses'
+    // windows tags to its NEAREST use (ties to the lower use id), so two
+    // uses inside one window cannot cross-attribute regardless of claim
+    // order. Uses not yet recorded at claim time are invisible to the
+    // NOT EXISTS — live chronological processing is unaffected (future
+    // rows do not exist yet); backfill after uses land gets exact splits.
     const BASE_PREDICATE: &str = "character_name = ?2
            AND server_name = ?3
            AND source = 'chat_status'
@@ -378,7 +384,17 @@ pub fn claim_unlinked_chat_loot_near(
                 OR (internal_name NOT LIKE 'GeologySurvey%'
                     AND internal_name NOT LIKE 'MiningSurvey%'))
            AND timestamp BETWEEN datetime(?4, '-' || ?5 || ' seconds')
-                             AND datetime(?4, '+' || ?5 || ' seconds')";
+                             AND datetime(?4, '+' || ?5 || ' seconds')
+           AND NOT EXISTS (
+               SELECT 1 FROM survey_uses other
+               WHERE other.id <> ?1
+                 AND other.character_name = ?2
+                 AND other.server_name = ?3
+                 AND (ABS(strftime('%s', item_transactions.timestamp) - strftime('%s', other.used_at))
+                      < ABS(strftime('%s', item_transactions.timestamp) - strftime('%s', ?4))
+                   OR (ABS(strftime('%s', item_transactions.timestamp) - strftime('%s', other.used_at))
+                       = ABS(strftime('%s', item_transactions.timestamp) - strftime('%s', ?4))
+                       AND other.id < ?1)))";
     // CDN-down arm of the live gate: NULL-internal rows whose display
     // name carries "survey" are crafted maps, not loot.
     let predicate;
@@ -1140,6 +1156,65 @@ mod tests {
         .unwrap();
         assert_eq!(claimed, 3);
         assert_eq!(speed_bonus_flag(&conn, "Iron Ore"), None);
+    }
+
+    /// Nearest-use assignment (TODO 248): two uses inside one window must
+    /// not cross-attribute — each row tags to its nearest use (ties to the
+    /// lower use id), regardless of claim order. Pre-fix the first claim
+    /// vacuumed every row in its ±window (claimed=10 here, second use 0).
+    #[test]
+    fn claim_assigns_rows_to_nearest_use() {
+        let conn = fresh_db();
+        let session = insert_session(
+            &conn,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            SessionStartTrigger::Manual,
+            None,
+        )
+        .unwrap();
+        let a = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:00");
+        let b = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:04");
+        insert_chat_loot(&conn, "2026-04-15 12:00:01", "Iron Ore", 2); // nearer a (1s vs 3s)
+        insert_chat_loot(&conn, "2026-04-15 12:00:02", "Copper Ore", 3); // tie 2s/2s -> a (lower id)
+        insert_chat_loot(&conn, "2026-04-15 12:00:03", "Gem", 5); // nearer b (1s vs 3s)
+
+        let claimed_a = claim_unlinked_chat_loot_near(
+            &conn,
+            a,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            5,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(claimed_a, 5, "a claims nearer rows + the tie");
+        let claimed_b = claim_unlinked_chat_loot_near(
+            &conn,
+            b,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:04",
+            5,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(claimed_b, 5, "b claims its nearer row");
+        let tagged = |item: &str| -> Option<i64> {
+            conn.query_row(
+                "SELECT survey_use_id FROM item_transactions WHERE item_name = ?1",
+                [item],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(tagged("Iron Ore"), Some(a));
+        assert_eq!(tagged("Copper Ore"), Some(a));
+        assert_eq!(tagged("Gem"), Some(b));
     }
 
     #[test]

@@ -1105,15 +1105,18 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             // (its own in source_line_id, the peer's in claimed_by) and
             // stops looking like a pending JSON receipt, so every later
             // guard and the repair migration see one shape per pickup.
+            // The candidate was selected by `twin_json IS NOT NULL`
+            // (flag-10-valid object carrying the marker), so the
+            // malformed/non-object branches of the old CASE were
+            // unreachable (TODO 236/246); the json_valid guard stays
+            // for superficial-JSONB flag discipline.
             let claimed = conn.execute(
                 "UPDATE item_transactions
                         SET source_line_id = ?2,
                             source_details = json_set(
                                 json_remove(
                                     CASE WHEN json_valid(source_details, 10)
-                                         THEN CASE WHEN json_type(source_details) = 'object'
-                                                   THEN source_details ELSE '{}' END
-                                         ELSE '{}' END,
+                                         THEN source_details ELSE '{}' END,
                                     '$.json_twin', '$.english_claimed_by'),
                                 '$.claimed_by', ?3)
                       WHERE rowid = ?1",
