@@ -930,9 +930,14 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // post-upgrade rescan cannot duplicate history. No UNIQUE index exists
     // (adding one would reindex every install), so the check is an explicit
     // SELECT — same-connection, no race on the single writer.
-    // Canonical stored identity (TODO 252): trim once here so every
-    // compare and write below uses the same form `LineId::parse` reads.
-    let source_line_id = item.source_line_id.map(str::trim);
+    // Canonical stored identity (TODO 252): normalize once here so
+    // every compare and write below uses the parsed `file:offset`
+    // form. Empty-after-trim becomes `None` (legacy NULL path) rather
+    // than a stored `''` the collector would fail closed on forever.
+    let source_line_id = item
+        .source_line_id
+        .map(crate::chat_twin::canonical_line_id)
+        .filter(|s| !s.is_empty());
     let exists: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM item_transactions
@@ -949,7 +954,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.quantity as i32,
                 item.context,
                 item.from_entity_id,
-                source_line_id
+                source_line_id.as_deref()
             ],
             |r| r.get(0),
         )
@@ -982,7 +987,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // but non-adjacent offset) must never be consumed — that misattributes
     // the claim and leaves the other pickup's English row uncollapsed.
     // Legacy `None` line ids skip the guard (match-any).
-    if let Some(raw_line_id) = source_line_id {
+    if let Some(raw_line_id) = source_line_id.as_deref() {
         // Parse is a value, not a gate (TODO 248, mirror of the claim
         // arm): an unparseable English id still classifies and collects
         // (both fail closed), then consumes only a sole pending twin.
@@ -1032,12 +1037,16 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 Ok(v) => v,
                 Err(_) => return false,
             };
-        // SQL-NULL candidates pool and are ignored here (the replay
-        // guard above already collapsed them); a present-but-
-        // undecodable candidate fails the whole classification
-        // closed. These guards run before collection below (which
-        // would fail closed on the same row); same shape as the
-        // claim arm, opposite order.
+        // SQL-NULL candidates pool and are ignored here: the
+        // replay guard above collapses them only under a matching
+        // entity scope (shared `?7` clause), so an entity-known
+        // caller whose NULL twin carries a NULL/different entity
+        // misses both guard and candidate query and falls through
+        // to the INSERT below — production passes `None` entity.
+        // A present-but-undecodable candidate fails the whole
+        // classification closed. These guards run before collection
+        // below (which would fail closed on the same row); same
+        // shape as the claim arm, opposite order.
         let Some((raw_candidates, _null_rowids)) = crate::chat_twin::classify_candidates(collected)
         else {
             return false;
@@ -1144,12 +1153,11 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
             source_kind,
             source_details,
             item.from_entity_id,
-            source_line_id,
+            source_line_id.as_deref(),
         ],
     )
     .is_ok()
 }
-
 /// Result of [`insert_json_receipt_guarded`]: a new JSON ledger row, an
 /// existing English twin stamped/claimed in place, or no change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1209,9 +1217,13 @@ fn insert_json_receipt_guarded(
     let Ok(conn) = db.get_write() else {
         return JsonReceiptWrite::Unchanged;
     };
-    // Canonical stored identity (TODO 252): trim once here so every
-    // compare and write below uses the same form `LineId::parse` reads.
-    let source_line_id = source_line_id.map(str::trim);
+    // Canonical stored identity (TODO 252): normalization once here so
+    // every compare and write below uses the parsed `file:offset`
+    // form. Empty-after-trim becomes `None` (legacy NULL path) rather
+    // than a stored `''` the collector would fail closed on forever.
+    let source_line_id = source_line_id
+        .map(crate::chat_twin::canonical_line_id)
+        .filter(|s| !s.is_empty());
     // 1. Narrowed replay check: the content key + exact entity, and this
     // line's own trace — a row carrying this line's id (same-line replay)
     // or a row this line already claimed — or a pre-identity (`NULL`) row,
@@ -1238,7 +1250,7 @@ fn insert_json_receipt_guarded(
                 item_name,
                 quantity as i32,
                 from_entity_id,
-                source_line_id
+                source_line_id.as_deref()
             ],
             |r| r.get(0),
         )
@@ -1269,7 +1281,7 @@ fn insert_json_receipt_guarded(
     // broken connection would record a duplicate of the English gain.
     let mut stamped = false;
     if !exact_exists {
-        if let Some(raw_line_id) = source_line_id {
+        if let Some(raw_line_id) = source_line_id.as_deref() {
             // Parse is a value, not a gate: a present-but-unparseable id
             // still collects offsets (fail-closed) and still reaches the
             // gated legacy fallback below; it just cannot pair.
@@ -1465,7 +1477,7 @@ fn insert_json_receipt_guarded(
                 item_name,
                 quantity as i32,
                 from_entity_id,
-                source_line_id
+                source_line_id.as_deref()
             ],
             |r| r.get(0),
         )
@@ -1508,7 +1520,7 @@ fn insert_json_receipt_guarded(
                 // ignore unknown keys; the survey tagger merges via json_set
                 // (coordinator live-attribution block), preserving the marker.
                 "{\"json_twin\":true}",
-                source_line_id,
+                source_line_id.as_deref(),
             ],
         )
         .is_ok()
@@ -5508,6 +5520,88 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 1, "clean rescan collapsed, no duplicate");
+    }
+
+    #[test]
+    fn json_receipt_inner_spacing_and_leading_zeros_canonicalize() {
+        // TODO 252 (B-round extension): parse accepts inner spacing and
+        // leading zeros, so storage canonicalizes to the reconstructed
+        // `file:offset` — a clean-form rescan must hit same-line replay
+        // instead of inserting a duplicate. Mutant (outer-trim only):
+        // `Chat.log : 0110` stores verbatim and the clean rescan misses
+        // every verbatim compare.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let json = json_msg("AddItem", LOOT_BODY, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log : 0110"),
+        );
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &json,
+            ts,
+            &mut st,
+            Some("Chat.log:110"),
+        );
+        let rows: Vec<String> = pool
+            .get()
+            .unwrap()
+            .prepare("SELECT CAST(source_line_id AS TEXT) FROM item_transactions")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec!["Chat.log:110".to_string()],
+            "one canonical row, clean rescan collapsed"
+        );
+    }
+
+    #[test]
+    fn english_whitespace_only_line_id_stores_null() {
+        // TODO 252 (B-round extension): a whitespace-only English id
+        // trims to empty and takes the legacy `None` path (NULL stored
+        // id, collector-tolerated) instead of storing `''`, which would
+        // fail the collector closed on every later same-key dispatch.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("  \t "),
+        );
+        let sid: Option<String> = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT source_line_id FROM item_transactions", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(sid, None, "whitespace-only id stores NULL");
     }
 
     #[test]

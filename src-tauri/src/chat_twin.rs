@@ -44,6 +44,19 @@ impl LineId {
     }
 }
 
+/// Canonical stored form of a raw line id: the parsed identity
+/// reconstructed as `file:offset`, so every form `LineId::parse` accepts
+/// (outer/inner whitespace, leading zeros) stores — and verbatim SQL
+/// identity compares — as one string. Unparseable ids keep their trimmed
+/// raw form (callers fail closed on them downstream; storing them trimmed
+/// at least keeps identity compares consistent across spacing variants).
+pub(crate) fn canonical_line_id(raw: &str) -> String {
+    match LineId::parse(raw) {
+        Some(line) => format!("{}:{}", line.file, line.offset),
+        None => raw.trim().to_owned(),
+    }
+}
+
 /// Returns `true` when `english` and `json` describe the same pickup: same
 /// file, English strictly before JSON, and no same-key row offset strictly
 /// between them. Order is a hard invariant, not a preference: the English
@@ -184,12 +197,12 @@ pub(crate) type ClassifiedCandidates = (Vec<(i64, String)>, Vec<i64>);
 /// `Ok(Some(_))` for a decoded id, `Ok(None)` for a SQL NULL
 /// (pre-identity row), or `Err(())` for a present-but-undecodable value.
 ///
-/// Returns `(ids, null_rowids)`: decoded ids trimmed to canonical stored
-/// form (the form later written verbatim into `source_line_id` /
-/// `claimed_by`, so identity compares match the trimmed parse), and the
-/// SQL-NULL rowids pooled for the caller's legacy fallback. Returns
-/// `None` on any undecodable candidate — fail closed, never silently
-/// drop offset evidence.
+/// Returns `(ids, null_rowids)`: decoded ids in canonical stored form
+/// (`canonical_line_id` — the form later written verbatim into
+/// `source_line_id` / `claimed_by`, so identity compares match the
+/// parsed identity), and the SQL-NULL rowids pooled for the caller's
+/// legacy fallback. Returns `None` on any undecodable candidate —
+/// fail closed, never silently drop offset evidence.
 pub(crate) fn classify_candidates(
     collected: Vec<(i64, Result<Option<String>, ()>)>,
 ) -> Option<ClassifiedCandidates> {
@@ -197,7 +210,7 @@ pub(crate) fn classify_candidates(
     let mut null_rowids = Vec::new();
     for (rowid, sid) in collected {
         match sid {
-            Ok(Some(sid)) => ids.push((rowid, sid.trim().to_owned())),
+            Ok(Some(sid)) => ids.push((rowid, canonical_line_id(&sid))),
             Ok(None) => null_rowids.push(rowid),
             Err(()) => return None,
         }
@@ -577,14 +590,16 @@ mod tests {
 
     /// Pins `classify_candidates` (TODO 249): a SQL-NULL candidate is
     /// pooled, not fatal — mutant `Ok(None) => return None` (fail the
-    /// whole classification) dies here. Decoded ids come back trimmed
-    /// (TODO 252 canonical stored form).
+    /// whole classification) dies here. Decoded ids come back in
+    /// canonical stored form (TODO 252: outer/inner spacing and leading
+    /// zeros normalized to the parsed `file:offset`).
     #[test]
-    fn classify_candidates_pools_sql_null_and_trims_ids() {
+    fn classify_candidates_pools_sql_null_and_canonicalizes_ids() {
         let classified = classify_candidates(vec![
             (1, Ok(Some("Chat.log:110".to_string()))),
             (2, Ok(None)),
             (3, Ok(Some(" Chat.log:150 ".to_string()))),
+            (4, Ok(Some("Chat.log : 0160".to_string()))),
         ]);
         assert_eq!(
             classified,
@@ -592,6 +607,7 @@ mod tests {
                 vec![
                     (1, "Chat.log:110".to_string()),
                     (3, "Chat.log:150".to_string()),
+                    (4, "Chat.log:160".to_string()),
                 ],
                 vec![2],
             ))
