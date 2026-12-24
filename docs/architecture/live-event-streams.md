@@ -71,7 +71,7 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 | `LevelUp` | `You earned N XP and reached level L in Skill!` | `skill`, `level`, `xp` |
 | `CoinsLooted` | `You searched the corpse and found N coins.` | `amount` |
 | `CouncilsChanged` | `You received N Councils.` / `You used N councils.` / `You receive N coins.` / `You recovered N Councils stolen by <mob>.` / `You retrieve N stolen coins.` / `You were given N coins by <player>!` / `<mob> stole N Councils!` / `Sent N coins to <player>` | `amount` (signed; negative for spending, theft, and sent gifts) |
-| `TreasureDistance` | `The treasure is N meters from here.` / `<subject> is <dx>m <dir> and <dy>m <dir>.` | `meters` |
+| `TreasureDistance` | `The treasure is N meters from here.` / `<subject> is <dx>m <east\|west> and <dy>m <north\|south>.` | `meters` |
 | `AnatomyResult` | `You bury the corpse.` / `You botch the autopsy!` | `success` (bool) |
 | `Summoned` | `Summoned X xN` | `item_name`, `quantity` |
 | `ItemStudied` | `X carefully studied!` | `item_name` |
