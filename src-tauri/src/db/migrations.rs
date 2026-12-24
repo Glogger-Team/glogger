@@ -5684,6 +5684,34 @@ fn canonicalize_sibling_ledger_line_ids(conn: &Connection) -> Result<()> {
         }
         for ((_key, canon), group) in &groups {
             let (keep_id, keep_sid) = group[0].clone();
+            // quest_name is the one payload column outside the quest
+            // unique key: a deleted duplicate may carry the resolved
+            // name the keeper lacks — preserve the first non-NULL name
+            // onto the keeper before deleting (matches the dispatch
+            // best-effort name resolution; NULL is the tolerated state).
+            if table == "quest_accepts" && group.len() > 1 {
+                let keeper_name: Option<String> = conn.query_row(
+                    "SELECT quest_name FROM quest_accepts WHERE rowid = ?1",
+                    [keep_id],
+                    |r| r.get(0),
+                )?;
+                if keeper_name.is_none() {
+                    for (rowid, _) in &group[1..] {
+                        let extra_name: Option<String> = conn.query_row(
+                            "SELECT quest_name FROM quest_accepts WHERE rowid = ?1",
+                            [*rowid],
+                            |r| r.get(0),
+                        )?;
+                        if let Some(name) = extra_name {
+                            conn.execute(
+                                "UPDATE quest_accepts SET quest_name = ?1 WHERE rowid = ?2",
+                                rusqlite::params![name, keep_id],
+                            )?;
+                            break;
+                        }
+                    }
+                }
+            }
             for (rowid, _) in &group[1..] {
                 conn.execute(&format!("DELETE FROM {table} WHERE rowid = ?1"), [*rowid])?;
                 healed += conn.changes() as usize;
@@ -5733,6 +5761,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     // user_characters / character_item_snapshots merge onto their trimmed
     // identity before anything resolves against them.
     normalize_padded_identity_rows(conn)?;
+    // Sibling-ledger padded-id heal (TODO 262 follow-up): independent
+    // tables, per-table existence-guarded inside — runs before the
+    // item_transactions gate below so minimal fixtures heal too.
+    canonicalize_sibling_ledger_line_ids(conn)?;
     let has_table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
         [],
@@ -5801,9 +5833,6 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     )?;
     // Heal legacy padded ids/markers the copies above may carry (TODO 263).
     canonicalize_legacy_twin_line_ids(conn)?;
-    // Same heal for the sibling ledgers whose guards now compare
-    // canonical ids (TODO 262 follow-up).
-    canonicalize_sibling_ledger_line_ids(conn)?;
     // Group unclaimed English receipts once (was O(K^2) key scans).
     let mut english_stmt = conn.prepare(
         "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id
@@ -9842,12 +9871,18 @@ mod v112_twin_repair_tests {
             )
             .unwrap();
         }
-        // quest_accepts: padded-only + collision pair.
-        for sid in [" quest.log:007", "quest.log:8", "quest.log:08"] {
+        // quest_accepts: padded-only + collision pair whose keeper has a
+        // NULL name — the deleted duplicate's resolved name must survive
+        // (quest_name is the one payload column outside the unique key).
+        for (sid, qname) in [
+            (" quest.log:007", Some("Q")),
+            ("quest.log:8", None),
+            ("quest.log:08", Some("Named")),
+        ] {
             c.execute(
                 "INSERT INTO quest_accepts (character_name, server_name, accepted_at, quest_id, quest_name, source_line_id)
-                 VALUES ('Alice', 'Dreva', '2026-01-01 00:00:00', 7, 'Q', ?1)",
-                [sid],
+                 VALUES ('Alice', 'Dreva', '2026-01-01 00:00:00', 7, ?2, ?1)",
+                rusqlite::params![sid, qname],
             )
             .unwrap();
         }
@@ -9892,11 +9927,52 @@ mod v112_twin_repair_tests {
             vec!["quest.log:7".to_string(), "quest.log:8".to_string()],
             "quest: padded-only trimmed, collision deleted"
         );
+        let kept_name: Option<String> = c
+            .query_row(
+                "SELECT quest_name FROM quest_accepts WHERE source_line_id = 'quest.log:8'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            kept_name.as_deref(),
+            Some("Named"),
+            "quest_name preserved from deleted collision duplicate"
+        );
         let council_id: String = c
             .query_row("SELECT source_line_id FROM council_events", [], |r| {
                 r.get(0)
             })
             .unwrap();
         assert_eq!(council_id, "council.log:300");
+    }
+
+    /// Heal placement pin: the sibling-ledger heal runs even when
+    /// `item_transactions` is absent (minimal fixture with only
+    /// favor_events) — it must not sit behind the has_table early return.
+    #[test]
+    fn v112_heals_sibling_ledgers_without_item_transactions() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE favor_events (
+                character_name TEXT NOT NULL, server_name TEXT NOT NULL,
+                npc_key TEXT NOT NULL, timestamp TEXT NOT NULL,
+                delta REAL NOT NULL, source_line_id TEXT);
+             CREATE UNIQUE INDEX idx_favor_events_line
+                ON favor_events(character_name, server_name, npc_key, timestamp, delta,
+                                COALESCE(source_line_id, ''));",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO favor_events (character_name, server_name, npc_key, timestamp, delta, source_line_id)
+             VALUES ('Alice', 'Dreva', 'NPC_A', '2026-01-01 00:00:00', 5.0, ' Chat.log:0100 ')",
+            [],
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let sid: String = c
+            .query_row("SELECT source_line_id FROM favor_events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sid, "Chat.log:100");
     }
 }
