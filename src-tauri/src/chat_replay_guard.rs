@@ -108,8 +108,11 @@ mod tests {
     /// Combat Wisdom / arena / poop dedup keys on), and `msg.timestamp` is
     /// UTC-converted with the login line's timezone offset before dispatch,
     /// so event stamps (`CoinsLooted.timestamp`, item timestamps) are UTC
-    /// exactly as production writes them. The wallet anchor in the tests is
-    /// therefore a UTC literal for the same instant.
+    /// as production writes them. (Offset sourcing differs in one corner:
+    /// the coordinator snapshots the settings offset once per batch, this
+    /// fixture applies it per login line — equivalent here, where every
+    /// login is -05:00 and the first line is a login.) The wallet anchor
+    /// in the tests is therefore a UTC literal for the same instant.
     fn parse_fixture() -> Vec<SessionLine> {
         let fixture = include_str!("../../test_data/chat_replay_guard_session.log");
         let mut out = Vec::new();
