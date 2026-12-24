@@ -242,8 +242,8 @@ def split_statements(sql: str) -> list[str]:
 # call, and plain Fn(&Connection) bounds lex whole.
 _GENERIC_BODY = (
     r"(?:\[(?:[^\]]|\[[^\]]*\])*\]"
-    r"|\{(?:[^{}']|'(?:[^'\\]|\\.)*'|\{[^{}]*\})*\}"
-    r"|'(?:[^'\\]|\\.)*'"
+    r"|\{(?:[^{}']|'(?:[^'\\]|\\.)'|\{[^{}]*\})*\}"
+    r"|'(?:[^'\\]|\\.)'"
     r"|(?!>\s*\()[^;])*?>"
 )
 FN_SPAN_RE = re.compile(
@@ -408,8 +408,9 @@ def build_schema(
 
     def call_depth(masked: str, off: int) -> int:
         # Brace depth at `off` in masked fn text. Depth 1 (directly in
-        # the fn body) is unconditional; any nested block (if/match/
-        # loop/closure) reads as guarded.
+        # the fn body) passes the depth check — is_guarded_call applies
+        # the remaining guard rules; any nested block (if/match/loop/
+        # closure) reads as guarded.
         depth = 0
         for ch in blank_char_lits(masked)[:off]:
             if ch == "{":
@@ -437,36 +438,63 @@ def build_schema(
         seg_start = head.find("{") + 1
         brace = paren = bracket = 0
         has_return = False
-        # Block-kind stack for the return scan: a return guards later
-        # calls unless an enclosing block is a closure body or nested
-        # fn item (those returns exit only the closure/item). The fn
-        # body itself is a guarding block.
-        kind_stack: list[bool] = []
+        # Block-kind stack for the return scan: (exempt, stmt_pos) per
+        # block. A return guards later calls unless an enclosing block
+        # is a closure body, async block, or nested fn item (those
+        # returns exit only the closure/future/item). Classification is
+        # anchored to the introducer immediately preceding the `{` —
+        # `||`/pipes elsewhere in the segment (if a || b { ... }) do
+        # not exempt. The fn body itself is a guarding block.
+        kind_stack: list[tuple[bool, bool]] = []
         boundary = 0
         for i, ch in enumerate(head):
             if ch == "{":
                 if brace == 0:
-                    kind_stack.append(False)
+                    kind_stack.append((False, False))
                 else:
                     seg0 = head[boundary + 1 : i]
-                    kind_stack.append(
-                        "||" in seg0
-                        or re.search(r"\|[^|]*\|", seg0) is not None
-                        or re.search(r"\bfn\s+\w+\s*\(", seg0) is not None
+                    tail = seg0.rstrip()
+                    exempt = False
+                    if tail.endswith("||"):
+                        before = tail[:-2].rstrip()
+                        exempt = (
+                            re.search(r"\b(?:async(?:\s+move)?|move)$", before)
+                            is not None
+                            or not before
+                            or before[-1] in "(,=;:=>[{!"
+                        )
+                    elif (
+                        (tail.endswith("|") and re.search(r"\|[^|]*\|$", tail))
+                        or re.search(r"\basync(?:\s+move)?$", tail)
+                        or re.search(r"\bfn\s+\w+\s*(?:<[^;{]*>)?\s*\([^;{]*$", tail)
+                    ):
+                        exempt = True
+                    stmt_pos = not seg0.strip() or (
+                        re.match(r"\s*(if|while|for|loop|match)\b", seg0) is not None
                     )
+                    kind_stack.append((exempt, stmt_pos))
                 brace += 1
                 boundary = i
             elif ch == "}":
                 brace -= 1
-                if kind_stack:
-                    kind_stack.pop()
+                closed = kind_stack.pop() if kind_stack else (False, False)
                 if brace == 1 and paren == 0 and bracket == 0:
                     # Statement-level block ended. Reset only when the
-                    # next token starts a new statement (identifier,
-                    # `}`, `;`, or end) — operator/method continuations
-                    # (`{..}.foo()`, `{..} == x`) stay in this segment.
+                    # next token starts a new statement — operator/
+                    # method continuations (`{..}.foo()`, `{..} == x`,
+                    # `else`, `as`) stay in this segment; `(`/`[`
+                    # start a new statement only after a statement
+                    # block, not an expression block.
                     nxt = head[i + 1 :].lstrip()
-                    if not nxt or nxt[0].isalnum() or nxt[0] in "_};":
+                    w = re.match(r"[A-Za-z_]\w*", nxt)
+                    if w and w.group(0) in ("else", "as"):
+                        pass
+                    elif (
+                        w
+                        or not nxt
+                        or nxt[0] in "_};"
+                        or (nxt[0] in "([" and closed[1])
+                    ):
                         seg_start = i + 1
                 boundary = i
             elif ch == "(":
@@ -484,7 +512,7 @@ def build_schema(
             elif (
                 ch == "r"
                 and brace >= 1
-                and not any(kind_stack)
+                and not any(k[0] for k in kind_stack)
                 and head.startswith("return", i)
                 and (i == 0 or not (head[i - 1].isalnum() or head[i - 1] == "_"))
                 and (
@@ -496,6 +524,11 @@ def build_schema(
         if has_return:
             return True
         seg = head[seg_start:]
+        # A call in an if/while/for/match head (condition or scrutinee)
+        # is reached only when the head evaluates — the segment starts
+        # with the keyword because no reset intervenes.
+        if re.match(r"(if|else|while|for|loop|match)\b", seg.lstrip()):
+            return True
         if "&&" in seg or "||" in seg:
             return True
         return re.search(r"\|[^|]*\|", seg) is not None
@@ -1167,6 +1200,14 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "after-early-return",
             "    if true { return Ok(()); }\n    rebuild_thing(conn)?;\n",
         ),
+        (
+            "if-or-return",
+            "    if a || b { return Ok(()); }\n    rebuild_thing(conn)?;\n",
+        ),
+        (
+            "else-if-condition",
+            "    if a { } else if rebuild_thing(conn).is_ok() { return Ok(()); }\n",
+        ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
         try:
@@ -1186,6 +1227,8 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         ("after-block-statement", "    if true && true { }\n"),
         ("after-closure-return", "    let _f = || { return; };\n"),
         ("after-nested-fn-return", "    fn inner() { return; }\n"),
+        ("after-async-return", "    let _f = async move { return; };\n"),
+        ("after-generic-nested-fn", "    fn inner<T>() { return; }\n"),
     ):
         pos_conn = sqlite3.connect(":memory:")
         build_schema(
@@ -1211,7 +1254,12 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         == ["migration_v60_x"]
         and MIG_CALL_RE.findall("migration_v60_x::<{{1}; 2}>(c);")
         == ["migration_v60_x"]
-        and MIG_CALL_RE.findall("migration_v60_x::<' ; '>(c);") == ["migration_v60_x"],
+        and MIG_CALL_RE.findall("migration_v60_x::<" + "'" + ";" + "'" + ">(c);")
+        == ["migration_v60_x"]
+        and MIG_CALL_RE.findall(
+            "migration_v60_x::<'a>(c)?; migration_v61_y::<'b>(c)?; migration_v62_z(c)?;"
+        )
+        == ["migration_v60_x", "migration_v61_y", "migration_v62_z"],
     )
     phantom_names = [
         n
