@@ -1034,14 +1034,17 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
                     Ok(None) => {}
                     // Present but undecodable: fail closed, never
-                    // silently drop offset evidence (collection below
-                    // normally pre-empts; same backstop as claim arm).
+                    // silently drop offset evidence. These candidate
+                    // guards run before collection below (which would
+                    // fail closed on the same row); same shape as the
+                    // claim arm, opposite order.
                     Err(()) => return false,
                 }
             }
             // Fail closed on a present-but-unparseable candidate id
-            // (collection below would fail on the same row; never
-            // silently drop offset evidence). Same shape as the claim arm.
+            // (this guard fires before collection below, which would
+            // fail on the same row; never silently drop offset
+            // evidence). Same shape as the claim arm, opposite order.
             let mut candidates: Vec<(i64, crate::chat_twin::LineId)> = Vec::new();
             for (rowid, sid) in &raw_candidates {
                 match crate::chat_twin::LineId::parse(sid) {
@@ -1286,8 +1289,8 @@ fn insert_json_receipt_guarded(
                 |r| {
                     let rowid = r.get::<_, i64>(0)?;
                     // Distinguish a SQL NULL (pre-identity, legacy claim)
-                    // from a present-but-undecodable id (no offset
-                    // evidence; both arms fail closed on it below).
+                    // from a present-but-undecodable id (unreadable
+                    // offset evidence; this arm fails closed on it).
                     let sid = match r.get_ref(1)? {
                         rusqlite::types::ValueRef::Null => Ok(None),
                         v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
@@ -1308,20 +1311,23 @@ fn insert_json_receipt_guarded(
             for (rowid, sid) in collected {
                 match sid {
                     Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
-                    // Pre-identity rows keep the legacy match-any claim.
+                    // Pre-identity rows pool for the gated legacy
+                    // fallback below (only when no parseable candidate
+                    // exists).
                     Ok(None) => legacy_null_id.push(rowid),
                     // Present but undecodable: fail closed, never
-                    // match-any claimed. Collection normally fails
-                    // first (it scans these same rows); this arm is
-                    // the fail-closed backstop if a row lands between
-                    // collection and this query.
+                    // match-any claimed. Collection already failed
+                    // closed on these same rows above (it scans them
+                    // on this held write connection, so this arm is
+                    // unreachable today); kept fail-closed so the
+                    // classification stays correct on its own terms.
                     Err(()) => return JsonReceiptWrite::Unchanged,
                 }
             }
             // A present-but-unparseable candidate id fails closed
-            // (collection normally fails first; same backstop shape
-            // as the undecodable arm above -- never silently drop
-            // offset evidence).
+            // (collection already failed closed on these same rows
+            // above; same unreachable-backstop shape as the undecodable
+            // arm -- never silently drop offset evidence).
             let mut candidates: Vec<(i64, crate::chat_twin::LineId)> = Vec::new();
             for (rowid, sid) in &raw_candidates {
                 match crate::chat_twin::LineId::parse(sid) {
@@ -5069,12 +5075,12 @@ mod tests {
 
     #[test]
     fn english_consume_fails_closed_on_unparseable_marker() {
-        // Mutant-killing for the early return on `collect_same_key_offsets`
-        // None in the English consume: a same-key pending twin with an
-        // unparseable line id makes the collector fail closed, so the English
-        // line must not insert a duplicate row. Mutant: fall through with
-        // empty offsets instead of returning false -> the English row inserts
-        // and stages a gain.
+        // Outer-contract pin (both guards fail closed on the same row, so
+        // neither single guard is independently mutant-killed here): a
+        // same-key pending twin with an unparseable line id fails the
+        // English consume closed, so the English line must not insert a
+        // duplicate row. The candidate-parse backstop fires first in the
+        // consume arm; collection below would fail on the same row.
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()
@@ -5496,8 +5502,9 @@ mod tests {
         // collection succeeds. An undecodable candidate id fails
         // collection closed, so nothing is claimed and nothing is
         // inserted (the #597 fail-closed contract, extended to the
-        // unparseable-id path). Mutant: hoisting the fallback ahead of
-        // collection legacy-claims the NULL row.
+        // unparseable-id path). Outer-contract pin: the named
+        // reorder mutant needs the candidate backstop reverted too
+        // (double mutant), so this pins the contract, not one guard.
         let (_guard, pool) = test_pool();
         pool.get_write()
             .unwrap()
