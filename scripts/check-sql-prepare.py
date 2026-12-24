@@ -241,7 +241,7 @@ def split_statements(sql: str) -> list[str]:
 # (Vec<Vec<()>>) and chained calls survive without swallowing the next
 # call, and plain Fn(&Connection) bounds lex whole.
 _GENERIC_BODY = (
-    r"(?:\[(?:[^\]]|\[[^\]]*\])*\]"
+    r"(?:\[(?:[^\]]|\[[^\]]*\]|\[(?:[^\]]|\[[^\]]*\])*\])*\]"
     r"|\{(?:[^{}']|'(?:[^'\\]|\\.)'|\{[^{}]*\})*\}"
     r"|'(?:[^'\\]|\\.)'"
     r"|(?!>\s*\()[^;])*?>"
@@ -321,8 +321,10 @@ def build_schema(
     no replayed fn calls, and format!-built DDL, fail closed instead of
     replaying silently wrong. A DDL-bearing helper splices only at an
     unconditional call site (fn-body top level — not in a nested block,
-    behind &&/||, inside a brace-less closure, or after an early
-    return): a helper called only under a guard fails closed
+    behind &&/||, inside a brace-less closure, in an if/while/for/
+    match head, or after an fn-level early return; returns enclosed
+    by a closure body, async block, or nested fn item do not guard):
+    a helper called only under a guard fails closed
     via the unplayed-helper check below, because the replay cannot model
     the guard. Guards inside the helper body itself (early returns like
     rebuild_survey_use_id_guarded's has_column check) are its own
@@ -426,20 +428,45 @@ def build_schema(
         # only conditionally, so splicing it replays DDL production may
         # skip. Guarded = nested block, or an fn-level `return` earlier
         # in the fn, or &&/||/closure-pipes in the call's own statement
-        # segment. One depth pass over the char-blanked head finds the
-        # segment start (after the last `;` or statement-closing `}` at
-        # fn-body level — paren/bracket interiors like `[0; 3]` or
-        # `invoke(...)` never reset it, so `false && invoke([0; 3],
-        # helper())` keeps its guard) and any return not enclosed by a
-        # closure body or nested fn item (those returns do not guard).
+        # segment, or a segment headed by if/else/while/for/loop/match
+        # (call in a condition/scrutinee). One depth pass over the
+        # char-blanked head finds the segment start (after the last `;`
+        # or statement-closing `}` at fn-body level — paren/bracket
+        # interiors like `[0; 3]` or `invoke(...)` never reset it, so
+        # `false && invoke([0; 3], helper())` keeps its guard) and any
+        # return not enclosed by a closure body, async block, or
+        # nested fn item (those returns do not guard).
         if call_depth(masked, off) != 1:
             return True
         head = blank_char_lits(masked)[:off]
-        seg_start = head.find("{") + 1
+        # Fn-body brace: first '{' at brace depth 0 after the parameter
+        # list closes — const-generic defaults in the signature come
+        # first and must not anchor the segment/classification windows.
+        body_brace = head.find("{")
+        _p = _b = 0
+        _seen_close = False
+        for _j, _c in enumerate(head):
+            if _c == "(":
+                _p += 1
+            elif _c == ")":
+                _p -= 1
+                _seen_close = _seen_close or _p == 0
+            elif _c == "{":
+                if _b == 0 and _seen_close:
+                    body_brace = _j
+                    break
+                _b += 1
+            elif _c == "}":
+                _b -= 1
+        seg_start = body_brace + 1
+        class_start = body_brace + 1
         brace = paren = bracket = 0
         has_return = False
         # Block-kind stack for the return scan: (exempt, stmt_pos) per
-        # block. A return guards later calls unless an enclosing block
+        # block, where stmt_pos means the block opens a statement
+        # (bare block, or if/else/while/for/loop/match-headed) as
+        # opposed to an expression block — it gates the `(`/`[` reset
+        # after `}`. A return guards later calls unless an enclosing block
         # is a closure body, async block, or nested fn item (those
         # returns exit only the closure/future/item). Classification is
         # anchored to the introducer immediately preceding the `{` —
@@ -453,7 +480,11 @@ def build_schema(
                     kind_stack.append((False, False))
                 else:
                     seg0 = head[boundary + 1 : i]
-                    tail = seg0.rstrip()
+                    # Classification window: since the last ';' or the
+                    # fn-body brace (class_start), so signature braces
+                    # and earlier statements cannot contaminate the
+                    # introducer test. Anchored to the tail.
+                    tail = head[class_start:i].rstrip()
                     exempt = False
                     if tail.endswith("||"):
                         before = tail[:-2].rstrip()
@@ -461,16 +492,36 @@ def build_schema(
                             re.search(r"\b(?:async(?:\s+move)?|move)$", before)
                             is not None
                             or not before
-                            or before[-1] in "(,=;:=>[{!"
+                            or before[-1] in "(,=;:=>[{!&"
                         )
-                    elif (
-                        (tail.endswith("|") and re.search(r"\|[^|]*\|$", tail))
-                        or re.search(r"\basync(?:\s+move)?$", tail)
-                        or re.search(r"\bfn\s+\w+\s*(?:<[^;{]*>)?\s*\([^;{]*$", tail)
-                    ):
-                        exempt = True
+                    else:
+                        pm = (
+                            re.search(r"\|[^|]*\|$", tail)
+                            if tail.endswith("|")
+                            else None
+                        )
+                        pbefore = tail[: pm.start()].rstrip() if pm else ""
+                        pipe_ok = pm is not None and (
+                            not pbefore
+                            or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore)
+                            is not None
+                            or pbefore[-1:]
+                            in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+                        )
+                        exempt = (
+                            pipe_ok
+                            or re.search(r"\basync(?:\s+move)?$", tail) is not None
+                            or re.search(
+                                r"\bfn\s+\w+\s*(?:<"
+                                + _GENERIC_BODY
+                                + r")?\s*\([^;{]*$",
+                                tail,
+                            )
+                            is not None
+                        )
                     stmt_pos = not seg0.strip() or (
-                        re.match(r"\s*(if|while|for|loop|match)\b", seg0) is not None
+                        re.match(r"\s*(if|else|while|for|loop|match)\b", seg0)
+                        is not None
                     )
                     kind_stack.append((exempt, stmt_pos))
                 brace += 1
@@ -509,6 +560,7 @@ def build_schema(
                 if brace == 1 and paren == 0 and bracket == 0:
                     seg_start = i + 1
                 boundary = i
+                class_start = i + 1
             elif (
                 ch == "r"
                 and brace >= 1
@@ -518,6 +570,12 @@ def build_schema(
                 and (
                     i + 6 >= len(head)
                     or not (head[i + 6].isalnum() or head[i + 6] == "_")
+                )
+                and not (
+                    i >= 2
+                    and head[i - 1] == "#"
+                    and head[i - 2] == "r"
+                    and (i < 3 or not (head[i - 3].isalnum() or head[i - 3] == "_"))
                 )
             ):
                 has_return = True
@@ -1208,6 +1266,17 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "else-if-condition",
             "    if a { } else if rebuild_thing(conn).is_ok() { return Ok(()); }\n",
         ),
+        (
+            "bitwise-or-block-operand",
+            "    let _x = (a | b | { return Ok(()); });\n    rebuild_thing(conn)?;\n",
+        ),
+        (
+            "closed-block-||-operand",
+            (
+                "    let _x = (foo({ true } || { return Ok(()); }));\n"
+                "    rebuild_thing(conn)?;\n"
+            ),
+        ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
         try:
@@ -1229,6 +1298,12 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         ("after-nested-fn-return", "    fn inner() { return; }\n"),
         ("after-async-return", "    let _f = async move { return; };\n"),
         ("after-generic-nested-fn", "    fn inner<T>() { return; }\n"),
+        (
+            "after-const-generic-nested-fn",
+            "    fn inner<const N: usize = { 1 + 2 }>() { return; }\n",
+        ),
+        ("after-ref-closure-return", "    let _f = &|| { return; };\n"),
+        ("after-raw-ident-return-name", "    let r#return = 1;\n"),
     ):
         pos_conn = sqlite3.connect(":memory:")
         build_schema(
@@ -1248,9 +1323,48 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         except sqlite3.Error:
             pos_ok = False
         check(f"unconditional call splices {label}", pos_ok)
+    else_paren_conn = sqlite3.connect(":memory:")
+    build_schema(
+        else_paren_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n",
+            "    if true { } else { }\n    (rebuild_thing(conn))?;\n",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        else_paren_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        else_paren_ok = True
+    except sqlite3.Error:
+        else_paren_ok = False
+    check("paren statement after else-block splices", else_paren_ok)
+    sig_conn = sqlite3.connect(":memory:")
+    build_schema(
+        sig_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "fn migration_v112_x(conn: &Connection) -> Result<()> {",
+            "fn migration_v112_x<const B: bool = { true && false }>"
+            "(conn: &Connection) -> Result<()> {",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        sig_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        sig_ok = True
+    except sqlite3.Error:
+        sig_ok = False
+    check("signature const-generic && does not guard first call", sig_ok)
     check(
         "turbofish MIG scan crosses nested brackets/braces/chars",
-        MIG_CALL_RE.findall("migration_v60_x::<Vec<[[u8; 2]; 3]>>(c);")
+        MIG_CALL_RE.findall("migration_v60_x::<[[[u8; 1]; 2]; 3]>(c);")
+        == ["migration_v60_x"]
+        and MIG_CALL_RE.findall("migration_v60_x::<Vec<[[u8; 2]; 3]>>(c);")
         == ["migration_v60_x"]
         and MIG_CALL_RE.findall("migration_v60_x::<{{1}; 2}>(c);")
         == ["migration_v60_x"]
