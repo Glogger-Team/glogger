@@ -350,6 +350,11 @@ pub fn mark_live_chat_gain_as_speed_bonus(
     Ok(updated)
 }
 
+/// Mirrors `aggregator::SPEED_BONUS_CHAIN_WINDOW_SECS` (private there):
+/// the pre-pass recomputes each nearer use's bonus with the same window
+/// the aggregator used at its record time.
+const SPEED_BONUS_CHAIN_WINDOW_SECS: u32 = 5;
+
 /// `cdn_available` mirrors the live gate in
 /// [`crate::survey::aggregator::SurveySessionAggregator::attribute_chat_gain`]:
 /// with CDN data the prefix exclusion above is sufficient (a crafted map
@@ -357,8 +362,77 @@ pub fn mark_live_chat_gain_as_speed_bonus(
 /// name); without it, crafted-map rows carry NULL `internal_name` and must
 /// ALSO fail the display name's verified "survey" signal, or a map crafted
 /// within seconds of a use is vacuumed in as loot.
+
 #[allow(clippy::too_many_arguments)]
 pub fn claim_unlinked_chat_loot_near(
+    conn: &Connection,
+    survey_use_id: i64,
+    character: &str,
+    server: &str,
+    used_at_iso: &str,
+    window_secs: u32,
+    is_speed_bonus: bool,
+    cdn_available: bool,
+) -> Result<u32> {
+    // Nearer-use re-claim pre-pass (TODO 248 follow-up): rows inserted
+    // by a later scan can sit nearer an already-claimed recorded use
+    // than this one. Without re-running that use's claim first they
+    // would strand untagged forever (this claim's NOT EXISTS skips
+    // them, and no later claim re-runs the nearer use). Only uses
+    // within 2*window can win rows inside this window. Each re-claim
+    // bumps loot_qty for rows it newly tags (the caller's bump covers
+    // only this use's returned total).
+    let mut stmt = conn.prepare(
+        "SELECT id, used_at, kind FROM survey_uses
+         WHERE character_name = ?2 AND server_name = ?3 AND id <> ?1
+           AND ABS(strftime('%s', used_at) - strftime('%s', ?4)) < (2 * ?5)
+         ORDER BY used_at, id",
+    )?;
+    let nearers: Vec<(i64, String, String)> = stmt
+        .query_map(
+            params![survey_use_id, character, server, used_at_iso, window_secs],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (other_id, other_used_at, other_kind) in nearers {
+        let other_bonus = other_kind == "basic"
+            && basic_use_is_chained(
+                conn,
+                character,
+                server,
+                other_id,
+                &other_used_at,
+                SPEED_BONUS_CHAIN_WINDOW_SECS,
+            )?;
+        let claimed_other = claim_rows_for_use(
+            conn,
+            other_id,
+            character,
+            server,
+            &other_used_at,
+            window_secs,
+            other_bonus,
+            cdn_available,
+        )?;
+        if claimed_other > 0 {
+            add_loot_qty(conn, other_id, claimed_other)?;
+        }
+    }
+    claim_rows_for_use(
+        conn,
+        survey_use_id,
+        character,
+        server,
+        used_at_iso,
+        window_secs,
+        is_speed_bonus,
+        cdn_available,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn claim_rows_for_use(
     conn: &Connection,
     survey_use_id: i64,
     character: &str,
@@ -371,9 +445,11 @@ pub fn claim_unlinked_chat_loot_near(
     // Nearest-use assignment (TODO 248): a row inside several uses'
     // windows tags to its NEAREST use (ties to the lower use id), so two
     // uses inside one window cannot cross-attribute regardless of claim
-    // order. Uses not yet recorded at claim time are invisible to the
-    // NOT EXISTS — live chronological processing is unaffected (future
-    // rows do not exist yet); backfill after uses land gets exact splits.
+    // order among recorded uses. Uses not yet recorded at claim time are
+    // invisible to the NOT EXISTS — live chronological processing is
+    // unaffected (future rows do not exist yet); backfill after uses
+    // land gets exact splits, and the public pre-pass above re-runs
+    // nearer recorded uses so late scan rows tag instead of stranding.
     const BASE_PREDICATE: &str = "character_name = ?2
            AND server_name = ?3
            AND source = 'chat_status'
@@ -1192,6 +1268,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(claimed_a, 5, "a claims nearer rows + the tie");
+        // a's claim already re-ran b's claim in its pre-pass (nearer
+        // recorded use), tagging Gem to b and bumping b's loot_qty;
+        // b's own claim call now finds nothing new.
         let claimed_b = claim_unlinked_chat_loot_near(
             &conn,
             b,
@@ -1203,7 +1282,7 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(claimed_b, 5, "b claims its nearer row");
+        assert_eq!(claimed_b, 0, "b rows already tagged by a's pre-pass");
         let tagged = |item: &str| -> Option<i64> {
             conn.query_row(
                 "SELECT survey_use_id FROM item_transactions WHERE item_name = ?1",
@@ -1215,6 +1294,73 @@ mod tests {
         assert_eq!(tagged("Iron Ore"), Some(a));
         assert_eq!(tagged("Copper Ore"), Some(a));
         assert_eq!(tagged("Gem"), Some(b));
+    }
+
+    /// Late scan rows (TODO 248 follow-up): rows inserted AFTER nearer
+    /// uses already claimed must not strand — a later use's claim
+    /// re-runs nearer recorded uses first (bumping their loot_qty), so
+    /// late rows tag to their nearest use instead of being skipped by
+    /// every later claim's NOT EXISTS forever.
+    #[test]
+    fn claim_reruns_nearer_uses_for_late_scan_rows() {
+        let conn = fresh_db();
+        let session = insert_session(
+            &conn,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:00",
+            SessionStartTrigger::Manual,
+            None,
+        )
+        .unwrap();
+        let a = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:00");
+        let b = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:04");
+        let cu = insert_basic_use(&conn, session, "Zenith", "Dreva", "2026-04-15 12:00:08");
+        // Record-time claims: no rows exist yet.
+        for (use_id, ts) in [(a, "2026-04-15 12:00:00"), (b, "2026-04-15 12:00:04")] {
+            let claimed =
+                claim_unlinked_chat_loot_near(&conn, use_id, "Zenith", "Dreva", ts, 5, false, true)
+                    .unwrap();
+            assert_eq!(claimed, 0);
+        }
+        // Late scan rows land afterwards.
+        insert_chat_loot(&conn, "2026-04-15 12:00:01", "Iron Ore", 2);
+        insert_chat_loot(&conn, "2026-04-15 12:00:03", "Gem", 5);
+        // C's claim re-runs nearer uses first; both rows are nearer
+        // a/b than c, so c itself claims 0.
+        let claimed_c = claim_unlinked_chat_loot_near(
+            &conn,
+            cu,
+            "Zenith",
+            "Dreva",
+            "2026-04-15 12:00:08",
+            5,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(claimed_c, 0);
+        let tagged = |item: &str| -> Option<i64> {
+            conn.query_row(
+                "SELECT survey_use_id FROM item_transactions WHERE item_name = ?1",
+                [item],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(tagged("Iron Ore"), Some(a), "late row tags to nearer a");
+        assert_eq!(tagged("Gem"), Some(b), "late row tags to nearer b");
+        let loot_qty = |use_id: i64| -> i64 {
+            conn.query_row(
+                "SELECT loot_qty FROM survey_uses WHERE id = ?1",
+                [use_id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(loot_qty(a), 2, "pre-pass bumps a loot_qty");
+        assert_eq!(loot_qty(b), 5, "pre-pass bumps b loot_qty");
+        assert_eq!(loot_qty(cu), 0);
     }
 
     #[test]

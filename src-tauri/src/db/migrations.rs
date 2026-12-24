@@ -5837,6 +5837,7 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
           WHERE context = 'loot' AND source = 'chat_status'
             AND twin_json IS NOT NULL
             AND twin_english_claimed_by IS NOT NULL
+            AND twin_english_claimed_by <> ''
             AND source_line_id IS NOT NULL
             AND typeof(source_line_id) = 'text'",
         [],
@@ -5912,7 +5913,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     }
     // Statements prepared once, reused for every key group.
     let mut json_stmt = conn.prepare(
-        "SELECT t.source_line_id FROM item_transactions t
+        "SELECT t.source_line_id,
+                CASE WHEN t.source_details IS NULL THEN NULL
+                     ELSE CAST(json(t.source_details) AS BLOB) END
+         FROM item_transactions t
          WHERE t.context = 'loot' AND t.source = 'chat_status'
            AND t.timestamp = ?1 AND t.character_name = ?2 AND t.server_name = ?3
            AND t.item_name = ?4 AND t.quantity = ?5
@@ -5932,16 +5936,25 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     )?;
     let mut repaired = 0usize;
     for ((ts, cn, sv, it, q), eng) in &groups {
-        let raw_json: Vec<Option<String>> = json_stmt
+        let raw_json: Vec<(Option<String>, Option<Vec<u8>>)> = json_stmt
             .query_map(rusqlite::params![ts, cn, sv, it, q], |r| {
-                Ok(crate::chat_twin::utf8_marker(r.get_ref(0)?))
+                Ok((crate::chat_twin::utf8_marker(r.get_ref(0)?), r.get(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         // Row indices identify JSON entries for pair_twins; it sorts by offset.
+        // Pending-side deep-validate mirrors the English side (TODO 245):
+        // corrupted-structure details read unclaimed/untagged at SQL
+        // level; serde-unparseable rows never pair (their English twins
+        // survive), exactly like the SQL-ineligible ones.
         let json: Vec<(i64, crate::chat_twin::LineId)> = raw_json
             .iter()
             .enumerate()
-            .filter_map(|(idx, raw)| {
+            .filter_map(|(idx, (raw, details_text))| {
+                if let Some(bytes) = details_text
+                    && serde_json::from_slice::<serde_json::Value>(bytes).is_err()
+                {
+                    return None;
+                }
                 raw.as_deref()
                     .and_then(crate::chat_twin::LineId::parse)
                     .map(|line| (idx as i64, line))
@@ -10119,6 +10132,77 @@ mod v112_twin_repair_tests {
         assert_eq!(sid, "Chat.log:100");
         assert_eq!(claimed.as_deref(), Some("Chat.log:160"));
         assert!(hex.contains("FF"), "0xFF payload byte preserved: {hex}");
+    }
+
+    /// Sentinel-copy pin (TODO 237 follow-up): a present-null
+    /// `english_claimed_by` now reads as the '' sentinel, which must
+    /// NOT satisfy canonicalization's `IS NOT NULL` copy into
+    /// `source_line_id` (that would permanently poison the row with
+    /// the stored form dispatch forbids). The row stays pending.
+    #[test]
+    fn canonicalization_skips_present_null_english_marker() {
+        let c = migrated();
+        insert(
+            &c,
+            Some("f:160"),
+            Some("{\"json_twin\":true,\"english_claimed_by\":null}"),
+            None,
+        );
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let (sid, pending): (Option<String>, Option<i64>) = c
+            .query_row(
+                "SELECT source_line_id, twin_json FROM item_transactions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            sid.as_deref(),
+            Some("f:160"),
+            "sentinel never copied into source_line_id"
+        );
+        assert_eq!(pending, Some(1), "row stays pending");
+    }
+
+    /// Pending-side corruption (TODO 245): a flipped byte renaming the
+    /// pending row's `english_claimed_by` member reads unclaimed at SQL
+    /// level and would pair + delete its English twin. The orphan pass
+    /// deep-validates pending rows too and keeps both.
+    #[test]
+    fn orphan_pass_keeps_english_of_corrupted_pending_row() {
+        let c = migrated();
+        let blob: Vec<u8> = c
+            .query_row(
+                "SELECT jsonb('{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut bad = blob.clone();
+        let key = b"english_claimed_by";
+        let pos = bad
+            .windows(key.len())
+            .position(|w| w == key)
+            .expect("member name present");
+        bad[pos + 2] = 0xFF;
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, 'f:200', ?2)",
+            rusqlite::params![TS, bad],
+        )
+        .unwrap();
+        insert(&c, Some("f:100"), None, None); // orphan English (different key stamp? same key cols via insert helper)
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let mut survivors = column(&c, "item_transactions");
+        survivors.sort();
+        assert_eq!(
+            survivors,
+            vec!["f:100", "f:200"],
+            "corrupted pending row cannot pair off its English twin"
+        );
     }
 
     /// Heal placement pin: the sibling-ledger heal runs even when
