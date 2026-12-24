@@ -845,8 +845,10 @@ mod tests {
     /// must equal the same ground truth as both guards above — ledger
     /// rows, per-item quantities, exact claimed pairs, provenance
     /// shape, wallet, skills, alt parity — proving the CONSUME arm pairs
-    /// by offset adjacency, not arrival FIFO. (The claim arm's same
-    /// coincidence in the English-first guard is a separate residual.)
+    /// by offset adjacency, not arrival FIFO. (Residuals: the claim
+    /// arm's same coincidence in the English-first guard, and
+    /// offset-FIFO consume without adjacency, which this complete
+    /// fixture cannot distinguish from adjacency — both separate.)
     /// Replay converges the same way. Under a first-pending-rowid
     /// consume mutant the unshuffled JSON-first guard stays green while
     /// this one goes red on the exact claimed pairs.

@@ -252,7 +252,9 @@ FN_SPAN_RE = re.compile(
     r"fn\s+(\w+)(?:\s*<" + _GENERIC_BODY + r")?\s*\(",
     re.MULTILINE,
 )
-MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\(")
+MIG_CALL_RE = re.compile(
+    r"(?<![\w.])(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\("
+)
 FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
 
 
@@ -358,7 +360,7 @@ def build_schema(
     )
     helper_call_re = (
         re.compile(
-            r"\b("
+            r"(?<![\w.])("
             + "|".join(map(re.escape, helper_names))
             + r")(?:::<"
             + _GENERIC_BODY
@@ -485,7 +487,8 @@ def build_schema(
                     kind_stack.append((False, False))
                 else:
                     seg0 = head[boundary + 1 : i]
-                    # Classification window: since the last ';' or the
+                    # Classification window: since the last ';',
+                    # statement-closing `}` at fn-body level, or the
                     # fn-body brace (class_start), so signature braces
                     # and earlier statements cannot contaminate the
                     # introducer test. Anchored to the tail.
@@ -518,16 +521,25 @@ def build_schema(
                                 in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
                             )
                         )
+                        fnm = re.search(
+                            r"\bfn\s+(?:r#)?\w+\s*(?:<"
+                            + _GENERIC_BODY
+                            + r")?\s*\((?:[^;{]|\[[^\]]*\])*(?:\s*->(?P<ann>[\s\S]*))?$",
+                            tail,
+                        )
+                        # The arrow tail must not swallow a following
+                        # block: a closed block inside the annotation
+                        # (fn-item body) means later blocks in the same
+                        # window are not this fn item's body.
+                        fn_ok = fnm is not None and (
+                            fnm.group("ann") is None
+                            or "}" not in fnm.group("ann")
+                            or fnm.group("ann").rstrip().endswith(">")
+                        )
                         exempt = (
                             pipe_ok
                             or re.search(r"\basync(?:\s+move)?$", tail) is not None
-                            or re.search(
-                                r"\bfn\s+(?:r#)?\w+\s*(?:<"
-                                + _GENERIC_BODY
-                                + r")?\s*\((?:[^;{]|\[[^\]]*\])*(?:\s*->[\s\S]*)?$",
-                                tail,
-                            )
-                            is not None
+                            or fn_ok
                         )
                     stmt_pos = not seg0.strip() or (
                         re.match(r"\s*(if|else|while|for|loop|match)\b", seg0)
@@ -1152,6 +1164,24 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         turbofish_ok = False
     check("turbofish helper call splices (guarded column)", turbofish_ok)
+    qualified_conn = sqlite3.connect(":memory:")
+    build_schema(
+        qualified_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n",
+            "    crate::db::migrations::rebuild_thing(conn)?;\n",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        qualified_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        qualified_ok = True
+    except sqlite3.Error:
+        qualified_ok = False
+    check("qualified-path helper call splices (guarded column)", qualified_ok)
     # Guarded-call pins (TODO 240): a DDL-bearing helper called only inside
     # a conditional block must fail closed (the replay cannot model the
     # guard); a guarded call followed by an unconditional call splices at
@@ -1316,6 +1346,18 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
                 "    invoke(|x| -> u8 { return 1; }, { return Ok(()); });\n"
                 "    rebuild_thing(conn)?;\n"
             ),
+        ),
+        (
+            "typed-nested-fn-then-bare-block-return",
+            (
+                "    fn inner() -> u8 { return 1; }\n"
+                "    { return Ok(()); }\n"
+                "    rebuild_thing(conn)?;\n"
+            ),
+        ),
+        (
+            "method-call-is-not-helper-call",
+            "    something.rebuild_thing(conn)?;\n",
         ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
