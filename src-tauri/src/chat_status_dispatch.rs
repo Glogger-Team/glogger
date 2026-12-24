@@ -4950,8 +4950,9 @@ mod tests {
         // Mutant-killing for the flag-10 half of the consume UPDATE's
         // normalization: `json_valid(source_details, 10)` -> plain
         // `json_valid(source_details)` (which rejects JSONB). The pending twin
-        // is a JSONB object (valid only under flag 10) carrying `json_twin`
-        // plus an unrelated `keep` member, so it is a legitimate candidate.
+        // is a strict JSONB object (accepted by flag 10, rejected by flag 1)
+        // carrying `json_twin` plus an unrelated `keep` member, so it is a
+        // legitimate candidate.
         // The normalizer keeps the object and the consume leaves a valid JSON
         // object with `keep` and `claimed_by`; under the revert the `'{}'` arm
         // drops `keep`. Mutant: consume CASE flag reverted to

@@ -115,7 +115,7 @@ If the CDN-based classifier above ever returns an unknown answer (new map added 
 | Map consumed (`DeleteItem`) within seconds of a `Using <X>` delay loop, with `[Status]` items immediately following | `Basic` |
 | Map consumed without immediate loot, followed by one or more `Mining...` delay loops on the same/nearby entity, single mining cycle yielding loot | `Motherlode` |
 | Map consumed without immediate loot, followed by **multiple** `Mining...` delay loops on the same node before any fresh survey use | `Multihit` |
-| A use is chained: another `Basic` use within the chain window (`basic_use_is_chained`, `src-tauri/src/survey/persistence.rs`) | `Basic` (only Basic surveys earn a speed bonus; no log signal is parsed) |
+| The current use is already `Basic` and another `Basic` use falls within the chain window (`basic_use_is_chained`, `src-tauri/src/survey/persistence.rs`; callers gate on the current use's kind) | not an inference: marks speed-bonus eligibility (only Basic surveys earn a speed bonus; no log signal is parsed) |
 
 ## Attribution windows by kind
 

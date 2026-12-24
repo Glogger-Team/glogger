@@ -2504,4 +2504,90 @@ mod tests {
             assert_eq!(r.speed_bonus_rate, 0.0, "source_details={details:?}");
         }
     }
+
+    /// Kills a flag-10 -> flag-1 revert on every read guard: a strict JSONB
+    /// object is valid under flag 10 but rejected by plain `json_valid`, so
+    /// every read path must still see `is_speed_bonus = 1` and split the row
+    /// into bonus.
+    #[test]
+    fn valid_jsonb_speed_bonus_is_read() {
+        let conn = guard_reachable_db();
+        let blob: Vec<u8> = conn
+            .query_row("SELECT jsonb(?1)", params!["{\"is_speed_bonus\":1}"], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let details = rusqlite::types::Value::Blob(blob);
+        let use_id = seed_guarded_gain(&conn, &details);
+        let session: i64 = conn
+            .query_row(
+                "SELECT session_id FROM survey_uses WHERE id = ?1",
+                [use_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+
+        let loot =
+            loot_summary_for_session(&conn, session, "Dreva", "highest_market_vendor").unwrap();
+        assert_eq!(
+            (loot[0].total_qty, loot[0].primary_qty, loot[0].bonus_qty),
+            (3, 0, 3)
+        );
+
+        let zones = zone_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (zones[0].basic_uses_with_bonus, zones[0].bonus_items_total),
+            (1, 3)
+        );
+        assert_eq!(
+            (zones[0].items[0].primary_qty, zones[0].items[0].bonus_qty),
+            (0, 3)
+        );
+
+        let items = items_for_zone(&conn, "Zenith", "Dreva", "Serbule").unwrap();
+        assert_eq!(
+            (
+                items[0].primary_qty,
+                items[0].bonus_qty,
+                items[0].times_received
+            ),
+            (0, 3, 1)
+        );
+
+        let types = survey_type_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (types[0].uses_with_bonus, types[0].bonus_items_total),
+            (1, 3)
+        );
+        assert_eq!(
+            (types[0].items[0].primary_qty, types[0].items[0].bonus_qty),
+            (0, 3)
+        );
+
+        let items = items_for_survey_type(
+            &conn,
+            "Zenith",
+            "Dreva",
+            "GeologySurveySerbule1",
+            Some("Serbule"),
+        )
+        .unwrap();
+        assert_eq!((items[0].primary_qty, items[0].bonus_qty), (0, 3));
+
+        let summaries = item_summaries(&conn, "Zenith", "Dreva").unwrap();
+        assert_eq!(
+            (
+                summaries[0].total_qty,
+                summaries[0].primary_qty,
+                summaries[0].bonus_qty
+            ),
+            (3, 0, 3)
+        );
+
+        let rows = item_cost_analysis_rows(&conn, "Zenith", "Dreva").unwrap();
+        let r = &rows[0];
+        assert_eq!((r.primary_total_qty, r.primary_times_seen), (0, 0));
+        assert_eq!((r.bonus_total_qty, r.bonus_times_seen), (3, 1));
+        assert_eq!((r.bonus_avg_per_proc, r.speed_bonus_rate), (3.0, 100.0));
+    }
 }

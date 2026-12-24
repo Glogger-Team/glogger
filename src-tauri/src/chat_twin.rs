@@ -401,6 +401,39 @@ mod tests {
         }
     }
 
+    /// Kills a flag-10 -> flag-1 revert on both marker reads: a strict JSONB
+    /// object is valid under flag 10 but rejected by plain `json_valid`, so
+    /// the reader must still see both offsets.
+    #[test]
+    fn strict_jsonb_markers_are_read() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_line_id, source_details)
+             VALUES ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                     jsonb('{\"claimed_by\":\"Chat.log:110\",\"english_claimed_by\":\"Chat.log:120\"}'))",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            Some(vec![
+                lid("Chat.log:100"),
+                lid("Chat.log:110"),
+                lid("Chat.log:120")
+            ])
+        );
+    }
+
     /// Pins every `utf8_marker` match path: NULL/INTEGER/REAL are absent,
     /// TEXT and BLOB decode as UTF-8, and undecodable bytes are absent rather
     /// than lossily replaced. Kills a removed Blob arm, `_ => None` widened to
