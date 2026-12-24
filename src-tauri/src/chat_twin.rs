@@ -25,10 +25,15 @@ pub struct LineId {
 impl LineId {
     /// Parse `file:offset`. The file may itself contain colons (Windows drive
     /// letters, rotated names), so split at the last one; the offset must be a
-    /// non-negative decimal integer.
+    /// non-negative decimal integer. Surrounding whitespace (and whitespace
+    /// around the colon/offset) is trimmed: no producer emits it, but a
+    /// legacy/adversarial row must not fail closed and drop the whole
+    /// same-key offset set over spacing alone.
     pub fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
         let (file, offset) = raw.rsplit_once(':')?;
-        let offset: i64 = offset.parse().ok()?;
+        let offset: i64 = offset.trim().parse().ok()?;
+        let file = file.trim();
         if file.is_empty() || offset < 0 {
             return None;
         }
@@ -276,6 +281,91 @@ mod tests {
         assert_eq!(LineId::parse("Chat.log:abc"), None);
         assert_eq!(LineId::parse("Chat.log:-5"), None);
         assert_eq!(LineId::parse(":12"), None);
+    }
+
+    #[test]
+    fn parse_trims_whitespace_variants() {
+        // TODO 231: a legacy/adversarial row with spacing around the id or
+        // the offset must parse to the same LineId, not fail closed and
+        // drop the whole same-key set in the collector.
+        for raw in [
+            " Chat.log:100",
+            "Chat.log: 100",
+            "Chat.log:100 ",
+            "  Chat.log: 100  ",
+            "Chat.log :100",
+        ] {
+            assert_eq!(
+                LineId::parse(raw),
+                Some(LineId {
+                    file: "Chat.log".to_string(),
+                    offset: 100,
+                }),
+                "raw={raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn whitespace_variant_offset_marker_still_collects() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status',' Chat.log: 100',NULL);",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            Some(vec![lid("Chat.log:100")])
+        );
+    }
+
+    #[test]
+    fn integer_offset_marker_fails_closed() {
+        // TODO 230: pin the collector's Integer marker arm directly; the
+        // dispatch-level undecodable test only reaches the Blob path.
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                 '{\"claimed_by\":100}');",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            None
+        );
+    }
+
+    #[test]
+    fn real_offset_marker_fails_closed() {
+        // TODO 230: pin the collector's Real marker arm directly.
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE item_transactions (
+                timestamp TEXT, character_name TEXT, server_name TEXT, item_name TEXT,
+                quantity INTEGER, context TEXT, source TEXT, source_line_id TEXT,
+                source_details TEXT
+            );
+            INSERT INTO item_transactions VALUES
+                ('t','Ch','Srv','Item',1,'loot','chat_status','Chat.log:100',
+                 '{\"claimed_by\":1.5}');",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_same_key_offsets(&c, "t", "Ch", "Srv", "Item", 1, "loot"),
+            None
+        );
     }
 
     #[test]
