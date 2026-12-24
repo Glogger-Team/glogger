@@ -326,9 +326,10 @@ def build_schema(
     unconditional call site (fn-body top level — not in a nested block,
     behind &&/||, inside a brace-less closure, in an if/while/for/
     match head or an else if anywhere in the statement, under a
-    #[cfg] attribute or lazy macro, or after an fn-level early return;
-    returns enclosed
-    by a closure body, async block, or nested fn item do not guard):
+    #[cfg] attribute or lazy macro, or after an fn-level bailout
+    (return, panic!, unreachable!, or process::exit gated by a segment
+    reset); bailouts enclosed by a closure body, async block, or
+    nested fn item do not guard):
     a helper called only under a guard fails closed
     via the unplayed-helper check below, because the replay cannot model
     the guard. Guards inside the helper body itself (early returns like
@@ -441,8 +442,8 @@ def build_schema(
         # or statement-closing `}` at fn-body level — paren/bracket
         # interiors like `[0; 3]` or `invoke(...)` never reset it, so
         # `false && invoke([0; 3], helper())` keeps its guard) and any
-        # return not enclosed by a closure body, async block, or
-        # nested fn item (those returns do not guard).
+        # bailout not enclosed by a closure body, async block, or
+        # nested fn item (those bailouts do not guard).
         if call_depth(masked, off) != 1:
             return True
         head = blank_char_lits(masked)[:off]
@@ -473,13 +474,14 @@ def build_schema(
         class_start = body_brace + 1
         brace = paren = bracket = 0
         bailouts: list[int] = []
-        # Block-kind stack for the return scan: (exempt, stmt_pos) per
+        # Block-kind stack for the bailout scan: (exempt, stmt_pos) per
         # block, where stmt_pos means the block opens a statement
         # (bare block, or if/else/while/for/loop/match-headed) as
         # opposed to an expression block — it gates the `(`/`[` reset
-        # after `}`. A return guards later calls unless an enclosing block
-        # is a closure body, async block, or nested fn item (those
-        # returns exit only the closure/future/item). Classification is
+        # after `}`. A bailout guards later calls unless an enclosing
+        # block is a closure body, async block, or nested fn item
+        # (those bailouts exit only the closure/future/item).
+        # Classification is
         # anchored to the introducer immediately preceding the `{` —
         # `||`/pipes elsewhere in the segment (if a || b { ... }) do
         # not exempt. The fn body itself is a guarding block.
@@ -632,11 +634,25 @@ def build_schema(
                 )
             ):
                 bailouts.append(i)
-        # A bailout guards only when a segment reset intervened after
-        # it: `return helper()` evaluates its operand unconditionally,
-        # while `if c { return; } helper()` does not reach the call.
+        # A bailout guards when a segment reset intervened after it
+        # (`if c { return; } helper()` never reaches the call).
         if any(p < seg_start for p in bailouts):
             return True
+        # Same-segment: a bailout also guards when its subexpression
+        # closed (or a depth-0 comma intervened) before the call —
+        # `invoke({ return; }, helper())` never evaluates helper,
+        # while `return helper()` and `return invoke(a, helper())` do.
+        for p in bailouts:
+            depth = 0
+            for k in range(p, off):
+                if head[k] in "([{":
+                    depth += 1
+                elif head[k] in ")]}":
+                    if depth == 0:
+                        return True
+                    depth -= 1
+                elif head[k] == "," and depth == 0:
+                    return True
         seg = head[seg_start:]
         # A call in an if/while/for/match head (condition or scrutinee)
         # is reached only when the head evaluates — the segment starts
@@ -651,7 +667,12 @@ def build_schema(
         # conditionalize evaluation in some builds/profiles.
         if re.search(r"#\[\s*cfg\s*\(", seg):
             return True
-        if "debug_assert!" in seg or "matches!" in seg:
+        if (
+            "debug_assert!" in seg
+            or "debug_assert_eq!" in seg
+            or "debug_assert_ne!" in seg
+            or "matches!" in seg
+        ):
             return True
         if "&&" in seg or "||" in seg:
             return True
@@ -1410,6 +1431,14 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         (
             "debug-assert-lazy",
             "    debug_assert!(rebuild_thing(conn).is_ok());\n",
+        ),
+        (
+            "debug-assert-eq-lazy",
+            "    debug_assert_eq!(rebuild_thing(conn).is_ok(), true);\n",
+        ),
+        (
+            "same-segment-block-bailout",
+            "    invoke({ return Ok(()); }, rebuild_thing(conn));\n",
         ),
         (
             "panic-bailout-before-call",
