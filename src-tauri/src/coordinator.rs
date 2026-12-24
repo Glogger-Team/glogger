@@ -1786,6 +1786,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     timestamp,
                     ..
                 } => {
+                    // Identity keys store trimmed (TODO 55): the login
+                    // name feeds user_characters, settings identity, and
+                    // planner reconciliation below.
+                    let character_name = character_name.trim().to_string();
                     // Chat log also detects character login — update active
                     // character first, emit last (mirrors the server arm:
                     // the frontend installs the backend snapshot on reload,

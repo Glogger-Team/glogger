@@ -2055,7 +2055,7 @@ fn equipped_candidates_from_conn_with_catalog(
         let exact: Option<i64> = conn
             .query_row(
                 "SELECT id FROM character_item_snapshots
-                 WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                 WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
                  ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
                 rusqlite::params![character_name, server],
                 |row| row.get(0),
@@ -2068,7 +2068,7 @@ fn equipped_candidates_from_conn_with_catalog(
                 .query_row(
                     "SELECT id FROM character_item_snapshots
                      WHERE character_name = ?1
-                       AND (TRIM(server_name) = '' OR LOWER(TRIM(server_name)) = 'unknown')
+                       AND (TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = '' OR LOWER(TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12))) = 'unknown')
                      ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
                     rusqlite::params![character_name],
                     |row| row.get(0),
@@ -2850,10 +2850,10 @@ fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, Stri
         conn.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM user_characters
-                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
                 UNION ALL
                 SELECT 1 FROM character_item_snapshots
-                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
              )",
             rusqlite::params![identity.character_name, identity.server_name],
             |row| row.get(0),
@@ -5995,6 +5995,21 @@ mod remembered_gear_tests {
             character_exists(&conn, "Bob@Unknown").unwrap(),
             "Unknown fallback accepts a snapshot-only character"
         );
+    }
+
+    /// Whitespace alignment (TODO 55): a tab/newline-padded stored server
+    /// resolves real in Rust (`real_server_name` trims Unicode whitespace)
+    /// and must be found by the SQL existence check too — SQLite `TRIM`
+    /// is spaces-only unless given an explicit character set.
+    #[test]
+    fn character_exists_accepts_tab_padded_server_row() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','\tDreva\n','manual')",
+            [],
+        )
+        .unwrap();
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
     }
 
     #[test]
