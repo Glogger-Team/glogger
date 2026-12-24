@@ -1010,22 +1010,33 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                     raw_line_id,
                 ],
                 |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        crate::chat_twin::utf8_marker(r.get_ref(1)?),
-                    ))
+                    // Distinguish a SQL NULL (legacy JSON row: skip, the
+                    // collector tolerates NULL markers) from a
+                    // present-but-undecodable id (fail closed below).
+                    // Same classification as the claim arm.
+                    let sid = match r.get_ref(1)? {
+                        rusqlite::types::ValueRef::Null => Ok(None),
+                        v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
+                    };
+                    Ok((r.get::<_, i64>(0)?, sid))
                 },
             ) {
                 Ok(r) => r,
                 Err(_) => return false,
             };
-            let collected: Vec<(i64, Option<String>)> = match rows.collect::<Result<Vec<_>, _>>() {
-                Ok(v) => v,
-                Err(_) => return false,
-            };
-            for (rowid, sid_opt) in collected {
-                if let Some(sid) = sid_opt {
-                    raw_candidates.push((rowid, sid));
+            let collected: Vec<(i64, Result<Option<String>, ()>)> =
+                match rows.collect::<Result<Vec<_>, _>>() {
+                    Ok(v) => v,
+                    Err(_) => return false,
+                };
+            for (rowid, sid) in collected {
+                match sid {
+                    Ok(Some(sid)) => raw_candidates.push((rowid, sid)),
+                    Ok(None) => {}
+                    // Present but undecodable: fail closed, never
+                    // silently drop offset evidence (collection below
+                    // normally pre-empts; same backstop as claim arm).
+                    Err(()) => return false,
                 }
             }
             // Fail closed on a present-but-unparseable candidate id
@@ -1276,7 +1287,7 @@ fn insert_json_receipt_guarded(
                     let rowid = r.get::<_, i64>(0)?;
                     // Distinguish a SQL NULL (pre-identity, legacy claim)
                     // from a present-but-undecodable id (no offset
-                    // evidence; the English consume arm drops it too).
+                    // evidence; both arms fail closed on it below).
                     let sid = match r.get_ref(1)? {
                         rusqlite::types::ValueRef::Null => Ok(None),
                         v => crate::chat_twin::utf8_marker(v).map(Some).ok_or(()),
