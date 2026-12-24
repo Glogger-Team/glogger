@@ -234,12 +234,12 @@ def split_statements(sql: str) -> list[str]:
     return out
 
 
-# Angle-bracket body (turbofish args, generic params): bracket/brace
-# groups (one nesting level) and char literals may contain ';' (const
-# generics like [u8; 3], { 1 + 2 }, ';'); other chars stop before a '>'
-# that opens the following paren group, so nested generics
-# (Vec<Vec<()>>) and chained calls survive without swallowing the next
-# call, and plain Fn(&Connection) bounds lex whole.
+# Angle-bracket body (turbofish args, generic params): bracket groups
+# nest two levels, brace groups one, and char literals are lexed, so
+# ';' inside [[u8; 3]], { 1 + 2 }, or a ';' char generic survives;
+# other chars stop before a '>' that opens the following paren group,
+# so nested generics (Vec<Vec<()>>) and chained calls survive without
+# swallowing the next call, and plain Fn(&Connection) bounds lex whole.
 _GENERIC_BODY = (
     r"(?:\[(?:[^\]]|\[[^\]]*\]|\[(?:[^\]]|\[[^\]]*\])*\])*\]"
     r"|\{(?:[^{}']|'(?:[^'\\]|\\.)'|\{[^{}]*\})*\}"
@@ -283,9 +283,10 @@ def fn_spans(text: str) -> list[tuple[str, int, int]]:
     """(name, start_line, end_line) for every top-level fn (0-based, end
     exclusive). Ends at the next top-level fn or a col-0 `}`. Scanned on
     masked text (offsets/newlines preserved) so a col-0 fn-shaped line
-    inside a string or comment cannot phantom-truncate a real fn."""
-    lines = text.splitlines()
+    or `}` line inside a string or comment cannot phantom-truncate a
+    real fn."""
     masked = mask_non_code(text)
+    lines = masked.splitlines()
     starts: list[tuple[str, int]] = [
         (m.group(1), masked.count("\n", 0, m.start()))
         for m in FN_SPAN_RE.finditer(masked)
@@ -508,6 +509,7 @@ def build_schema(
                         pipe_ok = (
                             pm is not None
                             and (not prest or prest.startswith("->"))
+                            and ("}" not in prest or prest.endswith(">"))
                             and (
                                 not pbefore
                                 or re.search(r"\b(?:async(?:\s+move)?|move)$", pbefore)
@@ -555,6 +557,7 @@ def build_schema(
                         or (nxt[0] in "([" and closed[1])
                     ):
                         seg_start = i + 1
+                        class_start = i + 1
                 boundary = i
             elif ch == "(":
                 paren += 1
@@ -1299,6 +1302,21 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
                 "    rebuild_thing(conn)?;\n"
             ),
         ),
+        (
+            "typed-nested-fn-then-if-return",
+            (
+                "    fn inner() -> u8 { return 1; }\n"
+                "    if true { return Ok(()); }\n"
+                "    rebuild_thing(conn)?;\n"
+            ),
+        ),
+        (
+            "annotated-closure-arg-then-block-return",
+            (
+                "    invoke(|x| -> u8 { return 1; }, { return Ok(()); });\n"
+                "    rebuild_thing(conn)?;\n"
+            ),
+        ),
     ):
         expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
         try:
@@ -1467,6 +1485,24 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         "fn-shaped line inside string does not phantom-truncate",
         phantom_names == ["real", "next"],
     )
+    col0_conn = sqlite3.connect(":memory:")
+    build_schema(
+        col0_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            'conn.execute_batch("DROP INDEX',
+            'let _s = "x\n}\ny";\n    conn.execute_batch("DROP INDEX',
+        ),
+        include_app_defs=False,
+    )
+    try:
+        col0_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        col0_ok = True
+    except sqlite3.Error:
+        col0_ok = False
+    check("col-0 } inside string does not truncate helper span", col0_ok)
     return 1 if failures else 0
 
 
