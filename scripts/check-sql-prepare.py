@@ -38,7 +38,7 @@ DDL_RE = re.compile(
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "0": "\0"}
 
 
-_RAW_OPEN_RE = re.compile(r"r(#+)?\"")
+_RAW_OPEN_RE = re.compile(r"(?:br|cr|r)(#+)?\"")
 _CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\.)'")
 
 
@@ -133,7 +133,15 @@ def mask_non_code(text: str) -> str:
             k = j - 1
             while k >= 0 and text[k] == "#":
                 k -= 1
-            is_raw = k >= 0 and text[k] == "r"
+            if k >= 0 and text[k] == "r":
+                # br#/cr# prefixes: the 'r' may carry a b/c prefix. Mirror
+                # lex_strings' identifier boundary so an identifier ending
+                # in r (e.g. a raw identifier before a plain string) is not
+                # misread as a raw-string opener.
+                start = k - 1 if k >= 1 and text[k - 1] in "bc" else k
+                is_raw = start == 0 or not (
+                    text[start - 1].isalnum() or text[start - 1] == "_"
+                )
         if is_raw:
             end = off + len(content)
         else:
@@ -223,8 +231,13 @@ def split_statements(sql: str) -> list[str]:
     return out
 
 
-FN_SPAN_RE = re.compile(r"^(?:pub\s+)?fn\s+(\w+)\s*\(", re.MULTILINE)
-MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)\s*\(")
+FN_SPAN_RE = re.compile(
+    r"^(?:pub(?:\([^)]*\))?\s+)?"
+    r"(?:(?:const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
+    r"fn\s+(\w+)\s*\(",
+    re.MULTILINE,
+)
+MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<[^;]*>)?\s*\(")
 FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
 
 
@@ -286,10 +299,14 @@ def build_schema(
     replayed fn splice their DDL in at the call position (once, at first
     call — rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
     no replayed fn calls, and format!-built DDL, fail closed instead of
-    replaying silently wrong. Helpers splice unconditionally at their
-    first textual call (played once); Rust-side guards on the call site
-    are not modeled — current DDL-bearing call sites are unconditional in
-    dispatcher order. App-code CREATEs follow: test fixtures only
+    replaying silently wrong. A DDL-bearing helper splices only at an
+    unconditional call site (directly in a replayed fn body, brace depth
+    1): a helper called only under a guard (nested block) fails closed
+    via the unplayed-helper check below, because the replay cannot model
+    the guard. Guards inside the helper body itself (early returns like
+    rebuild_survey_use_id_guarded's has_column check) are its own
+    contract and stay unmodeled — the replay applies the batch.
+    App-code CREATEs follow: test fixtures only
     when include_tests (the prod schema must never see test-only tables,
     or test fixtures would mask a missing migration)."""
     mig = (
@@ -316,11 +333,61 @@ def build_schema(
         reverse=True,
     )
     helper_call_re = (
-        re.compile(r"\b(" + "|".join(map(re.escape, helper_names)) + r")\s*\(")
+        re.compile(
+            r"\b(" + "|".join(map(re.escape, helper_names)) + r")(?:::<[^;]*>)?\s*\("
+        )
         if helper_names
         else None
     )
     played_helpers: set[str] = set()
+    guarded_skips: set[str] = set()
+
+    def span_body(n: str) -> str:
+        s, e = spans[n]
+        return "\n".join(mig.splitlines()[s:e])
+
+    # DDL-bearing helpers (directly, or transitively through helper calls):
+    # only these are guard-sensitive — splicing one at a guarded call site
+    # would replay DDL production may skip on that path.
+    call_graph: dict[str, set[str]] = {}
+    if helper_call_re is not None:
+        for n in helper_names:
+            call_graph[n] = {
+                m.group(1) for m in helper_call_re.finditer(mask_non_code(span_body(n)))
+            }
+    ddl_bearing: set[str] = {
+        n
+        for n in helper_names
+        if any(
+            DDL_RE.match(st)
+            for _, content in lex_strings(span_body(n))
+            for st in split_statements(content)
+        )
+    }
+    changed = True
+    while changed:
+        changed = False
+        for n in helper_names:
+            if n not in ddl_bearing and call_graph.get(n, set()) & ddl_bearing:
+                ddl_bearing.add(n)
+                changed = True
+
+    def call_depth(masked: str, off: int) -> int:
+        # Brace depth at `off` in masked fn text. Char literals survive
+        # masking, so blank them first — a '{' char literal must not skew
+        # the depth. Depth 1 (directly in the fn body) is unconditional;
+        # any nested block (if/match/loop/closure) reads as guarded.
+        chars = list(masked)
+        for cm in _CHAR_LIT_RE.finditer(masked):
+            for p in range(cm.start(), cm.end()):
+                chars[p] = " "
+        depth = 0
+        for ch in chars[:off]:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+        return depth
 
     def replay_body(name: str) -> None:
         s, e = spans[name]
@@ -333,10 +400,11 @@ def build_schema(
         for off, content in lex_strings(body):
             if any(DDL_RE.match(st) for st in split_statements(content)):
                 events.append((off, "lit", content))
+        masked = mask_non_code(body)
         if helper_call_re is not None:
-            for m in helper_call_re.finditer(mask_non_code(body)):
+            for m in helper_call_re.finditer(masked):
                 events.append((m.start(), "call", m.group(1)))
-        for _, kind, payload in sorted(events):
+        for off, kind, payload in sorted(events):
             if kind == "lit":
                 try:
                     conn.executescript(payload)
@@ -346,6 +414,9 @@ def build_schema(
                     )
                     raise SystemExit(2)
             elif payload not in played_helpers and payload != name:
+                if payload in ddl_bearing and call_depth(masked, off) != 1:
+                    guarded_skips.add(payload)
+                    continue
                 played_helpers.add(payload)
                 replay_body(payload)
 
@@ -362,13 +433,24 @@ def build_schema(
         if name in seen or name in played_helpers or name == "run_migrations":
             continue
         body = "\n".join(mig.splitlines()[s:e])
-        for _, lit in literals(body):
-            if any(DDL_RE.match(st) for st in split_statements(lit)):
+        has_direct_ddl = any(
+            DDL_RE.match(st)
+            for _, lit in literals(body)
+            for st in split_statements(lit)
+        )
+        if has_direct_ddl or name in guarded_skips:
+            if name in guarded_skips:
+                print(
+                    f"sql-prepare: DDL-bearing helper {name} is only called "
+                    "under a guard (nested block) — the replay cannot model "
+                    "it; call it unconditionally or inline the DDL"
+                )
+            else:
                 print(
                     f"sql-prepare: DDL in non-dispatched helper {name} — "
                     "move it into its version or call it from one"
                 )
-                raise SystemExit(2)
+            raise SystemExit(2)
     # App-code tables (TEMP work tables, export-file schemas, test fixtures):
     # CREATE them when the schema lacks the name. Existing names win, and
     # test fixtures stay out of the prod schema (their tables must never
@@ -772,6 +854,117 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except SystemExit as exc:
         mention_ok = exc.code == 2
     check("string/comment helper mention does not splice", mention_ok)
+    # Lexer coverage pins (TODO 241): br#/cr# raw literals lex verbatim and
+    # mask keeps following code visible; fn_spans covers the qualified
+    # forms; a turbofish helper call splices like a plain call.
+    check(
+        "br# raw lexes verbatim",
+        lex_strings('let s = br#"a"b"#;')[0][1] == 'a"b',
+    )
+    check(
+        "cr# raw lexes verbatim",
+        lex_strings('let c = cr#"x"#;')[0][1] == "x",
+    )
+    check(
+        "mask keeps code after br# literal",
+        "migration_v2_x(" in mask_non_code('let s = br#"a"b"#; migration_v2_x(conn);'),
+    )
+    span_names = [
+        n
+        for n, _, _ in fn_spans(
+            "pub(crate) fn a() {}\n"
+            "async fn b() {}\n"
+            "pub unsafe fn c() {}\n"
+            "const fn d() {}\n"
+            "pub const fn e() {}\n"
+            "fn f() {}\n"
+        )
+    ]
+    check(
+        "fn_spans covers pub(crate)/async/unsafe/const forms",
+        span_names == ["a", "b", "c", "d", "e", "f"],
+    )
+    turbofish_conn = sqlite3.connect(":memory:")
+    build_schema(
+        turbofish_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n", "    rebuild_thing::<()>(conn)?;\n"
+        ),
+        include_app_defs=False,
+    )
+    try:
+        turbofish_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        turbofish_ok = True
+    except sqlite3.Error:
+        turbofish_ok = False
+    check("turbofish helper call splices (guarded column)", turbofish_ok)
+    # Guarded-call pins (TODO 240): a DDL-bearing helper called only inside
+    # a conditional block must fail closed (the replay cannot model the
+    # guard); a guarded call followed by an unconditional call splices at
+    # the unconditional site; an intra-helper early return stays unmodeled
+    # (accepted has_column shape — the helper body is its own contract).
+    guarded_only_fixture = mig_fixture.replace(
+        "    rebuild_thing(conn)?;\n",
+        "    if true { rebuild_thing(conn)?; }\n",
+    )
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=guarded_only_fixture,
+            include_app_defs=False,
+        )
+        guarded_only_ok = False
+    except SystemExit as exc:
+        guarded_only_ok = exc.code == 2
+    check("guarded-only DDL helper call fails closed", guarded_only_ok)
+    guarded_then_uncond_conn = sqlite3.connect(":memory:")
+    build_schema(
+        guarded_then_uncond_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n",
+            "    if false { rebuild_thing(conn)?; }\n    rebuild_thing(conn)?;\n",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        guarded_then_uncond_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        guarded_then_uncond_ok = True
+    except sqlite3.Error:
+        guarded_then_uncond_ok = False
+    check(
+        "guarded-then-unconditional call splices at unconditional site",
+        guarded_then_uncond_ok,
+    )
+    early_return_conn = sqlite3.connect(":memory:")
+    build_schema(
+        early_return_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "fn rebuild_thing(conn: &Connection) -> Result<()> {\n    conn.execute_batch(",
+            "fn rebuild_thing(conn: &Connection) -> Result<()> {\n"
+            '    if !has_column(conn, "t", "survey_use_id") { return Ok(()); }\n'
+            "    conn.execute_batch(",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        early_return_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        early_return_ok = True
+    except sqlite3.Error:
+        early_return_ok = False
+    check(
+        "intra-helper early return stays unmodeled (accepted shape)",
+        early_return_ok,
+    )
     return 1 if failures else 0
 
 

@@ -418,6 +418,31 @@ mod tests {
         out
     }
 
+    /// JSON-first with JSON-side arrival reversed (TODO 254): the plain
+    /// partition leaves arrival-FIFO coincident with offset-FIFO inside
+    /// each side — exactly the coincidence a first-pending-rowid pairing
+    /// mutant hides behind (the unshuffled JSON-first guard stays green
+    /// under one). Reversing BOTH sides would preserve the coincidence
+    /// (lockstep reversal still pairs FIFO-correctly), so only the JSON
+    /// side reverses: pending JSON rows insert in descending offset
+    /// order while English lines arrive ascending, and correct pairing
+    /// must come from offset adjacency alone.
+    fn json_first_shuffled_order(lines: &[SessionLine]) -> Vec<SessionLine> {
+        let mut json: Vec<SessionLine> = lines
+            .iter()
+            .filter(|l| l.msg.json_type.as_deref() == Some("AddItem"))
+            .cloned()
+            .collect();
+        json.reverse();
+        json.extend(
+            lines
+                .iter()
+                .filter(|l| l.msg.json_type.as_deref() != Some("AddItem"))
+                .cloned(),
+        );
+        json
+    }
+
     #[test]
     fn session_scale_chat_replay_converges() {
         let (pool, path) = test_pool();
@@ -640,8 +665,9 @@ mod tests {
     /// English shape. Exact `(english, claimed_by)` pairs are asserted
     /// so a same-key pairing swap cannot hide behind green tallies
     /// (TODO 214); within-type arrival order still coincides with offset
-    /// order here, and `pair_twins` adjacency itself is pinned by
-    /// `chat_twin` unit tests.
+    /// order here — `session_scale_replay_converges_json_first_shuffled`
+    /// below reverses it (TODO 254) — and `pair_twins` adjacency itself
+    /// is pinned by `chat_twin` unit tests.
     #[test]
     fn session_scale_replay_converges_json_first() {
         let (pool, path) = test_pool();
@@ -803,6 +829,172 @@ mod tests {
             .unwrap();
         assert_eq!(alt_councils, 1, "alt councils line writes its event row");
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
+
+        drop(pool);
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut victim = path.as_os_str().to_owned();
+            victim.push(suffix);
+            let _ = std::fs::remove_file(victim);
+        }
+    }
+
+    /// Shuffled-arrival sub-pass (TODO 254): JSON-first arrival with the
+    /// JSON side reversed (see `json_first_shuffled_order`), so pending
+    /// JSON rows insert in descending offset order while English lines
+    /// arrive ascending — arrival-FIFO and offset-FIFO desync. End state
+    /// must equal the same ground truth as both guards above — ledger
+    /// rows, per-item quantities, exact claimed pairs, provenance
+    /// shape, wallet, skills, alt parity — proving pairing comes from
+    /// offset adjacency, not arrival FIFO. Replay converges the same
+    /// way. Under a first-pending-rowid consume mutant the unshuffled
+    /// JSON-first guard stays green while this one goes red on the
+    /// exact claimed pairs.
+    #[test]
+    fn session_scale_replay_converges_json_first_shuffled() {
+        let (pool, path) = test_pool();
+        let gd = game_data();
+        seed_skill(&gd, "Carpentry", 16);
+        seed_skill(&gd, "Aberration Anatomy", 39);
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO currency_estimate
+                    (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+                 VALUES ('GuardHero','Dreva','GOLD',1000,'2026-12-20 21:20:42',0)",
+                [],
+            )
+            .unwrap();
+
+        let lines = json_first_shuffled_order(&parse_fixture());
+        let first = dispatch_pass(&pool, &gd, &lines, false, true);
+
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger rows");
+        assert_eq!(
+            ledger_qty(&pool),
+            expected_hero_qty(),
+            "hero per-item tallies"
+        );
+        assert_eq!(first.staged_pushes, 57, "exactly-once staging (JSON side)");
+        assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
+        assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(4282),
+            "only coins newer than the anchor accrue"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry awards"
+        );
+        assert_eq!((first.xp_events, first.xp_sum), (45, 4460));
+        assert_eq!(first.levelups, 1);
+        assert_eq!((first.prodigy_events, first.prodigy_sum), (6, 4005));
+        assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger rows");
+        let alt_qty: HashMap<String, i64> = {
+            let conn = pool.get_write().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT item_name, SUM(quantity) FROM item_transactions
+                     WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                     GROUP BY item_name",
+                )
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            alt_qty,
+            HashMap::from([("Mandrake Root".to_string(), 5)]),
+            "alt survivor item/qty"
+        );
+        assert_eq!(
+            currency_delta(&pool, ALT.0, ALT.1),
+            None,
+            "alt has no wallet row"
+        );
+        {
+            let conn = pool.get_write().unwrap();
+            let (json_marked, claimed, null_ids): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(json_extract(source_details, '$.json_twin')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0),
+                            COALESCE(SUM(source_line_id IS NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(json_marked, 0, "no pending JSON receipt left unconsumed");
+            assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
+            assert_eq!(null_ids, 0, "every hero survivor carries a line id");
+            let (alt_rows, alt_claimed): (i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*),
+                            COALESCE(SUM(json_extract(source_details, '$.claimed_by')
+                                         IS NOT NULL), 0)
+                     FROM item_transactions
+                     WHERE character_name = 'OtherAlt'
+                       AND server_name = 'OtherAltServer'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
+        }
+        // The swap-sensitive assert: under reversed arrival, an
+        // arrival-FIFO pairing picks the wrong same-key candidate and
+        // this set diverges while every tally above stays green.
+        assert_claimed_pairs(&pool);
+        assert_entity_twins(&pool);
+        let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
+        assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+
+        let second = dispatch_pass(&pool, &gd, &lines, false, true);
+        assert_eq!(second.staged_pushes, 0, "replay stages nothing");
+        assert_eq!(second.alt_staged, 0, "replay stages nothing for alt");
+        assert_eq!(ledger_rows(&pool, HERO.0, HERO.1), 57, "hero ledger stable");
+        assert_eq!(ledger_qty(&pool), expected_hero_qty(), "tallies stable");
+        assert_eq!(
+            currency_delta(&pool, HERO.0, HERO.1),
+            Some(8564),
+            "wallet re-accrues on synthetic live replay (documented limit)"
+        );
+        assert_eq!(
+            council_rows(&pool, HERO.0, HERO.1),
+            hero_councils_pass1,
+            "hero council ledger converges on replay (no duplicate rows)"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Carpentry"),
+            (57, 500),
+            "Carpentry stable"
+        );
+        assert_eq!(
+            skill_level_xp(&pool, "Aberration Anatomy"),
+            (39, 60),
+            "Aberration Anatomy stable"
+        );
+        let alt_councils: i64 = pool
+            .get_write()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM council_events
+                 WHERE character_name = 'OtherAlt' AND server_name = 'OtherAltServer'
+                   AND delta = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(alt_councils, 1, "alt councils line writes its event row");
+        assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
+        // Pairing stays exact after the shuffled replay, not just pass 1.
+        assert_claimed_pairs(&pool);
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {
