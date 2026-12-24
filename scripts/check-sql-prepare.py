@@ -6,8 +6,9 @@ no test executes — the doc-orphan gate's counterpart for SQL drift).
 Builds the schema by replaying DDL (CREATE TABLE/INDEX/TRIGGER, ALTER TABLE,
 DROP TABLE/INDEX) from migrations.rs in dispatcher order (run_migrations call
 order extracted from comment/string-masked text — duplicates, a return before
-a dispatch, or a governing if stricter than `current_version < N` fail closed;
-non-versioned helpers spliced at their call sites),
+a dispatch, a governing if stricter than `current_version < N`, or an
+else/match-enclosed dispatch fail closed; DDL must live in dispatched
+migration fns — helpers never splice),
 string-literal DML statement (SELECT/WITH/UPDATE/INSERT/DELETE/REPLACE) from
 src .rs files except migrations.rs (its DML is version-sensitive). Dynamic SQL
 (format! placeholders) and extension table-valued functions (rarray) are
@@ -328,28 +329,12 @@ def build_schema(
     order — v73's def precedes v63's). run_migrations' own DDL first, then
     each called migration_vNN fn (dispatch is extracted from masked
     text and fails closed on duplicates, a return before a dispatch,
-    or a governing if stricter than `current_version < N`). Non-versioned
-    helpers called from a replayed fn splice their DDL in at the call
-    position (once — DDL-bearing helpers at their sole unconditional
-    call, per below; rebuild_survey_use_id_guarded's DROP INDEX-first
-    batch); helpers
-    no replayed fn calls, and format!-built DDL, fail closed instead of
-    replaying silently wrong. A DDL-bearing helper splices only at an
-    unconditional call site (fn-body top level — not in a nested block,
-    behind &&/||, inside a brace-less closure, in an if/while/for/
-    match head or an else if anywhere in the statement, under a
-    #[cfg] attribute or lazy macro, or after an fn-level bailout
-    (return, panic!, unreachable!, or process::exit, gated by a segment
-    reset or by its subexpression closing before the call); bailouts
-    enclosed by a closure body, async block, or nested fn item do not
-    guard):
-    a helper called only under a guard fails closed
-    via the unplayed-helper check below, and a helper called both
-    guarded and unconditionally (or twice unconditionally) fails
-    closed as ambiguous replay position, because the replay cannot
-    model the guard. Guards inside the helper body itself (early returns like
-    rebuild_survey_use_id_guarded's has_column check) are its own
-    contract and stay unmodeled — the replay applies the batch.
+    a governing if stricter than `current_version < N`, or an
+    else/match-enclosed dispatch). DDL must live in a dispatched
+    migration fn: helpers never splice (their DDL would need call-site
+    guard classification the replay cannot model soundly), so DDL in a
+    non-dispatched helper, and format!-built DDL, fail closed instead of
+    replaying silently wrong.
     App-code CREATEs follow: test fixtures only
     when include_tests (the prod schema must never see test-only tables,
     or test fixtures would mask a missing migration)."""
@@ -386,7 +371,24 @@ def build_schema(
         raise SystemExit(2)
     for mcall in mig_calls:
         for mif in re.finditer(r"\bif\b", masked_dispatch[: mcall.start()]):
-            cond_end = masked_dispatch.find("{", mif.end(), mcall.start())
+            # Block opener = first '{' at paren/bracket depth 0 after
+            # the if (braces inside condition parens/brackets — struct
+            # literals, closure bodies — are not the block opener).
+            cond_end = -1
+            _pd = _bd = 0
+            for _k in range(mif.end(), mcall.start()):
+                _ch = masked_dispatch[_k]
+                if _ch == "(":
+                    _pd += 1
+                elif _ch == ")":
+                    _pd -= 1
+                elif _ch == "[":
+                    _bd += 1
+                elif _ch == "]":
+                    _bd -= 1
+                elif _ch == "{" and _pd == 0 and _bd == 0:
+                    cond_end = _k
+                    break
             if cond_end == -1:
                 continue
             cond = masked_dispatch[mif.end() : cond_end]
@@ -412,9 +414,11 @@ def build_schema(
                     "`current_version < N` gates"
                 )
                 raise SystemExit(2)
-        # An else/match-arm enclosing block is also a nonstandard gate:
-        # on a fresh DB only the first branch/arm runs.
-        opener = -1
+        # An else/match-arm enclosing block at any depth is also a
+        # nonstandard gate: on a fresh DB only the first branch/arm
+        # runs. Walk every enclosing opener, not just the innermost
+        # (a nested version gate inside an else block still sits in
+        # the else branch).
         depth = 0
         j = mcall.start() - 1
         while j >= 0:
@@ -423,355 +427,21 @@ def build_schema(
                 depth += 1
             elif c == "{":
                 if depth == 0:
-                    opener = j
-                    break
-                depth -= 1
-            j -= 1
-        if opener >= 0:
-            head_txt = masked_dispatch[max(0, opener - 80) : opener]
-            seg_back = head_txt[max(head_txt.rfind(";"), head_txt.rfind("}")) + 1 :]
-            if re.search(r"\belse\b", seg_back) or seg_back.rstrip().endswith("=>"):
-                print(
-                    "sql-prepare: dispatch call enclosed by else/match — "
-                    "replay models only `current_version < N` gates"
-                )
-                raise SystemExit(2)
-    mig_re = re.compile(r"migration_v\d+_\w+$")
-    helper_names = sorted(
-        (n for n in spans if not mig_re.match(n) and n != "run_migrations"),
-        key=len,
-        reverse=True,
-    )
-    helper_call_re = (
-        re.compile(
-            r"(?<![\w.])("
-            + "|".join(map(re.escape, helper_names))
-            + r")(?:::<"
-            + _GENERIC_BODY
-            + r")?\s*\("
-        )
-        if helper_names
-        else None
-    )
-    played_helpers: set[str] = set()
-    guarded_skips: set[str] = set()
-
-    def span_body(n: str) -> str:
-        s, e = spans[n]
-        return "\n".join(mig.splitlines()[s:e])
-
-    # DDL-bearing helpers (directly, or transitively through helper calls):
-    # only these are guard-sensitive — splicing one at a guarded call site
-    # would replay DDL production may skip on that path.
-    call_graph: dict[str, set[str]] = {}
-    if helper_call_re is not None:
-        for n in helper_names:
-            call_graph[n] = {
-                m.group(1) for m in helper_call_re.finditer(mask_non_code(span_body(n)))
-            }
-    ddl_bearing: set[str] = {
-        n
-        for n in helper_names
-        if any(
-            DDL_RE.match(lstrip_sql_comments(st))
-            for _, content in lex_strings(span_body(n))
-            for st in split_statements(content)
-        )
-    }
-    changed = True
-    while changed:
-        changed = False
-        for n in helper_names:
-            if n not in ddl_bearing and call_graph.get(n, set()) & ddl_bearing:
-                ddl_bearing.add(n)
-                changed = True
-
-    def blank_char_lits(masked: str) -> str:
-        # Char literals survive masking; blank them so a '{' or ';' char
-        # literal cannot skew depth or statement segmentation.
-        chars = list(masked)
-        for cm in _CHAR_LIT_RE.finditer(masked):
-            for p in range(cm.start(), cm.end()):
-                chars[p] = " "
-        return "".join(chars)
-
-    def call_depth(masked: str, off: int) -> int:
-        # Brace depth at `off` in masked fn text. Depth 1 (directly in
-        # the fn body) passes the depth check — is_guarded_call applies
-        # the remaining guard rules; any nested block (if/match/loop/
-        # closure) reads as guarded.
-        depth = 0
-        for ch in blank_char_lits(masked)[:off]:
-            if ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-        return depth
-
-    def is_guarded_call(masked: str, off: int) -> bool:
-        # Brace depth alone misses brace-less guards at depth 1: a call
-        # behind `&&`/`||`, inside a closure argument without braces
-        # (`map(|_| helper())`), or after an early `return` is reached
-        # only conditionally, so splicing it replays DDL production may
-        # skip. Guarded = nested block, or an fn-level bailout gated by
-        # a segment reset or subexpression close, or
-        # &&/||/closure-pipes in the call's own statement segment, or a
-        # segment headed by if/else/while/for/loop/match (call in a
-        # condition/scrutinee), an `else if` anywhere in the segment,
-        # or a #[cfg]/debug_assert!* /matches! segment. One
-        # depth pass over the char-blanked head finds the segment start
-        # (after the last `;`
-        # or statement-closing `}` at fn-body level — paren/bracket
-        # interiors like `[0; 3]` or `invoke(...)` never reset it, so
-        # `false && invoke([0; 3], helper())` keeps its guard) and any
-        # bailout not enclosed by a closure body, async block, or
-        # nested fn item (those bailouts do not guard).
-        if call_depth(masked, off) != 1:
-            return True
-        head = blank_char_lits(masked)[:off]
-        # Fn-body brace: first '{' at brace depth 0 after the parameter
-        # list closes — const-generic defaults in the signature come
-        # first and must not anchor the segment/classification windows.
-        body_brace = head.find("{")
-        _p = _b = _angle = 0
-        _seen_close = False
-        for _j, _c in enumerate(head):
-            if _c == "(":
-                _p += 1
-            elif _c == ")":
-                _p -= 1
-                _seen_close = _seen_close or _p == 0
-            elif _c == "<":
-                _angle += 1
-            elif _c == ">" and _angle > 0 and (_j == 0 or head[_j - 1] != "-"):
-                _angle -= 1
-            elif _c == "{":
-                if _b == 0 and _seen_close and _angle == 0:
-                    body_brace = _j
-                    break
-                _b += 1
-            elif _c == "}":
-                _b -= 1
-        seg_start = body_brace + 1
-        class_start = body_brace + 1
-        brace = paren = bracket = 0
-        bailouts: list[int] = []
-        # Block-kind stack for the bailout scan: (exempt, stmt_pos) per
-        # block, where stmt_pos means the block opens a statement
-        # (bare block, or if/else/while/for/loop/match-headed) as
-        # opposed to an expression block — it gates the `(`/`[` reset
-        # after `}`. A bailout guards later calls (once gated by a
-        # segment reset or subexpression close) unless an enclosing
-        # block is a closure body, async block, or nested fn item
-        # (those bailouts exit only the closure/future/item).
-        # Classification is
-        # anchored to the introducer immediately preceding the `{` —
-        # `||`/pipes elsewhere in the segment (if a || b { ... }) do
-        # not exempt. The fn body itself is a guarding block.
-        kind_stack: list[tuple[bool, bool]] = []
-        boundary = 0
-        for i, ch in enumerate(head):
-            if ch == "{":
-                if brace == 0:
-                    kind_stack.append((False, False))
-                else:
-                    seg0 = head[boundary + 1 : i]
-                    # Classification window: since the last ';',
-                    # statement-closing `}` at fn-body level, or the
-                    # fn-body brace (class_start), so signature braces
-                    # and earlier statements cannot contaminate the
-                    # introducer test. Anchored to the tail.
-                    tail = head[class_start:i].rstrip()
-                    exempt = False
-                    if tail.endswith("||"):
-                        before = tail[:-2].rstrip()
-                        exempt = (
-                            re.search(
-                                r"\b(?:async(?:\s+move)?|move|return|match)$", before
-                            )
-                            is not None
-                            or not before
-                            or before[-1] in "(,=;:=>[{!&"
-                        )
-                    else:
-                        # Pipe pair greedy first-to-last (or-pattern
-                        # params), optionally followed by a `-> type`
-                        # return annotation before the `{`.
-                        pm = re.search(r"\|[\s\S]*\|", tail)
-                        prest = tail[pm.end() :].strip() if pm else ""
-                        pbefore = tail[: pm.start()].rstrip() if pm else ""
-                        pipe_ok = (
-                            pm is not None
-                            and (not prest or prest.startswith("->"))
-                            and ("}" not in prest or prest.endswith(">"))
-                            and (
-                                not pbefore
-                                or re.search(
-                                    r"\b(?:async(?:\s+move)?|move|return|match)$",
-                                    pbefore,
-                                )
-                                is not None
-                                or pbefore[-1:]
-                                in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
-                            )
-                        )
-                        fnm = re.search(
-                            r"\bfn\s+(?:r#)?\w+\s*(?:<"
-                            + _GENERIC_BODY
-                            + r")?\s*\((?:[^;{]|\[[^\]]*\])*(?:\s*->(?P<ann>[\s\S]*))?$",
-                            tail,
-                        )
-                        # The arrow tail must not swallow a following
-                        # block: a closed block inside the annotation
-                        # (fn-item body) means later blocks in the same
-                        # window are not this fn item's body.
-                        fn_ok = fnm is not None and (
-                            fnm.group("ann") is None
-                            or "}" not in fnm.group("ann")
-                            or fnm.group("ann").rstrip().endswith(">")
-                        )
-                        exempt = (
-                            pipe_ok
-                            or re.search(r"\basync(?:\s+move)?$", tail) is not None
-                            or fn_ok
-                        )
-                    stmt_pos = not seg0.strip() or (
-                        re.match(r"\s*(if|else|while|for|loop|match)\b", seg0)
-                        is not None
-                    )
-                    kind_stack.append((exempt, stmt_pos))
-                brace += 1
-                boundary = i
-            elif ch == "}":
-                brace -= 1
-                closed = kind_stack.pop() if kind_stack else (False, False)
-                if brace == 1 and paren == 0 and bracket == 0:
-                    # Statement-level block ended. Reset only when the
-                    # next token starts a new statement — operator/
-                    # method continuations (`{..}.foo()`, `{..} == x`,
-                    # `else`, `as`) stay in this segment; `(`/`[`
-                    # start a new statement only after a statement
-                    # block, not an expression block.
-                    nxt = head[i + 1 :].lstrip()
-                    w = re.match(r"[A-Za-z_]\w*", nxt)
-                    if w and w.group(0) in ("else", "as"):
-                        pass
-                    elif (
-                        w
-                        or not nxt
-                        or nxt[0] in "_};"
-                        or (nxt[0] == "!" and not nxt.startswith("!="))
-                        or (nxt[0] in "([" and closed[1])
+                    head_txt = masked_dispatch[max(0, j - 80) : j]
+                    seg_back = head_txt[
+                        max(head_txt.rfind(";"), head_txt.rfind("}")) + 1 :
+                    ]
+                    if re.search(r"\belse\b", seg_back) or seg_back.rstrip().endswith(
+                        "=>"
                     ):
-                        seg_start = i + 1
-                        class_start = i + 1
-                boundary = i
-            elif ch == "(":
-                paren += 1
-            elif ch == ")":
-                paren -= 1
-            elif ch == "[":
-                bracket += 1
-            elif ch == "]":
-                bracket -= 1
-            elif ch == ";":
-                # Both windows reset only at fn-body statement ends, so
-                # a ';' inside parens/brackets (return-type [u8; 3],
-                # macro vec![1; 2]) cannot truncate the classification
-                # tail mid-annotation.
-                if brace == 1 and paren == 0 and bracket == 0:
-                    seg_start = i + 1
-                    class_start = i + 1
-                boundary = i
-            elif (
-                ch in "rpu"
-                and brace >= 1
-                and not any(k[0] for k in kind_stack)
-                and (i == 0 or not (head[i - 1].isalnum() or head[i - 1] == "_"))
-                and (
-                    (
-                        ch == "r"
-                        and head.startswith("return", i)
-                        and (
-                            i + 6 >= len(head)
-                            or not (head[i + 6].isalnum() or head[i + 6] == "_")
+                        print(
+                            "sql-prepare: dispatch call enclosed by else/match — "
+                            "replay models only `current_version < N` gates"
                         )
-                        and not (
-                            i >= 2
-                            and head[i - 1] == "#"
-                            and head[i - 2] == "r"
-                            and (
-                                i < 3
-                                or not (head[i - 3].isalnum() or head[i - 3] == "_")
-                            )
-                        )
-                    )
-                    or (
-                        ch in "pu"
-                        and (
-                            head.startswith("panic!", i)
-                            or head.startswith("unreachable!", i)
-                            or head.startswith("process::exit(", i)
-                        )
-                    )
-                )
-            ):
-                bailouts.append(i)
-        # A bailout guards when a segment reset intervened after it
-        # (`if c { return; } helper()` never reaches the call).
-        if any(p < seg_start for p in bailouts):
-            return True
-        # Same-segment: a bailout also guards when its subexpression
-        # closed (or a depth-0 comma intervened) before the call —
-        # `invoke({ return; }, helper())` never evaluates helper,
-        # while `return helper()` and `return invoke(a, helper())` do.
-        for p in bailouts:
-            depth = 0
-            for k in range(p, off):
-                if head[k] in "([{":
-                    depth += 1
-                elif head[k] in ")]}":
-                    if depth == 0:
-                        return True
+                        raise SystemExit(2)
+                else:
                     depth -= 1
-                elif head[k] == "," and depth == 0:
-                    return True
-        seg = head[seg_start:]
-        # A call in an if/while/for/match head (condition or scrutinee)
-        # is reached only when the head evaluates — the segment starts
-        # with the keyword because no reset intervenes.
-        if re.match(r"(if|else|while|for|loop|match)\b", seg.lstrip()):
-            return True
-        # An else-if condition (bare or behind let/assignment/argument
-        # prefixes) runs only when earlier branches fall through.
-        if re.search(r"\belse\s+if\b", seg):
-            return True
-        # #[cfg(...)] attributes and lazy macros (debug_assert!/matches!)
-        # conditionalize evaluation in some builds/profiles.
-        if re.search(r"#\[\s*cfg\s*\(", seg):
-            return True
-        if (
-            "debug_assert!" in seg
-            or "debug_assert_eq!" in seg
-            or "debug_assert_ne!" in seg
-            or "matches!" in seg
-            or "stringify!" in seg
-        ):
-            return True
-        if "&&" in seg or "||" in seg:
-            return True
-        # Brace-less closure in segment: a pipe pair whose opening pipe
-        # sits at expression start (bitwise-or pairs do not count).
-        for m in re.finditer(r"\|[^|]*\|", seg):
-            pbefore = seg[: m.start()].rstrip()
-            if (
-                not pbefore
-                or re.search(r"\b(?:async(?:\s+move)?|move|return|match)$", pbefore)
-                is not None
-                or pbefore[-1:] in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
-            ):
-                return True
-        return False
+            j -= 1
 
     def replay_body(name: str) -> None:
         s, e = spans[name]
@@ -780,56 +450,21 @@ def build_schema(
             if DDL_RE.match(lstrip_sql_comments(lit)):
                 print(f"sql-prepare: dynamic DDL in {name} — inline it for replay")
                 raise SystemExit(2)
-        events: list[tuple[int, str, str]] = []
-        for off, content in lex_strings(body):
+        # Literal DDL only, in textual order. Helper calls do not
+        # splice: DDL must live in a dispatched migration fn (see the
+        # non-dispatched-helper check below).
+        for _off, content in lex_strings(body):
             if any(
                 DDL_RE.match(lstrip_sql_comments(st))
                 for st in split_statements(content)
             ):
-                events.append((off, "lit", content))
-        masked = mask_non_code(body)
-        if helper_call_re is not None:
-            for m in helper_call_re.finditer(masked):
-                events.append((m.start(), "call", m.group(1)))
-        for off, kind, payload in sorted(events):
-            if kind == "lit":
                 try:
-                    conn.executescript(payload)
+                    conn.executescript(content)
                 except sqlite3.Error as err:
                     print(
-                        f"sql-prepare: schema replay failed in {name}: {err}\n---\n{payload[:400]}"
+                        f"sql-prepare: schema replay failed in {name}: {err}\n---\n{content[:400]}"
                     )
                     raise SystemExit(2)
-            elif payload != name:
-                if payload in ddl_bearing:
-                    if is_guarded_call(masked, off):
-                        if payload in played_helpers:
-                            print(
-                                f"sql-prepare: DDL-bearing helper {payload} is "
-                                "called both guarded and unconditionally — "
-                                "replay position is ambiguous; call it "
-                                "once, unconditionally"
-                            )
-                            raise SystemExit(2)
-                        guarded_skips.add(payload)
-                        continue
-                    if payload in played_helpers or payload in guarded_skips:
-                        # Played-once replay cannot model a second
-                        # unconditional call (intervening DDL may make
-                        # production re-create dropped schema) or a
-                        # guarded-then-unconditional pair (production
-                        # position depends on the guard) — fail closed.
-                        print(
-                            f"sql-prepare: DDL-bearing helper {payload} is "
-                            "called more than once unconditionally (or "
-                            "both guarded and unconditionally) — replay "
-                            "position is ambiguous; call it once, "
-                            "unconditionally"
-                        )
-                        raise SystemExit(2)
-                if payload not in played_helpers:
-                    played_helpers.add(payload)
-                    replay_body(payload)
 
     seen: set[str] = set()
     for name in ordered:
@@ -841,7 +476,7 @@ def build_schema(
             raise SystemExit(2)
         replay_body(name)
     for name, (s, e) in spans.items():
-        if name in seen or name in played_helpers or name == "run_migrations":
+        if name in seen or name == "run_migrations":
             continue
         body = "\n".join(mig.splitlines()[s:e])
         has_direct_ddl = any(
@@ -849,18 +484,11 @@ def build_schema(
             for _, lit in literals(body)
             for st in split_statements(lit)
         )
-        if has_direct_ddl or name in guarded_skips:
-            if name in guarded_skips:
-                print(
-                    f"sql-prepare: DDL-bearing helper {name} is only called "
-                    "under a guard (guarded call site) — the replay cannot "
-                    "model it; call it unconditionally or inline the DDL"
-                )
-            else:
-                print(
-                    f"sql-prepare: DDL in non-dispatched helper {name} — "
-                    "move it into its version or call it from one"
-                )
+        if has_direct_ddl:
+            print(
+                f"sql-prepare: DDL in non-dispatched helper {name} — "
+                "inline it into its version"
+            )
             raise SystemExit(2)
     # App-code tables (TEMP work tables, export-file schemas, test fixtures):
     # CREATE them when the schema lacks the name. Existing names win, and
@@ -1183,10 +811,10 @@ def self_test() -> int:
         "split probe silent on matching table",
         all("t2" not in hit for hit in split_hits),
     )
-    # Helper-replay pins: a DROP INDEX-first batch in a non-versioned
-    # helper called from a dispatched migration must replay at the call
-    # site (the survey_use_id rebuild shape); the same batch in an
-    # unreachable helper must fail closed.
+    # Inline-batch pin: a DROP INDEX-first batch written directly in a
+    # dispatched migration replays (the survey_use_id rebuild shape —
+    # helpers no longer splice; DDL in a non-dispatched helper fails
+    # closed below).
     mig_fixture = """fn run_migrations(conn: &Connection) -> Result<()> {
     migration_v60_x(conn)?;
     migration_v112_x(conn)?;
@@ -1197,10 +825,6 @@ fn migration_v60_x(conn: &Connection) -> Result<()> {
     Ok(())
 }
 fn migration_v112_x(conn: &Connection) -> Result<()> {
-    rebuild_thing(conn)?;
-    Ok(())
-}
-fn rebuild_thing(conn: &Connection) -> Result<()> {
     conn.execute_batch("DROP INDEX IF EXISTS idx_t_survey; ALTER TABLE t DROP COLUMN survey_use_id; ALTER TABLE t ADD COLUMN survey_use_id INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10) THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER) END) VIRTUAL; CREATE INDEX IF NOT EXISTS idx_t_survey ON t(survey_use_id) WHERE survey_use_id IS NOT NULL;")?;
     Ok(())
 }
@@ -1217,7 +841,7 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         guarded_ok = False
     check(
-        "called helper DROP INDEX-first batch replays (guarded column)",
+        "inline DROP INDEX-first batch replays (guarded column)",
         guarded_ok,
     )
     unreachable_fixture = (
@@ -1238,36 +862,10 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         unreachable_ok = False
     except SystemExit as exc:
         unreachable_ok = exc.code == 2
-    check("unreachable DROP INDEX-first helper fails closed", unreachable_ok)
-    # A helper mentioned only inside a string literal or comment is not
-    # called: it must not splice (and must still fail closed unreachable).
-    mention_fixture = (
-        mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n",
-            "    rebuild_thing(conn)?;\n"
-            '    let _mention = "unreachable_thing(";\n'
-            "    // unreachable_thing(\n",
-        )
-        + """fn unreachable_thing(conn: &Connection) -> Result<()> {
-    conn.execute_batch("DROP INDEX IF EXISTS idx_t_survey;")?;
-    Ok(())
-}
-"""
-    )
-    try:
-        build_schema(
-            sqlite3.connect(":memory:"),
-            include_tests=False,
-            mig_text=mention_fixture,
-            include_app_defs=False,
-        )
-        mention_ok = False
-    except SystemExit as exc:
-        mention_ok = exc.code == 2
-    check("string/comment helper mention does not splice", mention_ok)
-    # Lexer coverage pins (TODO 241): br#/cr# raw literals lex verbatim and
-    # mask keeps following code visible; fn_spans covers the qualified
-    # forms; a turbofish helper call splices like a plain call.
+    check("non-dispatched helper DDL fails closed", unreachable_ok)
+    # Lexer coverage pins: br#/cr# raw literals lex verbatim and mask
+    # keeps following code visible; fn_spans covers the qualified
+    # forms; turbofish migration calls scan whole.
     check(
         "br# raw lexes verbatim",
         lex_strings('let s = br#"a"b"#;')[0][1] == 'a"b',
@@ -1319,425 +917,6 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         MIG_CALL_RE.findall("migration_v60_x::<Vec<Vec<()>>>(c);")
         == ["migration_v60_x"],
     )
-    turbofish_conn = sqlite3.connect(":memory:")
-    build_schema(
-        turbofish_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n", "    rebuild_thing::<()>(conn)?;\n"
-        ),
-        include_app_defs=False,
-    )
-    try:
-        turbofish_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        turbofish_ok = True
-    except sqlite3.Error:
-        turbofish_ok = False
-    check("turbofish helper call splices (guarded column)", turbofish_ok)
-    qualified_conn = sqlite3.connect(":memory:")
-    build_schema(
-        qualified_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n",
-            "    crate::db::migrations::rebuild_thing(conn)?;\n",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        qualified_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        qualified_ok = True
-    except sqlite3.Error:
-        qualified_ok = False
-    check("qualified-path helper call splices (guarded column)", qualified_ok)
-    # Guarded-call pins (TODO 240): a DDL-bearing helper called only inside
-    # a conditional block must fail closed (the replay cannot model the
-    # guard), as must guarded+unconditional and played-twice shapes
-    # (ambiguous replay position); an intra-helper early return stays
-    # unmodeled (accepted has_column shape — the helper body is its own
-    # contract).
-    guarded_only_fixture = mig_fixture.replace(
-        "    rebuild_thing(conn)?;\n",
-        "    if true { rebuild_thing(conn)?; }\n",
-    )
-    try:
-        build_schema(
-            sqlite3.connect(":memory:"),
-            include_tests=False,
-            mig_text=guarded_only_fixture,
-            include_app_defs=False,
-        )
-        guarded_only_ok = False
-    except SystemExit as exc:
-        guarded_only_ok = exc.code == 2
-    check("guarded-only DDL helper call fails closed", guarded_only_ok)
-    # Guarded-then-unconditional: production position depends on the
-    # guard, so the replay fails closed instead of guessing a site.
-    try:
-        build_schema(
-            sqlite3.connect(":memory:"),
-            include_tests=False,
-            mig_text=mig_fixture.replace(
-                "    rebuild_thing(conn)?;\n",
-                "    if false { rebuild_thing(conn)?; }\n    rebuild_thing(conn)?;\n",
-            ),
-            include_app_defs=False,
-        )
-        guarded_then_uncond_ok = False
-    except SystemExit as exc:
-        guarded_then_uncond_ok = exc.code == 2
-    check(
-        "guarded-then-unconditional DDL helper fails closed (ambiguous site)",
-        guarded_then_uncond_ok,
-    )
-    # Played-twice: a DDL-bearing helper called unconditionally in two
-    # migrations replays once in production order only if the second
-    # call is idempotent — the gate cannot prove that, so it fails closed.
-    try:
-        build_schema(
-            sqlite3.connect(":memory:"),
-            include_tests=False,
-            mig_text=mig_fixture.replace(
-                ";\n    Ok(())\n}\nfn migration_v112_x",
-                ";\n    rebuild_thing(conn)?;\n    Ok(())\n}\nfn migration_v112_x",
-            ),
-            include_app_defs=False,
-        )
-        played_twice_ok = False
-    except SystemExit as exc:
-        played_twice_ok = exc.code == 2
-    check("DDL helper called twice unconditionally fails closed", played_twice_ok)
-    early_return_conn = sqlite3.connect(":memory:")
-    build_schema(
-        early_return_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "fn rebuild_thing(conn: &Connection) -> Result<()> {\n    conn.execute_batch(",
-            "fn rebuild_thing(conn: &Connection) -> Result<()> {\n"
-            '    if !has_column(conn, "t", "survey_use_id") { return Ok(()); }\n'
-            "    conn.execute_batch(",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        early_return_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        early_return_ok = True
-    except sqlite3.Error:
-        early_return_ok = False
-    check(
-        "intra-helper early return stays unmodeled (accepted shape)",
-        early_return_ok,
-    )
-    # A generic helper definition must still get a span and splice.
-    generic_conn = sqlite3.connect(":memory:")
-    build_schema(
-        generic_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "fn rebuild_thing(conn: &Connection) -> Result<()> {",
-            "fn rebuild_thing<T>(conn: &Connection) -> Result<()> {",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        generic_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        generic_ok = True
-    except sqlite3.Error:
-        generic_ok = False
-    check("generic helper definition splices (guarded column)", generic_ok)
-    fn_bound_conn = sqlite3.connect(":memory:")
-    build_schema(
-        fn_bound_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "fn rebuild_thing(conn: &Connection) -> Result<()> {",
-            "fn rebuild_thing<F: Fn(&Connection)>(conn: &Connection) -> Result<()> {",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        fn_bound_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        fn_bound_ok = True
-    except sqlite3.Error:
-        fn_bound_ok = False
-    check("Fn-bound generic helper splices (guarded column)", fn_bound_ok)
-    # Brace-less guards at depth 1 must also fail closed: && chain
-    # (incl. braces inside the guarded expression), brace-less closure
-    # argument, and a call after an early return.
-    for label, guarded_stmt in (
-        ("&&-guarded", "    false && rebuild_thing(conn).is_ok();\n"),
-        (
-            "brace-in-&&-guard",
-            "    false && invoke(Foo { flag: true }, rebuild_thing(conn));\n",
-        ),
-        (
-            "semicolon-in-brace-&&-guard",
-            "    false && invoke({ let a = 1; a }, rebuild_thing(conn));\n",
-        ),
-        (
-            "closure-block-&&-guard",
-            "    false && invoke(|_| { let a = 1; }, rebuild_thing(conn));\n",
-        ),
-        (
-            "bracket-semicolon-&&-guard",
-            "    false && invoke([0; 3], rebuild_thing(conn));\n",
-        ),
-        (
-            "turbofish-array-&&-guard",
-            "    false && invoke::<[u8; 3]>(rebuild_thing(conn));\n",
-        ),
-        ("closure-guarded", "    let _f = |_| rebuild_thing(conn);\n"),
-        (
-            "after-early-return",
-            "    if true { return Ok(()); }\n    rebuild_thing(conn)?;\n",
-        ),
-        (
-            "if-or-return",
-            "    if a || b { return Ok(()); }\n    rebuild_thing(conn)?;\n",
-        ),
-        (
-            "else-if-condition",
-            "    if a { } else if rebuild_thing(conn).is_ok() { return Ok(()); }\n",
-        ),
-        (
-            "bitwise-or-block-operand",
-            "    let _x = (a | b | { return Ok(()); });\n    rebuild_thing(conn)?;\n",
-        ),
-        (
-            "closed-block-||-operand",
-            (
-                "    let _x = (foo({ true } || { return Ok(()); }));\n"
-                "    rebuild_thing(conn)?;\n"
-            ),
-        ),
-        (
-            "typed-nested-fn-then-if-return",
-            (
-                "    fn inner() -> u8 { return 1; }\n"
-                "    if true { return Ok(()); }\n"
-                "    rebuild_thing(conn)?;\n"
-            ),
-        ),
-        (
-            "annotated-closure-arg-then-block-return",
-            (
-                "    invoke(|x| -> u8 { return 1; }, { return Ok(()); });\n"
-                "    rebuild_thing(conn)?;\n"
-            ),
-        ),
-        (
-            "typed-nested-fn-then-bare-block-return",
-            (
-                "    fn inner() -> u8 { return 1; }\n"
-                "    { return Ok(()); }\n"
-                "    rebuild_thing(conn)?;\n"
-            ),
-        ),
-        (
-            "method-call-is-not-helper-call",
-            "    something.rebuild_thing(conn)?;\n",
-        ),
-        (
-            "let-else-if-condition",
-            "    let _x = if a { } else if rebuild_thing(conn).is_ok() { };\n",
-        ),
-        (
-            "cfg-attribute",
-            '    #[cfg(feature = "x")] rebuild_thing(conn)?;\n',
-        ),
-        (
-            "debug-assert-lazy",
-            "    debug_assert!(rebuild_thing(conn).is_ok());\n",
-        ),
-        (
-            "debug-assert-eq-lazy",
-            "    debug_assert_eq!(rebuild_thing(conn).is_ok(), true);\n",
-        ),
-        (
-            "stringify-lazy",
-            "    let _s = stringify!(rebuild_thing(conn));\n",
-        ),
-        (
-            "same-segment-block-bailout",
-            "    invoke({ return Ok(()); }, rebuild_thing(conn));\n",
-        ),
-        (
-            "panic-bailout-before-call",
-            '    if true { panic!("x"); }\n    rebuild_thing(conn)?;\n',
-        ),
-        (
-            "match-scrutinee-pipe-closure",
-            "    let _f = match |_| rebuild_thing(conn) { _ => 0 };\n",
-        ),
-    ):
-        expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
-        try:
-            build_schema(
-                sqlite3.connect(":memory:"),
-                include_tests=False,
-                mig_text=expr_fixture,
-                include_app_defs=False,
-            )
-            expr_ok = False
-        except SystemExit as exc:
-            expr_ok = exc.code == 2
-        check(f"{label} DDL helper call fails closed", expr_ok)
-    # Positive pins: a '}'-terminated statement before the call and a
-    # closure-local return must not over-guard an unconditional call.
-    for label, prefix_stmt in (
-        ("after-block-statement", "    if true && true { }\n"),
-        ("after-closure-return", "    let _f = || { return; };\n"),
-        ("after-nested-fn-return", "    fn inner() { return; }\n"),
-        ("after-async-return", "    let _f = async move { return; };\n"),
-        ("after-generic-nested-fn", "    fn inner<T>() { return; }\n"),
-        (
-            "after-const-generic-nested-fn",
-            "    fn inner<const N: usize = { 1 + 2 }>() { return; }\n",
-        ),
-        ("after-ref-closure-return", "    let _f = &|| { return; };\n"),
-        ("after-raw-ident-return-name", "    let r#return = 1;\n"),
-        (
-            "after-annotated-closure-return",
-            "    let _f = |x| -> u8 { return 1; };\n",
-        ),
-        (
-            "after-annotated-empty-closure",
-            "    let _f = || -> u8 { return 1; };\n",
-        ),
-        (
-            "after-or-pattern-closure",
-            "    let _f = |(Some(a) | Some(b))| { return; };\n",
-        ),
-        ("after-raw-named-nested-fn", "    fn r#inner() { return; }\n"),
-        (
-            "after-array-param-nested-fn",
-            "    fn inner(x: [u8; 3]) { return; }\n",
-        ),
-    ):
-        pos_conn = sqlite3.connect(":memory:")
-        build_schema(
-            pos_conn,
-            include_tests=False,
-            mig_text=mig_fixture.replace(
-                "    rebuild_thing(conn)?;\n",
-                prefix_stmt + "    rebuild_thing(conn)?;\n",
-            ),
-            include_app_defs=False,
-        )
-        try:
-            pos_conn.execute(
-                "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-            )
-            pos_ok = True
-        except sqlite3.Error:
-            pos_ok = False
-        check(f"unconditional call splices {label}", pos_ok)
-    else_paren_conn = sqlite3.connect(":memory:")
-    build_schema(
-        else_paren_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n",
-            "    if true { } else { }\n    (rebuild_thing(conn))?;\n",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        else_paren_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        else_paren_ok = True
-    except sqlite3.Error:
-        else_paren_ok = False
-    check("paren statement after else-block splices", else_paren_ok)
-    for label, stmt in (
-        ("return-operand", "    return rebuild_thing(conn);\n"),
-        (
-            "unary-after-else-if",
-            "    if a { } else if b { } !rebuild_thing(conn).is_ok();\n",
-        ),
-    ):
-        pos2_conn = sqlite3.connect(":memory:")
-        build_schema(
-            pos2_conn,
-            include_tests=False,
-            mig_text=mig_fixture.replace("    rebuild_thing(conn)?;\n", stmt),
-            include_app_defs=False,
-        )
-        try:
-            pos2_conn.execute(
-                "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-            )
-            pos2_ok = True
-        except sqlite3.Error:
-            pos2_ok = False
-        check(f"unconditional call splices {label}", pos2_ok)
-    sig_conn = sqlite3.connect(":memory:")
-    build_schema(
-        sig_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "fn migration_v112_x(conn: &Connection) -> Result<()> {",
-            "fn migration_v112_x<const B: bool = { true && false }>"
-            "(conn: &Connection) -> Result<()> {",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        sig_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        sig_ok = True
-    except sqlite3.Error:
-        sig_ok = False
-    check("signature const-generic && does not guard first call", sig_ok)
-    bitwise_conn = sqlite3.connect(":memory:")
-    build_schema(
-        bitwise_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "    rebuild_thing(conn)?;\n",
-            "    let _x = (a | b | c) == rebuild_thing(conn).is_ok();\n",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        bitwise_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        bitwise_ok = True
-    except sqlite3.Error:
-        bitwise_ok = False
-    check("bitwise-or pair in segment does not over-guard", bitwise_ok)
-    sig2_conn = sqlite3.connect(":memory:")
-    build_schema(
-        sig2_conn,
-        include_tests=False,
-        mig_text=mig_fixture.replace(
-            "fn migration_v112_x(conn: &Connection) -> Result<()> {",
-            "fn migration_v112_x<const A: usize = {(1 + 2)}, "
-            "const B: bool = {true && false}>(conn: &Connection) -> Result<()> {",
-        ),
-        include_app_defs=False,
-    )
-    try:
-        sig2_conn.execute(
-            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
-        )
-        sig2_ok = True
-    except sqlite3.Error:
-        sig2_ok = False
-    check("second const-generic default && does not guard first call", sig2_ok)
     check(
         "turbofish MIG scan crosses nested brackets/braces/chars",
         MIG_CALL_RE.findall("migration_v60_x::<[[[u8; 1]; 2]; 3]>(c);")
@@ -1788,7 +967,7 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         col0_ok = False
     check("col-0 } inside string does not truncate helper span", col0_ok)
     # Comment-led DDL: a header comment before the only DDL statement
-    # must not make the literal invisible to replay/ddl_bearing.
+    # must not make the literal invisible to replay.
     comment_led_conn = sqlite3.connect(":memory:")
     build_schema(
         comment_led_conn,
@@ -1826,7 +1005,7 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "    Ok(())\n"
             "}\n"
             "fn migration_v112_x(conn: &Connection) -> Result<()> {\n"
-            '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v2 TEXT);")?;\n'
+            '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux2 (v TEXT);")?;\n'
             "    Ok(())\n"
             "}\n"
         ),
@@ -1886,27 +1065,52 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except SystemExit as exc:
         else_dispatch_ok = exc.code == 2
     check("else-enclosed dispatch fails closed", else_dispatch_ok)
-    # Unconditional-then-guarded same helper: ambiguous replay position.
     try:
         build_schema(
             sqlite3.connect(":memory:"),
             include_tests=False,
-            mig_text=mig_fixture.replace(
-                ";\n    Ok(())\n}\nfn migration_v112_x",
-                ";\n    rebuild_thing(conn)?;\n    Ok(())\n}\nfn migration_v112_x",
-            ).replace(
-                "    rebuild_thing(conn)?;\n    Ok(())\n}\nfn rebuild_thing",
-                "    if ready(conn) { rebuild_thing(conn)?; }\n    Ok(())\n}\nfn rebuild_thing",
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    if current_version < 60 { migration_v60_x(conn)?; }"
+                " else { let _ = 1;"
+                " if current_version < 112 { migration_v112_x(conn)?; } }\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v112_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux2 (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
             ),
             include_app_defs=False,
         )
-        uncond_then_guarded_ok = False
+        nested_else_ok = False
     except SystemExit as exc:
-        uncond_then_guarded_ok = exc.code == 2
-    check(
-        "unconditional-then-guarded DDL helper fails closed",
-        uncond_then_guarded_ok,
-    )
+        nested_else_ok = exc.code == 2
+    check("nested gate inside else dispatch fails closed", nested_else_ok)
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    if ready(Flag { on: true }) { migration_v60_x(conn)?; }\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        cond_brace_ok = False
+    except SystemExit as exc:
+        cond_brace_ok = exc.code == 2
+    check("struct-brace condition dispatch fails closed", cond_brace_ok)
     # Semicolon inside a /* */ comment must not split/hide the DDL.
     block_comment_conn = sqlite3.connect(":memory:")
     build_schema(
