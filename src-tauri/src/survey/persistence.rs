@@ -362,7 +362,6 @@ const SPEED_BONUS_CHAIN_WINDOW_SECS: u32 = 5;
 /// name); without it, crafted-map rows carry NULL `internal_name` and must
 /// ALSO fail the display name's verified "survey" signal, or a map crafted
 /// within seconds of a use is vacuumed in as loot.
-
 #[allow(clippy::too_many_arguments)]
 pub fn claim_unlinked_chat_loot_near(
     conn: &Connection,
