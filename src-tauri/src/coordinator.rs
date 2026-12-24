@@ -3639,6 +3639,15 @@ mod session_identity_tests {
         let mut gs2 = game_state("Zenith", "Dreva");
         assert!(!apply_chat_logout_identity(&mut gs2, "AltB"));
         assert_eq!(gs2.get_active_server(), Some("Dreva"));
+
+        // Padded through the apply path (login stores trimmed, TODO 55):
+        // a padded owning logout clears, a padded foreign one does not.
+        let mut gs3 = game_state("Zenith", "Dreva");
+        assert!(apply_chat_logout_identity(&mut gs3, " Zenith "));
+        assert_eq!(gs3.get_active_server(), None);
+        let mut gs4 = game_state("Zenith", "Dreva");
+        assert!(!apply_chat_logout_identity(&mut gs4, " AltB "));
+        assert_eq!(gs4.get_active_server(), Some("Dreva"));
     }
 }
 
