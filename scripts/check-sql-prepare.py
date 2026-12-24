@@ -319,6 +319,62 @@ def fn_spans(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+def enclosing_seg_backs(text: str, pos: int) -> list[str]:
+    """For each block enclosing `pos` (innermost first), the segment
+    since the last `;`/`}` before its opener — the introducer text
+    (else/match arm/loop/fn-item/closure) that conditionally gates
+    anything inside. The last entry is the outermost (fn-body) opener."""
+    out: list[str] = []
+    depth = 0
+    j = pos - 1
+    while j >= 0:
+        c = text[j]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            if depth == 0:
+                start = max(text.rfind(";", 0, j), text.rfind("}", 0, j)) + 1
+                out.append(text[start:j])
+            else:
+                depth -= 1
+        j -= 1
+    return out
+
+
+def seg_has_closure_pipe(seg: str) -> bool:
+    """True when a brace-less closure head sits in this introducer
+    segment (pipe pair at expression start; bitwise-or pairs do not
+    count)."""
+    if "||" in seg:
+        return True
+    for m in re.finditer(r"\|[^|]*\|", seg):
+        pbefore = seg[: m.start()].rstrip()
+        if (
+            not pbefore
+            or re.search(r"\b(?:async(?:\s+move)?|move|return|match)$", pbefore)
+            is not None
+            or pbefore[-1:] in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+        ):
+            return True
+    return False
+
+
+def seg_is_unconditional_block(seg: str) -> bool:
+    """True when this introducer segment conditionally gates its block:
+    else branch, match arm, loop body, nested fn item, closure body,
+    or a literal-`false` if. (Version gates and runtime conditions
+    like `if has_column` are unconditional for replay purposes.)"""
+    if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
+        return False
+    if re.match(r"\s*(while|for|loop)\b", seg):
+        return False
+    if re.search(r"\bfn\s+(?:r#)?\w+\s*(?:<[^>]*>)?\s*\(", seg):
+        return False
+    if seg_has_closure_pipe(seg):
+        return False
+    return not re.match(r"\s*if\s+false\b", seg)
+
+
 def build_schema(
     conn: sqlite3.Connection,
     include_tests: bool = True,
@@ -414,50 +470,75 @@ def build_schema(
                     "`current_version < N` gates"
                 )
                 raise SystemExit(2)
-        # An else/match-arm enclosing block at any depth is also a
-        # nonstandard gate: on a fresh DB only the first branch/arm
-        # runs. Walk every enclosing opener, not just the innermost
-        # (a nested version gate inside an else block still sits in
-        # the else branch).
-        depth = 0
-        j = mcall.start() - 1
-        while j >= 0:
-            c = masked_dispatch[j]
-            if c == "}":
-                depth += 1
-            elif c == "{":
-                if depth == 0:
-                    head_txt = masked_dispatch[max(0, j - 80) : j]
-                    seg_back = head_txt[
-                        max(head_txt.rfind(";"), head_txt.rfind("}")) + 1 :
-                    ]
-                    if re.search(r"\belse\b", seg_back) or seg_back.rstrip().endswith(
-                        "=>"
-                    ):
-                        print(
-                            "sql-prepare: dispatch call enclosed by else/match — "
-                            "replay models only `current_version < N` gates"
-                        )
-                        raise SystemExit(2)
-                else:
-                    depth -= 1
-            j -= 1
+        # Else/match/loop/closure/nested-fn enclosing blocks are also
+        # nonstandard gates: on a fresh DB those paths may never run.
+        # Walk every enclosing opener (a nested version gate inside an
+        # else block still sits in the else branch); the outermost
+        # opener is run_migrations' own body.
+        for seg in enclosing_seg_backs(masked_dispatch, mcall.start())[:-1]:
+            if not seg_is_unconditional_block(seg):
+                print(
+                    "sql-prepare: dispatch call enclosed by else/match/loop/"
+                    "closure/nested-fn — replay models only "
+                    "`current_version < N` gates"
+                )
+                raise SystemExit(2)
+        stmt_start = (
+            max(
+                masked_dispatch.rfind(";", 0, mcall.start()),
+                masked_dispatch.rfind("{", 0, mcall.start()),
+                masked_dispatch.rfind("}", 0, mcall.start()),
+            )
+            + 1
+        )
+        if seg_has_closure_pipe(masked_dispatch[stmt_start : mcall.start()]):
+            print(
+                "sql-prepare: dispatch call inside a brace-less closure — "
+                "replay models only `current_version < N` gates"
+            )
+            raise SystemExit(2)
 
     def replay_body(name: str) -> None:
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
         for lit in FORMAT_DDL_RE.findall(body):
-            if DDL_RE.match(lstrip_sql_comments(lit)):
+            if DDL_RE.match(lstrip_sql_comments(lit)) or re.search(
+                r"\b(CREATE|ALTER|DROP|TABLE|INDEX)\b", lit
+            ):
                 print(f"sql-prepare: dynamic DDL in {name} — inline it for replay")
                 raise SystemExit(2)
         # Literal DDL only, in textual order. Helper calls do not
         # splice: DDL must live in a dispatched migration fn (see the
-        # non-dispatched-helper check below).
+        # non-dispatched-helper check below). A literal inside a
+        # conditionally-evaluated block (else/match/loop/closure/
+        # nested fn/literal-false if) fails closed: replaying it
+        # unconditionally could invent schema production never creates.
+        masked_body = mask_non_code(body)
         for _off, content in lex_strings(body):
             if any(
                 DDL_RE.match(lstrip_sql_comments(st))
                 for st in split_statements(content)
             ):
+                stmt_start = (
+                    max(
+                        masked_body.rfind(";", 0, _off),
+                        masked_body.rfind("{", 0, _off),
+                        masked_body.rfind("}", 0, _off),
+                    )
+                    + 1
+                )
+                conditionally_enclosed = seg_has_closure_pipe(
+                    masked_body[stmt_start:_off]
+                ) or any(
+                    not seg_is_unconditional_block(seg)
+                    for seg in enclosing_seg_backs(masked_body, _off)[:-1]
+                )
+                if conditionally_enclosed:
+                    print(
+                        f"sql-prepare: DDL literal in conditionally-evaluated "
+                        f"block in {name} — inline it at fn top level for replay"
+                    )
+                    raise SystemExit(2)
                 try:
                     conn.executescript(content)
                 except sqlite3.Error as err:
@@ -475,18 +556,26 @@ def build_schema(
             print(f"sql-prepare: dispatched {name} has no fn span")
             raise SystemExit(2)
         replay_body(name)
-    for name, (s, e) in spans.items():
-        if name in seen or name == "run_migrations":
+    # Any DDL literal outside a dispatched span (helpers, impl methods,
+    # nested items, module blocks) fails closed: replay only covers
+    # dispatched fns, so anything else would silently miss schema.
+    dispatched_lines: set[int] = set()
+    for _name in seen:
+        _s, _e = spans[_name]
+        dispatched_lines.update(range(_s, _e))
+    for _off, content in lex_strings(mig):
+        _lineno0 = mig.count("\n", 0, _off)
+        if in_test(_lineno0) or _lineno0 in dispatched_lines:
             continue
-        body = "\n".join(mig.splitlines()[s:e])
-        has_direct_ddl = any(
-            DDL_RE.match(lstrip_sql_comments(st))
-            for _, lit in literals(body)
-            for st in split_statements(lit)
+        _is_ddl = any(
+            DDL_RE.match(lstrip_sql_comments(st)) for st in split_statements(content)
         )
-        if has_direct_ddl:
+        _is_dyn = in_format_macro(mig, _off) and re.search(
+            r"\b(CREATE|ALTER|DROP|TABLE|INDEX)\b", content
+        )
+        if _is_ddl or _is_dyn:
             print(
-                f"sql-prepare: DDL in non-dispatched helper {name} — "
+                "sql-prepare: DDL outside a dispatched migration fn — "
                 "inline it into its version"
             )
             raise SystemExit(2)
@@ -1130,6 +1219,127 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         block_comment_ok = False
     check("semicolon in block comment does not hide DDL", block_comment_ok)
+    # Padded else: the enclosure scan must not stop at a fixed window.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    if current_version < 60 { migration_v60_x(conn)?; }"
+                " else" + " " * 90 + "{ migration_v112_x(conn)?; }\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v112_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux2 (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        padded_else_ok = False
+    except SystemExit as exc:
+        padded_else_ok = exc.code == 2
+    check("padded-else dispatch fails closed", padded_else_ok)
+    # Loop-enclosed dispatch fails closed.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    while false { migration_v60_x(conn)?; }\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        loop_dispatch_ok = False
+    except SystemExit as exc:
+        loop_dispatch_ok = exc.code == 2
+    check("loop-enclosed dispatch fails closed", loop_dispatch_ok)
+    # DDL literal inside a nested fn in a dispatched fn fails closed.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    migration_v60_x(conn)?;\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                "    fn inner(c: &Connection) -> Result<()> {\n"
+                '        c.execute_batch("CREATE TABLE ghost (v TEXT);")?;\n'
+                "        Ok(())\n"
+                "    }\n"
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        nested_ddl_ok = False
+    except SystemExit as exc:
+        nested_ddl_ok = exc.code == 2
+    check("DDL in nested fn inside dispatched fn fails closed", nested_ddl_ok)
+    # DDL in an impl-method helper (invisible to col-0 fn_spans) still
+    # fails closed via the whole-file literal scan.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    migration_v60_x(conn)?;\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+                "struct H;\n"
+                "impl H {\n"
+                "    fn helper(c: &Connection) -> Result<()> {\n"
+                '        c.execute_batch("CREATE TABLE ghost (v TEXT);")?;\n'
+                "        Ok(())\n"
+                "    }\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        impl_ddl_ok = False
+    except SystemExit as exc:
+        impl_ddl_ok = exc.code == 2
+    check("DDL in impl-method helper fails closed", impl_ddl_ok)
+    # format! DDL hidden behind a leading placeholder fails closed.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    migration_v60_x(conn)?;\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch(&format!("{} TABLE dyn1 (v TEXT);", "CREATE"))?;\n'
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        fmt_dyn_ok = False
+    except SystemExit as exc:
+        fmt_dyn_ok = exc.code == 2
+    check("placeholder-led format! DDL fails closed", fmt_dyn_ok)
     return 1 if failures else 0
 
 
