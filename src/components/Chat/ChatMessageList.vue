@@ -659,8 +659,12 @@ let lastVisibleAnchor: AnchorSnapshot = {
  *  hidden before any scroll event, leaving the cache empty at replacement.
  *  Cost profiled 2026-12-24 (headless WebKitGTK, 6000 seeded rows): the
  *  measureRows DOM pass inside this capture is 0.72ms at 3100 rendered
- *  rows (0.05ms at 100) — well under a frame budget, so no row-offset
- *  cache until windows grow an order of magnitude (TODO 152). */
+ *  rows (0.05ms at 100) in clean layout — well under a frame budget. A
+ *  dirty layout (a geometry write just before the read) pays one full
+ *  reflow instead (~21ms at 6000 rows), but steady-state scroll captures
+ *  before any geometry write and watched mutations force their reflow
+ *  before these post-flush captures, so no row-offset cache until
+ *  windows grow an order of magnitude (TODO 152). */
 function captureVisibleAnchor(): void {
   const el = messagesContainer.value;
   if (!el || !isVisible(el)) return;
