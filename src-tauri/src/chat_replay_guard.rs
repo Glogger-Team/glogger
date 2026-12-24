@@ -10,7 +10,8 @@
 //! double-count on English/JSON twins, no cross-session bleed (identical
 //! same-second English lines are distinct receipts by line identity) — and
 //! that a second full pass in live mode (replay-equivalent) converges
-//! without writing anything new. A scan pass is pinned too: on the converged
+//! without new ledger rows or staging (the wallet accumulator re-accrues
+//! by design — see the currency note below). A scan pass is pinned too: on the converged
 //! DB it asserts no new hero staging, but scan mode may retention-skip old
 //! entity-less receipts, so it does not prove replay.
 //!
@@ -262,6 +263,17 @@ mod tests {
         .ok()
     }
 
+    fn council_rows(pool: &DbPool, character: &str, server: &str) -> i64 {
+        let conn = pool.get_write().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM council_events
+             WHERE character_name = ?1 AND server_name = ?2",
+            rusqlite::params![character, server],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
     fn skill_level_xp(pool: &DbPool, skill: &str) -> (i64, i64) {
         let conn = pool.get_write().unwrap();
         conn.query_row(
@@ -293,6 +305,41 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect()
+    }
+
+    /// Entity-bearing twins collapse to one stamped row with the looted-from
+    /// attribution intact. Shared by both arrival orders: the JSON-first
+    /// consume rewrite must preserve `from_name`/`from_entity_id` exactly as
+    /// the English-first claim stamp does.
+    fn assert_entity_twins(pool: &DbPool) {
+        for (twin, from_name, from_entity, qty) in [
+            ("Giant Spider Leg", "Black Widow Spider", 158025, 3),
+            ("Spider Egg", "Black Widow Spider", 156410, 1),
+            ("Spiderweb", "Black Widow Spider", 158873, 1),
+            ("Spiderweb", "Black Widow Spider", 100552, 2),
+            ("Eyestalk", "Dark Gazer", 2145356, 1),
+            (
+                "Bovine Amulet of the Rugged Traveler",
+                "Dark Gazer",
+                2145356,
+                1,
+            ),
+        ] {
+            let conn = pool.get_write().unwrap();
+            let (n, name, entity): (i64, Option<String>, Option<i64>) = conn
+                .query_row(
+                    "SELECT COUNT(*), MAX(from_name), MAX(from_entity_id) FROM item_transactions
+                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
+                       AND item_name = ?1 AND from_entity_id = ?2 AND quantity = ?3
+                       AND source = 'chat_status'",
+                    rusqlite::params![twin, from_entity, qty],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "{twin}@{from_entity} x{qty} collapses to one row");
+            assert_eq!(name.as_deref(), Some(from_name));
+            assert_eq!(entity, Some(from_entity));
+        }
     }
 
     /// Out-of-order arrival for the JSON-first guard: every `[JSON:AddItem]`
@@ -352,35 +399,7 @@ mod tests {
         let expected = expected_hero_qty();
         assert_eq!(qty, expected, "hero per-item tallies");
         assert_eq!(qty.values().sum::<i64>(), 346, "hero total gained quantity");
-        // Entity-bearing twins collapse to one stamped row.
-        for (twin, from_name, from_entity, qty) in [
-            ("Giant Spider Leg", "Black Widow Spider", 158025, 3),
-            ("Spider Egg", "Black Widow Spider", 156410, 1),
-            ("Spiderweb", "Black Widow Spider", 158873, 1),
-            ("Spiderweb", "Black Widow Spider", 100552, 2),
-            ("Eyestalk", "Dark Gazer", 2145356, 1),
-            (
-                "Bovine Amulet of the Rugged Traveler",
-                "Dark Gazer",
-                2145356,
-                1,
-            ),
-        ] {
-            let conn = pool.get_write().unwrap();
-            let (n, name, entity): (i64, Option<String>, Option<i64>) = conn
-                .query_row(
-                    "SELECT COUNT(*), MAX(from_name), MAX(from_entity_id) FROM item_transactions
-                     WHERE character_name = 'GuardHero' AND server_name = 'Dreva'
-                       AND item_name = ?1 AND from_entity_id = ?2 AND quantity = ?3
-                       AND source = 'chat_status'",
-                    rusqlite::params![twin, from_entity, qty],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .unwrap();
-            assert_eq!(n, 1, "{twin}@{from_entity} x{qty} collapses to one row");
-            assert_eq!(name.as_deref(), Some(from_name));
-            assert_eq!(entity, Some(from_entity));
-        }
+        assert_entity_twins(&pool);
         assert_eq!(first.staged_pushes, 57, "exactly-once staging");
         assert_eq!(first.staged_qty, 346, "staged quantity matches ledger");
         assert_eq!(first.alt_staged, 1, "alt session stages its own gain");
@@ -471,6 +490,13 @@ mod tests {
             assert_eq!((alt_rows, alt_claimed), (1, 0), "alt survivor is unclaimed");
         }
 
+        // Hero council ledger after pass 1: 20 coin receipts (kind
+        // `coins_looted`). Pass 2 below asserts this count is unchanged —
+        // the seen-guard must stop duplicate ledger rows even though the
+        // wallet accumulator re-accrues.
+        let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
+        assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+
         // Pass 2: live-mode replay over the same lines converges - nothing
         // new. Scan mode below could retention-skip old entity-less receipts
         // and mask the replay guard, so replay is pinned in live mode.
@@ -492,6 +518,11 @@ mod tests {
             currency_delta(&pool, HERO.0, HERO.1),
             Some(8564),
             "wallet re-accrues on synthetic live replay (documented limit)"
+        );
+        assert_eq!(
+            council_rows(&pool, HERO.0, HERO.1),
+            hero_councils_pass1,
+            "hero council ledger converges on replay (no duplicate rows)"
         );
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
@@ -612,6 +643,11 @@ mod tests {
             assert_eq!(claimed, 57, "every hero survivor carries its JSON claim");
             assert_eq!(null_ids, 0, "every hero survivor carries a line id");
         }
+        // Entity attribution survives the consume rewrite exactly as the
+        // English-first claim stamp leaves it.
+        assert_entity_twins(&pool);
+        let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
+        assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
 
         // Replay in the same JSON-first order converges: JSON lines hit
         // their own canonicalized rows via the `claimed_by` trace, English
@@ -627,6 +663,11 @@ mod tests {
             currency_delta(&pool, HERO.0, HERO.1),
             Some(8564),
             "wallet re-accrues on synthetic live replay (documented limit)"
+        );
+        assert_eq!(
+            council_rows(&pool, HERO.0, HERO.1),
+            hero_councils_pass1,
+            "hero council ledger converges on replay (no duplicate rows)"
         );
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
 
