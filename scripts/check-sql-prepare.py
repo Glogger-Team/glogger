@@ -5,7 +5,9 @@ no test executes — the doc-orphan gate's counterpart for SQL drift).
 
 Builds the schema by replaying DDL (CREATE TABLE/INDEX/TRIGGER, ALTER TABLE,
 DROP TABLE/INDEX) from migrations.rs in dispatcher order (run_migrations call
-order, non-versioned helpers spliced at their call sites),
+order extracted from comment/string-masked text — duplicates, a return before
+a dispatch, or a governing if stricter than `current_version < N` fail closed;
+non-versioned helpers spliced at their call sites),
 string-literal DML statement (SELECT/WITH/UPDATE/INSERT/DELETE/REPLACE) from
 src .rs files except migrations.rs (its DML is version-sensitive). Dynamic SQL
 (format! placeholders) and extension table-valued functions (rarray) are
@@ -195,7 +197,8 @@ def literals(text: str) -> list[tuple[int, str]]:
 
 
 def split_statements(sql: str) -> list[str]:
-    """Split on `;` outside quoted regions and `--` line comments."""
+    """Split on `;` outside quoted regions, `--` line comments, and
+    `/* */` block comments (SQLite comments do not nest)."""
     out: list[str] = []
     cur: list[str] = []
     quote: str | None = None
@@ -220,6 +223,12 @@ def split_statements(sql: str) -> list[str]:
             end = sql.find("\n", i)
             cur.append(sql[i:] if end == -1 else sql[i:end])
             i = len(sql) if end == -1 else end
+            continue
+        elif ch == "/" and i + 1 < len(sql) and sql[i + 1] == "*":
+            end = sql.find("*/", i + 2)
+            stop = len(sql) if end == -1 else end + 2
+            cur.append(sql[i:stop])
+            i = stop
             continue
         elif ch == ";":
             cur.append(ch)
@@ -317,10 +326,13 @@ def build_schema(
 ) -> None:
     """Replay migration DDL in dispatcher order (file order is NOT version
     order — v73's def precedes v63's). run_migrations' own DDL first, then
-    each called migration_vNN fn. Non-versioned helpers called from a
-    replayed fn splice their DDL in at the call position (once — at the
-    first unconditional call for DDL-bearing helpers, per below;
-    rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
+    each called migration_vNN fn (dispatch is extracted from masked
+    text and fails closed on duplicates, a return before a dispatch,
+    or a governing if stricter than `current_version < N`). Non-versioned
+    helpers called from a replayed fn splice their DDL in at the call
+    position (once — DDL-bearing helpers at their sole unconditional
+    call, per below; rebuild_survey_use_id_guarded's DROP INDEX-first
+    batch); helpers
     no replayed fn calls, and format!-built DDL, fail closed instead of
     replaying silently wrong. A DDL-bearing helper splices only at an
     unconditional call site (fn-body top level — not in a nested block,
@@ -332,8 +344,10 @@ def build_schema(
     enclosed by a closure body, async block, or nested fn item do not
     guard):
     a helper called only under a guard fails closed
-    via the unplayed-helper check below, because the replay cannot model
-    the guard. Guards inside the helper body itself (early returns like
+    via the unplayed-helper check below, and a helper called both
+    guarded and unconditionally (or twice unconditionally) fails
+    closed as ambiguous replay position, because the replay cannot
+    model the guard. Guards inside the helper body itself (early returns like
     rebuild_survey_use_id_guarded's has_column check) are its own
     contract and stay unmodeled — the replay applies the batch.
     App-code CREATEs follow: test fixtures only
@@ -376,23 +390,50 @@ def build_schema(
             if cond_end == -1:
                 continue
             cond = masked_dispatch[mif.end() : cond_end]
+            # Governing only while its block is still open at the call:
+            # relative depth never returned to 0 after the block opened.
             rel = 0
-            still_open = True
+            went_zero = False
             for ch in masked_dispatch[cond_end : mcall.start()]:
                 if ch == "{":
                     rel += 1
                 elif ch == "}":
                     rel -= 1
-                    if rel < 0:
-                        still_open = False
-                        break
-            if still_open and not re.fullmatch(
-                r"\s*current_version\s*<\s*\d+\s*", cond
+                    if rel == 0:
+                        went_zero = True
+            if (
+                not went_zero
+                and rel > 0
+                and not re.fullmatch(r"\s*current_version\s*<\s*\d+\s*", cond)
             ):
                 print(
                     "sql-prepare: nonstandard governing if in dispatch "
                     f"({cond.strip()!r}) — replay models only "
                     "`current_version < N` gates"
+                )
+                raise SystemExit(2)
+        # An else/match-arm enclosing block is also a nonstandard gate:
+        # on a fresh DB only the first branch/arm runs.
+        opener = -1
+        depth = 0
+        j = mcall.start() - 1
+        while j >= 0:
+            c = masked_dispatch[j]
+            if c == "}":
+                depth += 1
+            elif c == "{":
+                if depth == 0:
+                    opener = j
+                    break
+                depth -= 1
+            j -= 1
+        if opener >= 0:
+            head_txt = masked_dispatch[max(0, opener - 80) : opener]
+            seg_back = head_txt[max(head_txt.rfind(";"), head_txt.rfind("}")) + 1 :]
+            if re.search(r"\belse\b", seg_back) or seg_back.rstrip().endswith("=>"):
+                print(
+                    "sql-prepare: dispatch call enclosed by else/match — "
+                    "replay models only `current_version < N` gates"
                 )
                 raise SystemExit(2)
     mig_re = re.compile(r"migration_v\d+_\w+$")
@@ -762,6 +803,14 @@ def build_schema(
             elif payload != name:
                 if payload in ddl_bearing:
                     if is_guarded_call(masked, off):
+                        if payload in played_helpers:
+                            print(
+                                f"sql-prepare: DDL-bearing helper {payload} is "
+                                "called both guarded and unconditionally — "
+                                "replay position is ambiguous; call it "
+                                "once, unconditionally"
+                            )
+                            raise SystemExit(2)
                         guarded_skips.add(payload)
                         continue
                     if payload in played_helpers or payload in guarded_skips:
@@ -1307,9 +1356,10 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     check("qualified-path helper call splices (guarded column)", qualified_ok)
     # Guarded-call pins (TODO 240): a DDL-bearing helper called only inside
     # a conditional block must fail closed (the replay cannot model the
-    # guard); a guarded call followed by an unconditional call splices at
-    # the unconditional site; an intra-helper early return stays unmodeled
-    # (accepted has_column shape — the helper body is its own contract).
+    # guard), as must guarded+unconditional and played-twice shapes
+    # (ambiguous replay position); an intra-helper early return stays
+    # unmodeled (accepted has_column shape — the helper body is its own
+    # contract).
     guarded_only_fixture = mig_fixture.replace(
         "    rebuild_thing(conn)?;\n",
         "    if true { rebuild_thing(conn)?; }\n",
@@ -1784,6 +1834,98 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     )
     aux_cols = {r[1] for r in mention_conn.execute("PRAGMA table_info(aux)")}
     check("dispatcher comment mention does not reorder replay", aux_cols == {"v"})
+    # A closed preceding nonstandard if governs nothing: dispatch after
+    # it replays normally (only governing ifs are validated).
+    closed_if_conn = sqlite3.connect(":memory:")
+    build_schema(
+        closed_if_conn,
+        include_tests=False,
+        mig_text=(
+            "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+            "    if ready(conn) { let _ = 1; }\n"
+            "    migration_v60_x(conn)?;\n"
+            "    Ok(())\n"
+            "}\n"
+            "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+            '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+            "    Ok(())\n"
+            "}\n"
+        ),
+        include_app_defs=False,
+    )
+    closed_if_tables = {
+        r[0]
+        for r in closed_if_conn.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'"
+        )
+    }
+    check("closed preceding if does not block dispatch", "aux" in closed_if_tables)
+    # Else-enclosed dispatch fails closed (fresh DB never takes else).
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=(
+                "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+                "    if current_version < 60 { migration_v60_x(conn)?; }"
+                " else { migration_v112_x(conn)?; }\n"
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+                "fn migration_v112_x(conn: &Connection) -> Result<()> {\n"
+                '    conn.execute_batch("CREATE TABLE IF NOT EXISTS aux2 (v TEXT);")?;\n'
+                "    Ok(())\n"
+                "}\n"
+            ),
+            include_app_defs=False,
+        )
+        else_dispatch_ok = False
+    except SystemExit as exc:
+        else_dispatch_ok = exc.code == 2
+    check("else-enclosed dispatch fails closed", else_dispatch_ok)
+    # Unconditional-then-guarded same helper: ambiguous replay position.
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=mig_fixture.replace(
+                ";\n    Ok(())\n}\nfn migration_v112_x",
+                ";\n    rebuild_thing(conn)?;\n    Ok(())\n}\nfn migration_v112_x",
+            ).replace(
+                "    rebuild_thing(conn)?;\n    Ok(())\n}\nfn rebuild_thing",
+                "    if ready(conn) { rebuild_thing(conn)?; }\n    Ok(())\n}\nfn rebuild_thing",
+            ),
+            include_app_defs=False,
+        )
+        uncond_then_guarded_ok = False
+    except SystemExit as exc:
+        uncond_then_guarded_ok = exc.code == 2
+    check(
+        "unconditional-then-guarded DDL helper fails closed",
+        uncond_then_guarded_ok,
+    )
+    # Semicolon inside a /* */ comment must not split/hide the DDL.
+    block_comment_conn = sqlite3.connect(":memory:")
+    build_schema(
+        block_comment_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            'conn.execute_batch("DROP INDEX',
+            'conn.execute_batch("/* head; still */ DROP INDEX',
+        ),
+        include_app_defs=False,
+    )
+    try:
+        block_comment_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        block_comment_ok = True
+    except sqlite3.Error:
+        block_comment_ok = False
+    check("semicolon in block comment does not hide DDL", block_comment_ok)
     return 1 if failures else 0
 
 
