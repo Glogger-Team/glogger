@@ -2486,7 +2486,8 @@ mod tests {
     /// Kills reverting any of the five guarded CASEs in
     /// `item_cost_analysis_rows` (the per-type bonus CTE plus the four
     /// primary/bonus aggregates) to a plain json_extract: the query would
-    /// error, and a permissive guard would flip the split to bonus.
+    /// error on the malformed fixtures (the bonus split itself is pinned in
+    /// `valid_jsonb_speed_bonus_is_read`).
     #[test]
     fn malformed_source_details_defaults_in_item_cost_analysis() {
         for details in malformed_source_details() {

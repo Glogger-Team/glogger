@@ -95,8 +95,8 @@ A `survey_kind(item)` helper belongs in `game_data` next to `resolve_item`. The 
 ```text
 1. Keywords.contains("MotherlodeMap")     → Motherlode
 2. Area ∈ MULTIHIT_AREAS (hardcoded)      → Multihit
-3. Otherwise (and InternalName starts with
-   "GeologySurvey" or "MiningSurvey")     → Basic
+3. Otherwise (item has a `MineralSurvey` or
+   `MiningSurvey` keyword)                → Basic
 4. Item is not a survey map               → None
 ```
 
@@ -108,7 +108,7 @@ For attribution that needs the area itself (e.g., disambiguating "Astounding Met
 
 ## Behavioral disambiguation (not implemented)
 
-There is no log-based fallback: `survey_kind()` (`src-tauri/src/game_data/items.rs`) classifies from CDN fields only (the `MotherlodeMap` keyword and the hand-maintained `MULTIHIT_AREAS` table), so an unrecognized survey map falls through to `Basic`. No parser for `Using <X>`, `Mining...`, `DeleteItem` or `ProcessDoDelayLoop` exists in `src-tauri/src`.
+There is no log-based fallback: `survey_kind()` (`src-tauri/src/game_data/items.rs`) classifies from CDN fields only (the `MineralSurvey`/`MiningSurvey`/`MotherlodeMap` keywords and the hand-maintained `MULTIHIT_AREAS` table). A keyword-recognized survey map whose area is not in `MULTIHIT_AREAS` falls through to `Basic`; an item without any survey keyword returns `None`. No parser for `Using <X>`, `Mining...`, `DeleteItem` or `ProcessDoDelayLoop` exists in `src-tauri/src`.
 
 One chat-observable signal exists: a Basic use that is chained — the current use is `Basic` and another `Basic` use falls within the chain window (`basic_use_is_chained`, `src-tauri/src/survey/persistence.rs`; callers gate on the current use's kind) — marks speed-bonus eligibility. Only Basic surveys earn a speed bonus, and no log signal is parsed, so chained-use timing is the only signal.
 

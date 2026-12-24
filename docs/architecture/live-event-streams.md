@@ -70,11 +70,11 @@ Structured events parsed from `[Status]` channel messages. The parser is **state
 | `CombatWisdomEarned` | `You earned N Combat Wisdom: <reason>` | `amount`, `source_name`, `verb`, `zone` |
 | `LevelUp` | `You earned N XP and reached level L in Skill!` | `skill`, `level`, `xp` |
 | `CoinsLooted` | `You searched the corpse and found N coins.` | `amount` |
-| `CouncilsChanged` | `You received N Councils.` / `You used N councils.` | `amount` (negative for spending) |
-| `TreasureDistance` | `The treasure is N meters from here.` | `meters` |
+| `CouncilsChanged` | `You received N Councils.` / `You used N councils.` / `You receive N coins.` / `You recovered N Councils stolen by <mob>.` / `You retrieve N stolen coins.` / `You were given N coins by <player>!` / `<mob> stole N Councils!` / `Sent N coins to <player>` | `amount` (signed; negative for spending, theft, and sent gifts) |
+| `TreasureDistance` | `The treasure is N meters from here.` / `<subject> is <dx>m <dir> and <dy>m <dir>.` | `meters` |
 | `AnatomyResult` | `You bury the corpse.` / `You botch the autopsy!` | `success` (bool) |
 | `Summoned` | `Summoned X xN` | `item_name`, `quantity` |
-| `ItemStudied` | `You carefully study the X.` | `item_name` |
+| `ItemStudied` | `X carefully studied!` | `item_name` |
 | `ReportSaved` | `Saved report to <path>` | `file_path` |
 | `RouletteResult` | `Roulette ball ended on N!` | `number` |
 | `WordOfPowerUsed` | `You use the word of power WORD!` | `word` |
