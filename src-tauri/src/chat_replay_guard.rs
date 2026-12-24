@@ -425,8 +425,8 @@ mod tests {
     /// under one). Reversing BOTH sides would preserve the coincidence
     /// (lockstep reversal still pairs FIFO-correctly), so only the JSON
     /// side reverses: pending JSON rows insert in descending offset
-    /// order while English lines arrive ascending, and correct pairing
-    /// must come from offset adjacency alone.
+    /// order while English lines arrive ascending, and correct
+    /// consume-arm pairing must come from offset adjacency alone.
     fn json_first_shuffled_order(lines: &[SessionLine]) -> Vec<SessionLine> {
         let mut json: Vec<SessionLine> = lines
             .iter()
@@ -844,11 +844,12 @@ mod tests {
     /// arrive ascending — arrival-FIFO and offset-FIFO desync. End state
     /// must equal the same ground truth as both guards above — ledger
     /// rows, per-item quantities, exact claimed pairs, provenance
-    /// shape, wallet, skills, alt parity — proving pairing comes from
-    /// offset adjacency, not arrival FIFO. Replay converges the same
-    /// way. Under a first-pending-rowid consume mutant the unshuffled
-    /// JSON-first guard stays green while this one goes red on the
-    /// exact claimed pairs.
+    /// shape, wallet, skills, alt parity — proving the CONSUME arm pairs
+    /// by offset adjacency, not arrival FIFO. (The claim arm's same
+    /// coincidence in the English-first guard is a separate residual.)
+    /// Replay converges the same way. Under a first-pending-rowid
+    /// consume mutant the unshuffled JSON-first guard stays green while
+    /// this one goes red on the exact claimed pairs.
     #[test]
     fn session_scale_replay_converges_json_first_shuffled() {
         let (pool, path) = test_pool();

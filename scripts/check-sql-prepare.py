@@ -237,7 +237,7 @@ FN_SPAN_RE = re.compile(
     r"fn\s+(\w+)\s*\(",
     re.MULTILINE,
 )
-MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<[^;]*>)?\s*\(")
+MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<[^;]*?>)?\s*\(")
 FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
 
 
@@ -300,8 +300,9 @@ def build_schema(
     call — rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
     no replayed fn calls, and format!-built DDL, fail closed instead of
     replaying silently wrong. A DDL-bearing helper splices only at an
-    unconditional call site (directly in a replayed fn body, brace depth
-    1): a helper called only under a guard (nested block) fails closed
+    unconditional call site (fn-body top level — not in a nested block,
+    behind &&/||, inside a brace-less closure, or after an early
+    return): a helper called only under a guard fails closed
     via the unplayed-helper check below, because the replay cannot model
     the guard. Guards inside the helper body itself (early returns like
     rebuild_survey_use_id_guarded's has_column check) are its own
@@ -334,7 +335,7 @@ def build_schema(
     )
     helper_call_re = (
         re.compile(
-            r"\b(" + "|".join(map(re.escape, helper_names)) + r")(?:::<[^;]*>)?\s*\("
+            r"\b(" + "|".join(map(re.escape, helper_names)) + r")(?:::<[^;]*?>)?\s*\("
         )
         if helper_names
         else None
@@ -389,6 +390,24 @@ def build_schema(
                 depth -= 1
         return depth
 
+    def is_guarded_call(masked: str, off: int) -> bool:
+        # Brace depth alone misses brace-less guards at depth 1: a call
+        # behind `&&`/`||`, inside a closure argument without braces
+        # (`map(|_| helper())`), or after an early `return` is reached
+        # only conditionally, so splicing it replays DDL production may
+        # skip. Guarded = nested block, or a return anywhere earlier in
+        # the fn, or &&/||/closure-pipes in the call's own statement
+        # segment (text since the last `;`/`{`/`}`).
+        if call_depth(masked, off) != 1:
+            return True
+        head = masked[:off]
+        if re.search(r"\breturn\b", head):
+            return True
+        seg = head[max(head.rfind(c) for c in ";{}") + 1 :]
+        if "&&" in seg or "||" in seg:
+            return True
+        return re.search(r"\|[^|]*\|", seg) is not None
+
     def replay_body(name: str) -> None:
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
@@ -414,7 +433,7 @@ def build_schema(
                     )
                     raise SystemExit(2)
             elif payload not in played_helpers and payload != name:
-                if payload in ddl_bearing and call_depth(masked, off) != 1:
+                if payload in ddl_bearing and is_guarded_call(masked, off):
                     guarded_skips.add(payload)
                     continue
                 played_helpers.add(payload)
@@ -862,8 +881,8 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         lex_strings('let s = br#"a"b"#;')[0][1] == 'a"b',
     )
     check(
-        "cr# raw lexes verbatim",
-        lex_strings('let c = cr#"x"#;')[0][1] == "x",
+        "cr# raw lexes verbatim (embedded quote distinguishes raw)",
+        lex_strings('let c = cr#"a"b"#;')[0][1] == 'a"b',
     )
     check(
         "mask keeps code after br# literal",
@@ -878,11 +897,20 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "const fn d() {}\n"
             "pub const fn e() {}\n"
             "fn f() {}\n"
+            'extern "C" fn g() {}\n'
         )
     ]
     check(
-        "fn_spans covers pub(crate)/async/unsafe/const forms",
-        span_names == ["a", "b", "c", "d", "e", "f"],
+        "fn_spans covers pub(crate)/async/unsafe/const/extern forms",
+        span_names == ["a", "b", "c", "d", "e", "f", "g"],
+    )
+    check(
+        "turbofish MIG scan keeps chained calls",
+        MIG_CALL_RE.findall(
+            "migration_v60_x::<()>(c).and_then(|_| migration_v61_y::<()>(c))?;"
+            " migration_v62_z(c)?;"
+        )
+        == ["migration_v60_x", "migration_v61_y", "migration_v62_z"],
     )
     turbofish_conn = sqlite3.connect(":memory:")
     build_schema(
@@ -965,6 +993,28 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         "intra-helper early return stays unmodeled (accepted shape)",
         early_return_ok,
     )
+    # Brace-less guards at depth 1 must also fail closed: && chain,
+    # brace-less closure argument, and a call after an early return.
+    for label, guarded_stmt in (
+        ("&&-guarded", "    false && rebuild_thing(conn).is_ok();\n"),
+        ("closure-guarded", "    let _f = |_| rebuild_thing(conn);\n"),
+        (
+            "after-early-return",
+            "    if true { return Ok(()); }\n    rebuild_thing(conn)?;\n",
+        ),
+    ):
+        expr_fixture = mig_fixture.replace("    rebuild_thing(conn)?;\n", guarded_stmt)
+        try:
+            build_schema(
+                sqlite3.connect(":memory:"),
+                include_tests=False,
+                mig_text=expr_fixture,
+                include_app_defs=False,
+            )
+            expr_ok = False
+        except SystemExit as exc:
+            expr_ok = exc.code == 2
+        check(f"{label} DDL helper call fails closed", expr_ok)
     return 1 if failures else 0
 
 
