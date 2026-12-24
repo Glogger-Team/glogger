@@ -2948,7 +2948,9 @@ fn apply_catch_up_login(
 /// owning session clears: a foreign logout (stale batch, crossed sessions)
 /// never wipes the live identity.
 fn logout_clears_identity(active_character: Option<&str>, logout_name: &str) -> bool {
-    active_character == Some(logout_name)
+    // Both halves trim: login stores the trimmed name (TODO 55), so a
+    // padded logout name must still match the owning session.
+    active_character.map(str::trim) == Some(logout_name.trim())
 }
 
 /// Apply a `CharacterLogout` to the in-memory ingest identity: the owning
@@ -3866,6 +3868,11 @@ mod logout_identity_tests {
         assert!(logout_clears_identity(Some("Zenith"), "Zenith"));
         assert!(!logout_clears_identity(Some("Zenith"), "AltB"));
         assert!(!logout_clears_identity(None, "Zenith"));
+        // Login stores trimmed names (TODO 55): a padded logout name for
+        // the owning session must still clear, a padded foreign one not.
+        assert!(logout_clears_identity(Some("Zenith"), " Zenith "));
+        assert!(logout_clears_identity(Some(" Zenith "), "Zenith"));
+        assert!(!logout_clears_identity(Some("Zenith"), " AltB "));
     }
 }
 
