@@ -430,14 +430,14 @@ def build_schema(
     mig_calls = list(MIG_CALL_RE.finditer(masked_dispatch))
     ordered = ["run_migrations"] + [m.group(1) for m in mig_calls]
     # Fail closed on dispatch shapes the once-each replay cannot model:
-    # duplicates, an unconditional return before a dispatch, or a
+    # duplicates, any return before a dispatch, or a
     # governing if stricter than the fresh-DB `current_version < N`
     # pattern (nested non-governing ifs like `if applied` are fine).
     if len(ordered) != len(set(ordered)):
         print("sql-prepare: duplicate migration dispatch — replay plays each once")
         raise SystemExit(2)
     if mig_calls and re.search(r"\breturn\b", masked_dispatch[: mig_calls[-1].end()]):
-        print("sql-prepare: return before migration dispatch is unreachable in replay")
+        print("sql-prepare: return before migration dispatch is not modeled in replay")
         raise SystemExit(2)
     for mcall in mig_calls:
         for mif in re.finditer(r"\bif\b", masked_dispatch[: mcall.start()]):
