@@ -2055,7 +2055,7 @@ fn equipped_candidates_from_conn_with_catalog(
         let exact: Option<i64> = conn
             .query_row(
                 "SELECT id FROM character_item_snapshots
-                 WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                 WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
                  ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
                 rusqlite::params![character_name, server],
                 |row| row.get(0),
@@ -2068,7 +2068,7 @@ fn equipped_candidates_from_conn_with_catalog(
                 .query_row(
                     "SELECT id FROM character_item_snapshots
                      WHERE character_name = ?1
-                       AND (TRIM(server_name) = '' OR LOWER(TRIM(server_name)) = 'unknown')
+                       AND (TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = '' OR LOWER(TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12))) = 'unknown')
                      ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
                     rusqlite::params![character_name],
                     |row| row.get(0),
@@ -2241,7 +2241,7 @@ fn equipped_gear_candidates_with_remembered(
     let snapshot_scope = real_server_name(&identity.server_name);
     let mut slot_candidates = equipped_candidates_from_conn_with_catalog(
         conn,
-        character_name,
+        &identity.character_name,
         snapshot_scope,
         game_data,
     )?;
@@ -2850,10 +2850,10 @@ fn character_exists(conn: &impl DbRead, character_id: &str) -> Result<bool, Stri
         conn.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM user_characters
-                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
                 UNION ALL
                 SELECT 1 FROM character_item_snapshots
-                WHERE character_name = ?1 AND TRIM(server_name) = ?2
+                WHERE character_name = ?1 AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = ?2
              )",
             rusqlite::params![identity.character_name, identity.server_name],
             |row| row.get(0),
@@ -5995,6 +5995,45 @@ mod remembered_gear_tests {
             character_exists(&conn, "Bob@Unknown").unwrap(),
             "Unknown fallback accepts a snapshot-only character"
         );
+    }
+
+    /// Whitespace alignment (TODO 55): a tab/newline-padded stored server
+    /// resolves real in Rust (`real_server_name` trims Unicode whitespace)
+    /// and must be found by the SQL existence check too — SQLite `TRIM`
+    /// is spaces-only unless given an explicit character set.
+    #[test]
+    fn character_exists_accepts_tab_padded_server_row() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO user_characters (character_name,server_name,source) VALUES ('Alice','\tDreva\n','manual')",
+            [],
+        )
+        .unwrap();
+        assert!(character_exists(&conn, "Alice@Dreva").unwrap());
+    }
+
+    /// Whitespace alignment (TODO 55): the remembered-gear wrapper must
+    /// query snapshots under the RESOLVED (trimmed) identity name, not the
+    /// raw padded argument — resolve() trims, but the exact-match snapshot
+    /// SQL needs the trimmed value too.
+    #[test]
+    fn equipped_candidates_use_trimmed_identity_name() {
+        let conn = setup();
+        let snapshot_id = seed_rarity_snapshot_for(&conn, "Alice", "Dreva");
+        seed_rarity_item(
+            &conn,
+            snapshot_id,
+            "Head",
+            Some("Epic"),
+            5,
+            None,
+            Some(true),
+        );
+        let data = GameData::empty();
+        let raw = equipped_gear_candidates_with_remembered(&conn, " Alice ", Some("Dreva"), &data)
+            .unwrap();
+        let head = candidate_for(&raw, "Head");
+        assert_eq!(head.slot_rarity, "Epic");
     }
 
     #[test]

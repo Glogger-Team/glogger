@@ -68,6 +68,7 @@ impl CanonicalCharacterIdentity {
     /// server (none or ambiguous user-character rows). This is a canonical
     /// scope, not a compatibility alias for a known real server.
     pub fn fallback(character_name: &str) -> Self {
+        let character_name = character_name.trim();
         Self {
             character_name: character_name.to_string(),
             server_name: "Unknown".to_string(),
@@ -83,6 +84,9 @@ impl CanonicalCharacterIdentity {
         character_name: &str,
         requested_server: Option<&str>,
     ) -> rusqlite::Result<Self> {
+        // The name is an identity key: trim once (Unicode) so every query
+        // and returned identity below uses the clean form (TODO 55).
+        let character_name = character_name.trim();
         if let Some(server) = requested_server.and_then(real_server_name) {
             return Ok(Self {
                 character_name: character_name.to_string(),
@@ -96,8 +100,8 @@ impl CanonicalCharacterIdentity {
             conn.query_row(
                 "SELECT server_name FROM character_item_snapshots
                  WHERE character_name = ?1
-                   AND TRIM(server_name) <> ''
-                   AND LOWER(TRIM(server_name)) <> 'unknown'
+                   AND TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) <> ''
+                   AND LOWER(TRIM(server_name, ' ' || char(9) || char(10) || char(13) || char(11) || char(12))) <> 'unknown'
                  ORDER BY snapshot_timestamp DESC, id DESC LIMIT 1",
                 rusqlite::params![character_name],
                 |row| row.get(0),
@@ -222,7 +226,7 @@ pub fn canonicalize_planner_identities(conn: &Connection) -> rusqlite::Result<()
             continue;
         }
         let mut stmt = conn.prepare(&format!(
-            "SELECT DISTINCT character_id FROM {table} WHERE TRIM(character_id) <> ''"
+            "SELECT DISTINCT character_id FROM {table} WHERE TRIM(character_id, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) <> ''"
         ))?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         for row in rows {
@@ -291,6 +295,22 @@ mod tests {
             rusqlite::params![name, server],
         )
         .unwrap();
+    }
+
+    /// Whitespace alignment (TODO 55): a padded requested character name
+    /// resolves against the clean stored rows and returns the trimmed
+    /// identity (the name is an identity key, never stored verbatim).
+    #[test]
+    fn resolve_trims_character_name_parameter() {
+        let conn = setup();
+        seed_snapshot(&conn, "Alice", "Dreva", 1);
+        let identity = CanonicalCharacterIdentity::resolve(&conn, " Alice ", None).unwrap();
+        assert_eq!(identity.character_id, "Alice@Dreva");
+        assert_eq!(identity.character_name, "Alice");
+        // fallback() builds identity keys too: trim there as well.
+        let fallback = CanonicalCharacterIdentity::fallback(" Alice ");
+        assert_eq!(fallback.character_id, "Alice@Unknown");
+        assert_eq!(fallback.character_name, "Alice");
     }
 
     #[test]

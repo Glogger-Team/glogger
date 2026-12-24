@@ -1786,6 +1786,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     timestamp,
                     ..
                 } => {
+                    // Identity keys store trimmed (TODO 55): the login
+                    // name feeds user_characters, settings identity, and
+                    // planner reconciliation below.
+                    let character_name = character_name.trim().to_string();
                     // Chat log also detects character login — update active
                     // character first, emit last (mirrors the server arm:
                     // the frontend installs the backend snapshot on reload,
@@ -2944,7 +2948,9 @@ fn apply_catch_up_login(
 /// owning session clears: a foreign logout (stale batch, crossed sessions)
 /// never wipes the live identity.
 fn logout_clears_identity(active_character: Option<&str>, logout_name: &str) -> bool {
-    active_character == Some(logout_name)
+    // Both halves trim: login stores the trimmed name (TODO 55), so a
+    // padded logout name must still match the owning session.
+    active_character.map(str::trim) == Some(logout_name.trim())
 }
 
 /// Apply a `CharacterLogout` to the in-memory ingest identity: the owning
@@ -3633,6 +3639,15 @@ mod session_identity_tests {
         let mut gs2 = game_state("Zenith", "Dreva");
         assert!(!apply_chat_logout_identity(&mut gs2, "AltB"));
         assert_eq!(gs2.get_active_server(), Some("Dreva"));
+
+        // Padded through the apply path (login stores trimmed, TODO 55):
+        // a padded owning logout clears, a padded foreign one does not.
+        let mut gs3 = game_state("Zenith", "Dreva");
+        assert!(apply_chat_logout_identity(&mut gs3, " Zenith "));
+        assert_eq!(gs3.get_active_server(), None);
+        let mut gs4 = game_state("Zenith", "Dreva");
+        assert!(!apply_chat_logout_identity(&mut gs4, " AltB "));
+        assert_eq!(gs4.get_active_server(), Some("Dreva"));
     }
 }
 
@@ -3862,6 +3877,11 @@ mod logout_identity_tests {
         assert!(logout_clears_identity(Some("Zenith"), "Zenith"));
         assert!(!logout_clears_identity(Some("Zenith"), "AltB"));
         assert!(!logout_clears_identity(None, "Zenith"));
+        // Login stores trimmed names (TODO 55): a padded logout name for
+        // the owning session must still clear, a padded foreign one not.
+        assert!(logout_clears_identity(Some("Zenith"), " Zenith "));
+        assert!(logout_clears_identity(Some(" Zenith "), "Zenith"));
+        assert!(!logout_clears_identity(Some("Zenith"), " AltB "));
     }
 }
 

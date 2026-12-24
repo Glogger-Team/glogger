@@ -211,20 +211,25 @@ pub fn import_inventory_report_internal(
 
     let result = (|| -> Result<InventoryImportResult, String> {
         // 5. Insert snapshot (skip duplicates)
+        // Identity keys store trimmed (TODO 55): report values are
+        // game-generated but the unique key and every resolver compare
+        // against trimmed names, so padding must not fork identity.
+        let character_name = report.character.trim();
+        let server_name = report.server_name.trim();
         conn.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(character_name, server_name, snapshot_timestamp) DO NOTHING",
             rusqlite::params![
-                report.character,
-                report.server_name,
+                character_name,
+                server_name,
                 report.timestamp,
                 raw_json,
             ],
         ).map_err(|e| format!("Failed to store storage report: {e}"))?;
         let snapshot_changes = conn.changes();
         let inserted_snapshot_id = conn.last_insert_rowid();
-        super::character_identity::reconcile_planner_character(&conn, &report.character, None)
+        super::character_identity::reconcile_planner_character(&conn, character_name, None)
             .map_err(|e| format!("Failed to reconcile character identity: {e}"))?;
 
         // 6. Check if insert created a new row. Duplicates still refresh the
@@ -240,7 +245,7 @@ pub fn import_inventory_report_internal(
             let snapshot_id: i64 = conn
                 .query_row(
                     "SELECT id FROM character_item_snapshots WHERE character_name = ?1 AND server_name = ?2 AND snapshot_timestamp = ?3",
-                    rusqlite::params![report.character, report.server_name, report.timestamp],
+                    rusqlite::params![character_name, server_name, report.timestamp],
                     |row| row.get(0),
                 )
                 .map_err(|e| format!("Failed to locate existing storage report: {e}"))?;

@@ -5343,6 +5343,299 @@ fn migration_v111_remembered_gear_cache_reset(conn: &Connection) -> Result<()> {
     normalize_planner_character_identity(conn)
 }
 
+/// Whether a table exists (migration-local mirror of the test helper).
+fn mig_table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [table],
+        |r| r.get(0),
+    )
+}
+
+/// Normalize legacy whitespace-padded identity rows (TODO 54): v111
+/// canonicalized planner keys but left `user_characters` /
+/// `character_item_snapshots` untouched, and resolvers compare trimmed
+/// names — padded duplicates of one identity could coexist forever.
+/// Groups by trimmed identity (Rust Unicode trim, matching new writes):
+/// the already-clean row keeps the key (else the first row, trimmed in
+/// place); `user_characters` extras merge `source` (report-sticky),
+/// `is_active` (OR) and login/report times (max) into it, then delete.
+/// Snapshot extras at the same timestamp are the same report slot: their
+/// items and rows delete (the clean snapshot is re-importable). Tables
+/// absent in minimal fixtures are skipped.
+fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
+    if mig_table_exists(conn, "user_characters")? {
+        #[derive(Clone)]
+        struct UserRow {
+            id: i64,
+            name: String,
+            server: String,
+            source: String,
+            is_active: i64,
+            latest: Option<String>,
+            login: Option<String>,
+            updated: Option<String>,
+        }
+        // Legacy fixtures may carry a minimal user_characters (no id /
+        // meta columns): key by rowid and merge meta only when present.
+        let mut col_stmt =
+            conn.prepare("SELECT name FROM pragma_table_xinfo('user_characters')")?;
+        let cols: std::collections::HashSet<String> = col_stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        drop(col_stmt);
+        let has_meta = cols.contains("is_active")
+            && cols.contains("latest_report_time")
+            && cols.contains("last_login_time")
+            && cols.contains("updated_at");
+        let rows: Vec<UserRow> = if has_meta {
+            let mut stmt = conn.prepare(
+                "SELECT rowid, character_name, server_name, source, is_active,
+                        latest_report_time, last_login_time, updated_at
+                 FROM user_characters ORDER BY rowid",
+            )?;
+            let rows: Vec<UserRow> = stmt
+                .query_map([], |r| {
+                    Ok(UserRow {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        server: r.get(2)?,
+                        source: r.get(3)?,
+                        is_active: r.get(4)?,
+                        latest: r.get(5)?,
+                        login: r.get(6)?,
+                        updated: r.get(7)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT rowid, character_name, server_name, source
+                 FROM user_characters ORDER BY rowid",
+            )?;
+            stmt.query_map([], |r| {
+                Ok(UserRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    server: r.get(2)?,
+                    source: r.get(3)?,
+                    is_active: 0,
+                    latest: None,
+                    login: None,
+                    updated: None,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let mut groups: std::collections::BTreeMap<(String, String), Vec<UserRow>> =
+            std::collections::BTreeMap::new();
+        for row in rows {
+            groups
+                .entry((row.name.trim().to_string(), row.server.trim().to_string()))
+                .or_default()
+                .push(row);
+        }
+        for ((name, server), group) in &groups {
+            // Placeholder identities delete outright (v82 purge shape,
+            // extended to tab/newline-only names via the trimmed key):
+            // a whitespace-only or ??? name trimmed-to-blank must not
+            // survive as a canonical blank row.
+            if name.is_empty() || name == "???" {
+                for row in group {
+                    conn.execute("DELETE FROM user_characters WHERE rowid = ?1", [row.id])?;
+                }
+                continue;
+            }
+            let clean = group
+                .iter()
+                .position(|r| &r.name == name && &r.server == server);
+            let canon = &group[clean.unwrap_or(0)];
+            if group.len() == 1 && clean.is_some() {
+                continue;
+            }
+            let source = if group.iter().any(|r| r.source == "report") {
+                "report".to_string()
+            } else {
+                canon.source.clone()
+            };
+            let is_active = if group.iter().any(|r| r.is_active != 0) {
+                1
+            } else {
+                0
+            };
+            let latest = group.iter().filter_map(|r| r.latest.clone()).max();
+            let login = group.iter().filter_map(|r| r.login.clone()).max();
+            // updated_at is an ordering key (picker/session resolution):
+            // merge the max so a deleted extra's newer stamp is not lost.
+            let updated = group.iter().filter_map(|r| r.updated.clone()).max();
+            if has_meta {
+                conn.execute(
+                    "UPDATE user_characters
+                     SET character_name = ?1, server_name = ?2, source = ?3,
+                         is_active = ?4, latest_report_time = ?5, last_login_time = ?6,
+                         updated_at = ?7
+                     WHERE rowid = ?8",
+                    rusqlite::params![
+                        name, server, source, is_active, latest, login, updated, canon.id
+                    ],
+                )?;
+            } else {
+                conn.execute(
+                    "UPDATE user_characters
+                     SET character_name = ?1, server_name = ?2, source = ?3
+                     WHERE rowid = ?4",
+                    rusqlite::params![name, server, source, canon.id],
+                )?;
+            }
+            for row in group {
+                if row.id != canon.id {
+                    conn.execute("DELETE FROM user_characters WHERE rowid = ?1", [row.id])?;
+                }
+            }
+        }
+    }
+    if mig_table_exists(conn, "character_item_snapshots")? {
+        let mut stmt = conn.prepare(
+            "SELECT rowid, character_name, server_name, CAST(snapshot_timestamp AS TEXT)
+             FROM character_item_snapshots ORDER BY rowid",
+        )?;
+        let rows: Vec<(i64, String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        let has_items = mig_table_exists(conn, "character_snapshot_items")?;
+        type SnapshotRow = (i64, String, String);
+        let mut groups: std::collections::BTreeMap<(String, String, String), Vec<SnapshotRow>> =
+            std::collections::BTreeMap::new();
+        for (id, name, server, ts) in rows {
+            groups
+                .entry((name.trim().to_string(), server.trim().to_string(), ts))
+                .or_default()
+                .push((id, name, server));
+        }
+        for ((name, server, _ts), group) in &groups {
+            if name.is_empty() || name == "???" {
+                for (id, _, _) in group {
+                    if has_items {
+                        conn.execute(
+                            "DELETE FROM character_snapshot_items WHERE item_snapshot_id = ?1",
+                            [*id],
+                        )?;
+                    }
+                    conn.execute(
+                        "DELETE FROM character_item_snapshots WHERE rowid = ?1",
+                        [*id],
+                    )?;
+                }
+                continue;
+            }
+            let clean = group.iter().position(|(_, n, s)| n == name && s == server);
+            let canon_id = group[clean.unwrap_or(0)].0;
+            if group.len() == 1 && clean.is_some() {
+                continue;
+            }
+            conn.execute(
+                "UPDATE character_item_snapshots
+                 SET character_name = ?1, server_name = ?2 WHERE rowid = ?3",
+                rusqlite::params![name, server, canon_id],
+            )?;
+            for (id, _, _) in group {
+                if *id != canon_id {
+                    if has_items {
+                        conn.execute(
+                            "DELETE FROM character_snapshot_items WHERE item_snapshot_id = ?1",
+                            [*id],
+                        )?;
+                    }
+                    conn.execute(
+                        "DELETE FROM character_item_snapshots WHERE rowid = ?1",
+                        [*id],
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Canonicalize one distinct marker value set (TODO 263 heal): values that
+/// parse as line ids rewrite to canonical `file:offset` form everywhere
+/// they are stored under `update_sql`. Unparseable values stay untouched.
+fn canonicalize_distinct_line_ids(
+    conn: &Connection,
+    select_sql: &str,
+    update_sql: &str,
+    healed: &mut usize,
+) -> Result<()> {
+    let mut stmt = conn.prepare(select_sql)?;
+    let values: Vec<String> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for old in values {
+        if crate::chat_twin::LineId::parse(&old).is_some() {
+            let canon = crate::chat_twin::canonical_line_id(&old);
+            if canon != old {
+                conn.execute(update_sql, rusqlite::params![canon, old])?;
+                *healed += conn.changes() as usize;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Heal legacy whitespace-padded twin line ids (TODO 263): rows stored
+/// before dispatch canonicalization carry padded or zero-padded ids and
+/// markers that parse in the collector but miss verbatim SQL identity
+/// filters on rescan. Runs after the canonicalization pass above (its
+/// copies may carry the padding); text storage only — blob ids are the
+/// adversarial class the orphan pass already tolerates by decode-skip.
+fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
+    let mut healed = 0usize;
+    canonicalize_distinct_line_ids(
+        conn,
+        "SELECT DISTINCT source_line_id FROM item_transactions
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND typeof(source_line_id) = 'text' AND source_line_id IS NOT NULL",
+        "UPDATE item_transactions SET source_line_id = ?1
+         WHERE source_line_id = ?2 AND context = 'loot' AND source = 'chat_status'",
+        &mut healed,
+    )?;
+    canonicalize_distinct_line_ids(
+        conn,
+        "SELECT DISTINCT json_extract(source_details, '$.claimed_by')
+         FROM item_transactions
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND json_valid(source_details, 10) = 1
+           AND typeof(json_extract(source_details, '$.claimed_by')) = 'text'",
+        "UPDATE item_transactions
+         SET source_details = json_set(source_details, '$.claimed_by', ?1)
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND json_valid(source_details, 10) = 1
+           AND json_extract(source_details, '$.claimed_by') = ?2",
+        &mut healed,
+    )?;
+    canonicalize_distinct_line_ids(
+        conn,
+        "SELECT DISTINCT json_extract(source_details, '$.english_claimed_by')
+         FROM item_transactions
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND json_valid(source_details, 10) = 1
+           AND typeof(json_extract(source_details, '$.english_claimed_by')) = 'text'",
+        "UPDATE item_transactions
+         SET source_details = json_set(source_details, '$.english_claimed_by', ?1)
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND json_valid(source_details, 10) = 1
+           AND json_extract(source_details, '$.english_claimed_by') = ?2",
+        &mut healed,
+    )?;
+    if healed > 0 {
+        eprintln!("[migrations] v112 canonicalized {healed} legacy padded twin line id row(s)");
+    }
+    Ok(())
+}
+
 /// Migration V112: repair historical chat-loot twin rows and expose typed
 /// twin markers.
 ///
@@ -5367,6 +5660,10 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     // Rebuild the V60 survey column first so every query below sees the
     // json_valid-guarded expression (folded from the former V113).
     rebuild_survey_use_id_guarded(conn)?;
+    // Legacy whitespace normalization (TODO 54): padded identity rows in
+    // user_characters / character_item_snapshots merge onto their trimmed
+    // identity before anything resolves against them.
+    normalize_padded_identity_rows(conn)?;
     let has_table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_transactions')",
         [],
@@ -5433,6 +5730,8 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             AND typeof(source_line_id) = 'text'",
         [],
     )?;
+    // Heal legacy padded ids/markers the copies above may carry (TODO 263).
+    canonicalize_legacy_twin_line_ids(conn)?;
     // Group unclaimed English receipts once (was O(K^2) key scans).
     let mut english_stmt = conn.prepare(
         "SELECT rowid, timestamp, character_name, server_name, item_name, quantity, source_line_id
@@ -9262,5 +9561,190 @@ mod v112_twin_repair_tests {
             })
             .unwrap();
         assert_eq!(survey_use_id, None);
+    }
+
+    /// Whitespace normalization (TODO 54): padded `user_characters` rows
+    /// merge onto their trimmed identity — the clean row wins the key,
+    /// `source` sticks to `'report'`, `is_active` ORs, login/report times
+    /// take the max — and a padded-only identity is trimmed in place.
+    #[test]
+    fn v112_normalizes_padded_user_character_rows() {
+        let c = migrated();
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time, updated_at)
+             VALUES ('Alice', 'Dreva', 'manual', 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source, is_active, last_login_time, updated_at)
+             VALUES (' Alice ', '\tDreva\n', 'report', 1, '2026-02-01 00:00:00', '2026-03-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source)
+             VALUES ('Bob', ' Zoltan ', 'manual')",
+            [],
+        )
+        .unwrap();
+        // Whitespace-only and placeholder names delete outright (the v82
+        // purge shape, extended to tabs/newlines) instead of surviving
+        // trimmed-to-blank.
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source)
+             VALUES ('\t', 'Dreva', 'manual')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_characters (character_name, server_name, source)
+             VALUES (' ??? ', 'Dreva', 'manual')",
+            [],
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let mut stmt = c
+            .prepare(
+                "SELECT character_name, server_name, source, is_active, last_login_time, updated_at
+                 FROM user_characters ORDER BY character_name",
+            )
+            .unwrap();
+        let rows: Vec<(String, String, String, i64, Option<String>, String)> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 2, "placeholder rows deleted: {rows:?}");
+        assert_eq!(
+            rows[0],
+            (
+                "Alice".to_string(),
+                "Dreva".to_string(),
+                "report".to_string(),
+                1,
+                Some("2026-02-01 00:00:00".to_string()),
+                "2026-03-01 00:00:00".to_string()
+            ),
+            "merged row: newest updated_at wins the ordering tie-break"
+        );
+        assert_eq!(
+            (
+                rows[1].0.as_str(),
+                rows[1].1.as_str(),
+                rows[1].2.as_str(),
+                rows[1].3,
+                rows[1].4.as_deref()
+            ),
+            ("Bob", "Zoltan", "manual", 0, None)
+        );
+    }
+
+    /// Whitespace normalization (TODO 54): padded snapshot rows trim in
+    /// place; a padded duplicate of a clean snapshot at the same timestamp
+    /// is removed with its items (the clean row is the same report slot).
+    #[test]
+    fn v112_normalizes_padded_snapshot_rows() {
+        let c = migrated();
+        c.execute(
+            "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('Alice', 'Dreva', 100, '{}')",
+            [],
+        )
+        .unwrap();
+        let clean_id = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 3, 1, 'CleanItem')",
+            [clean_id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (' Alice ', ' Dreva ', 100, '{}')",
+            [],
+        )
+        .unwrap();
+        let padded_id = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 4, 1, 'PaddedItem')",
+            [padded_id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES ('\tBob', 'Zoltan\t', 200, '{}')",
+            [],
+        )
+        .unwrap();
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let mut stmt = c
+            .prepare(
+                "SELECT character_name, server_name, CAST(snapshot_timestamp AS TEXT)
+                 FROM character_item_snapshots ORDER BY snapshot_timestamp, id",
+            )
+            .unwrap();
+        let rows: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("Alice".to_string(), "Dreva".to_string(), "100".to_string()),
+                ("Bob".to_string(), "Zoltan".to_string(), "200".to_string()),
+            ]
+        );
+        let items: Vec<String> = {
+            let mut stmt = c
+                .prepare("SELECT item_name FROM character_snapshot_items ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        assert_eq!(items, vec!["CleanItem".to_string()]);
+    }
+
+    /// Legacy whitespace heal (TODO 263): padded pairs canonicalize first
+    /// (copies may carry the padding), then every parseable stored id and
+    /// marker rewrites to canonical `file:offset` form; unparseable ids
+    /// stay untouched.
+    #[test]
+    fn v112_canonicalizes_padded_twin_line_ids() {
+        let c = migrated();
+        insert(
+            &c,
+            Some(" Chat.log:160 "),
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log: 100\"}"),
+            None,
+        );
+        insert(&c, Some("Chat.log:0300"), None, Some(42));
+        insert(&c, Some("garbage"), None, Some(7));
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(
+            column(&c, "item_transactions"),
+            vec!["Chat.log:100", "Chat.log:300", "garbage"]
+        );
+        let claimed: Option<String> = c
+            .query_row(
+                "SELECT twin_claimed_by FROM item_transactions WHERE source_line_id = 'Chat.log:100'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(claimed.as_deref(), Some("Chat.log:160"));
     }
 }

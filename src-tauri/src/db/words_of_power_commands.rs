@@ -351,7 +351,7 @@ pub fn delete_words_by_word(
     word: &str,
 ) -> Result<usize, rusqlite::Error> {
     conn.execute(
-        "DELETE FROM words_of_power WHERE TRIM(word) = TRIM(?1) COLLATE NOCASE",
+        "DELETE FROM words_of_power WHERE TRIM(word, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) = TRIM(?1, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) COLLATE NOCASE",
         [word],
     )
 }

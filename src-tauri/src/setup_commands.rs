@@ -576,10 +576,10 @@ fn delete_character_on_write_conn(
             "SELECT
                 (SELECT COUNT(*) FROM user_characters
                  WHERE character_name = ?1
-                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))
+                   AND TRIM(COALESCE(server_name, ''), ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) <> TRIM(?2, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)))
               + (SELECT COUNT(*) FROM character_item_snapshots
                  WHERE character_name = ?1
-                   AND TRIM(COALESCE(server_name, '')) <> TRIM(?2))",
+                   AND TRIM(COALESCE(server_name, ''), ' ' || char(9) || char(10) || char(13) || char(11) || char(12)) <> TRIM(?2, ' ' || char(9) || char(10) || char(13) || char(11) || char(12)))",
             rusqlite::params![character_name, server_name],
             |row| row.get(0),
         )
