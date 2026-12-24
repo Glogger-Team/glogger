@@ -8,7 +8,8 @@
 //! source of truth for that predicate, for the offset set live dispatch
 //! consults, and for the deterministic one-to-one pairing shared by the live
 //! dispatch paths and the V112 repair migration (the migration builds its own
-//! offset list and treats unreadable markers as absent by design).
+//! offset list and fails a key group closed on unreadable markers, like the
+//! live collector).
 
 use rusqlite::Connection;
 
