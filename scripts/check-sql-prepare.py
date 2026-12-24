@@ -232,12 +232,18 @@ def split_statements(sql: str) -> list[str]:
 
 
 FN_SPAN_RE = re.compile(
-    r"^(?:pub(?:\([^)]*\))?\s+)?"
+    r"^(?:pub(?:\s*\([^)]*\))?\s+)?"
     r"(?:(?:const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
-    r"fn\s+(\w+)\s*\(",
+    r"fn\s+(\w+)(?:\s*<[^;({]*>)?\s*\(",
     re.MULTILINE,
 )
-MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<[^;]*?>)?\s*\(")
+# Turbofish body: bracket/brace groups may contain ';' (const generics);
+# other chars stop before a '>' that opens the call paren, so nested
+# generics (Vec<Vec<()>>) and chained calls survive without swallowing
+# the next call.
+MIG_CALL_RE = re.compile(
+    r"\b(migration_v\d+_\w+)(?:::<(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>)?\s*\("
+)
 FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
 
 
@@ -335,7 +341,9 @@ def build_schema(
     )
     helper_call_re = (
         re.compile(
-            r"\b(" + "|".join(map(re.escape, helper_names)) + r")(?:::<[^;]*?>)?\s*\("
+            r"\b("
+            + "|".join(map(re.escape, helper_names))
+            + r")(?:::<(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>)?\s*\("
         )
         if helper_names
         else None
@@ -373,17 +381,21 @@ def build_schema(
                 ddl_bearing.add(n)
                 changed = True
 
-    def call_depth(masked: str, off: int) -> int:
-        # Brace depth at `off` in masked fn text. Char literals survive
-        # masking, so blank them first — a '{' char literal must not skew
-        # the depth. Depth 1 (directly in the fn body) is unconditional;
-        # any nested block (if/match/loop/closure) reads as guarded.
+    def blank_char_lits(masked: str) -> str:
+        # Char literals survive masking; blank them so a '{' or ';' char
+        # literal cannot skew depth or statement segmentation.
         chars = list(masked)
         for cm in _CHAR_LIT_RE.finditer(masked):
             for p in range(cm.start(), cm.end()):
                 chars[p] = " "
+        return "".join(chars)
+
+    def call_depth(masked: str, off: int) -> int:
+        # Brace depth at `off` in masked fn text. Depth 1 (directly in
+        # the fn body) is unconditional; any nested block (if/match/
+        # loop/closure) reads as guarded.
         depth = 0
-        for ch in chars[:off]:
+        for ch in blank_char_lits(masked)[:off]:
             if ch == "{":
                 depth += 1
             elif ch == "}":
@@ -397,13 +409,17 @@ def build_schema(
         # only conditionally, so splicing it replays DDL production may
         # skip. Guarded = nested block, or a return anywhere earlier in
         # the fn, or &&/||/closure-pipes in the call's own statement
-        # segment (text since the last `;`/`{`/`}`).
+        # segment (text since the last `;` or the fn body's `{`).
         if call_depth(masked, off) != 1:
             return True
-        head = masked[:off]
+        head = blank_char_lits(masked)[:off]
         if re.search(r"\breturn\b", head):
             return True
-        seg = head[max(head.rfind(c) for c in ";{}") + 1 :]
+        # Segment = since the last statement end (or the fn body's
+        # opening brace). Braces inside the statement (struct literals,
+        # block expressions) must not truncate it — `false && invoke(
+        # Foo { .. }, helper())` is still &&-guarded.
+        seg = head[max(head.rfind(";"), head.find("{")) + 1 :]
         if "&&" in seg or "||" in seg:
             return True
         return re.search(r"\|[^|]*\|", seg) is not None
@@ -461,8 +477,8 @@ def build_schema(
             if name in guarded_skips:
                 print(
                     f"sql-prepare: DDL-bearing helper {name} is only called "
-                    "under a guard (nested block) — the replay cannot model "
-                    "it; call it unconditionally or inline the DDL"
+                    "under a guard (guarded call site) — the replay cannot "
+                    "model it; call it unconditionally or inline the DDL"
                 )
             else:
                 print(
@@ -898,11 +914,13 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             "pub const fn e() {}\n"
             "fn f() {}\n"
             'extern "C" fn g() {}\n'
+            "fn h<T>(x: T) {}\n"
+            "pub (crate) fn i() {}\n"
         )
     ]
     check(
-        "fn_spans covers pub(crate)/async/unsafe/const/extern forms",
-        span_names == ["a", "b", "c", "d", "e", "f", "g"],
+        "fn_spans covers pub(crate)/async/unsafe/const/extern/generic forms",
+        span_names == ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
     )
     check(
         "turbofish MIG scan keeps chained calls",
@@ -911,6 +929,17 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             " migration_v62_z(c)?;"
         )
         == ["migration_v60_x", "migration_v61_y", "migration_v62_z"],
+    )
+    check(
+        "turbofish MIG scan crosses const-generic semicolons",
+        MIG_CALL_RE.findall("migration_v60_x::<[u8; 3]>(c);") == ["migration_v60_x"]
+        and MIG_CALL_RE.findall("migration_v60_x::<{ 1 + 2 }>(c);")
+        == ["migration_v60_x"],
+    )
+    check(
+        "turbofish MIG scan keeps nested generics",
+        MIG_CALL_RE.findall("migration_v60_x::<Vec<Vec<()>>>(c);")
+        == ["migration_v60_x"],
     )
     turbofish_conn = sqlite3.connect(":memory:")
     build_schema(
@@ -993,10 +1022,34 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         "intra-helper early return stays unmodeled (accepted shape)",
         early_return_ok,
     )
-    # Brace-less guards at depth 1 must also fail closed: && chain,
-    # brace-less closure argument, and a call after an early return.
+    # A generic helper definition must still get a span and splice.
+    generic_conn = sqlite3.connect(":memory:")
+    build_schema(
+        generic_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "fn rebuild_thing(conn: &Connection) -> Result<()> {",
+            "fn rebuild_thing<T>(conn: &Connection) -> Result<()> {",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        generic_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        generic_ok = True
+    except sqlite3.Error:
+        generic_ok = False
+    check("generic helper definition splices (guarded column)", generic_ok)
+    # Brace-less guards at depth 1 must also fail closed: && chain
+    # (incl. braces inside the guarded expression), brace-less closure
+    # argument, and a call after an early return.
     for label, guarded_stmt in (
         ("&&-guarded", "    false && rebuild_thing(conn).is_ok();\n"),
+        (
+            "brace-in-&&-guard",
+            "    false && invoke(Foo { flag: true }, rebuild_thing(conn));\n",
+        ),
         ("closure-guarded", "    let _f = |_| rebuild_thing(conn);\n"),
         (
             "after-early-return",
