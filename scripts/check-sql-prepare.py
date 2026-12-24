@@ -4,7 +4,8 @@ migrated schema (catches stale table/column names and syntax errors in paths
 no test executes — the doc-orphan gate's counterpart for SQL drift).
 
 Builds the schema by replaying DDL (CREATE TABLE/INDEX/TRIGGER, ALTER TABLE,
-DROP TABLE) from migrations.rs in dispatcher order (run_migrations call order,
+DROP TABLE/INDEX) from migrations.rs in dispatcher order (run_migrations call
+order, non-versioned helpers spliced at their call sites),
 string-literal DML statement (SELECT/WITH/UPDATE/INSERT/DELETE/REPLACE) from
 src .rs files except migrations.rs (its DML is version-sensitive). Dynamic SQL
 (format! placeholders) and extension table-valued functions (rarray) are
@@ -31,7 +32,7 @@ FORMAT_PH_RE = re.compile(r"\{[^{}'\"]+\}")
 DML_RE = re.compile(r"^\s*(SELECT|WITH|VALUES|UPDATE|INSERT|DELETE|REPLACE|EXPLAIN)\b")
 DDL_RE = re.compile(
     r"^\s*(CREATE\s+(?:UNIQUE\s+|VIRTUAL\s+|TEMP(?:ORARY)?\s+)?"
-    r"(?:TABLE|INDEX|TRIGGER)|ALTER\s+TABLE|DROP\s+TABLE)\b"
+    r"(?:TABLE|INDEX|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX))\b"
 )
 
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "0": "\0"}
@@ -110,6 +111,69 @@ def lex_strings(text: str) -> list[tuple[int, str]]:
             continue
         i += 1
     return out
+
+
+def mask_non_code(text: str) -> str:
+    """text with string-literal contents and comments blanked to spaces
+    (newlines and offsets preserved), for scanning code-only patterns
+    (helper calls) without matching inside literals or comments. Literal
+    spans come from lex_strings (which resolves strings/comments together);
+    comments are blanked afterwards on the literal-masked text, where
+    quote characters inside comments can no longer start a phantom
+    literal."""
+    chars = list(text)
+    n = len(text)
+    for off, content in lex_strings(text):
+        # off is the content start. Raw strings keep verbatim content, so
+        # the span ends at off+len(content); escaped strings scan to the
+        # closing quote (a backslash skips the next char).
+        is_raw = False
+        j = off - 1
+        if j >= 0 and text[j] == '"':
+            k = j - 1
+            while k >= 0 and text[k] == "#":
+                k -= 1
+            is_raw = k >= 0 and text[k] == "r"
+        if is_raw:
+            end = off + len(content)
+        else:
+            end = off
+            while end < n:
+                if text[end] == "\\" and end + 1 < n:
+                    end += 2
+                    continue
+                if text[end] == '"':
+                    break
+                end += 1
+        for pos in range(off, min(end + 1, n)):
+            if chars[pos] != "\n":
+                chars[pos] = " "
+    i = 0
+    while i < n:
+        if chars[i] == "/" and i + 1 < n and chars[i + 1] == "/":
+            while i < n and chars[i] != "\n":
+                chars[i] = " "
+                i += 1
+        elif chars[i] == "/" and i + 1 < n and chars[i + 1] == "*":
+            depth = 1
+            chars[i] = chars[i + 1] = " "
+            i += 2
+            while i < n and depth > 0:
+                if chars[i] == "/" and i + 1 < n and chars[i + 1] == "*":
+                    depth += 1
+                    chars[i] = chars[i + 1] = " "
+                    i += 2
+                elif chars[i] == "*" and i + 1 < n and chars[i + 1] == "/":
+                    depth -= 1
+                    chars[i] = chars[i + 1] = " "
+                    i += 2
+                else:
+                    if chars[i] != "\n":
+                        chars[i] = " "
+                    i += 1
+        else:
+            i += 1
+    return "".join(chars)
 
 
 def literals(text: str) -> list[tuple[int, str]]:
@@ -210,15 +274,29 @@ def fn_spans(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
-def build_schema(conn: sqlite3.Connection, include_tests: bool = True) -> None:
+def build_schema(
+    conn: sqlite3.Connection,
+    include_tests: bool = True,
+    mig_text: str | None = None,
+    include_app_defs: bool = True,
+) -> None:
     """Replay migration DDL in dispatcher order (file order is NOT version
     order — v73's def precedes v63's). run_migrations' own DDL first, then
-    each called migration_vNN fn. Non-versioned helpers holding DDL, and
-    format!-built DDL, fail closed instead of replaying silently wrong.
-    App-code CREATEs follow: test fixtures only when include_tests (the
-    prod schema must never see test-only tables, or test fixtures would
-    mask a missing migration)."""
-    mig = (SRC / "db" / "migrations.rs").read_text(encoding="utf-8")
+    each called migration_vNN fn. Non-versioned helpers called from a
+    replayed fn splice their DDL in at the call position (once, at first
+    call — rebuild_survey_use_id_guarded's DROP INDEX-first batch); helpers
+    no replayed fn calls, and format!-built DDL, fail closed instead of
+    replaying silently wrong. Helpers splice unconditionally at their
+    first textual call (played once); Rust-side guards on the call site
+    are not modeled — current DDL-bearing call sites are unconditional in
+    dispatcher order. App-code CREATEs follow: test fixtures only
+    when include_tests (the prod schema must never see test-only tables,
+    or test fixtures would mask a missing migration)."""
+    mig = (
+        mig_text
+        if mig_text is not None
+        else (SRC / "db" / "migrations.rs").read_text(encoding="utf-8")
+    )
     tested = test_ranges(mig)
 
     def in_test(start: int) -> bool:
@@ -231,6 +309,46 @@ def build_schema(conn: sqlite3.Connection, include_tests: bool = True) -> None:
     rs, re_ = spans["run_migrations"]
     dispatch = "\n".join(mig.splitlines()[rs:re_])
     ordered = ["run_migrations"] + MIG_CALL_RE.findall(dispatch)
+    mig_re = re.compile(r"migration_v\d+_\w+$")
+    helper_names = sorted(
+        (n for n in spans if not mig_re.match(n) and n != "run_migrations"),
+        key=len,
+        reverse=True,
+    )
+    helper_call_re = (
+        re.compile(r"\b(" + "|".join(map(re.escape, helper_names)) + r")\s*\(")
+        if helper_names
+        else None
+    )
+    played_helpers: set[str] = set()
+
+    def replay_body(name: str) -> None:
+        s, e = spans[name]
+        body = "\n".join(mig.splitlines()[s:e])
+        for lit in FORMAT_DDL_RE.findall(body):
+            if DDL_RE.match(lit):
+                print(f"sql-prepare: dynamic DDL in {name} — inline it for replay")
+                raise SystemExit(2)
+        events: list[tuple[int, str, str]] = []
+        for off, content in lex_strings(body):
+            if any(DDL_RE.match(st) for st in split_statements(content)):
+                events.append((off, "lit", content))
+        if helper_call_re is not None:
+            for m in helper_call_re.finditer(mask_non_code(body)):
+                events.append((m.start(), "call", m.group(1)))
+        for _, kind, payload in sorted(events):
+            if kind == "lit":
+                try:
+                    conn.executescript(payload)
+                except sqlite3.Error as err:
+                    print(
+                        f"sql-prepare: schema replay failed in {name}: {err}\n---\n{payload[:400]}"
+                    )
+                    raise SystemExit(2)
+            elif payload not in played_helpers and payload != name:
+                played_helpers.add(payload)
+                replay_body(payload)
+
     seen: set[str] = set()
     for name in ordered:
         if name in seen:
@@ -239,36 +357,26 @@ def build_schema(conn: sqlite3.Connection, include_tests: bool = True) -> None:
         if name not in spans:
             print(f"sql-prepare: dispatched {name} has no fn span")
             raise SystemExit(2)
-        s, e = spans[name]
-        body = "\n".join(mig.splitlines()[s:e])
-        for lit in FORMAT_DDL_RE.findall(body):
-            if DDL_RE.match(lit):
-                print(f"sql-prepare: dynamic DDL in {name} — inline it for replay")
-                raise SystemExit(2)
-        for _, lit in literals(body):
-            if not any(DDL_RE.match(s) for s in split_statements(lit)):
-                continue
-            try:
-                conn.executescript(lit)
-            except sqlite3.Error as err:
-                print(
-                    f"sql-prepare: schema replay failed in {name}: {err}\n---\n{lit[:400]}"
-                )
-                raise SystemExit(2)
+        replay_body(name)
     for name, (s, e) in spans.items():
-        if name in seen or name == "run_migrations":
+        if name in seen or name in played_helpers or name == "run_migrations":
             continue
         body = "\n".join(mig.splitlines()[s:e])
         for _, lit in literals(body):
-            if DDL_RE.match(lit):
+            if any(DDL_RE.match(st) for st in split_statements(lit)):
                 print(
-                    f"sql-prepare: DDL in non-dispatched helper {name} — move it into its version"
+                    f"sql-prepare: DDL in non-dispatched helper {name} — "
+                    "move it into its version or call it from one"
                 )
                 raise SystemExit(2)
     # App-code tables (TEMP work tables, export-file schemas, test fixtures):
     # CREATE them when the schema lacks the name. Existing names win, and
     # test fixtures stay out of the prod schema (their tables must never
-    # mask a missing migration for app code).
+    # mask a missing migration for app code). Self-test fixtures pass
+    # include_app_defs=False so their verdicts stay decoupled from the
+    # real tree's app DDL.
+    if not include_app_defs:
+        return
     for _table, sql, _path, _lineno, is_test in app_table_defs():
         if is_test and not include_tests:
             continue
@@ -582,6 +690,88 @@ def self_test() -> int:
         "split probe silent on matching table",
         all("t2" not in hit for hit in split_hits),
     )
+    # Helper-replay pins: a DROP INDEX-first batch in a non-versioned
+    # helper called from a dispatched migration must replay at the call
+    # site (the survey_use_id rebuild shape); the same batch in an
+    # unreachable helper must fail closed.
+    mig_fixture = """fn run_migrations(conn: &Connection) -> Result<()> {
+    migration_v60_x(conn)?;
+    migration_v112_x(conn)?;
+    Ok(())
+}
+fn migration_v60_x(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, source_details TEXT); ALTER TABLE t ADD COLUMN survey_use_id INTEGER GENERATED ALWAYS AS (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER)) VIRTUAL; CREATE INDEX idx_t_survey ON t(survey_use_id) WHERE survey_use_id IS NOT NULL;")?;
+    Ok(())
+}
+fn migration_v112_x(conn: &Connection) -> Result<()> {
+    rebuild_thing(conn)?;
+    Ok(())
+}
+fn rebuild_thing(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DROP INDEX IF EXISTS idx_t_survey; ALTER TABLE t DROP COLUMN survey_use_id; ALTER TABLE t ADD COLUMN survey_use_id INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(source_details, 10) THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER) END) VIRTUAL; CREATE INDEX IF NOT EXISTS idx_t_survey ON t(survey_use_id) WHERE survey_use_id IS NOT NULL;")?;
+    Ok(())
+}
+"""
+    replay_conn = sqlite3.connect(":memory:")
+    build_schema(
+        replay_conn, include_tests=False, mig_text=mig_fixture, include_app_defs=False
+    )
+    try:
+        replay_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        guarded_ok = True
+    except sqlite3.Error:
+        guarded_ok = False
+    check(
+        "called helper DROP INDEX-first batch replays (guarded column)",
+        guarded_ok,
+    )
+    unreachable_fixture = (
+        mig_fixture
+        + """fn unreachable_thing(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DROP INDEX IF EXISTS idx_t_survey;")?;
+    Ok(())
+}
+"""
+    )
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=unreachable_fixture,
+            include_app_defs=False,
+        )
+        unreachable_ok = False
+    except SystemExit as exc:
+        unreachable_ok = exc.code == 2
+    check("unreachable DROP INDEX-first helper fails closed", unreachable_ok)
+    # A helper mentioned only inside a string literal or comment is not
+    # called: it must not splice (and must still fail closed unreachable).
+    mention_fixture = (
+        mig_fixture.replace(
+            "    rebuild_thing(conn)?;\n",
+            "    rebuild_thing(conn)?;\n"
+            '    let _mention = "unreachable_thing(";\n'
+            "    // unreachable_thing(\n",
+        )
+        + """fn unreachable_thing(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DROP INDEX IF EXISTS idx_t_survey;")?;
+    Ok(())
+}
+"""
+    )
+    try:
+        build_schema(
+            sqlite3.connect(":memory:"),
+            include_tests=False,
+            mig_text=mention_fixture,
+            include_app_defs=False,
+        )
+        mention_ok = False
+    except SystemExit as exc:
+        mention_ok = exc.code == 2
+    check("string/comment helper mention does not splice", mention_ok)
     return 1 if failures else 0
 
 

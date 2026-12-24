@@ -5516,16 +5516,34 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
             continue;
         }
         let mut offsets: Vec<crate::chat_twin::LineId> = Vec::new();
+        let mut offset_unreadable = false;
         let mut offset_rows = all_stmt.query(rusqlite::params![ts, cn, sv, it, q])?;
         while let Some(row) = offset_rows.next()? {
             for idx in 0..3 {
-                // Invalid UTF-8 in a marker (adversarial JSONB) is treated as
-                // absent instead of aborting the whole upgrade.
-                let raw: Option<String> = crate::chat_twin::utf8_marker(row.get_ref(idx)?);
-                if let Some(line) = raw.as_deref().and_then(crate::chat_twin::LineId::parse) {
-                    offsets.push(line);
+                // Fail closed like the live collector
+                // (`collect_same_key_offsets`): a present-but-unreadable
+                // marker (undecodable blob, unparseable text) is evidence
+                // this pass cannot see, and pairing without it could
+                // delete an English row a readable interleaving offset
+                // would have blocked. Skip this key group instead of
+                // aborting the whole upgrade; SQL NULL is a legitimately
+                // absent marker and stays invisible.
+                match row.get_ref(idx)? {
+                    rusqlite::types::ValueRef::Null => {}
+                    value => {
+                        match crate::chat_twin::utf8_marker(value)
+                            .as_deref()
+                            .and_then(crate::chat_twin::LineId::parse)
+                        {
+                            Some(line) => offsets.push(line),
+                            None => offset_unreadable = true,
+                        }
+                    }
                 }
             }
+        }
+        if offset_unreadable {
+            continue;
         }
         for (english_rowid, _json_idx) in crate::chat_twin::pair_twins(eng, &json, &offsets) {
             conn.execute(
@@ -8826,6 +8844,37 @@ mod v112_twin_repair_tests {
         assert_eq!(column(&c, "item_transactions").len(), 2);
     }
 
+    /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in
+    /// the English orphan filter: a superficial JSONB blob is flag-6 valid
+    /// but flag-10 invalid. Correct code takes the `ELSE 0` branch
+    /// (ineligible, row survives); a flag-6 revert would read the
+    /// flag-10-guarded generated `survey_use_id` as NULL and pair + delete
+    /// the row.
+    /// Mutant: `json_valid(source_details, 10)` -> `json_valid(source_details, 6)`
+    /// in the English orphan filter -> only the `f:200` row remains.
+    #[test]
+    fn superficial_jsonb_english_orphan_is_not_paired() {
+        let c = migrated();
+        // JSONB object declaring 12 payload bytes: the valid `json_twin: true`
+        // pair (11 bytes) plus a 0x03 int with no payload (same shape as
+        // generated_twin_markers_reject_superficial_jsonb).
+        let mut blob = vec![0xCC, 0x0C, 0x79];
+        blob.extend_from_slice(b"json_twin");
+        blob.extend_from_slice(&[0x01, 0x03]);
+        c.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, from_entity_id, source_line_id, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', NULL, 'f:100', ?2)",
+            rusqlite::params![TS, blob],
+        )
+        .unwrap();
+        insert(&c, Some("f:200"), Some("{\"json_twin\":true}"), None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(column(&c, "item_transactions"), vec!["f:100", "f:200"]);
+    }
+
     /// Mutant-killing pin for the canonicalization NULL guard: a completed
     /// pair whose JSON line id is unparseable-at-write (NULL) keeps its peer
     /// reference and markers instead of being rewritten to a marker-less row.
@@ -9070,6 +9119,53 @@ mod v112_twin_repair_tests {
             })
             .unwrap();
         assert_eq!(line, "Chat.log:200");
+    }
+
+    /// Fail-closed pin for the orphan pass's offset collection: a same-key
+    /// row whose marker is present but undecodable (0xFF blob) is evidence
+    /// the pass cannot see, so the whole key group must be skipped — the
+    /// live collector (`collect_same_key_offsets`) fails closed the same
+    /// way. Pre-fix the blocker was treated as absent and the English row
+    /// was paired around it and DELETED.
+    /// Mutant: unreadable offset markers skipped as absent -> only the
+    /// `f:200` row remains.
+    #[test]
+    fn orphan_pass_skips_group_with_undecodable_offset_marker() {
+        let c = migrated();
+        insert(&c, Some("f:100"), None, None); // orphan English
+        insert(&c, Some("f:200"), Some("{\"json_twin\":true}"), None); // pending JSON
+        insert_blob_line(&c, &[0xFF], None); // same-key blocker, unreadable id
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        let total: i64 = c
+            .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 3);
+        let english: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM item_transactions WHERE source_line_id = 'f:100'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(english, 1);
+    }
+
+    /// Twin of the undecodable-marker pin for present-but-unparseable text:
+    /// a `garbage` same-key offset must fail the group closed, not be
+    /// skipped as absent.
+    /// Mutant: unparseable offset markers skipped as absent -> the
+    /// `garbage` row remains but `f:100` is deleted.
+    #[test]
+    fn orphan_pass_skips_group_with_unparseable_offset_marker() {
+        let c = migrated();
+        insert(&c, Some("f:100"), None, None); // orphan English
+        insert(&c, Some("f:200"), Some("{\"json_twin\":true}"), None); // pending JSON
+        insert(&c, Some("garbage"), None, Some(9)); // same-key blocker row
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        assert_eq!(
+            column(&c, "item_transactions"),
+            vec!["f:100", "f:200", "garbage"]
+        );
     }
 
     /// Mutant-killing pin for `THEN t.survey_use_id IS NULL` -> `THEN 1` in
