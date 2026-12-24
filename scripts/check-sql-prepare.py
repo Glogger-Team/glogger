@@ -231,19 +231,19 @@ def split_statements(sql: str) -> list[str]:
     return out
 
 
+# Angle-bracket body (turbofish args, generic params): bracket/brace
+# groups may contain ';' (const generics); other chars stop before a
+# '>' that opens the following paren group, so nested generics
+# (Vec<Vec<()>>) and chained calls survive without swallowing the next
+# call, and bounds like Fn(&Connection) lex whole.
+_GENERIC_BODY = r"(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>"
 FN_SPAN_RE = re.compile(
     r"^(?:pub(?:\s*\([^)]*\))?\s+)?"
     r"(?:(?:const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
-    r"fn\s+(\w+)(?:\s*<[^;({]*>)?\s*\(",
+    r"fn\s+(\w+)(?:\s*<" + _GENERIC_BODY + r")?\s*\(",
     re.MULTILINE,
 )
-# Turbofish body: bracket/brace groups may contain ';' (const generics);
-# other chars stop before a '>' that opens the call paren, so nested
-# generics (Vec<Vec<()>>) and chained calls survive without swallowing
-# the next call.
-MIG_CALL_RE = re.compile(
-    r"\b(migration_v\d+_\w+)(?:::<(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>)?\s*\("
-)
+MIG_CALL_RE = re.compile(r"\b(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\(")
 FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
 
 
@@ -343,7 +343,9 @@ def build_schema(
         re.compile(
             r"\b("
             + "|".join(map(re.escape, helper_names))
-            + r")(?:::<(?:\[[^\]]*\]|\{[^{}]*\}|(?!>\s*\()[^;])*?>)?\s*\("
+            + r")(?:::<"
+            + _GENERIC_BODY
+            + r")?\s*\("
         )
         if helper_names
         else None
@@ -415,11 +417,22 @@ def build_schema(
         head = blank_char_lits(masked)[:off]
         if re.search(r"\breturn\b", head):
             return True
-        # Segment = since the last statement end (or the fn body's
-        # opening brace). Braces inside the statement (struct literals,
-        # block expressions) must not truncate it — `false && invoke(
-        # Foo { .. }, helper())` is still &&-guarded.
-        seg = head[max(head.rfind(";"), head.find("{")) + 1 :]
+        # Segment = since the last statement end at fn-body depth (or
+        # the fn body's opening brace). Braces inside the statement
+        # (struct literals, block expressions) must not truncate it —
+        # `false && invoke(Foo { .. }, helper())` is still &&-guarded —
+        # and neither may a ';' inside a brace group:
+        # `false && invoke({ let a = 1; a }, helper())` keeps its &&.
+        seg_start = head.find("{") + 1
+        depth = 0
+        for i, ch in enumerate(head):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            elif ch == ";" and depth == 1 and i + 1 > seg_start:
+                seg_start = i + 1
+        seg = head[seg_start:]
         if "&&" in seg or "||" in seg:
             return True
         return re.search(r"\|[^|]*\|", seg) is not None
@@ -916,11 +929,13 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
             'extern "C" fn g() {}\n'
             "fn h<T>(x: T) {}\n"
             "pub (crate) fn i() {}\n"
+            "fn j<F: Fn(&Connection)>(f: F) {}\n"
+            "fn k<const N: usize = { 1 + 2 }>() {}\n"
         )
     ]
     check(
         "fn_spans covers pub(crate)/async/unsafe/const/extern/generic forms",
-        span_names == ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+        span_names == ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"],
     )
     check(
         "turbofish MIG scan keeps chained calls",
@@ -1041,6 +1056,24 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
     except sqlite3.Error:
         generic_ok = False
     check("generic helper definition splices (guarded column)", generic_ok)
+    fn_bound_conn = sqlite3.connect(":memory:")
+    build_schema(
+        fn_bound_conn,
+        include_tests=False,
+        mig_text=mig_fixture.replace(
+            "fn rebuild_thing(conn: &Connection) -> Result<()> {",
+            "fn rebuild_thing<F: Fn(&Connection)>(conn: &Connection) -> Result<()> {",
+        ),
+        include_app_defs=False,
+    )
+    try:
+        fn_bound_conn.execute(
+            "INSERT INTO t (source_details) VALUES ('{\"survey_use_id\":}')"
+        )
+        fn_bound_ok = True
+    except sqlite3.Error:
+        fn_bound_ok = False
+    check("Fn-bound generic helper splices (guarded column)", fn_bound_ok)
     # Brace-less guards at depth 1 must also fail closed: && chain
     # (incl. braces inside the guarded expression), brace-less closure
     # argument, and a call after an early return.
@@ -1049,6 +1082,14 @@ fn rebuild_thing(conn: &Connection) -> Result<()> {
         (
             "brace-in-&&-guard",
             "    false && invoke(Foo { flag: true }, rebuild_thing(conn));\n",
+        ),
+        (
+            "semicolon-in-brace-&&-guard",
+            "    false && invoke({ let a = 1; a }, rebuild_thing(conn));\n",
+        ),
+        (
+            "closure-block-&&-guard",
+            "    false && invoke(|_| { let a = 1; }, rebuild_thing(conn));\n",
         ),
         ("closure-guarded", "    let _f = |_| rebuild_thing(conn);\n"),
         (
