@@ -177,6 +177,34 @@ pub fn pair_twins(
     pairs
 }
 
+pub(crate) type ClassifiedCandidates = (Vec<(i64, String)>, Vec<i64>);
+
+/// Classify candidate line ids already read from same-key rows, shared by
+/// the claim and consume arms. Input is `(rowid, sid)` where `sid` is
+/// `Ok(Some(_))` for a decoded id, `Ok(None)` for a SQL NULL
+/// (pre-identity row), or `Err(())` for a present-but-undecodable value.
+///
+/// Returns `(ids, null_rowids)`: decoded ids trimmed to canonical stored
+/// form (the form later written verbatim into `source_line_id` /
+/// `claimed_by`, so identity compares match the trimmed parse), and the
+/// SQL-NULL rowids pooled for the caller's legacy fallback. Returns
+/// `None` on any undecodable candidate — fail closed, never silently
+/// drop offset evidence.
+pub(crate) fn classify_candidates(
+    collected: Vec<(i64, Result<Option<String>, ()>)>,
+) -> Option<ClassifiedCandidates> {
+    let mut ids = Vec::new();
+    let mut null_rowids = Vec::new();
+    for (rowid, sid) in collected {
+        match sid {
+            Ok(Some(sid)) => ids.push((rowid, sid.trim().to_owned())),
+            Ok(None) => null_rowids.push(rowid),
+            Err(()) => return None,
+        }
+    }
+    Some((ids, null_rowids))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +573,48 @@ mod tests {
             Some("Chat.log:100".to_string())
         );
         assert_eq!(utf8_marker(ValueRef::Blob(&[0xff, 0xfe])), None);
+    }
+
+    /// Pins `classify_candidates` (TODO 249): a SQL-NULL candidate is
+    /// pooled, not fatal — mutant `Ok(None) => return None` (fail the
+    /// whole classification) dies here. Decoded ids come back trimmed
+    /// (TODO 252 canonical stored form).
+    #[test]
+    fn classify_candidates_pools_sql_null_and_trims_ids() {
+        let classified = classify_candidates(vec![
+            (1, Ok(Some("Chat.log:110".to_string()))),
+            (2, Ok(None)),
+            (3, Ok(Some(" Chat.log:150 ".to_string()))),
+        ]);
+        assert_eq!(
+            classified,
+            Some((
+                vec![
+                    (1, "Chat.log:110".to_string()),
+                    (3, "Chat.log:150".to_string()),
+                ],
+                vec![2],
+            ))
+        );
+    }
+
+    /// Pins `classify_candidates` fail-closed branch (TODO 249): any
+    /// present-but-undecodable candidate fails the whole classification,
+    /// even beside valid ids — mutant `Err(()) => continue` dies here.
+    #[test]
+    fn classify_candidates_fails_closed_on_undecodable() {
+        assert_eq!(classify_candidates(vec![(1, Err(()))]), None);
+        assert_eq!(
+            classify_candidates(vec![
+                (1, Ok(Some("Chat.log:110".to_string()))),
+                (2, Err(())),
+            ]),
+            None
+        );
+    }
+
+    #[test]
+    fn classify_candidates_empty_input_is_empty() {
+        assert_eq!(classify_candidates(vec![]), Some((vec![], vec![])));
     }
 }
