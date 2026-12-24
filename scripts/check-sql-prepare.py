@@ -8,7 +8,8 @@ DROP TABLE/INDEX) from migrations.rs in dispatcher order (run_migrations call
 order extracted from comment/string-masked text — duplicates, a return before
 a dispatch, a governing if stricter than `current_version < N`, or an
 else/match-enclosed dispatch fail closed; DDL must live in dispatched
-migration fns — helpers never splice),
+migration fns at unconditionally-evaluated positions — helpers never
+splice, and DDL inside conditionally-evaluated blocks fails closed),
 string-literal DML statement (SELECT/WITH/UPDATE/INSERT/DELETE/REPLACE) from
 src .rs files except migrations.rs (its DML is version-sensitive). Dynamic SQL
 (format! placeholders) and extension table-valued functions (rarray) are
@@ -333,7 +334,17 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
             depth += 1
         elif c == "{":
             if depth == 0:
-                start = max(text.rfind(";", 0, j), text.rfind("}", 0, j)) + 1
+                # Segment resets at the previous opener too, so a
+                # first-statement block's introducer does not inherit
+                # the fn header text before it.
+                start = (
+                    max(
+                        text.rfind(";", 0, j),
+                        text.rfind("}", 0, j),
+                        text.rfind("{", 0, j),
+                    )
+                    + 1
+                )
                 out.append(text[start:j])
             else:
                 depth -= 1
@@ -360,10 +371,11 @@ def seg_has_closure_pipe(seg: str) -> bool:
 
 
 def seg_is_unconditional_block(seg: str) -> bool:
-    """True when this introducer segment conditionally gates its block:
-    else branch, match arm, loop body, nested fn item, closure body,
-    or a literal-`false` if. (Version gates and runtime conditions
-    like `if has_column` are unconditional for replay purposes.)"""
+    """False when this introducer segment conditionally gates its block
+    (else branch, match arm, loop body, nested fn item, closure body,
+    or a literal-`false` if); True otherwise. (Version gates and
+    runtime conditions like `if has_column` are unconditional for
+    replay purposes.)"""
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
     if re.match(r"\s*(while|for|loop)\b", seg):
@@ -387,10 +399,12 @@ def build_schema(
     text and fails closed on duplicates, a return before a dispatch,
     a governing if stricter than `current_version < N`, or an
     else/match-enclosed dispatch). DDL must live in a dispatched
-    migration fn: helpers never splice (their DDL would need call-site
-    guard classification the replay cannot model soundly), so DDL in a
-    non-dispatched helper, and format!-built DDL, fail closed instead of
-    replaying silently wrong.
+    migration fn at an unconditionally-evaluated position: helpers never
+    splice (their DDL would need call-site guard classification the
+    replay cannot model soundly), and DDL inside a
+    conditionally-evaluated block (else/match/loop/closure/nested fn/
+    literal-false if), a non-dispatched helper, or format!-built DDL
+    fails closed instead of replaying silently wrong.
     App-code CREATEs follow: test fixtures only
     when include_tests (the prod schema must never see test-only tables,
     or test fixtures would mask a missing migration)."""
@@ -1340,6 +1354,33 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
     except SystemExit as exc:
         fmt_dyn_ok = exc.code == 2
     check("placeholder-led format! DDL fails closed", fmt_dyn_ok)
+    # First-statement runtime-if DDL (the inline-query guard-if shape)
+    # replays: its segment must not inherit the fn header.
+    first_if_conn = sqlite3.connect(":memory:")
+    build_schema(
+        first_if_conn,
+        include_tests=False,
+        mig_text=(
+            "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+            "    migration_v60_x(conn)?;\n"
+            "    Ok(())\n"
+            "}\n"
+            "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+            "    if has_table(conn)? {\n"
+            '        conn.execute_batch("CREATE TABLE aux (v TEXT);")?;\n'
+            "    }\n"
+            "    Ok(())\n"
+            "}\n"
+        ),
+        include_app_defs=False,
+    )
+    first_if_tables = {
+        r[0]
+        for r in first_if_conn.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'"
+        )
+    }
+    check("first-statement runtime-if DDL replays", "aux" in first_if_tables)
     return 1 if failures else 0
 
 
