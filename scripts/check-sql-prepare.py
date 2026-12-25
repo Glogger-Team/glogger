@@ -43,7 +43,7 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "0": "\0"}
 
 
 _RAW_OPEN_RE = re.compile(r"(?:br|cr|r)(#+)?\"")
-_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\.)'")
+_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\u\{[0-9a-fA-F]+\}|\\.)'")
 
 
 def lex_strings(text: str) -> list[tuple[int, str]]:
@@ -1976,6 +1976,56 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
                 " else if check(Flag { on: true }) && Other { on: true }.on {\n        "
                 + _ddl_ghost
                 + "\n    }",
+            )
+        ),
+    )
+    # Unicode-escape char literals (B v3 review): `'\u{7B}'`/`'\u{3B}'`
+    # carry literal brace/`;` bytes in source and must lex/mask as one
+    # char literal at both the DDL and dispatch sites. Hex escapes
+    # (`'\x7B'`) hold no brace/`;` bytes in source and already fail
+    # closed (preservation control).
+    check(
+        "unicode-escape brace char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{7B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{3B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape brace char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{7B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "unicode-escape semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{3B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "hex-escape char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\x7B') {\n        " + _ddl_ghost + "\n    }",
             )
         ),
     )
