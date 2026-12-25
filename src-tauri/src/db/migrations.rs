@@ -6926,7 +6926,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 112. The dispatch
+        // Chain wiring: full run_migrations head must be 113. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
