@@ -2508,7 +2508,7 @@ mod tests {
 
     /// Kills a flag-10 -> flag-1 revert on every read helper here (15 of the
     /// 16 guard sites; `survey_tracker_analytics` at `:1049` cannot be
-    /// constructed in a unit test, see `TODO.md:218`): a strict JSONB object
+    /// constructed in a unit test, see TODO.md dormant appendix "Survey read guards"): a strict JSONB object
     /// is valid under flag 10 but rejected by plain `json_valid`, so every
     /// read path must still see `is_speed_bonus = 1` and split the row into
     /// bonus.

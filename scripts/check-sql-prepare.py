@@ -2594,7 +2594,7 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
     # `=`, so a loop used as a call argument (first or later), a
     # parenthesised assignment/return value, or an array element
     # fails closed at both sites. `=>` stays out (brace-less
-    # match-arm class, documented in TODO:257).
+    # match-arm class, documented in TODO.md dormant appendix "check-sql-prepare.py enclosure-scan residuals").
     check(
         "first-arg loop DDL fails closed",
         replay_fails(

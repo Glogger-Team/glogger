@@ -1502,7 +1502,7 @@ mod tests {
     }
 }
 
-// ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
+// ── Specta schema export (shared schema contract) ───────────────
 // `unified_search` IPC payload shapes derive `specta::Type` so
 // `src/types/unifiedSearch.specta.ts` can be generated from them. Test-only plumbing:
 // the exporters live in `[dev-dependencies]`, so no new runtime dependency

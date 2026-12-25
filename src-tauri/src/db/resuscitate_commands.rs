@@ -54,7 +54,7 @@ pub fn get_character_resuscitations(
         .map_err(|e| format!("Failed to read results: {e}"))
 }
 
-// ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
+// ── Specta schema export (shared schema contract) ───────────────
 // `resuscitate` IPC payload shapes derive `specta::Type` so
 // `src/types/resuscitate.specta.ts` can be generated from them. Test-only plumbing:
 // the exporters live in `[dev-dependencies]`, so no new runtime dependency

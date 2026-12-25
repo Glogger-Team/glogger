@@ -24,7 +24,11 @@ RAW_TABLE_EXEMPT = {
 COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 RAW_RE = re.compile(r"<table\b")
 DATATABLE_RE = re.compile(r"<DataTable\b")
-CLAIM_RE = re.compile(r"\*\*(\d+) instances across (\d+) files\*\*")
+# Measured DataTable census (was a drift-pin sentence in TODO.md until the
+# 2026-12-25 open-only prune). Update these constants in the same commit
+# that intentionally changes the count.
+EXPECTED_DATATABLE_INSTANCES = 42
+EXPECTED_DATATABLE_FILES = 33
 
 
 def walk(directory):
@@ -86,23 +90,15 @@ def main():
                 f"stale exemption: {file} keeps no raw <table> \u2014 delete its RAW_TABLE_EXEMPT entry"
             )
 
-    with open(ROOT / "TODO.md", encoding="utf-8") as handle:
-        todo = handle.read()
-    sweep_line = next(
-        (line for line in todo.split("\n") if "Table sweep done" in line), ""
-    )
-    claim = CLAIM_RE.search(sweep_line)
-    if not claim:
-        violations.append(
-            'TODO.md: no "**N instances across M files**" claim on the "Table sweep done" line \u2014 '
-            "restore the census sentence or update this check (a silently missing claim would stop the drift check working)"
-        )
-    elif int(claim.group(1)) != data_table_occurrences or int(claim.group(2)) != len(
-        data_table_files
+    if (
+        data_table_occurrences != EXPECTED_DATATABLE_INSTANCES
+        or len(data_table_files) != EXPECTED_DATATABLE_FILES
     ):
         violations.append(
-            f"TODO.md claims {claim.group(1)} instances across {claim.group(2)} files, "
-            f"measured {data_table_occurrences} across {len(data_table_files)}"
+            f"census constants claim {EXPECTED_DATATABLE_INSTANCES} instances across "
+            f"{EXPECTED_DATATABLE_FILES} files, measured {data_table_occurrences} "
+            f"across {len(data_table_files)} \u2014 update EXPECTED_DATATABLE_* "
+            "in this script if the change is intentional"
         )
 
     with open(ROOT / "docs/architecture/ux-standards.md", encoding="utf-8") as handle:
