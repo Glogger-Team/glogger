@@ -220,7 +220,7 @@ jobs:
         if: needs.changes.outputs.ruff == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
         # preserves the installer script's uncached behavior.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -259,7 +259,7 @@ jobs:
       - name: Install mise and tools
         # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
         # preserves the installer script's uncached behavior.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -285,7 +285,7 @@ jobs:
       - name: Install mise and tools
         # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
         # preserves the installer script's uncached behavior.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -335,7 +335,7 @@ jobs:
         if: needs.changes.outputs.version_sync == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
         # preserves the installer script's uncached behavior.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -381,7 +381,7 @@ jobs:
         # cargo-audit never compiles, so runner Rust is sufficient
         # (release.yml keeps pinned dtolnay for the cross-platform builds
         # that need it).
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -437,7 +437,7 @@ jobs:
       - name: Install mise and tools
         # No setup-python step: mise provides python + yamllint + zizmor +
         # pinact + arbitre + shellcheck from mise.toml, same as local.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -526,7 +526,7 @@ jobs:
       - name: Install mise and tools
         if: needs.changes.outputs.markdown == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
         # mise provides node + python + markdownlint-cli2 from mise.toml.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -605,7 +605,7 @@ jobs:
 
       - name: Install mise
         # setup-node keeps the npm cache (mise-managed node can't restore it).
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
@@ -909,7 +909,7 @@ jobs:
       - name: Install mise
         # Pinned jdx/mise-action (org allowlist) runs `mise install`; cache off
         # preserves the installer script's uncached behavior.
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: false
 
