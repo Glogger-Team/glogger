@@ -653,7 +653,7 @@ def seg_is_unconditional_block(seg: str) -> bool:
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
     if re.search(
-        r"(?:^|[;{}]|(?<![!<>=])=(?!=))\s*(?:return\s+)?"
+        r"(?:^|[;{}\[(,]|(?<![!<>=])=(?!=))\s*(?:return\s+)?"
         r"(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
         seg,
     ):
@@ -2558,6 +2558,105 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 "    if (_x = loop_value) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Expression-start loop boundaries (B v10 review): paren, bracket,
+    # and comma are anchor boundaries like `;`/`{`/`}` and guarded
+    # `=`, so a loop used as a call argument (first or later), a
+    # parenthesised assignment/return value, or an array element
+    # fails closed at both sites. `=>` stays out (brace-less
+    # match-arm class, documented in TODO:257).
+    check(
+        "first-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "comma-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(1, for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "paren-assignment loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = (for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "return-paren loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    return (loop {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "array-element loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = [for _x in xs {\n        " + _ddl_ghost + "\n    }];",
+            )
+        ),
+    )
+    check(
+        "nested-parens loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(((for _x in xs {\n        " + _ddl_ghost + "\n    })));",
+            )
+        ),
+    )
+    check(
+        "comma-after-paren loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(pair(1, for _x in xs {\n        "
+                + _ddl_ghost
+                + "\n    }));",
+            )
+        ),
+    )
+    check(
+        "array-in-call-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke([for _x in xs {\n        " + _ddl_ghost + "\n    }]);",
+            )
+        ),
+    )
+    check(
+        "call-arg loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(for _x in xs { migration_v60_x(conn)?; });",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "loop_value identifier in call args replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(loop_value, " + _ddl_aux + ");",
             )
         ),
     )
