@@ -5554,7 +5554,12 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
             // columns (every column except `id`/`item_snapshot_id`;
             // column-tolerant via SELECT * so minimal-fixture item
             // tables merge over whatever columns they carry). Per
-            // payload, the merged count is max(kept, each loser).
+            // payload, the merged count is max(kept, each loser): the
+            // per-loser absorption budget stays FIXED at the pre-loser
+            // merged counts — surplus copies reassigned from this loser
+            // must not join the budget (they would absorb later copies
+            // of the same loser and silently delete genuine surplus);
+            // they carry to the next loser via `merged_payloads` only.
             let read_items = |snap_id: i64| -> Result<Vec<(i64, Vec<rusqlite::types::Value>)>> {
                 let mut stmt = conn.prepare(
                     "SELECT * FROM character_snapshot_items
@@ -5604,7 +5609,6 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                                     rusqlite::params![canon_id, item_id],
                                 )?;
                                 merged_payloads.push(payload.clone());
-                                pool.push(payload);
                             }
                         }
                     }
@@ -9985,11 +9989,15 @@ mod v112_twin_repair_tests {
     /// timestamp loses its row, but its items MERGE onto the kept row
     /// (reassigned `item_snapshot_id`) so divergent items under one
     /// timestamp survive, while exact duplicates (multiset over all
-    /// payload columns) are absorbed: clean has 1x `SharedItem`, the
-    /// padded duplicate has 2x, and the kept row ends with exactly 2x.
+    /// payload columns) are absorbed to max(kept, loser) per payload:
+    /// `SharedItem` clean 1x / padded 3x (surplus >= 2) ends at exactly
+    /// 3x; `MajorItem` clean 2x / padded 1x (fewer-copy loser) ends at
+    /// exactly 2x.
     /// Mutant-killing: deleting the loser's items (pre-253) drops
-    /// `PaddedItem` and one `SharedItem`; blind reassignment (pre-fix)
-    /// yields 3x `SharedItem`.
+    /// `PaddedItem` and surplus copies; blind reassignment (pre-fix)
+    /// yields 4x `SharedItem` + 3x `MajorItem`; letting reassigned
+    /// surplus join the absorption budget (`pool.push`) yields 2x
+    /// `SharedItem` (K + ceil((L-K)/2) instead of max(K,L)).
     #[test]
     fn v112_normalizes_padded_snapshot_rows() {
         let c = migrated();
@@ -10012,6 +10020,14 @@ mod v112_twin_repair_tests {
             [clean_id],
         )
         .unwrap();
+        for _ in 0..2 {
+            c.execute(
+                "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+                 VALUES (?1, 6, 1, 'MajorItem')",
+                [clean_id],
+            )
+            .unwrap();
+        }
         c.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES (' Alice ', ' Dreva ', 100, '{}')",
@@ -10025,7 +10041,7 @@ mod v112_twin_repair_tests {
             [padded_id],
         )
         .unwrap();
-        for _ in 0..2 {
+        for _ in 0..3 {
             c.execute(
                 "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
                  VALUES (?1, 5, 3, 'SharedItem')",
@@ -10033,6 +10049,12 @@ mod v112_twin_repair_tests {
             )
             .unwrap();
         }
+        c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 6, 1, 'MajorItem')",
+            [padded_id],
+        )
+        .unwrap();
         c.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES ('\tBob', 'Zoltan\t', 200, '{}')",
@@ -10074,10 +10096,14 @@ mod v112_twin_repair_tests {
             vec![
                 ("CleanItem".to_string(), clean_id),
                 ("SharedItem".to_string(), clean_id),
+                ("MajorItem".to_string(), clean_id),
+                ("MajorItem".to_string(), clean_id),
                 ("PaddedItem".to_string(), clean_id),
                 ("SharedItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
             ],
-            "divergent items survive; identical items absorb to max(kept, loser) count"
+            "divergent items survive; identical items absorb to max(kept, loser) count \
+             (Shared 1v3 -> 3, Major 2v1 -> 2)"
         );
     }
 
