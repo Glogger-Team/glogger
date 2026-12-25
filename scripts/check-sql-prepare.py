@@ -407,10 +407,38 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                         _before = ext_seg[:_open]
                         _continuation = (
                             not _after
-                            or _after[0] in ".([<+-*/%&|^!<>="
+                            or _after[0] in ".([<+-*/%&|^!<>)=],?"
+                            or _after.startswith("::")
                             or re.match(r"(?:is|as|in|&&|\|\|)\b", _after)
                         )
+                        # Sibling bound: when the current header carries
+                        # its own keyword after the last closed sibling
+                        # block in the extended segment, extend only to
+                        # that header — a closed sibling loop/else must
+                        # not leak its introducer into this segment.
+                        _head_start = 0
+                        _d = 0
+                        _k = 0
+                        while _k < len(_before):
+                            if _before[_k] == "'":
+                                _m = _CHAR_LIT_RE.match(_before, _k)
+                                if _m:
+                                    _k = _m.end()
+                                    continue
+                            if _before[_k] == "{":
+                                _d += 1
+                            elif _before[_k] == "}":
+                                _d -= 1
+                                if _d == 0:
+                                    _head_start = _k + 1
+                            _k += 1
+                        _head = _before[_head_start:]
                         if _continuation and (
+                            re.search(r"\b(?:for|while|loop|else|if)\b", _head)
+                            or "cfg!(" in _head
+                        ):
+                            start = ext_start + _head_start
+                        elif _continuation and (
                             re.search(r"\b(?:for|while|loop|else|if)\b", _before)
                             or "cfg!(" in _before
                         ):
@@ -1725,6 +1753,111 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 '    if cfg!(feature = "x") { let _ = 1; }\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Header-brace argument closers (B-review probes): a struct
+    # literal used as a call/index argument, or followed by `,`/`?`/
+    # `::`, must not hide the introducer either.
+    check(
+        "header-brace call-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace call-arg else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace index-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in arr[Flag { on: true }].iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace comma-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in zip(Flag { on: true }, xs) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace call-arg while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while check(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace question-continuation DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in Flag { on: true }?.iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace turbofish-continuation DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while Flag { on: true }::check() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "call-arg struct-condition runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if check(Flag { on: true }) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Sibling bound: a closed sibling loop (no intervening `;`) must
+    # not leak its introducer into a following struct-condition
+    # runtime-if header.
+    check(
+        "sibling loop before struct runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if Flag { on: true }.on {\n        " + _ddl_aux + "\n    }",
             )
         ),
     )
