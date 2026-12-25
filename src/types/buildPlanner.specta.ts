@@ -3,11 +3,11 @@ export type BuildPreset = {
 	id: number,
 	character_id: string,
 	name: string,
-	skill_primary: string | null,
-	skill_secondary: string | null,
+	skill_primary?: string | null,
+	skill_secondary?: string | null,
 	target_level: number,
 	target_rarity: string,
-	notes: string | null,
+	notes?: string | null,
 	created_at: string,
 	updated_at: string,
 };
@@ -18,14 +18,14 @@ export type BuildPresetAbility = {
 	bar: string,
 	slot_position: number,
 	ability_id: number,
-	ability_name: string | null,
+	ability_name?: string | null,
 };
 
 export type BuildPresetAbilityInput = {
 	bar: string,
 	slot_position: number,
 	ability_id: number,
-	ability_name: string | null,
+	ability_name?: string | null,
 };
 
 export type BuildPresetCpRecipe = {
@@ -33,7 +33,7 @@ export type BuildPresetCpRecipe = {
 	preset_id: number,
 	equip_slot: string,
 	recipe_id: number,
-	recipe_name: string | null,
+	recipe_name?: string | null,
 	cp_cost: number,
 	effect_type: string,
 	effect_key: string,
@@ -43,7 +43,7 @@ export type BuildPresetCpRecipe = {
 export type BuildPresetCpRecipeInput = {
 	equip_slot: string,
 	recipe_id: number,
-	recipe_name: string | null,
+	recipe_name?: string | null,
 	cp_cost: number,
 	effect_type: string,
 	effect_key: string,
@@ -68,7 +68,7 @@ export type BuildPresetMod = {
 	preset_id: number,
 	equip_slot: string,
 	power_name: string,
-	tier: number | null,
+	tier?: number | null,
 	is_augment: boolean,
 	sort_order: number,
 };
@@ -76,7 +76,7 @@ export type BuildPresetMod = {
 export type BuildPresetModInput = {
 	equip_slot: string,
 	power_name: string,
-	tier: number | null,
+	tier?: number | null,
 	is_augment: boolean,
 	sort_order: number,
 };
@@ -85,13 +85,13 @@ export type BuildPresetSlotItem = {
 	preset_id: number,
 	equip_slot: string,
 	item_id: number,
-	item_name: string | null,
+	item_name?: string | null,
 	slot_level: number,
 	slot_rarity: string,
 	is_crafted: boolean,
 	is_masterwork: boolean,
-	slot_skill_primary: string | null,
-	slot_skill_secondary: string | null,
+	slot_skill_primary?: string | null,
+	slot_skill_secondary?: string | null,
 };
 
 /**
@@ -111,10 +111,10 @@ export type CharacterIdentitySource = "requested_server" | "latest_snapshot" | "
 export type CreateBuildPresetInput = {
 	character_id: string,
 	name: string,
-	skill_primary: string | null,
-	skill_secondary: string | null,
-	target_level: number | null,
-	target_rarity: string | null,
+	skill_primary?: string | null,
+	skill_secondary?: string | null,
+	target_level?: number | null,
+	target_rarity?: string | null,
 };
 
 /**
@@ -128,7 +128,7 @@ export type CreateBuildPresetInput = {
  */
 export type EquippedCandidate = {
 	item_id: number,
-	item_name: string | null,
+	item_name?: string | null,
 	slot_level: number,
 	slot_rarity: string,
 	is_crafted: boolean,
@@ -153,7 +153,7 @@ export type EquippedCandidate = {
 /**  A mod pulled from an equipped item's TSys powers (or its imbued augment). */
 export type EquippedGearMod = {
 	power_name: string,
-	tier: number | null,
+	tier?: number | null,
 	is_augment: boolean,
 };
 
@@ -190,7 +190,7 @@ export type RememberedGearSlot = {
 	/**  Item name + rarity + sorted mod signature (non-empty). */
 	fingerprint: string,
 	/**  User-confirmed augment power override (NULL = infer from report). */
-	augment_power: string | null,
+	augment_power?: string | null,
 };
 
 /**
@@ -201,11 +201,11 @@ export type RememberedGearSlot = {
 export type SavePresetFullInput = {
 	character_id: string,
 	name: string,
-	skill_primary: string | null,
-	skill_secondary: string | null,
+	skill_primary?: string | null,
+	skill_secondary?: string | null,
 	target_level: number,
 	target_rarity: string,
-	notes: string | null,
+	notes?: string | null,
 	slot_items: SaveSlotItemInput[],
 	mods: BuildPresetModInput[],
 	abilities: BuildPresetAbilityInput[],
@@ -219,11 +219,11 @@ export type SavePresetFullInput = {
 export type SaveSlotItemInput = {
 	equip_slot: string,
 	item_id: number,
-	item_name: string | null,
+	item_name?: string | null,
 	slot_level: number,
 	slot_rarity: string,
 	is_crafted: boolean,
 	is_masterwork: boolean,
-	slot_skill_primary: string | null,
-	slot_skill_secondary: string | null,
+	slot_skill_primary?: string | null,
+	slot_skill_secondary?: string | null,
 };

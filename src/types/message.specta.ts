@@ -8,5 +8,5 @@ export type PlayerMessageRow = {
 	direction: string,
 	other_player: string,
 	body: string,
-	item_name: string | null,
+	item_name?: string | null,
 };

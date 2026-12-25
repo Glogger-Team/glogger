@@ -21,7 +21,7 @@ export type DebugCaptureStatus = {
 	active: boolean,
 	/**  True when recording has stopped but data hasn't been saved or discarded yet. */
 	pending_save: boolean,
-	started_at: string | null,
+	started_at?: string | null,
 	line_count: number,
 	player_line_count: number,
 	chat_line_count: number,
@@ -37,11 +37,11 @@ export type ReplayKillEvent = {
 /**  A single loot attribution result from replaying a capture file. */
 export type ReplayLootEvent = {
 	timestamp: string,
-	item_name: string | null,
-	item_type_id: number | null,
+	item_name?: string | null,
+	item_type_id?: number | null,
 	quantity: number,
-	corpse_name: string | null,
-	corpse_entity_id: number | null,
+	corpse_name?: string | null,
+	corpse_entity_id?: number | null,
 	instance_id: number,
 	/**
 	 *  "direct" if instance_id matched a known AddItem, "fallback" if resolved

@@ -107,13 +107,13 @@ export type EnemySearchResult = {
 	 *  Area key these stats are for (null = unknown zone). One result per
 	 *  (monster, zone) — the same monster in two zones is two rows.
 	 */
-	zone: string | null,
+	zone?: string | null,
 	total_kills: number,
 	distinct_loot_items: number,
 };
 
 export type ExtractDetail = {
-	corpse_name: string | null,
+	corpse_name?: string | null,
 	skill: string,
 	times: number,
 	total_quantity: number,
@@ -121,10 +121,10 @@ export type ExtractDetail = {
 	 *  Representative (current) values. Skill/anatomy levels only ever rise, so
 	 *  MAX is the player's latest level; equipment bonus is stable per setup.
 	 */
-	skill_level: number | null,
-	equipment_bonus: number | null,
-	anatomy_family: string | null,
-	anatomy_level: number | null,
+	skill_level?: number | null,
+	equipment_bonus?: number | null,
+	anatomy_family?: string | null,
+	anatomy_level?: number | null,
 };
 
 export type HarvestSearchResult = {
@@ -155,7 +155,7 @@ export type ItemDropSource = {
 	 *  Area key the kills happened in (null = unknown zone). Drop rates are
 	 *  per (enemy, zone), so the same monster in two zones is two sources.
 	 */
-	zone: string | null,
+	zone?: string | null,
 	total_kills: number,
 	times_dropped: number,
 	total_quantity: number,

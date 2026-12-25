@@ -67,13 +67,13 @@ export type ArenaTip = {
 	tipster: string,
 	body: string,
 	/**  `"edge"` (matchup) or `"solo"` (single fighter), if parsed. */
-	edge_kind: string | null,
+	edge_kind?: string | null,
 	/**  Canonical fighter the edge favors, if parsed. */
-	favored: string | null,
+	favored?: string | null,
 	/**  The other fighter (edge tips only), if parsed. */
-	opponent: string | null,
+	opponent?: string | null,
 	/**  Signed edge percent, if parsed. */
-	edge_pct: number | null,
+	edge_pct?: number | null,
 };
 
 /**
@@ -102,6 +102,6 @@ export type WardenAlert = {
  *  warden book has landed yet — the widget shows an honest empty state.
  */
 export type WardenReport = {
-	captured_at: string | null,
+	captured_at?: string | null,
 	alerts: WardenAlert[],
 };

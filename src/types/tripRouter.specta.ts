@@ -14,7 +14,7 @@ export type CraftableStatus = "craftable" | "not_routable" | "no_item_objective"
 export type OwnedItemStock = {
 	itemName: string,
 	quantity: number,
-	vaultKey: string | null,
+	vaultKey?: string | null,
 };
 
 /**  A planned trip with ordered steps. */
@@ -36,7 +36,7 @@ export type ProductionLine = {
 	/**  Summed units across every objective that needs this item. */
 	quantity: number,
 	/**  Crafting station, when a Craft line knows one. */
-	station: string | null,
+	station?: string | null,
 	/**  Quest names that need this line, deduped in first-seen order. */
 	quests: string[],
 };
@@ -80,9 +80,9 @@ export type QuestTurnInStatus = {
 	 *  Description of the Scripted hand-in step used to resolve the turn-in
 	 *  NPC. It also appears in `unverified`; the planner list excludes it.
 	 */
-	turnInObjective: string | null,
+	turnInObjective?: string | null,
 	/**  CDN area key (overworld or sub-zone) of the turn-in NPC, when resolvable. */
-	turnInZone: string | null,
+	turnInZone?: string | null,
 };
 
 /**  The action type for a route step. */
@@ -146,13 +146,13 @@ export type StopPurpose =
 /**  Configuration for available travel methods. */
 export type TravelConfig = {
 	/**  Primary bind pad location (friendly name, e.g. "Red Wing Casino"). */
-	primaryBind: string | null,
+	primaryBind?: string | null,
 	/**  Secondary bind pad location (unlocked later in game). */
-	secondaryBind: string | null,
+	secondaryBind?: string | null,
 	/**  First mushroom circle attunement (zone name or CDN key). */
-	mushroomCircle1: string | null,
+	mushroomCircle1?: string | null,
 	/**  Second mushroom circle attunement (unlocked later in game). */
-	mushroomCircle2: string | null,
+	mushroomCircle2?: string | null,
 	/**  Whether to consider TP machine shortcuts (requires a bind at Gazluk Caves). */
 	useTpMachine: boolean,
 	/**
@@ -160,7 +160,7 @@ export type TravelConfig = {
 	 *  When set, the solver only uses the matching Casino edge.
 	 *  When absent, both edges are available (optimistic).
 	 */
-	casinoPortal: string | null,
+	casinoPortal?: string | null,
 };
 
 /**

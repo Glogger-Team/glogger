@@ -283,7 +283,7 @@ async function handleToggleIgnored(row: StallEvent) {
   const action = row.ignored ? "un-mute" : "mute";
   const ok = await confirm(
     `${action === "mute" ? "Mute" : "Un-mute"} this sale?\n\n` +
-      `${row.player} bought ${row.item ?? "(unknown)"} for ${formatPrice(row.price_total)}g.\n\n` +
+      `${row.player} bought ${row.item ?? "(unknown)"} for ${formatPrice(row.price_total ?? null)}g.\n\n` +
       `${action === "mute" ? "Muted sales are excluded from stats but stay visible in the list." : "Un-muting will include this sale in stats again."}`,
     { title: "Stall Tracker", kind: "info" },
   );

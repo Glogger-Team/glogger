@@ -51,16 +51,16 @@ export type SnapshotCurrency = {
 export type SnapshotNpcFavor = {
 	npc_key: string,
 	favor_level: string,
-	favor: number | null,
-	councils_spent_at_vendor: number | null,
-	vendor_reset_time: string | null,
-	player_notes: string | null,
-	gifts_this_week: number | null,
+	favor?: number | null,
+	councils_spent_at_vendor?: number | null,
+	vendor_reset_time?: string | null,
+	player_notes?: string | null,
+	gifts_this_week?: number | null,
 	/**
 	 *  Owning snapshot's game timestamp — lets consumers compare snapshot
 	 *  freshness against live `last_confirmed_at`.
 	 */
-	snapshot_timestamp: string | null,
+	snapshot_timestamp?: string | null,
 };
 
 export type SnapshotRecipeCompletion = {

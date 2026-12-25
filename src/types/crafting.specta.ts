@@ -4,13 +4,13 @@ export type AddProjectEntryInput = {
 	recipe_id: number,
 	recipe_name: string,
 	quantity: number,
-	target_stock: number | null,
+	target_stock?: number | null,
 	/**
 	 *  Concrete item IDs pinned to the recipe's variable (keyword) slots, in slot
 	 *  order. `None`/empty resolves slots generically. Used by the Brewery tab to
 	 *  turn a specific discovery combo into a project entry with exact materials.
 	 */
-	slot_item_ids: number[] | null,
+	slot_item_ids?: number[] | null,
 };
 
 export type BatchUpdateExpansionsEntry = {
@@ -22,7 +22,7 @@ export type CraftingProject = {
 	id: number,
 	name: string,
 	notes: string,
-	group_name: string | null,
+	group_name?: string | null,
 	fee_config: string,
 	customer_provides: string,
 	created_at: string,
@@ -38,7 +38,7 @@ export type CraftingProjectEntry = {
 	quantity: number,
 	sort_order: number,
 	expanded_ingredient_ids: number[],
-	target_stock: number | null,
+	target_stock?: number | null,
 	/**
 	 *  Item IDs pinned to the recipe's variable slots, in slot order (see
 	 *  `AddProjectEntryInput::slot_item_ids`). Empty when slots resolve generically.
@@ -50,7 +50,7 @@ export type CraftingProjectSummary = {
 	id: number,
 	name: string,
 	notes: string,
-	group_name: string | null,
+	group_name?: string | null,
 	created_at: string,
 	updated_at: string,
 	entry_count: number,
@@ -58,9 +58,9 @@ export type CraftingProjectSummary = {
 
 export type CreateProjectInput = {
 	name: string,
-	notes: string | null,
-	group_name: string | null,
-	fee_config: string | null,
+	notes?: string | null,
+	group_name?: string | null,
+	fee_config?: string | null,
 };
 
 export type MaterialAvailability = {
@@ -81,16 +81,16 @@ export type UpdateProjectEntryInput = {
 	id: number,
 	quantity: number,
 	expanded_ingredient_ids: number[],
-	target_stock: number | null,
+	target_stock?: number | null,
 };
 
 export type UpdateProjectInput = {
 	id: number,
 	name: string,
 	notes: string,
-	group_name: string | null,
-	fee_config: string | null,
-	customer_provides: string | null,
+	group_name?: string | null,
+	fee_config?: string | null,
+	customer_provides?: string | null,
 };
 
 export type VaultStock = {

@@ -11,5 +11,5 @@ export type CombatWisdomMonster = {
 	 *  Smallest gap (seconds, ≥ 60) ever observed between this monster's awards.
 	 *  `None` until at least two awards more than a minute apart exist.
 	 */
-	min_gap_secs: number | null,
+	min_gap_secs?: number | null,
 };

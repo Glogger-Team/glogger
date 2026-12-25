@@ -3,7 +3,7 @@ export type DiscoveredCharacter = {
 	character_name: string,
 	server_name: string,
 	report_count: number,
-	latest_report_time: string | null,
+	latest_report_time?: string | null,
 };
 
 export type GameDataPathValidation = {
@@ -19,6 +19,6 @@ export type UserCharacter = {
 	server_name: string,
 	source: string,
 	is_active: boolean,
-	latest_report_time: string | null,
-	last_login_time: string | null,
+	latest_report_time?: string | null,
+	last_login_time?: string | null,
 };

@@ -43,7 +43,7 @@ export interface BuildPresetAbility {
   bar: "primary" | "secondary" | "sidebar";
   slot_position: number;
   ability_id: number;
-  ability_name: string | null;
+  ability_name?: string | null;
 }
 
 /** A CP-consuming recipe option returned from CDN query */

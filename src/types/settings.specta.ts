@@ -213,7 +213,7 @@ export type WatchRule = {
 	name: string,
 	enabled: boolean,
 	/**  Channels to match against. `None` means all channels. */
-	channels: string[] | null,
+	channels?: string[] | null,
 	/**  How conditions are combined: All (AND) or Any (OR). Defaults to Any. */
 	match_mode?: ConditionMatch,
 	conditions: WatchCondition[],

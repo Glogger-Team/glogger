@@ -30,7 +30,7 @@ jiff = { version = "1.1", features = ["serde", "tzdb-bundle-always"] }
 regex = "1"
 once_cell = "1"
 zip = "9"
-specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 
 [dev-dependencies]
 # `tauri::test::mock_app` (replay preview regression test) is gated behind
@@ -39,8 +39,8 @@ tauri = { version = "2", features = ["test"] }
 # `create_scalar_function` drives the read-wrapper snapshot-interleaving tests;
 # dev-only so release builds keep the narrower rusqlite feature set.
 rusqlite = { version = "0.43", features = ["functions"] }
-specta-serde = "0.0.15"
-specta-typescript = "0.0.15"
+specta-serde = "0.0.16"
+specta-typescript = "0.0.16"
 
 [profile.release]
 strip = true

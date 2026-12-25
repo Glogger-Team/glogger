@@ -881,7 +881,7 @@ function formatGold(n: number): string {
 }
 
 function formatPriceTier(tier: PriceTier): string {
-  if (tier.price === null) return "—";
+  if (tier.price == null) return "—";
   return formatGold(Math.round(tier.price));
 }
 

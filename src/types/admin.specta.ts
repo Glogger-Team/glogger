@@ -25,7 +25,7 @@ export type DatabaseStats = {
 };
 
 export type PurgeOptions = {
-	older_than_days: number | null,
+	older_than_days?: number | null,
 	purge_all: boolean,
 };
 

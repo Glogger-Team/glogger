@@ -2,7 +2,7 @@
 export type AddWordInput = {
 	word: string,
 	power_name: string,
-	description: string | null,
+	description?: string | null,
 };
 
 export type WordOfPower = {
@@ -17,7 +17,7 @@ export type WordOfPower = {
 	server_name: string,
 	word: string,
 	power_name: string,
-	description: string | null,
+	description?: string | null,
 	discovered_at: string,
 	source: string,
 	/**
@@ -26,5 +26,5 @@ export type WordOfPower = {
 	 */
 	category: string,
 	/**  Looked up from the static catalog; `None` if `power_name` is uncataloged. */
-	level: number | null,
+	level?: number | null,
 };

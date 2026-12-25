@@ -2,13 +2,13 @@
 export type FoodItemInfo = {
 	item_id: number,
 	name: string,
-	icon_id: number | null,
+	icon_id?: number | null,
 	food_category: string,
 	food_level: number,
-	gourmand_req: number | null,
+	gourmand_req?: number | null,
 	effect_descs: string[],
 	keywords: string[],
-	value: number | null,
+	value?: number | null,
 	/**
 	 *  Where this food comes from, most-significant kind first. See
 	 *  `game_data::food_sources`. Empty until the CDN has been re-persisted

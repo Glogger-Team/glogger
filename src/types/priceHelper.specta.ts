@@ -8,8 +8,8 @@ export type AddQuoteEntryInput = {
 
 export type CreateQuoteInput = {
 	name: string,
-	notes: string | null,
-	fee_config: string | null,
+	notes?: string | null,
+	fee_config?: string | null,
 };
 
 export type PriceHelperQuote = {

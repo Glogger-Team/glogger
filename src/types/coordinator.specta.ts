@@ -7,6 +7,6 @@
 export type CoordinatorStatus = {
 	player_log_active: boolean,
 	chat_log_active: boolean,
-	active_character: string | null,
-	current_chat_log: string | null,
+	active_character?: string | null,
+	current_chat_log?: string | null,
 };
