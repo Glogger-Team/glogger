@@ -776,7 +776,7 @@ def build_schema(
             continue
         _s, _e = spans[_name]
         _span_masked = mask_non_code("\n".join(mig.splitlines()[_s:_e]))
-        if re.search(r"\bmacro_rules\s*!", _span_masked):
+        if re.search(r"\bmacro_rules\s*!(?!=)", _span_masked):
             print(
                 f"sql-prepare: macro_rules! in {_name} span — "
                 "replay cannot model macro bodies"
@@ -2210,6 +2210,39 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 '    if cfg\n    !(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # macro_rules comparison (B v6 review): a variable named
+    # macro_rules compared with != is valid code and must replay;
+    # definition forms (glued/spaced/newline) still fail closed.
+    check(
+        "macro_rules comparison in dispatched fn replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _probe = macro_rules != other;\n    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "macro_rules comparison in run_migrations span replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    let _probe = macro_rules != other;\n    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "macro_rules string mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    let _s = "macro_rules!";\n    ' + _ddl_aux,
             )
         ),
     )
