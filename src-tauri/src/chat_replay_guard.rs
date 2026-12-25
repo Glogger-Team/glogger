@@ -461,9 +461,12 @@ mod tests {
     /// first in original order, then the `[JSON:AddItem]` side REVERSED —
     /// the mirror of `json_first_shuffled_order` for the claim arm. All
     /// English rows exist before the first JSON receipt arrives, and that
-    /// side descends by offset, so a first-rowid claim selection grabs the
-    /// earliest unclaimed same-key English row instead of the adjacent
-    /// twin; only offset adjacency pairs correctly. Reversing both sides
+    /// side descends by offset, so a first-rowid/min-offset claim
+    /// selection grabs the earliest unclaimed same-key English row
+    /// instead of the adjacent twin; offset adjacency pairs correctly.
+    /// (A last-rowid selection coincides here — descending arrival makes
+    /// the latest remaining same-key English the true twin; see the
+    /// TODO residual.) Reversing both sides
     /// would keep arrival-FIFO coincident with offset-FIFO (TODO 254
     /// note), so only the JSON side reverses.
     fn english_first_shuffled_order(lines: &[SessionLine]) -> Vec<SessionLine> {
