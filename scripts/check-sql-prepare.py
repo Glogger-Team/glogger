@@ -345,6 +345,7 @@ def _seg_ext_start(text: str, j: int) -> int:
     (closed brace groups before `j` are consumed, not boundaries)."""
     text = _mask_char_lits(text)
     depth = 0
+    bracket = 0
     k = j - 1
     while k >= 0:
         c = text[k]
@@ -355,10 +356,27 @@ def _seg_ext_start(text: str, j: int) -> int:
                 depth -= 1
             else:
                 return k + 1
-        elif c == ";" and depth == 0:
+        elif c == "]":
+            bracket += 1
+        elif c == "[":
+            if bracket > 0:
+                bracket -= 1
+        elif c == ";" and depth == 0 and bracket == 0:
             return k + 1
         k -= 1
     return 0
+
+
+def _bracket_depth_at(seg: str, idx: int) -> int:
+    """`[`/`]` depth at `idx` in already-masked `seg` (char literals
+    blanked by the caller), counting only brackets before `idx`."""
+    depth = 0
+    for ch in seg[:idx]:
+        if ch == "[":
+            depth += 1
+        elif ch == "]" and depth > 0:
+            depth -= 1
+    return depth
 
 
 def _last_closed_brace_pair(seg: str) -> tuple[int, int] | None:
@@ -421,7 +439,27 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                 ext_start = _seg_ext_start(text, j)
                 if ext_start < start:
                     ext_seg = text[ext_start:j]
-                    pair = _last_closed_brace_pair(ext_seg)
+                    # Bracketed-semicolon recovery: the base reset above
+                    # truncated at a `;` inside a [] group in this header
+                    # (turbofish array type, typed closure param, array
+                    # repeat in an index). _seg_ext_start is bracket-aware
+                    # and reached past it; when the reset `;` sits at
+                    # bracket depth > 0 and a conditional keyword precedes
+                    # it in the extended segment, extend to ext_start.
+                    _reset = start - 1
+                    _before_reset = ext_seg[: _reset - ext_start]
+                    _bracketed = (
+                        _reset >= ext_start
+                        and text[_reset] == ";"
+                        and _bracket_depth_at(ext_seg, _reset - ext_start) > 0
+                        and (
+                            re.search(r"\b(?:for|while|loop|else|if)\b", _before_reset)
+                            or re.search(r"\bcfg\s*!\s*\(", _before_reset)
+                        )
+                    )
+                    if _bracketed:
+                        start = ext_start
+                    pair = None if _bracketed else _last_closed_brace_pair(ext_seg)
                     if pair is not None:
                         _open, _close = pair
                         _after = ext_seg[_close + 1 :].strip()
@@ -462,12 +500,12 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                         _head = _before[_head_start:]
                         if _continuation and (
                             re.search(r"\b(?:for|while|loop|else|if)\b", _head)
-                            or "cfg!(" in _head
+                            or re.search(r"\bcfg\s*!\s*\(", _head)
                         ):
                             start = ext_start + _head_start
                         elif _continuation and (
                             re.search(r"\b(?:for|while|loop|else|if)\b", _before)
-                            or "cfg!(" in _before
+                            or re.search(r"\bcfg\s*!\s*\(", _before)
                         ):
                             start = ext_start
                 out.append(text[start:j])
@@ -594,7 +632,7 @@ def seg_is_unconditional_block(seg: str) -> bool:
         return False
     if re.search(r"(?:^|[;{}])\s*(while|for|loop)\b", seg):
         return False
-    if re.search(r"\bcfg!\s*\(", seg):
+    if re.search(r"\bcfg\s*!\s*\(", seg):
         return False
     if re.search(r"\bfn\s+(?:r#)?\w+\s*(?:<[^>]*>)?\s*\(", seg):
         return False
@@ -738,7 +776,7 @@ def build_schema(
             continue
         _s, _e = spans[_name]
         _span_masked = mask_non_code("\n".join(mig.splitlines()[_s:_e]))
-        if re.search(r"\bmacro_rules!", _span_masked):
+        if re.search(r"\bmacro_rules\s*!", _span_masked):
             print(
                 f"sql-prepare: macro_rules! in {_name} span — "
                 "replay cannot model macro bodies"
@@ -2065,6 +2103,113 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    for _x in items('\\u{7B_}') { migration_v60_x(conn)?; }",
                 "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Bracketed semicolons (red-team probes): a `;` inside a [] group
+    # in a header (turbofish array type, array repeat in an index,
+    # typed closure param) must not truncate the enclosure segment.
+    check(
+        "turbofish array-type for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in foo::<[u8; 3]>().iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "array-repeat index for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in table[[0; 3]].iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "typed closure-param for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in v.iter().map(|x: [u8; 3]| trust(x)) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "turbofish array-type for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in foo::<[u8; 3]>().iter() { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Spaced macro_rules bang (red-team probes): whitespace/newline
+    # (comments are blanked to spaces in masked text) between the
+    # macro_rules token and the bang must not bypass the span guard.
+    check(
+        "spaced macro_rules in dispatched fn fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    macro_rules ! make_it { () => (" + _ddl_ghost + ") }\n"
+                "    make_it!();",
+            )
+        ),
+    )
+    check(
+        "newline macro_rules in dispatched fn fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    macro_rules\n    ! make_it { () => (" + _ddl_ghost + ") }\n"
+                "    make_it!();",
+            )
+        ),
+    )
+    check(
+        "spaced macro_rules in run_migrations span fails closed",
+        replay_fails(
+            mig_wrap(
+                "    macro_rules ! make_it { () => (()) }\n    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "newline macro_rules in run_migrations span fails closed",
+        replay_fails(
+            mig_wrap(
+                "    macro_rules\n    ! make_it { () => (()) }\n"
+                "    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Spaced cfg bang (same class): whitespace/newline between cfg
+    # and the bang must still gate DDL.
+    check(
+        "spaced cfg bang DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg !(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "newline cfg bang DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg\n    !(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
             )
         ),
     )
