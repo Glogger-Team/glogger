@@ -320,10 +320,30 @@ def fn_spans(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+def _mask_char_lits(text: str) -> str:
+    """`text` with char-literal spans blanked to spaces (offsets and
+    length preserved), so backward brace/`;` scans never read a
+    `';'`/`'}'` literal as code. Lifetimes (`'a`) are not literals
+    and survive."""
+    chars = list(text)
+    i = 0
+    while i < len(text):
+        if text[i] == "'":
+            m = _CHAR_LIT_RE.match(text, i)
+            if m:
+                for k in range(i, m.end()):
+                    chars[k] = " "
+                i = m.end()
+                continue
+        i += 1
+    return "".join(chars)
+
+
 def _seg_ext_start(text: str, j: int) -> int:
     """Start of the extended introducer segment for a block opener at
     `j`: just after the last depth-0 `;` or enclosing `{` before it
     (closed brace groups before `j` are consumed, not boundaries)."""
+    text = _mask_char_lits(text)
     depth = 0
     k = j - 1
     while k >= 0:
@@ -366,6 +386,7 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
     since the last `;`/`}` before its opener — the introducer text
     (else/match arm/loop/fn-item/closure) that conditionally gates
     anything inside. The last entry is the outermost (fn-body) opener."""
+    text = _mask_char_lits(text)
     out: list[str] = []
     depth = 0
     j = pos - 1
@@ -417,7 +438,7 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                         # that header — a closed sibling loop/else must
                         # not leak its introducer into this segment.
                         _head_start = 0
-                        _d = 0
+                        _stack: list[int] = []
                         _k = 0
                         while _k < len(_before):
                             if _before[_k] == "'":
@@ -426,10 +447,16 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                                     _k = _m.end()
                                     continue
                             if _before[_k] == "{":
-                                _d += 1
-                            elif _before[_k] == "}":
-                                _d -= 1
-                                if _d == 0:
+                                _stack.append(_k)
+                            elif _before[_k] == "}" and _stack:
+                                _open_k = _stack.pop()
+                                # Advance only at sibling-block boundaries:
+                                # a depth-0 pair whose interior holds a
+                                # `;`. Brace groups inside the current
+                                # header (struct literals in a two-group
+                                # runtime-if) hold no interior `;` and do
+                                # not advance, so their keyword governs.
+                                if not _stack and ";" in _before[_open_k + 1 : _k]:
                                     _head_start = _k + 1
                             _k += 1
                         _head = _before[_head_start:]
@@ -1858,6 +1885,97 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
                 "    migration_v60_x(conn)?;",
                 "    for _x in xs { let _ = 1; }\n"
                 "    if Flag { on: true }.on {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Char-literal headers (B-review probes): a `';'`/`'}'` literal in
+    # a loop/while/else-if header must not truncate the backward
+    # extension scan past the introducer. The `'x'` control (no scan
+    # hazard) already failed closed and stays pinned.
+    check(
+        "semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items(';') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "brace char-literal while-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while check('}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(';') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items(';') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "x char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('x') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # Sibling bound at two-group headers: a sibling block boundary
+    # (interior `;`) advances `_head_start`, brace groups inside the
+    # current header do not — a two-group runtime-if after a sibling
+    # replays, two-group loop/else-if headers still fail closed.
+    check(
+        "sibling before two-group runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if check(Flag { on: true }) && Other { on: true }.on {\n        "
+                + _ddl_aux
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "sibling before two-group for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    for _y in zip(Flag { on: true }, Other { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "sibling before two-group else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(Flag { on: true }) && Other { on: true }.on {\n        "
+                + _ddl_ghost
+                + "\n    }",
             )
         ),
     )
