@@ -34,17 +34,17 @@ export type ChatCombatEvent =
 export type ChatItemLinkRow = {
 	raw_text: string,
 	item_name: string,
-	item_id: number | null,
+	item_id?: number | null,
 };
 
 export type ChatMessageRow = {
 	id: number,
 	timestamp: string,
-	channel: string | null,
-	sender: string | null,
+	channel?: string | null,
+	sender?: string | null,
 	message: string,
 	is_system: boolean,
-	from_player: boolean | null,
+	from_player?: boolean | null,
 	item_links?: ChatItemLinkRow[],
 };
 
@@ -99,7 +99,7 @@ export type ChatStatusEvent =
  *  with an optional trailing " (Zone)". The special "Earned a Prodigy Level"
  *  reason is not a monster (source_name = None).
  */
-{ kind: "CombatWisdomEarned"; timestamp: string; amount: number; source_name: string | null; verb: string; zone: string | null } | 
+{ kind: "CombatWisdomEarned"; timestamp: string; amount: number; source_name?: string | null; verb: string; zone?: string | null } | 
 /**  "You earned N XP and reached level L in Skill!" */
 { kind: "LevelUp"; timestamp: string; skill: string; level: number; xp: number } | 
 /**  "You searched the corpse and found N coins." */
@@ -161,8 +161,8 @@ export type WatchRuleTriggered = {
 	rule_name: string,
 	auto_generated: boolean,
 	notify: WatchNotifyConfig,
-	channel: string | null,
-	sender: string | null,
+	channel?: string | null,
+	sender?: string | null,
 	message: string,
 	timestamp: string,
 };

@@ -7,5 +7,5 @@ export type CharacterResuscitation = {
 	caster_name: string,
 	target_name: string,
 	success: boolean,
-	area: string | null,
+	area?: string | null,
 };

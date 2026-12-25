@@ -48,22 +48,22 @@ export type CharacterSkillEntry = {
 
 export type CharacterVendorBreakdown = {
 	character_name: string,
-	vendor_gold_available: number | null,
-	vendor_gold_max: number | null,
-	vendor_gold_timer_start: string | null,
+	vendor_gold_available?: number | null,
+	vendor_gold_max?: number | null,
+	vendor_gold_timer_start?: string | null,
 	/**  Live row's `last_confirmed_at` for newest-wins comparison. */
-	live_confirmed_at: string | null,
-	favor_tier: string | null,
+	live_confirmed_at?: string | null,
+	favor_tier?: string | null,
 	/**
 	 *  Snapshot `councils_spent_at_vendor` for this character+NPC (latest
 	 *  snapshot). Lets the frontend derive available = cap − spent when
 	 *  live gold is stale or missing (newest-wins vs live).
 	 */
-	snapshot_spent: number | null,
+	snapshot_spent?: number | null,
 	/**  Snapshot `vendor_reset_time` fallback when the live row has no timer. */
-	snapshot_vendor_reset: string | null,
+	snapshot_vendor_reset?: string | null,
 	/**  Owning snapshot's game timestamp for newest-wins comparison. */
-	snapshot_timestamp: string | null,
+	snapshot_timestamp?: string | null,
 };
 
 export type CharacterWealth = {

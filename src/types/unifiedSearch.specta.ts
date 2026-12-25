@@ -14,5 +14,5 @@ export type UnifiedSearchResult = {
 	/**  Relevance score (higher = better match) */
 	score: number,
 	/**  Optional icon ID */
-	icon_id: number | null,
+	icon_id?: number | null,
 };

@@ -6,9 +6,9 @@ export type BrewingDiscovery = {
 	ingredient_ids: number[],
 	power: string,
 	power_tier: number,
-	effect_label: string | null,
-	race_restriction: string | null,
-	item_name: string | null,
+	effect_label?: string | null,
+	race_restriction?: string | null,
+	item_name?: string | null,
 	first_seen_at: string,
 	last_seen_at: string,
 };

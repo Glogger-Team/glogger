@@ -69,7 +69,7 @@ interface ProductionLine {
   action: string;
   itemName: string;
   quantity: number;
-  station: string | null;
+  station?: string | null;
   quests: string[];
 }
 

@@ -3,9 +3,9 @@ export type GstStatus = {
 	/**  Whether the exe exists on disk (always false on non-Windows). */
 	installed: boolean,
 	/**  The installed version tag (e.g. "v1.19.0"), or None. */
-	installed_version: string | null,
+	installed_version?: string | null,
 	/**  The latest release version tag from GitHub, if we've checked. */
-	latest_version: string | null,
+	latest_version?: string | null,
 	/**  True when latest_version is newer than installed_version. */
 	update_available: boolean,
 	/**  "windows", "macos", or "linux". */

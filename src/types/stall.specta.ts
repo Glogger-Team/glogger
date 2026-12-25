@@ -11,7 +11,7 @@ export type ImportResult = {
 	 *  The owner the rows were stamped with: parser-detected if the book
 	 *  contained owner-only actions, else the caller-supplied current_owner.
 	 */
-	effective_owner: string | null,
+	effective_owner?: string | null,
 	/**
 	 *  True when the parser couldn't detect an owner (bought-only file) and
 	 *  we fell back to the caller's current_owner. The UI uses this to show
@@ -28,8 +28,8 @@ export type InventoryItem = {
 	period_sold: number,
 	period_revenue: number,
 	avg_per_day: number | null,
-	last_sold_at: string | null,
-	last_activity_at: string | null,
+	last_sold_at?: string | null,
+	last_activity_at?: string | null,
 	/**
 	 *  Most recent priced event seen for this item — survives `finalize_tiers`
 	 *  even when all tiers drop to zero, so the Recently Sold Out view can
@@ -37,7 +37,7 @@ export type InventoryItem = {
 	 *  Also the fallback price for unpriced tiers (added but never
 	 *  visible/configured, or pricing history scrolled out of the log).
 	 */
-	last_known_price: number | null,
+	last_known_price?: number | null,
 	/**
 	 *  Units priced at `last_known_price` because no priced tier survived.
 	 *  0 when every unit has a real price or the item never had a price.
@@ -50,11 +50,11 @@ export type InventoryItem = {
 	 */
 	history_truncated: boolean,
 	/**  Winning baseline `recorded_at` for this item, `None` when no baseline row. */
-	baseline_at: string | null,
+	baseline_at?: string | null,
 	/**  Count of surviving (post-drop) events replayed on top of the baseline. */
 	events_since_baseline: number,
 	/**  Earliest `event_at` seen for this item (`YYYY-MM-DD HH:MM:SS`). */
-	first_event_at: string | null,
+	first_event_at?: string | null,
 };
 
 export type InventoryResult = {
@@ -71,7 +71,7 @@ export type InventoryResult = {
 
 export type PriceTier = {
 	qty: number,
-	price: number | null,
+	price?: number | null,
 };
 
 /**
@@ -81,7 +81,7 @@ export type PriceTier = {
 export type RecountLine = {
 	item: string,
 	quantity: number,
-	priceUnit: number | null,
+	priceUnit?: number | null,
 };
 
 /**
@@ -108,7 +108,7 @@ export type RecountPreview = {
 	 *  book_latest_at)` so events that landed after the book's snapshot
 	 *  stay visible instead of being silently superseded by a now-stamp.
 	 */
-	bookLatestAt: string | null,
+	bookLatestAt?: string | null,
 };
 
 export type RevenueCell = {
@@ -145,9 +145,9 @@ export type StallBaseline = {
 	owner: string,
 	item: string,
 	quantity: number,
-	priceUnit: number | null,
+	priceUnit?: number | null,
 	recordedAt: string,
-	note: string | null,
+	note?: string | null,
 };
 
 /**
@@ -157,27 +157,27 @@ export type StallBaseline = {
  *  re-counting the same item replaces the old row instead of duplicating it.
  */
 export type StallBaselineInput = {
-	owner: string | null,
-	item: string | null,
-	quantity: number | null,
-	priceUnit: number | null,
-	note: string | null,
+	owner?: string | null,
+	item?: string | null,
+	quantity?: number | null,
+	priceUnit?: number | null,
+	note?: string | null,
 };
 
 /**  A single stall event row as returned to the frontend. */
 export type StallEvent = {
 	id: number,
 	event_timestamp: string,
-	event_at: string | null,
+	event_at?: string | null,
 	log_timestamp: string,
 	log_title: string,
 	action: string,
 	player: string,
-	owner: string | null,
-	item: string | null,
+	owner?: string | null,
+	item?: string | null,
 	quantity: number,
-	price_unit: number | null,
-	price_total: number | null,
+	price_unit?: number | null,
+	price_total?: number | null,
 	raw_message: string,
 	entry_index: number,
 	ignored: boolean,
@@ -190,13 +190,13 @@ export type StallEvent = {
  *  the frontend (missing/empty owner → empty results, by design).
  */
 export type StallEventsFilters = {
-	owner: string | null,
-	action: string | null,
-	player: string | null,
-	item: string | null,
-	dateFrom: string | null,
-	dateTo: string | null,
-	includeIgnored: boolean | null,
+	owner?: string | null,
+	action?: string | null,
+	player?: string | null,
+	item?: string | null,
+	dateFrom?: string | null,
+	dateTo?: string | null,
+	includeIgnored?: boolean | null,
 };
 
 export type StallEventsPage = {
@@ -206,15 +206,15 @@ export type StallEventsPage = {
 
 /**  Parameters for `get_stall_events` (pagination + sort + filters). */
 export type StallEventsParams = {
-	sortBy: string | null,
-	sortDir: string | null,
-	limit: number | null,
-	offset: number | null,
+	sortBy?: string | null,
+	sortDir?: string | null,
+	limit?: number | null,
+	offset?: number | null,
 	/**
 	 *  Override the default `action != 'unknown'` filter. Pass `Some("unknown")`
 	 *  from the Shop Log modal's "show unknowns" toggle.
 	 */
-	forceAction: string | null,
+	forceAction?: string | null,
 } & StallEventsFilters;
 
 export type StallFilterOptions = {
@@ -226,8 +226,8 @@ export type StallFilterOptions = {
 };
 
 export type StallInventoryParams = {
-	owner: string | null,
-	periodDays: number | null,
+	owner?: string | null,
+	periodDays?: number | null,
 	/**
 	 *  History window: replay only ledger events with `event_at >= date('now', 'localtime', '-' || window_days || ' days')`.
 	 *  `None` (or <= 0) replays the full history. The stale-delist problem
@@ -238,7 +238,7 @@ export type StallInventoryParams = {
 	 *  full history shows 110 phantom rows for a 41-slot stall; a 100-day
 	 *  window shows 47. Frontend owns the value (view pref).
 	 */
-	windowDays: number | null,
+	windowDays?: number | null,
 };
 
 /**
@@ -246,12 +246,12 @@ export type StallInventoryParams = {
  *  for natural JS interop (`"daily"` / `"weekly"` / `"monthly"`).
  */
 export type StallRevenueParams = {
-	owner: string | null,
-	granularity: string | null,
-	dateFrom: string | null,
-	dateTo: string | null,
-	player: string | null,
-	item: string | null,
+	owner?: string | null,
+	granularity?: string | null,
+	dateFrom?: string | null,
+	dateTo?: string | null,
+	player?: string | null,
+	item?: string | null,
 };
 
 export type StallStats = {
@@ -271,11 +271,11 @@ export type StallStats = {
  *  - both `None` → a single `Total` line.
  */
 export type StallTimeseriesParams = {
-	owner: string | null,
+	owner?: string | null,
 	/**  `"1d" | "3d" | "7d" | "1m" | "all"`. Defaults to `"7d"`. */
-	period: string | null,
-	item: string | null,
-	topN: number | null,
+	period?: string | null,
+	item?: string | null,
+	topN?: number | null,
 };
 
 /**

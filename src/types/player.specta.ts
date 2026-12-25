@@ -10,8 +10,8 @@ export type MarketPriceInput = {
 	price: number | null,
 	quantity: number,
 	vendor_type: string,
-	vendor_name: string | null,
-	notes: string | null,
+	vendor_name?: string | null,
+	notes?: string | null,
 };
 
 export type MarketPriceRecord = {
@@ -20,9 +20,9 @@ export type MarketPriceRecord = {
 	price: number | null,
 	quantity: number,
 	vendor_type: string,
-	vendor_name: string | null,
+	vendor_name?: string | null,
 	observed_at: string,
-	notes: string | null,
+	notes?: string | null,
 };
 
 export type SaleInput = {
@@ -30,8 +30,8 @@ export type SaleInput = {
 	quantity: number,
 	sale_price: number | null,
 	sale_method: string,
-	buyer_name: string | null,
-	notes: string | null,
+	buyer_name?: string | null,
+	notes?: string | null,
 };
 
 export type SaleRecord = {
@@ -40,7 +40,7 @@ export type SaleRecord = {
 	quantity: number,
 	sale_price: number | null,
 	sale_method: string,
-	buyer_name: string | null,
+	buyer_name?: string | null,
 	sold_at: string,
-	notes: string | null,
+	notes?: string | null,
 };

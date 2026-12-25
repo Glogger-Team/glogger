@@ -12,9 +12,9 @@ export type RouletteStats = {
 	/**  Per-number counts, ascending by number (only numbers that appeared). */
 	counts: RouletteNumberCount[],
 	/**  ISO-ish "YYYY-MM-DD HH:MM:SS" of the most recent spin, if any. */
-	last_spun_at: string | null,
+	last_spun_at?: string | null,
 	/**  The most recent winning number, if any. */
-	last_number: number | null,
+	last_number?: number | null,
 	/**  Up to the last 10 winning numbers, most recent first. */
 	recent: number[],
 };

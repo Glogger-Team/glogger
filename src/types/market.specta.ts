@@ -15,6 +15,6 @@ export type MarketValue = {
 	item_type_id: number,
 	item_name: string,
 	market_value: number,
-	notes: string | null,
+	notes?: string | null,
 	updated_at: string,
 };

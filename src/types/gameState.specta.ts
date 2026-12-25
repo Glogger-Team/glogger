@@ -25,10 +25,10 @@ export type ComputedStats = {
 	times_teleported: number,
 	items_dyed: number,
 	total_crafting_seconds: number | null,
-	hours_played: number | null,
-	xp_per_hour: number | null,
-	kills_per_hour: number | null,
-	deaths_per_hour: number | null,
+	hours_played?: number | null,
+	xp_per_hour?: number | null,
+	kills_per_hour?: number | null,
+	deaths_per_hour?: number | null,
 	crafting_by_skill: SkillCraftingBreakdown[],
 };
 
@@ -44,7 +44,7 @@ export type ComputedStats = {
 export type CouncilHistory = {
 	has_anchor: boolean,
 	anchor_amount: number,
-	anchor_at: string | null,
+	anchor_at?: string | null,
 	opening_balance: number,
 	window_net: number,
 	points: CouncilHistoryPoint[],
@@ -73,7 +73,7 @@ export type CouncilHistoryPoint = {
 export type CurrencyEstimate = {
 	currency_name: string,
 	anchor_amount: number,
-	anchor_at: string | null,
+	anchor_at?: string | null,
 	delta_since: number,
 	estimated: number,
 	has_anchor: boolean,
@@ -112,7 +112,7 @@ export type GameStateCurrency = {
 
 export type GameStateEffect = {
 	effect_instance_id: number,
-	effect_name: string | null,
+	effect_name?: string | null,
 	source_entity_id: number,
 	last_confirmed_at: string,
 };
@@ -127,7 +127,7 @@ export type GameStateFavor = {
 	npc_key: string,
 	npc_name: string,
 	session_delta: number | null,
-	favor_tier: string | null,
+	favor_tier?: string | null,
 	last_confirmed_at: string,
 	source: string,
 };
@@ -135,7 +135,7 @@ export type GameStateFavor = {
 export type GameStateInventoryItem = {
 	instance_id: number,
 	item_name: string,
-	item_type_id: number | null,
+	item_type_id?: number | null,
 	stack_size: number,
 	slot_index: number,
 	last_confirmed_at: string,
@@ -171,7 +171,7 @@ export type GameStateStorageItem = {
 	vault_key: string,
 	instance_id: number,
 	item_name: string,
-	item_type_id: number | null,
+	item_type_id?: number | null,
 	stack_size: number,
 	slot_index: number,
 	last_confirmed_at: string,
@@ -180,14 +180,14 @@ export type GameStateStorageItem = {
 
 export type GameStateVendor = {
 	npc_key: string,
-	vendor_gold_available: number | null,
-	vendor_gold_max: number | null,
-	vendor_gold_timer_start: string | null,
-	last_interaction_at: string | null,
-	last_sell_at: string | null,
+	vendor_gold_available?: number | null,
+	vendor_gold_max?: number | null,
+	vendor_gold_timer_start?: string | null,
+	last_interaction_at?: string | null,
+	last_sell_at?: string | null,
 	last_confirmed_at: string,
-	councils_earned_current: number | null,
-	councils_earned_lifetime: number | null,
+	councils_earned_current?: number | null,
+	councils_earned_lifetime?: number | null,
 };
 
 export type GameStateWeather = {
@@ -197,17 +197,17 @@ export type GameStateWeather = {
 };
 
 export type GameStateWorld = {
-	weather: GameStateWeather | null,
-	combat: GameStateCombat | null,
-	mount: GameStateMount | null,
-	area: GameStateArea | null,
+	weather?: GameStateWeather | null,
+	combat?: GameStateCombat | null,
+	mount?: GameStateMount | null,
+	area?: GameStateArea | null,
 };
 
 export type GardenAlmanacEntry = {
 	crop_name: string,
 	zone_name: string,
-	event_start: string | null,
-	event_end: string | null,
+	event_start?: string | null,
+	event_end?: string | null,
 	is_current: boolean,
 	captured_at: string,
 };
@@ -221,9 +221,9 @@ export type GiftLogEntry = {
 
 export type HarvestAlmanacEntry = {
 	monster_name: string,
-	description: string | null,
-	event_start: string | null,
-	event_end: string | null,
+	description?: string | null,
+	event_start?: string | null,
+	event_end?: string | null,
 	is_current: boolean,
 	captured_at: string,
 };
@@ -254,10 +254,10 @@ export type PlayerMilkingEntry = {
 export type PoopingStats = {
 	total_poops: number,
 	days_pooped: number,
-	first_poop: string | null,
-	last_poop: string | null,
-	skill_level: number | null,
-	skill_max_level: number | null,
+	first_poop?: string | null,
+	last_poop?: string | null,
+	skill_level?: number | null,
+	skill_max_level?: number | null,
 };
 
 export type SkillCraftingBreakdown = {
@@ -267,11 +267,11 @@ export type SkillCraftingBreakdown = {
 };
 
 export type TeleportationBinds = {
-	primary_bind: string | null,
-	secondary_bind: string | null,
-	mushroom_circle_1: string | null,
-	mushroom_circle_2: string | null,
-	last_updated: string | null,
+	primary_bind?: string | null,
+	secondary_bind?: string | null,
+	mushroom_circle_1?: string | null,
+	mushroom_circle_2?: string | null,
+	last_updated?: string | null,
 };
 
 export type TrackedSkill = {

@@ -5,12 +5,12 @@ export type CharacterDeath = {
 	server_name: string,
 	died_at: string,
 	killer_name: string,
-	killer_entity_id: string | null,
+	killer_entity_id?: string | null,
 	killing_ability: string,
 	health_damage: number,
 	armor_damage: number,
-	area: string | null,
-	damage_type: string | null,
+	area?: string | null,
+	damage_type?: string | null,
 };
 
 export type DeathDamageSource = {
@@ -19,7 +19,7 @@ export type DeathDamageSource = {
 	event_order: number,
 	timestamp: string,
 	attacker_name: string,
-	attacker_entity_id: string | null,
+	attacker_entity_id?: string | null,
 	ability_name: string,
 	health_damage: number,
 	armor_damage: number,
