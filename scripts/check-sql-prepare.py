@@ -490,11 +490,27 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                                 _open_k = _stack.pop()
                                 # Advance only at sibling-block boundaries:
                                 # a depth-0 pair whose interior holds a
-                                # `;`. Brace groups inside the current
-                                # header (struct literals in a two-group
-                                # runtime-if) hold no interior `;` and do
-                                # not advance, so their keyword governs.
-                                if not _stack and ";" in _before[_open_k + 1 : _k]:
+                                # `;` and whose close is followed by a new
+                                # statement starter (or nothing, at the
+                                # current header's brace group). Brace
+                                # groups inside the current header
+                                # (struct literals, block expressions
+                                # continued by `&&`/`.`/`)`) do not
+                                # advance, so their keyword governs.
+                                _rest = _before[_k + 1 :].lstrip()
+                                if (
+                                    not _stack
+                                    and ";" in _before[_open_k + 1 : _k]
+                                    and (
+                                        not _rest
+                                        or re.match(
+                                            r"(?:for|while|loop|else|if|let|return|match"
+                                            r"|fn|pub|async|const|unsafe|struct|enum"
+                                            r"|impl|use|mod|static|type|move)\b",
+                                            _rest,
+                                        )
+                                    )
+                                ):
                                     _head_start = _k + 1
                             _k += 1
                         _head = _before[_head_start:]
@@ -681,6 +697,10 @@ def build_schema(
     # Dispatch extraction runs on masked text: a migration name in a
     # dispatcher comment/string must not phantom-dispatch or reorder.
     masked_dispatch = mask_non_code(dispatch)
+    # Char-masked copy (offsets preserved) for stmt_start rfinds: a
+    # `';'`/`'}'`/`'\u{3B}'` char literal between a brace-less closure
+    # pipe and a dispatch must not truncate the statement prefix.
+    _char_masked_dispatch = _mask_char_lits(masked_dispatch)
     mig_calls = list(MIG_CALL_RE.finditer(masked_dispatch))
     ordered = ["run_migrations"] + [m.group(1) for m in mig_calls]
     # Fail closed on dispatch shapes the once-each replay cannot model:
@@ -753,9 +773,9 @@ def build_schema(
                 raise SystemExit(2)
         stmt_start = (
             max(
-                masked_dispatch.rfind(";", 0, mcall.start()),
-                masked_dispatch.rfind("{", 0, mcall.start()),
-                masked_dispatch.rfind("}", 0, mcall.start()),
+                _char_masked_dispatch.rfind(";", 0, mcall.start()),
+                _char_masked_dispatch.rfind("{", 0, mcall.start()),
+                _char_masked_dispatch.rfind("}", 0, mcall.start()),
             )
             + 1
         )
@@ -799,6 +819,9 @@ def build_schema(
         # nested fn/literal-false if) fails closed: replaying it
         # unconditionally could invent schema production never creates.
         masked_body = mask_non_code(body)
+        # Char-masked copy (offsets preserved) for stmt_start rfinds,
+        # as at the dispatch site above.
+        _char_masked_body = _mask_char_lits(masked_body)
         for _off, content in lex_strings(body):
             if any(
                 DDL_RE.match(lstrip_sql_comments(st))
@@ -806,9 +829,9 @@ def build_schema(
             ):
                 stmt_start = (
                     max(
-                        masked_body.rfind(";", 0, _off),
-                        masked_body.rfind("{", 0, _off),
-                        masked_body.rfind("}", 0, _off),
+                        _char_masked_body.rfind(";", 0, _off),
+                        _char_masked_body.rfind("{", 0, _off),
+                        _char_masked_body.rfind("}", 0, _off),
                     )
                     + 1
                 )
@@ -2243,6 +2266,79 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 '    let _s = "macro_rules!";\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Char-literal truncation of the statement prefix (red-team
+    # round 2): a `';'`/`'}'`/`'\u{7C}'` literal between a brace-less
+    # closure pipe and the DDL/call must not hide the governing pipe.
+    check(
+        "semicolon char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo(';', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "brace char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('}', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "pipe-codepoint char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('\\u{7C}', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "x char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('x', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal between closure pipe and dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(|| foo(';', migration_v60_x(conn)?));",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "brace char-literal between closure pipe and dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(|| foo('}', migration_v60_x(conn)?));",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # _head_start bound: a current-header block-expression pair (close
+    # followed by a continuation, not a statement starter) must not
+    # advance past a sibling boundary into the header keyword.
+    check(
+        "sibling before block-expr runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if check({ let _y = 1; other }) && Flag { on: true }.on {\n        "
+                + _ddl_aux
+                + "\n    }",
             )
         ),
     )
