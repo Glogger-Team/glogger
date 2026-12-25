@@ -43,7 +43,7 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "0": "\0"}
 
 
 _RAW_OPEN_RE = re.compile(r"(?:br|cr|r)(#+)?\"")
-_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\u\{[0-9a-fA-F]+\}|\\.)'")
+_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\u\{[0-9a-fA-F][0-9a-fA-F_]*\}|\\.)'")
 
 
 def lex_strings(text: str) -> list[tuple[int, str]]:
@@ -2026,6 +2026,45 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 "    for _x in items('\\x7B') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # Underscore unicode escapes (B v4 review): the Rust grammar
+    # permits underscores after the first hex digit (`\u{3_B}`,
+    # `\u{7B_}`), and those literals still carry brace/`;` bytes.
+    check(
+        "unicode-escape underscore semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{3_B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{3_B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore brace char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{7B_}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore brace char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{7B_}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
             )
         ),
     )
