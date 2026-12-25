@@ -5363,9 +5363,11 @@ fn mig_table_exists(conn: &Connection, table: &str) -> Result<bool> {
 /// Snapshot extras at the same timestamp are the same report slot: the
 /// losing row deletes, but its `character_snapshot_items` merge onto the
 /// kept row (reassigned `item_snapshot_id`, ids preserved — the items
-/// table's only identity is its `id` PK, so divergent items survive the
-/// merge instead of being deleted). Tables absent in minimal fixtures
-/// are skipped.
+/// table's only identity is its `id` PK). Items that exactly duplicate
+/// (all payload columns, multiset) an item already on the kept row are
+/// absorbed instead of reassigned, so the dominant same-report collision
+/// does not double-count; divergent items survive. Tables absent in
+/// minimal fixtures are skipped.
 fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
     if mig_table_exists(conn, "user_characters")? {
         #[derive(Clone)]
@@ -5543,17 +5545,68 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                  SET character_name = ?1, server_name = ?2 WHERE rowid = ?3",
                 rusqlite::params![name, server, canon_id],
             )?;
+            // Merge (TODO 253): reassign the loser's items to the kept
+            // snapshot instead of deleting them (item ids are globally
+            // unique, so no PK collision) — except exact duplicates:
+            // the dominant collision is the same report imported under
+            // padded + clean identities, and blind reassignment would
+            // double every item. Match is multiset over ALL payload
+            // columns (every column except `id`/`item_snapshot_id`;
+            // column-tolerant via SELECT * so minimal-fixture item
+            // tables merge over whatever columns they carry). Per
+            // payload, the merged count is max(kept, each loser).
+            let read_items = |snap_id: i64| -> Result<Vec<(i64, Vec<rusqlite::types::Value>)>> {
+                let mut stmt = conn.prepare(
+                    "SELECT * FROM character_snapshot_items
+                     WHERE item_snapshot_id = ?1 ORDER BY id",
+                )?;
+                let payload_idx: Vec<usize> = stmt
+                    .column_names()
+                    .enumerate()
+                    .filter(|(_, n)| *n != "id" && *n != "item_snapshot_id")
+                    .map(|(i, _)| i)
+                    .collect();
+                let id_idx = stmt
+                    .column_names()
+                    .position(|n| n == "id")
+                    .ok_or_else(|| rusqlite::Error::InvalidColumnName("id".into()))?;
+                let rows = stmt
+                    .query_map([snap_id], |r| {
+                        let mut payload = Vec::with_capacity(payload_idx.len());
+                        for &i in &payload_idx {
+                            payload.push(r.get::<_, rusqlite::types::Value>(i)?);
+                        }
+                        Ok((r.get::<_, i64>(id_idx)?, payload))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            };
+            let mut merged_payloads: Vec<Vec<rusqlite::types::Value>> = if has_items {
+                read_items(canon_id)?.into_iter().map(|(_, p)| p).collect()
+            } else {
+                Vec::new()
+            };
             for (id, _, _) in group {
                 if *id != canon_id {
                     if has_items {
-                        // Merge (TODO 253): reassign the loser's items to
-                        // the kept snapshot instead of deleting them; item
-                        // ids are globally unique, so no PK collision.
-                        conn.execute(
-                            "UPDATE character_snapshot_items
-                             SET item_snapshot_id = ?1 WHERE item_snapshot_id = ?2",
-                            rusqlite::params![canon_id, *id],
-                        )?;
+                        let mut pool = merged_payloads.clone();
+                        for (item_id, payload) in read_items(*id)? {
+                            if let Some(pos) = pool.iter().position(|p| p == &payload) {
+                                pool.remove(pos);
+                                conn.execute(
+                                    "DELETE FROM character_snapshot_items WHERE id = ?1",
+                                    [item_id],
+                                )?;
+                            } else {
+                                conn.execute(
+                                    "UPDATE character_snapshot_items
+                                     SET item_snapshot_id = ?1 WHERE id = ?2",
+                                    rusqlite::params![canon_id, item_id],
+                                )?;
+                                merged_payloads.push(payload.clone());
+                                pool.push(payload);
+                            }
+                        }
                     }
                     conn.execute(
                         "DELETE FROM character_item_snapshots WHERE rowid = ?1",
@@ -5627,10 +5680,13 @@ fn canonicalize_distinct_blob_line_ids(
 /// TODO 252): rows stored before dispatch canonicalization carry padded
 /// or zero-padded ids and markers that parse in the collector but miss
 /// verbatim SQL identity filters on rescan. Runs after the
-/// canonicalization pass above (its copies may carry the padding);
-/// covers text-stored values plus BLOB-stored values that decode and
-/// parse (rewritten as canonical text). Unparseable and undecodable
-/// values stay untouched.
+/// canonicalization pass above (its copies may carry the padding).
+/// Text-stored values heal for `source_line_id` and both markers;
+/// BLOB-stored values heal for `source_line_id` only — marker values
+/// live inside JSON, and JSON cannot hold BLOBs (`json_set` rejects
+/// them, `json_extract` over JSONB returns text), so a blob-stored
+/// marker is unreachable. Unparseable and undecodable values stay
+/// untouched.
 fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
     let mut healed = 0usize;
     canonicalize_distinct_line_ids(
@@ -5670,8 +5726,8 @@ fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
            AND json_extract(source_details, '$.english_claimed_by') = ?2",
         &mut healed,
     )?;
-    // BLOB-stored counterparts (TODO 252): same row set, decoded and
-    // rewritten as canonical text.
+    // BLOB-stored counterpart (TODO 252): `source_line_id` only —
+    // markers are JSON values and cannot be BLOB-stored (see doc).
     canonicalize_distinct_blob_line_ids(
         conn,
         "SELECT DISTINCT source_line_id FROM item_transactions
@@ -5680,36 +5736,6 @@ fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
         "UPDATE item_transactions SET source_line_id = CAST(?1 AS TEXT)
          WHERE source_line_id = ?2 AND typeof(source_line_id) = 'blob'
            AND context = 'loot' AND source = 'chat_status'",
-        &mut healed,
-    )?;
-    canonicalize_distinct_blob_line_ids(
-        conn,
-        "SELECT DISTINCT json_extract(source_details, '$.claimed_by')
-         FROM item_transactions
-         WHERE context = 'loot' AND source = 'chat_status'
-           AND json_valid(source_details, 10) = 1
-           AND typeof(json_extract(source_details, '$.claimed_by')) = 'blob'",
-        "UPDATE item_transactions
-         SET source_details = json_set(source_details, '$.claimed_by', CAST(?1 AS TEXT))
-         WHERE context = 'loot' AND source = 'chat_status'
-           AND json_valid(source_details, 10) = 1
-           AND typeof(json_extract(source_details, '$.claimed_by')) = 'blob'
-           AND json_extract(source_details, '$.claimed_by') = ?2",
-        &mut healed,
-    )?;
-    canonicalize_distinct_blob_line_ids(
-        conn,
-        "SELECT DISTINCT json_extract(source_details, '$.english_claimed_by')
-         FROM item_transactions
-         WHERE context = 'loot' AND source = 'chat_status'
-           AND json_valid(source_details, 10) = 1
-           AND typeof(json_extract(source_details, '$.english_claimed_by')) = 'blob'",
-        "UPDATE item_transactions
-         SET source_details = json_set(source_details, '$.english_claimed_by', CAST(?1 AS TEXT))
-         WHERE context = 'loot' AND source = 'chat_status'
-           AND json_valid(source_details, 10) = 1
-           AND typeof(json_extract(source_details, '$.english_claimed_by')) = 'blob'
-           AND json_extract(source_details, '$.english_claimed_by') = ?2",
         &mut healed,
     )?;
     if healed > 0 {
@@ -9570,7 +9596,8 @@ mod v112_twin_repair_tests {
         );
         insert(&c, Some("Chat.log:600"), Some("{\"json_twin\":true}"), None);
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        // Canonicalization left the BLOB twin alone ...
+        // The blob heal rewrote the id to canonical text (TODO 252);
+        // the orphan pass still saw offset 500 and spared the English row ...
         let (kind, line, details, json, english): (
             String,
             String,
@@ -9957,8 +9984,12 @@ mod v112_twin_repair_tests {
     /// in place; a padded duplicate of a clean snapshot at the same
     /// timestamp loses its row, but its items MERGE onto the kept row
     /// (reassigned `item_snapshot_id`) so divergent items under one
-    /// timestamp survive. Mutant-killing for the merge: deleting the
-    /// loser's items (pre-253 behavior) drops `PaddedItem` here.
+    /// timestamp survive, while exact duplicates (multiset over all
+    /// payload columns) are absorbed: clean has 1x `SharedItem`, the
+    /// padded duplicate has 2x, and the kept row ends with exactly 2x.
+    /// Mutant-killing: deleting the loser's items (pre-253) drops
+    /// `PaddedItem` and one `SharedItem`; blind reassignment (pre-fix)
+    /// yields 3x `SharedItem`.
     #[test]
     fn v112_normalizes_padded_snapshot_rows() {
         let c = migrated();
@@ -9976,6 +10007,12 @@ mod v112_twin_repair_tests {
         )
         .unwrap();
         c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 5, 3, 'SharedItem')",
+            [clean_id],
+        )
+        .unwrap();
+        c.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES (' Alice ', ' Dreva ', 100, '{}')",
             [],
@@ -9988,6 +10025,14 @@ mod v112_twin_repair_tests {
             [padded_id],
         )
         .unwrap();
+        for _ in 0..2 {
+            c.execute(
+                "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+                 VALUES (?1, 5, 3, 'SharedItem')",
+                [padded_id],
+            )
+            .unwrap();
+        }
         c.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES ('\tBob', 'Zoltan\t', 200, '{}')",
@@ -10028,9 +10073,11 @@ mod v112_twin_repair_tests {
             items,
             vec![
                 ("CleanItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
                 ("PaddedItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
             ],
-            "divergent items from the padded duplicate survive on the kept row"
+            "divergent items survive; identical items absorb to max(kept, loser) count"
         );
     }
 
