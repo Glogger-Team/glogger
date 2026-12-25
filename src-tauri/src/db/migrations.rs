@@ -5756,7 +5756,39 @@ fn canonicalize_sibling_ledger_line_ids(conn: &Connection) -> Result<()> {
 fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> {
     // Rebuild the V60 survey column first so every query below sees the
     // json_valid-guarded expression (folded from the former V113).
-    rebuild_survey_use_id_guarded(conn)?;
+    //
+    // V60 materialized `CAST(json_extract(source_details, '$.survey_use_id') AS
+    // INTEGER)` as a VIRTUAL generated column. SQLite evaluates a generated
+    // column on every INSERT/UPDATE of the row, so a row with malformed
+    // `source_details` (a truncated write, an import) aborts the whole
+    // statement with "malformed JSON" before any application-level guard
+    // runs. The V112 marker columns already guard themselves; this closes
+    // the last unguarded generated column. SQLite cannot alter a generated
+    // column's expression, so the repair drops the partial index, drops the
+    // column, re-adds it guarded and recreates the index. No stored data is
+    // touched (the column is VIRTUAL); the index is rebuilt once.
+    // Minimal fixtures may not have the ledger (or the V60 column): skip.
+    let has_column: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions')
+                        WHERE name = 'survey_use_id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_column {
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_item_tx_survey_use;
+             ALTER TABLE item_transactions DROP COLUMN survey_use_id;
+             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
+                 GENERATED ALWAYS AS
+                 (CASE WHEN json_valid(source_details, 10)
+                       THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER)
+                  END)
+                 VIRTUAL;
+             CREATE INDEX IF NOT EXISTS idx_item_tx_survey_use
+                 ON item_transactions(survey_use_id)
+                 WHERE survey_use_id IS NOT NULL;",
+        )?;
+    }
     // Legacy whitespace normalization (TODO 54): padded identity rows in
     // user_characters / character_item_snapshots merge onto their trimmed
     // identity before anything resolves against them.
@@ -6011,47 +6043,6 @@ fn migration_v112_collapse_orphaned_loot_twins(conn: &Connection) -> Result<()> 
     Ok(())
 }
 
-/// Guard the V60 `survey_use_id` generated column with `json_valid`.
-///
-/// V60 materialized `CAST(json_extract(source_details, '$.survey_use_id') AS
-/// INTEGER)` as a VIRTUAL generated column. SQLite evaluates a generated
-/// column on every INSERT/UPDATE of the row, so a row with malformed
-/// `source_details` (a truncated write, an import) aborts the whole statement
-/// with "malformed JSON" before any application-level guard runs. The V112
-/// marker columns already guard themselves; this closes the last unguarded
-/// generated column.
-///
-/// SQLite cannot alter a generated column's expression, so the repair drops
-/// the partial index, drops the column, re-adds it guarded and recreates the
-/// index. No stored data is touched (the column is VIRTUAL); the index is
-/// rebuilt once.
-fn rebuild_survey_use_id_guarded(conn: &Connection) -> Result<()> {
-    // Minimal fixtures may not have the ledger (or the V60 column): skip.
-    let has_column: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('item_transactions')
-                        WHERE name = 'survey_use_id')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !has_column {
-        return Ok(());
-    }
-    conn.execute_batch(
-        "DROP INDEX IF EXISTS idx_item_tx_survey_use;
-         ALTER TABLE item_transactions DROP COLUMN survey_use_id;
-         ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
-             GENERATED ALWAYS AS
-             (CASE WHEN json_valid(source_details, 10)
-                   THEN CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER)
-              END)
-             VIRTUAL;
-         CREATE INDEX IF NOT EXISTS idx_item_tx_survey_use
-             ON item_transactions(survey_use_id)
-             WHERE survey_use_id IS NOT NULL;",
-    )?;
-    Ok(())
-}
-
 /// Canonicalize every distinct raw build-planner key during the v111 upgrade
 /// through the shared canonicalizer. Covers legacy `Name@Unknown` fallback
 /// keys as well as whitespace-padded/non-canonical legacy server scopes.
@@ -6069,37 +6060,22 @@ mod tests {
 
     #[test]
     fn survey_use_id_guard_tolerates_malformed_details() {
+        // Migrated schema: V112's inline rebuild installed the guarded
+        // column, so malformed rows insert instead of aborting.
         let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, None).unwrap();
         c.execute_batch(
-            "CREATE TABLE item_transactions (
-                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                 source_details TEXT
-             );
-             INSERT INTO item_transactions (source_details)
-                 VALUES ('{\"survey_use_id\":7}'),
-                        ('{\"survey_use_id\":8,}'),
-                        (jsonb('{\"survey_use_id\":9}'));
-             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
-                 GENERATED ALWAYS AS
-                 (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER))
-                 VIRTUAL;
-             CREATE INDEX idx_item_tx_survey_use
-                 ON item_transactions(survey_use_id)
-                 WHERE survey_use_id IS NOT NULL;",
-        )
-        .unwrap();
-        // Pre-V112, a malformed row aborts the write at the generated column.
-        assert!(
-            c.execute(
-                "INSERT INTO item_transactions (source_details) VALUES ('not-json')",
-                [],
-            )
-            .is_err()
-        );
-        rebuild_survey_use_id_guarded(&c).unwrap();
-        c.execute(
-            "INSERT INTO item_transactions (source_details) VALUES ('not-json')",
-            [],
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_details)
+             VALUES ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"survey_use_id\":7}'),
+                    ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', '{\"survey_use_id\":8,}'),
+                    ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', jsonb('{\"survey_use_id\":9}')),
+                    ('26-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status', 'not-json');",
         )
         .unwrap();
         let ids: Vec<Option<i64>> = {
@@ -9774,33 +9750,27 @@ mod v112_twin_repair_tests {
     }
 
     /// Mutant-killing pin for the `json_valid(source_details, 10)` flag in
-    /// `rebuild_survey_use_id_guarded`'s DDL: this JSONB object's first member
+    /// `migration_v112_collapse_orphaned_loot_twins`'s DDL: this JSONB object's first member
     /// is a valid `survey_use_id: 7` pair followed by a malformed tail byte.
     /// Flag 6 accepts it superficially and the marker reads 7; flag 10 rejects
     /// it deeply and the marker reads NULL.
     #[test]
     fn survey_use_id_rejects_superficial_jsonb() {
-        let c = Connection::open_in_memory().unwrap();
-        c.execute_batch(
-            "CREATE TABLE item_transactions (
-                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                 source_details TEXT
-             );
-             ALTER TABLE item_transactions ADD COLUMN survey_use_id INTEGER
-                 GENERATED ALWAYS AS
-                 (CAST(json_extract(source_details, '$.survey_use_id') AS INTEGER))
-                 VIRTUAL;",
-        )
-        .unwrap();
-        rebuild_survey_use_id_guarded(&c).unwrap();
+        // Migrated schema: V112's inline rebuild already installed the
+        // json_valid-guarded generated column.
+        let c = migrated();
         // JSONB object declaring 18 payload bytes: the valid
         // `survey_use_id: 7` pair (17 bytes) plus a 0x03 int with no payload.
         let mut blob = vec![0xCC, 0x12, 0xC7, 0x0D];
         blob.extend_from_slice(b"survey_use_id");
         blob.extend_from_slice(&[0x13, 0x37, 0x03]);
         c.execute(
-            "INSERT INTO item_transactions (source_details) VALUES (?1)",
-            rusqlite::params![blob],
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_details)
+             VALUES (?1, 'Alice', 'Dreva', 'Toxic Sludge', 1, 'loot',
+                     'chat_status', ?2)",
+            rusqlite::params![TS, blob],
         )
         .unwrap();
         let survey_use_id: Option<i64> = c
