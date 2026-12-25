@@ -68,12 +68,11 @@ HOOK_ID_RE = re.compile(r"id:\s*(\S+)")
 HOOK_ENTRY_RE = re.compile(r"entry:\s*(\S+(?:\s+\S+)*)")
 LINT_MENTION_RE = re.compile(r"lint:[a-z0-9-]+")
 FAST_TASK_RE = re.compile(r"""['"]lint:[a-z0-9-]+['"]""")
-GRID_READS_ROOT = re.compile(
-    r"""join\(ROOT,\s*['"]TODO\.md['"]\)|ROOT\s*/\s*["']TODO\.md["']"""
-)
-GRID_READS_DOCS = re.compile(
-    r"""join\(ROOT,\s*['"]docs/TODO\.md['"]\)|ROOT\s*/\s*["']docs["']\s*/\s*["']TODO\.md["']"""
-)
+# TODO.md is open-only (2026-12-25 prune): closed entries are deleted by
+# their landing PR, never recorded as `- [x]` lines. The grid census pin
+# lives in check-grid-standards.py constants, so that script no longer
+# reads TODO.md.
+CLOSED_TODO_RE = re.compile(r"^- \[x\]", re.MULTILINE)
 STALE_DOCS_TODO_RE = re.compile(r"docs/TODO\.md")
 INDEX_LINKS_ROOT = re.compile(r"\(\.\./TODO\.md\)")
 INDEX_LINKS_DOCS = re.compile(r"\(TODO\.md\)")
@@ -221,7 +220,6 @@ def check_todo_location() -> int:
         except OSError:
             return ""
 
-    grid_text = read_if_exists(grid)
     index_text = read_if_exists(index)
     search_roots = [ROOT / "AGENTS.md", ROOT / "README.md"]
     search_roots.append(index)
@@ -236,10 +234,12 @@ def check_todo_location() -> int:
         print("lint-parity: TODO.md exists at both root and docs/ — pick one")
         return 1
     if root_todo.is_file():
-        if not GRID_READS_ROOT.search(grid_text):
+        closed = CLOSED_TODO_RE.findall(read_if_exists(root_todo))
+        if closed:
             print(
-                "lint-parity: root TODO.md exists but check-grid-standards.py "
-                "reads elsewhere"
+                f"lint-parity: TODO.md holds {len(closed)} closed (`- [x]`) "
+                "entries — TODO.md is open-only; delete shipped entries "
+                "(PR/commit bodies are the record)"
             )
             fail = 1
         if not INDEX_LINKS_ROOT.search(index_text):
@@ -249,12 +249,6 @@ def check_todo_location() -> int:
             print("lint-parity: stale docs/TODO.md pointer survives the root move")
             fail = 1
     elif docs_todo.is_file():
-        if not GRID_READS_DOCS.search(grid_text):
-            print(
-                "lint-parity: docs/TODO.md exists but check-grid-standards.py "
-                "reads elsewhere"
-            )
-            fail = 1
         if not INDEX_LINKS_DOCS.search(index_text):
             print("lint-parity: docs/TODO.md exists but docs/index.md links elsewhere")
             fail = 1

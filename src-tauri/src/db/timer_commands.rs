@@ -156,7 +156,7 @@ pub fn delete_user_timer(db: State<'_, DbPool>, id: i64) -> Result<(), String> {
     Ok(())
 }
 
-// ── Specta schema export (TODO.md:113 shared schema contract) ───────────────
+// ── Specta schema export (shared schema contract) ───────────────
 // `timer` IPC payload shapes derive `specta::Type` so
 // `src/types/timer.specta.ts` can be generated from them. Test-only plumbing:
 // the exporters live in `[dev-dependencies]`, so no new runtime dependency

@@ -887,7 +887,7 @@ const giftGroups = computed<GiftGroup[]>(() => {
 });
 
 // Flat consolidated gift + qty list (plain div rows — not a DataTable — so the
-// grid-standards DataTable census in TODO.md stays untouched). Only actionable
+// grid-standards DataTable census constants in scripts/check-grid-standards.py stays untouched). Only actionable
 // slots count: NPCs at the weekly cap contribute 0 and drop out, so an empty
 // list means capped — not missing preferences (that case has its own empty
 // state).
