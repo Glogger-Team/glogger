@@ -117,15 +117,11 @@ def lex_strings(text: str) -> list[tuple[int, str]]:
     return out
 
 
-def mask_non_code(text: str) -> str:
-    """text with string-literal contents and comments blanked to spaces
-    (newlines and offsets preserved), for scanning code-only patterns
-    (helper calls) without matching inside literals or comments. Literal
-    spans come from lex_strings (which resolves strings/comments together);
-    comments are blanked afterwards on the literal-masked text, where
-    quote characters inside comments can no longer start a phantom
-    literal."""
-    chars = list(text)
+def _string_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) spans (end exclusive, quotes included) of every
+    string literal in `text`, from lex_strings (which resolves
+    strings/comments together)."""
+    out: list[tuple[int, int]] = []
     n = len(text)
     for off, content in lex_strings(text):
         # off is the content start. Raw strings keep verbatim content, so
@@ -157,10 +153,44 @@ def mask_non_code(text: str) -> str:
                 if text[end] == '"':
                     break
                 end += 1
-        # Also blank the opening quote (off-1): a leftover quote breaks
-        # downstream scans (extern "C" fn on masked text).
+        # Span starts at the opening quote (off-1) when present.
         start = off - 1 if off > 0 and text[off - 1] == '"' else off
-        for pos in range(start, min(end + 1, n)):
+        out.append((start, min(end + 1, n)))
+    return out
+
+
+def _blank_comments(text: str) -> str:
+    """`text` with // and /* */ comments blanked to spaces (newlines,
+    offsets, and string contents preserved), so token-gap regexes
+    match comments as plain whitespace without matching comment
+    syntax itself (no nested-quantifier comment alternation)."""
+    masked = mask_non_code(text)
+    spans = _string_spans(text)
+    chars = list(text)
+    si = 0
+    for i, ch in enumerate(masked):
+        if ch == " " and text[i] != " ":
+            while si < len(spans) and i >= spans[si][1]:
+                si += 1
+            if not (si < len(spans) and spans[si][0] <= i < spans[si][1]):
+                chars[i] = " "
+    return "".join(chars)
+
+
+def mask_non_code(text: str) -> str:
+    """text with string-literal contents and comments blanked to spaces
+    (newlines and offsets preserved), for scanning code-only patterns
+    (helper calls) without matching inside literals or comments. Literal
+    spans come from lex_strings (which resolves strings/comments together);
+    comments are blanked afterwards on the literal-masked text, where
+    quote characters inside comments can no longer start a phantom
+    literal."""
+    chars = list(text)
+    n = len(text)
+    for start, end in _string_spans(text):
+        # Also blank the opening quote: a leftover quote breaks
+        # downstream scans (extern "C" fn on masked text).
+        for pos in range(start, end):
             if chars[pos] != "\n":
                 chars[pos] = " "
     i = 0
@@ -267,9 +297,7 @@ MIG_CALL_RE = re.compile(
     r"(?<![\w.])(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\("
 )
 FORMAT_DDL_RE = re.compile(
-    r"format(?:\s|/\*.*?\*/|//[^\n]*)*!"
-    r"(?:\s|/\*.*?\*/|//[^\n]*)*"
-    r"\((?:\s|/\*.*?\*/|//[^\n]*)*"
+    r"format\s*!\s*\(\s*"
     r"(?:r(#+)\"(.*?)\"\1|r\"([^\"]*)\"|\"([^\"]*)\")",
     re.DOTALL,
 )
@@ -816,7 +844,7 @@ def build_schema(
     def replay_body(name: str) -> None:
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
-        for _m in FORMAT_DDL_RE.finditer(body):
+        for _m in FORMAT_DDL_RE.finditer(_blank_comments(body)):
             lit = next((g for g in _m.groups()[1:] if g is not None), "")
             if DDL_RE.match(lstrip_sql_comments(lit)) or re.search(
                 r"\b(CREATE|ALTER|DROP|TABLE|INDEX)\b", lit
@@ -2827,6 +2855,19 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 "    if xs.for_each(tick) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Comment-blanked FORMAT search: a format! DDL literal inside a
+    # comment no longer matches (comments are blanked before the
+    # search); string contents stay visible and still match.
+    check(
+        "format! DDL literal in comment replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    // format!("CREATE TABLE ghost (v TEXT);")\n    ' + _ddl_aux,
             )
         ),
     )
