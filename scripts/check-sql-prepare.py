@@ -653,7 +653,7 @@ def seg_is_unconditional_block(seg: str) -> bool:
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
     if re.search(
-        r"(?:^|[;{}\[(,]|(?<![!<>=])=(?!=))\s*(?:return\s+)?"
+        r"(?:^|(?<![A-Za-z0-9_]))\s*(?:return\s+)?"
         r"(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
         seg,
     ):
@@ -2657,6 +2657,176 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 "    invoke(loop_value, " + _ddl_aux + ");",
+            )
+        ),
+    )
+    # General loop-anchor boundary (red-team round 3): a loop keyword
+    # as a whole word at segment start or after any non-identifier
+    # character, composed with the optional return/label prefix.
+    # Operator/colon-prefixed loop expressions (struct-field colon,
+    # `&&`, `!`, unary `-`/`+`/`*`, `==`, `!=`, `<=`) fail closed;
+    # identifiers merely containing a keyword (`loop_value`,
+    # `for_each`) still replay via the word boundary.
+    check(
+        "struct-field colon loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _s = Flag { on: for _x in xs {\n        "
+                + _ddl_ghost
+                + "\n    } };",
+            )
+        ),
+    )
+    check(
+        "and-and loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = ready() && loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "bang loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = !loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "minus loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = -loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "plus loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = +loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "star loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = *loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "eqeq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x == loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "noteq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x != loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "lt-eq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x <= loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "struct-field colon loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _s = Flag { on: for _x in xs { migration_v60_x(conn)?; } };",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "and-and loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _v = ready() && loop { migration_v60_x(conn)?; };",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Brace-less match-arm loop bodies now anchor conditional via
+    # the general boundary; non-loop arm bodies still replay.
+    check(
+        "brace-less match-arm loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    match x {\n        _ => loop {\n            "
+                + _ddl_ghost
+                + "\n        }\n    }",
+            )
+        ),
+    )
+    check(
+        "brace-less match-arm loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    match x {\n        _ => loop {\n            migration_v60_x(conn)?;\n        }\n    }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "brace-less match-arm non-loop DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    match x {\n        _ => " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "comparison against loop_value replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if x == loop_value {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "loop_value struct-field condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if Flag { on: loop_value }.on {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "for_each method-chain condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if xs.for_each(tick) {\n        " + _ddl_aux + "\n    }",
             )
         ),
     )
