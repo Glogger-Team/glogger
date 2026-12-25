@@ -2,6 +2,8 @@
 
 Track active quests, completions, and repeatable quest cooldowns across characters.
 
+> **Status (2026-12-25):** §"Live Quest State from Player.log" below is stale — the Player.log quest events are dead with that stream. The live sources are Chat JSON: accepts (`StartQuest` → `quest_accepts`, v104) and completions (`CompleteQuest` → `quest_completions`, v113) both record with timestamps; work orders + active quests ship from the character export. The open remainder (repeatable cooldown read/UI, Statehelm quests/turn-in) is tracked in `TODO.md`. Rewrite this plan toward Chat JSON when that work is scheduled.
+
 ## The Problem
 
 Players juggle dozens of quests across zones, many with repeatable cooldowns (daily, weekly, 30-day). There's no way to see "what can I do right now?" across characters without manually checking each one in-game. Work orders have 30-day cooldowns. Statehelm quests have weekly resets. Players lose track.
@@ -52,6 +54,7 @@ Show active quests grouped by location with search. Less urgent than cooldown tr
 ## Relationship to Existing TODO Items
 
 This plan consolidates several TODO entries:
+
 - "Statehelm repeatable quest tracking" (Larger Efforts)
 - "Repeatable quest cooldown tracking (general)" (Larger Efforts)
 - "Repeatable quests / work orders tracking" (Larger Efforts)
