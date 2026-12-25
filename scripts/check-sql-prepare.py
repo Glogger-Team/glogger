@@ -43,7 +43,7 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "0": "\0"}
 
 
 _RAW_OPEN_RE = re.compile(r"(?:br|cr|r)(#+)?\"")
-_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\.)'")
+_CHAR_LIT_RE = re.compile(r"'(?:[^'\\]|\\u\{[0-9a-fA-F][0-9a-fA-F_]*\}|\\.)'")
 
 
 def lex_strings(text: str) -> list[tuple[int, str]]:
@@ -117,15 +117,11 @@ def lex_strings(text: str) -> list[tuple[int, str]]:
     return out
 
 
-def mask_non_code(text: str) -> str:
-    """text with string-literal contents and comments blanked to spaces
-    (newlines and offsets preserved), for scanning code-only patterns
-    (helper calls) without matching inside literals or comments. Literal
-    spans come from lex_strings (which resolves strings/comments together);
-    comments are blanked afterwards on the literal-masked text, where
-    quote characters inside comments can no longer start a phantom
-    literal."""
-    chars = list(text)
+def _string_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) spans (end exclusive, quotes included) of every
+    string literal in `text`, from lex_strings (which resolves
+    strings/comments together)."""
+    out: list[tuple[int, int]] = []
     n = len(text)
     for off, content in lex_strings(text):
         # off is the content start. Raw strings keep verbatim content, so
@@ -157,10 +153,44 @@ def mask_non_code(text: str) -> str:
                 if text[end] == '"':
                     break
                 end += 1
-        # Also blank the opening quote (off-1): a leftover quote breaks
-        # downstream scans (extern "C" fn on masked text).
+        # Span starts at the opening quote (off-1) when present.
         start = off - 1 if off > 0 and text[off - 1] == '"' else off
-        for pos in range(start, min(end + 1, n)):
+        out.append((start, min(end + 1, n)))
+    return out
+
+
+def _blank_comments(text: str) -> str:
+    """`text` with // and /* */ comments blanked to spaces (newlines,
+    offsets, and string contents preserved), so token-gap regexes
+    match comments as plain whitespace without matching comment
+    syntax itself (no nested-quantifier comment alternation)."""
+    masked = mask_non_code(text)
+    spans = _string_spans(text)
+    chars = list(text)
+    si = 0
+    for i, ch in enumerate(masked):
+        if ch == " " and text[i] != " ":
+            while si < len(spans) and i >= spans[si][1]:
+                si += 1
+            if not (si < len(spans) and spans[si][0] <= i < spans[si][1]):
+                chars[i] = " "
+    return "".join(chars)
+
+
+def mask_non_code(text: str) -> str:
+    """text with string-literal contents and comments blanked to spaces
+    (newlines and offsets preserved), for scanning code-only patterns
+    (helper calls) without matching inside literals or comments. Literal
+    spans come from lex_strings (which resolves strings/comments together);
+    comments are blanked afterwards on the literal-masked text, where
+    quote characters inside comments can no longer start a phantom
+    literal."""
+    chars = list(text)
+    n = len(text)
+    for start, end in _string_spans(text):
+        # Also blank the opening quote: a leftover quote breaks
+        # downstream scans (extern "C" fn on masked text).
+        for pos in range(start, end):
             if chars[pos] != "\n":
                 chars[pos] = " "
     i = 0
@@ -266,7 +296,11 @@ FN_SPAN_RE = re.compile(
 MIG_CALL_RE = re.compile(
     r"(?<![\w.])(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\("
 )
-FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
+FORMAT_DDL_RE = re.compile(
+    r"format\s*!\s*\(\s*"
+    r"(?:r(#+)\"(.*?)\"\1|r\"([^\"]*)\"|\"([^\"]*)\")",
+    re.DOTALL,
+)
 
 
 def test_ranges(text: str) -> list[tuple[int, int]]:
@@ -320,11 +354,91 @@ def fn_spans(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+def _mask_char_lits(text: str) -> str:
+    """`text` with char-literal spans blanked to spaces (offsets and
+    length preserved), so backward brace/`;` scans never read a
+    `';'`/`'}'` literal as code. Lifetimes (`'a`) are not literals
+    and survive."""
+    chars = list(text)
+    i = 0
+    while i < len(text):
+        if text[i] == "'":
+            m = _CHAR_LIT_RE.match(text, i)
+            if m:
+                for k in range(i, m.end()):
+                    chars[k] = " "
+                i = m.end()
+                continue
+        i += 1
+    return "".join(chars)
+
+
+def _seg_ext_start(text: str, j: int) -> int:
+    """Start of the extended introducer segment for a block opener at
+    `j`: just after the last depth-0 `;` or enclosing `{` before it
+    (closed brace groups before `j` are consumed, not boundaries)."""
+    text = _mask_char_lits(text)
+    depth = 0
+    bracket = 0
+    k = j - 1
+    while k >= 0:
+        c = text[k]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            if depth > 0:
+                depth -= 1
+            else:
+                return k + 1
+        elif c == "]":
+            bracket += 1
+        elif c == "[":
+            if bracket > 0:
+                bracket -= 1
+        elif c == ";" and depth == 0 and bracket == 0:
+            return k + 1
+        k -= 1
+    return 0
+
+
+def _bracket_depth_at(seg: str, idx: int) -> int:
+    """`[`/`]` depth at `idx` in already-masked `seg` (char literals
+    blanked by the caller), counting only brackets before `idx`."""
+    depth = 0
+    for ch in seg[:idx]:
+        if ch == "[":
+            depth += 1
+        elif ch == "]" and depth > 0:
+            depth -= 1
+    return depth
+
+
+def _last_closed_brace_pair(seg: str) -> tuple[int, int] | None:
+    """(open, close) of the brace pair closing last in `seg`, ignoring
+    char literals; None when no pair closes."""
+    stack: list[int] = []
+    last: tuple[int, int] | None = None
+    i = 0
+    while i < len(seg):
+        if seg[i] == "'":
+            m = _CHAR_LIT_RE.match(seg, i)
+            if m:
+                i = m.end()
+                continue
+        if seg[i] == "{":
+            stack.append(i)
+        elif seg[i] == "}" and stack:
+            last = (stack.pop(), i)
+        i += 1
+    return last
+
+
 def enclosing_seg_backs(text: str, pos: int) -> list[str]:
     """For each block enclosing `pos` (innermost first), the segment
     since the last `;`/`}` before its opener — the introducer text
     (else/match arm/loop/fn-item/closure) that conditionally gates
     anything inside. The last entry is the outermost (fn-body) opener."""
+    text = _mask_char_lits(text)
     out: list[str] = []
     depth = 0
     j = pos - 1
@@ -345,6 +459,105 @@ def enclosing_seg_backs(text: str, pos: int) -> list[str]:
                     )
                     + 1
                 )
+                # Header-brace guard: that reset truncates at a struct
+                # literal / block expression inside the header itself
+                # (`for x in S{..}.iter() {`, `else if S{..}.on {`),
+                # hiding the introducer keyword before it. When the
+                # extended segment (back to the last depth-0 `;` or
+                # enclosing `{`) shows a closed brace group followed
+                # by a continuation (`.iter()`, an operator, or the
+                # block opener itself) with a conditional keyword
+                # before that group, extend so the keyword is visible.
+                # A closed group followed by a new statement starter
+                # (sibling block) does not extend.
+                ext_start = _seg_ext_start(text, j)
+                if ext_start < start:
+                    ext_seg = text[ext_start:j]
+                    # Bracketed-semicolon recovery: the base reset above
+                    # truncated at a `;` inside a [] group in this header
+                    # (turbofish array type, typed closure param, array
+                    # repeat in an index). _seg_ext_start is bracket-aware
+                    # and reached past it; when the reset `;` sits at
+                    # bracket depth > 0 and a conditional keyword precedes
+                    # it in the extended segment, extend to ext_start.
+                    _reset = start - 1
+                    _before_reset = ext_seg[: _reset - ext_start]
+                    _bracketed = (
+                        _reset >= ext_start
+                        and text[_reset] == ";"
+                        and _bracket_depth_at(ext_seg, _reset - ext_start) > 0
+                        and (
+                            re.search(r"\b(?:for|while|loop|else|if)\b", _before_reset)
+                            or re.search(r"\bcfg\s*!\s*\(", _before_reset)
+                        )
+                    )
+                    if _bracketed:
+                        start = ext_start
+                    pair = None if _bracketed else _last_closed_brace_pair(ext_seg)
+                    if pair is not None:
+                        _open, _close = pair
+                        _after = ext_seg[_close + 1 :].strip()
+                        _before = ext_seg[:_open]
+                        _continuation = (
+                            not _after
+                            or _after[0] in ".([<+-*/%&|^!<>)=],?"
+                            or _after.startswith("::")
+                            or re.match(r"(?:is|as|in|&&|\|\|)\b", _after)
+                        )
+                        # Sibling bound: when the current header carries
+                        # its own keyword after the last closed sibling
+                        # block in the extended segment, extend only to
+                        # that header — a closed sibling loop/else must
+                        # not leak its introducer into this segment.
+                        _head_start = 0
+                        _stack: list[int] = []
+                        _k = 0
+                        while _k < len(_before):
+                            if _before[_k] == "'":
+                                _m = _CHAR_LIT_RE.match(_before, _k)
+                                if _m:
+                                    _k = _m.end()
+                                    continue
+                            if _before[_k] == "{":
+                                _stack.append(_k)
+                            elif _before[_k] == "}" and _stack:
+                                _open_k = _stack.pop()
+                                # Advance only at sibling-block boundaries:
+                                # a depth-0 pair whose interior holds a
+                                # `;` and whose close is followed by a new
+                                # statement starter (or nothing, at the
+                                # current header's brace group). Brace
+                                # groups inside the current header
+                                # (struct literals, block expressions
+                                # continued by `&&`/`.`/`)`) do not
+                                # advance, so their keyword governs.
+                                _rest = _before[_k + 1 :].lstrip()
+                                if (
+                                    not _stack
+                                    and ";" in _before[_open_k + 1 : _k]
+                                    and (
+                                        not _rest
+                                        or re.match(
+                                            r"(?:for|while|loop|else|if|let|return|match"
+                                            r"|fn|pub|async|const|unsafe|struct|enum"
+                                            r"|impl|use|mod|static|type|move)\b",
+                                            _rest,
+                                        )
+                                    )
+                                ):
+                                    _head_start = _k + 1
+                            _k += 1
+                        _head = _before[_head_start:]
+                        if _continuation and (
+                            re.search(r"\b(?:for|while|loop|else|if)\b", _head)
+                            or re.search(r"\bcfg\s*!\s*\(", _head)
+                        ):
+                            start = ext_start + _head_start
+                        elif _continuation and (
+                            re.search(r"\b(?:for|while|loop|else|if)\b", _before)
+                            or re.search(r"\bcfg\s*!\s*\(", _before)
+                        ):
+                            start = ext_start
                 out.append(text[start:j])
             else:
                 depth -= 1
@@ -370,21 +583,116 @@ def seg_has_closure_pipe(seg: str) -> bool:
     return False
 
 
+def stmt_prefix_pipe_governs(prefix: str) -> bool:
+    """True when a closure pipe (or logical-or `||`) in a statement
+    prefix governs the expression at the end of the prefix: no
+    comma at the pipe's nesting depth and no closing bracket past
+    it separates the pipe from the end. An earlier eagerly-evaluated
+    argument (`invoke(|| 1, execute_batch(DDL))`) does not govern."""
+    events: list[tuple[int, int, tuple[int, int, int]]] = []
+    i = 0
+    pd = bd = cd = 0
+    while i < len(prefix):
+        ch = prefix[i]
+        if ch == "'":
+            m = _CHAR_LIT_RE.match(prefix, i)
+            if m:
+                i = m.end()
+                continue
+        if ch == "(":
+            pd += 1
+        elif ch == ")":
+            pd -= 1
+        elif ch == "[":
+            bd += 1
+        elif ch == "]":
+            bd -= 1
+        elif ch == "{":
+            cd += 1
+        elif ch == "}":
+            cd -= 1
+        elif ch == "|":
+            if prefix.startswith("||", i):
+                events.append((i, i + 2, (pd, bd, cd)))
+                i += 2
+                continue
+            m = re.match(r"\|[^|]*\|", prefix[i:])
+            if m:
+                pbefore = prefix[:i].rstrip()
+                is_closure = (
+                    not pbefore
+                    or re.search(r"\b(?:async(?:\s+move)?|move|return|match)$", pbefore)
+                    is not None
+                    or pbefore[-1:]
+                    in ("(", ",", "=", ";", ":", ">", "[", "{", "!", "&")
+                )
+                if is_closure:
+                    events.append((i, i + m.end(), (pd, bd, cd)))
+                i += m.end()
+                continue
+        i += 1
+    for _s, _e, _d in events:
+        pd, bd, cd = _d
+        governed = True
+        j = _e
+        while j < len(prefix):
+            ch = prefix[j]
+            if ch == "'":
+                m = _CHAR_LIT_RE.match(prefix, j)
+                if m:
+                    j = m.end()
+                    continue
+            if ch == "(":
+                pd += 1
+            elif ch == ")":
+                if (pd, bd, cd) == _d:
+                    governed = False
+                    break
+                pd -= 1
+            elif ch == "[":
+                bd += 1
+            elif ch == "]":
+                if (pd, bd, cd) == _d:
+                    governed = False
+                    break
+                bd -= 1
+            elif ch == "{":
+                cd += 1
+            elif ch == "}":
+                if (pd, bd, cd) == _d:
+                    governed = False
+                    break
+                cd -= 1
+            elif ch in (",", ";") and (pd, bd, cd) == _d:
+                governed = False
+                break
+            j += 1
+        if governed:
+            return True
+    return False
+
+
 def seg_is_unconditional_block(seg: str) -> bool:
     """False when this introducer segment conditionally gates its block
     (else branch, match arm, loop body, nested fn item, closure body,
-    or a literal-`false` if); True otherwise. (Version gates and
-    runtime conditions like `if has_column` are unconditional for
-    replay purposes.)"""
+    cfg!-gated block, or a literal-`false` if); True otherwise.
+    (Version gates and runtime conditions like `if has_column` are
+    unconditional for replay purposes.)"""
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
-    if re.match(r"\s*(while|for|loop)\b", seg):
+    if re.search(
+        r"(?:^|(?<![A-Za-z0-9_]))\s*(?:return\s+)?"
+        r"(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
+        seg,
+    ):
+        return False
+    if re.search(r"\bcfg\s*!\s*\(", seg):
         return False
     if re.search(r"\bfn\s+(?:r#)?\w+\s*(?:<[^>]*>)?\s*\(", seg):
         return False
     if seg_has_closure_pipe(seg):
         return False
-    return not re.match(r"\s*if\s+false\b", seg)
+    return not re.search(r"(?:^|[;{}])\s*if\s+false\b", seg)
 
 
 def build_schema(
@@ -427,6 +735,10 @@ def build_schema(
     # Dispatch extraction runs on masked text: a migration name in a
     # dispatcher comment/string must not phantom-dispatch or reorder.
     masked_dispatch = mask_non_code(dispatch)
+    # Char-masked copy (offsets preserved) for stmt_start rfinds: a
+    # `';'`/`'}'`/`'\u{3B}'` char literal between a brace-less closure
+    # pipe and a dispatch must not truncate the statement prefix.
+    _char_masked_dispatch = _mask_char_lits(masked_dispatch)
     mig_calls = list(MIG_CALL_RE.finditer(masked_dispatch))
     ordered = ["run_migrations"] + [m.group(1) for m in mig_calls]
     # Fail closed on dispatch shapes the once-each replay cannot model:
@@ -499,23 +811,41 @@ def build_schema(
                 raise SystemExit(2)
         stmt_start = (
             max(
-                masked_dispatch.rfind(";", 0, mcall.start()),
-                masked_dispatch.rfind("{", 0, mcall.start()),
-                masked_dispatch.rfind("}", 0, mcall.start()),
+                _char_masked_dispatch.rfind(";", 0, mcall.start()),
+                _char_masked_dispatch.rfind("{", 0, mcall.start()),
+                _char_masked_dispatch.rfind("}", 0, mcall.start()),
             )
             + 1
         )
-        if seg_has_closure_pipe(masked_dispatch[stmt_start : mcall.start()]):
+        if stmt_prefix_pipe_governs(masked_dispatch[stmt_start : mcall.start()]):
             print(
                 "sql-prepare: dispatch call inside a brace-less closure — "
                 "replay models only `current_version < N` gates"
             )
             raise SystemExit(2)
 
+    # macro_rules! bodies are brace-less macro definitions: DDL/dispatch
+    # text inside a definition would read unconditional to the
+    # enclosure scan and replay phantom schema. Fail closed on any
+    # macro_rules! in a replayed span (run_migrations or a dispatched
+    # fn); mentions in comments/strings are masked out.
+    for _name in ordered:
+        if _name not in spans:
+            continue
+        _s, _e = spans[_name]
+        _span_masked = mask_non_code("\n".join(mig.splitlines()[_s:_e]))
+        if re.search(r"\bmacro_rules\s*!(?!=)", _span_masked):
+            print(
+                f"sql-prepare: macro_rules! in {_name} span — "
+                "replay cannot model macro bodies"
+            )
+            raise SystemExit(2)
+
     def replay_body(name: str) -> None:
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
-        for lit in FORMAT_DDL_RE.findall(body):
+        for _m in FORMAT_DDL_RE.finditer(_blank_comments(body)):
+            lit = next((g for g in _m.groups()[1:] if g is not None), "")
             if DDL_RE.match(lstrip_sql_comments(lit)) or re.search(
                 r"\b(CREATE|ALTER|DROP|TABLE|INDEX)\b", lit
             ):
@@ -528,6 +858,9 @@ def build_schema(
         # nested fn/literal-false if) fails closed: replaying it
         # unconditionally could invent schema production never creates.
         masked_body = mask_non_code(body)
+        # Char-masked copy (offsets preserved) for stmt_start rfinds,
+        # as at the dispatch site above.
+        _char_masked_body = _mask_char_lits(masked_body)
         for _off, content in lex_strings(body):
             if any(
                 DDL_RE.match(lstrip_sql_comments(st))
@@ -535,13 +868,13 @@ def build_schema(
             ):
                 stmt_start = (
                     max(
-                        masked_body.rfind(";", 0, _off),
-                        masked_body.rfind("{", 0, _off),
-                        masked_body.rfind("}", 0, _off),
+                        _char_masked_body.rfind(";", 0, _off),
+                        _char_masked_body.rfind("{", 0, _off),
+                        _char_masked_body.rfind("}", 0, _off),
                     )
                     + 1
                 )
-                conditionally_enclosed = seg_has_closure_pipe(
+                conditionally_enclosed = stmt_prefix_pipe_governs(
                     masked_body[stmt_start:_off]
                 ) or any(
                     not seg_is_unconditional_block(seg)
@@ -1381,6 +1714,1163 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
         )
     }
     check("first-statement runtime-if DDL replays", "aux" in first_if_tables)
+
+    def replay_fails(mig_text: str) -> bool:
+        try:
+            build_schema(
+                sqlite3.connect(":memory:"),
+                include_tests=False,
+                mig_text=mig_text,
+                include_app_defs=False,
+            )
+        except SystemExit as exc:
+            return exc.code == 2
+        return False
+
+    def tables_of(mig_text: str) -> set[str]:
+        _conn = sqlite3.connect(":memory:")
+        build_schema(
+            _conn, include_tests=False, mig_text=mig_text, include_app_defs=False
+        )
+        return {
+            r[0]
+            for r in _conn.execute(
+                "SELECT name FROM sqlite_schema WHERE type = 'table'"
+            )
+        }
+
+    def mig_wrap(run_body: str, v60_body: str) -> str:
+        return (
+            "fn run_migrations(conn: &Connection) -> Result<()> {\n"
+            + run_body
+            + "\n    Ok(())\n}\n"
+            + "fn migration_v60_x(conn: &Connection) -> Result<()> {\n"
+            + v60_body
+            + "\n    Ok(())\n}\n"
+        )
+
+    _ddl_aux = 'conn.execute_batch("CREATE TABLE aux (v TEXT);")?;'
+    _ddl_ghost = 'conn.execute_batch("CREATE TABLE ghost (v TEXT);")?;'
+    # Shape 1 (header-brace truncation): a struct literal in a loop or
+    # else-if header must not hide the introducer from the enclosure
+    # scan; DDL/dispatch inside such blocks fails closed.
+    check(
+        "header-brace for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in Flag { on: true }.iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if Flag { on: true }.on {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace for-loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in Flag { on: true }.iter() { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "struct-condition runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if Flag { on: true }.on {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Shape 2 (closure-pipe position): a pipe governs only the
+    # expression after it at its own nesting depth; an earlier eager
+    # argument (`invoke(|| 1, execute_batch(DDL))`) replays, a DDL as
+    # the closure body fails closed.
+    check(
+        "brace-less closure-body DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| " + _ddl_ghost + ");",
+            )
+        ),
+    )
+    check(
+        "earlier eager closure-arg DDL replays",
+        {"aux", "aux2"}
+        <= tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| 1, " + _ddl_aux + ");\n"
+                '    invoke(a || b, conn.execute_batch("CREATE TABLE aux2 (v TEXT);")?);',
+            )
+        ),
+    )
+    check(
+        "brace-less closure-body dispatch fails closed",
+        replay_fails(
+            mig_wrap("    invoke(|| migration_v60_x(conn)?);", "    " + _ddl_aux)
+        ),
+    )
+    check(
+        "earlier eager closure-arg dispatch replays",
+        "aux"
+        in tables_of(
+            mig_wrap("    invoke(|| 1, migration_v60_x(conn)?);", "    " + _ddl_aux)
+        ),
+    )
+    # Shape 3 (macro_rules! bodies): a definition in a replayed span
+    # fails closed; a comment mention (masked) does not.
+    check(
+        "macro_rules! in dispatched fn fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    macro_rules! make_it { () => (" + _ddl_ghost + ") }\n"
+                "    make_it!();",
+            )
+        ),
+    )
+    check(
+        "macro_rules! in run_migrations span fails closed",
+        replay_fails(
+            mig_wrap(
+                "    macro_rules! make_it { () => (()) }\n    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "macro_rules! comment mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    // macro_rules! is not defined here\n    " + _ddl_aux,
+            )
+        ),
+    )
+    # Shape 4 (cfg! gates): DDL inside a cfg!-gated block fails
+    # closed; DDL after a closed cfg! block is not enclosed by it.
+    check(
+        "cfg!-gated DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg!(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "DDL after closed cfg! block replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg!(feature = "x") { let _ = 1; }\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Header-brace argument closers (B-review probes): a struct
+    # literal used as a call/index argument, or followed by `,`/`?`/
+    # `::`, must not hide the introducer either.
+    check(
+        "header-brace call-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace call-arg else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace index-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in arr[Flag { on: true }].iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace comma-arg for-loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in zip(Flag { on: true }, xs) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace call-arg while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while check(Flag { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace question-continuation DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in Flag { on: true }?.iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "header-brace turbofish-continuation DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while Flag { on: true }::check() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "call-arg struct-condition runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if check(Flag { on: true }) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Sibling bound: a closed sibling loop (no intervening `;`) must
+    # not leak its introducer into a following struct-condition
+    # runtime-if header.
+    check(
+        "sibling loop before struct runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if Flag { on: true }.on {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Char-literal headers (B-review probes): a `';'`/`'}'` literal in
+    # a loop/while/else-if header must not truncate the backward
+    # extension scan past the introducer. The `'x'` control (no scan
+    # hazard) already failed closed and stays pinned.
+    check(
+        "semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items(';') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "brace char-literal while-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    while check('}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(';') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items(';') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "x char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('x') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # Sibling bound at two-group headers: a sibling block boundary
+    # (interior `;`) advances `_head_start`, brace groups inside the
+    # current header do not — a two-group runtime-if after a sibling
+    # replays, two-group loop/else-if headers still fail closed.
+    check(
+        "sibling before two-group runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if check(Flag { on: true }) && Other { on: true }.on {\n        "
+                + _ddl_aux
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "sibling before two-group for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    for _y in zip(Flag { on: true }, Other { on: true }) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "sibling before two-group else-if DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if ready(conn) { let _ = 1; }"
+                " else if check(Flag { on: true }) && Other { on: true }.on {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    # Unicode-escape char literals (B v3 review): `'\u{7B}'`/`'\u{3B}'`
+    # carry literal brace/`;` bytes in source and must lex/mask as one
+    # char literal at both the DDL and dispatch sites. Hex escapes
+    # (`'\x7B'`) hold no brace/`;` bytes in source and already fail
+    # closed (preservation control).
+    check(
+        "unicode-escape brace char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{7B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{3B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape brace char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{7B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "unicode-escape semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{3B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "hex-escape char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\x7B') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # Underscore unicode escapes (B v4 review): the Rust grammar
+    # permits underscores after the first hex digit (`\u{3_B}`,
+    # `\u{7B_}`), and those literals still carry brace/`;` bytes.
+    check(
+        "unicode-escape underscore semicolon char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{3_B}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore semicolon char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{3_B}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore brace char-literal for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in items('\\u{7B_}') {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "unicode-escape underscore brace char-literal for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in items('\\u{7B_}') { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Bracketed semicolons (red-team probes): a `;` inside a [] group
+    # in a header (turbofish array type, array repeat in an index,
+    # typed closure param) must not truncate the enclosure segment.
+    check(
+        "turbofish array-type for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in foo::<[u8; 3]>().iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "array-repeat index for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in table[[0; 3]].iter() {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "typed closure-param for-header DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in v.iter().map(|x: [u8; 3]| trust(x)) {\n        "
+                + _ddl_ghost
+                + "\n    }",
+            )
+        ),
+    )
+    check(
+        "turbofish array-type for-header dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    for _x in foo::<[u8; 3]>().iter() { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Spaced macro_rules bang (red-team probes): whitespace/newline
+    # (comments are blanked to spaces in masked text) between the
+    # macro_rules token and the bang must not bypass the span guard.
+    check(
+        "spaced macro_rules in dispatched fn fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    macro_rules ! make_it { () => (" + _ddl_ghost + ") }\n"
+                "    make_it!();",
+            )
+        ),
+    )
+    check(
+        "newline macro_rules in dispatched fn fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    macro_rules\n    ! make_it { () => (" + _ddl_ghost + ") }\n"
+                "    make_it!();",
+            )
+        ),
+    )
+    check(
+        "spaced macro_rules in run_migrations span fails closed",
+        replay_fails(
+            mig_wrap(
+                "    macro_rules ! make_it { () => (()) }\n    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "newline macro_rules in run_migrations span fails closed",
+        replay_fails(
+            mig_wrap(
+                "    macro_rules\n    ! make_it { () => (()) }\n"
+                "    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Spaced cfg bang (same class): whitespace/newline between cfg
+    # and the bang must still gate DDL.
+    check(
+        "spaced cfg bang DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg !(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "newline cfg bang DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    if cfg\n    !(feature = "x") {\n        ' + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    # macro_rules comparison (B v6 review): a variable named
+    # macro_rules compared with != is valid code and must replay;
+    # definition forms (glued/spaced/newline) still fail closed.
+    check(
+        "macro_rules comparison in dispatched fn replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _probe = macro_rules != other;\n    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "macro_rules comparison in run_migrations span replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    let _probe = macro_rules != other;\n    migration_v60_x(conn)?;",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "macro_rules string mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    let _s = "macro_rules!";\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Char-literal truncation of the statement prefix (red-team
+    # round 2): a `';'`/`'}'`/`'\u{7C}'` literal between a brace-less
+    # closure pipe and the DDL/call must not hide the governing pipe.
+    check(
+        "semicolon char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo(';', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "brace char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('}', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "pipe-codepoint char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('\\u{7C}', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "x char-literal between closure pipe and DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(|| foo('x', " + _ddl_ghost + "));",
+            )
+        ),
+    )
+    check(
+        "semicolon char-literal between closure pipe and dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(|| foo(';', migration_v60_x(conn)?));",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "brace char-literal between closure pipe and dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(|| foo('}', migration_v60_x(conn)?));",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # _head_start bound: a current-header block-expression pair (close
+    # followed by a continuation, not a statement starter) must not
+    # advance past a sibling boundary into the header keyword.
+    check(
+        "sibling before block-expr runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    for _x in xs { let _ = 1; }\n"
+                "    if check({ let _y = 1; other }) && Flag { on: true }.on {\n        "
+                + _ddl_aux
+                + "\n    }",
+            )
+        ),
+    )
+    # Labelled/returned loops (red-team round 3): a label prefix
+    # (`'outer: for ...`) or return prefix before the loop keyword
+    # must not defeat the loop anchor. The anchor stays at segment
+    # start or after `;`/`{`/`}` — arbitrary preceding identifiers
+    # (a `loop_value` condition) do not match.
+    check(
+        "labelled for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: while ready() {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: loop {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "return labelled loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    return 'outer: loop {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled for dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    'outer: for _x in xs { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "loop-named condition runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if loop_value {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # format! token grammar (red-team round 3): raw-string first
+    # arguments and a comment between the bang and the paren must
+    # not evade the dynamic-DDL fail-closed check.
+    check(
+        "raw-string format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(r"CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "raw-hash-string format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(r#"CREATE TABLE ghost (v TEXT);"#));',
+            )
+        ),
+    )
+    check(
+        "comment-gap format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!/*x*/("CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "raw-string format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format!(r"CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    # Spaced-bang / paren-comment format! forms (B v9 review): the
+    # same whitespace/comment gap between format and the bang and
+    # between the open paren and the string must not evade the
+    # dynamic-DDL check.
+    check(
+        "spaced-bang format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format !("CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "paren-comment format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(/*x*/"CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "spaced-bang format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format !("CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    check(
+        "paren-comment format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format!(/*x*/"CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    check(
+        "format! comment mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    // format! builds dynamic SQL here\n    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "format! string mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    let _s = "format! is dynamic";\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Assignment-prefixed loops (B v9 review): a single `=` (not
+    # `==`/`!=`/`<=`/`>=`) before the loop keyword is an anchor
+    # boundary, like `;`/`{`/`}`.
+    check(
+        "let-assignment for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "let-assignment while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = while ready() {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "plain-assignment for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    _v = for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "assignment for dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _v = for _x in xs { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "assignment of loop_value in condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if (_x = loop_value) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Expression-start loop boundaries (B v10 review): paren, bracket,
+    # and comma are anchor boundaries like `;`/`{`/`}` and guarded
+    # `=`, so a loop used as a call argument (first or later), a
+    # parenthesised assignment/return value, or an array element
+    # fails closed at both sites. `=>` stays out (brace-less
+    # match-arm class, documented in TODO:257).
+    check(
+        "first-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "comma-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(1, for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "paren-assignment loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = (for _x in xs {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "return-paren loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    return (loop {\n        " + _ddl_ghost + "\n    });",
+            )
+        ),
+    )
+    check(
+        "array-element loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = [for _x in xs {\n        " + _ddl_ghost + "\n    }];",
+            )
+        ),
+    )
+    check(
+        "nested-parens loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(((for _x in xs {\n        " + _ddl_ghost + "\n    })));",
+            )
+        ),
+    )
+    check(
+        "comma-after-paren loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(pair(1, for _x in xs {\n        "
+                + _ddl_ghost
+                + "\n    }));",
+            )
+        ),
+    )
+    check(
+        "array-in-call-arg loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke([for _x in xs {\n        " + _ddl_ghost + "\n    }]);",
+            )
+        ),
+    )
+    check(
+        "call-arg loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    invoke(for _x in xs { migration_v60_x(conn)?; });",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "loop_value identifier in call args replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    invoke(loop_value, " + _ddl_aux + ");",
+            )
+        ),
+    )
+    # General loop-anchor boundary (red-team round 3): a loop keyword
+    # as a whole word at segment start or after any non-identifier
+    # character, composed with the optional return/label prefix.
+    # Operator/colon-prefixed loop expressions (struct-field colon,
+    # `&&`, `!`, unary `-`/`+`/`*`, `==`, `!=`, `<=`) fail closed;
+    # identifiers merely containing a keyword (`loop_value`,
+    # `for_each`) still replay via the word boundary.
+    check(
+        "struct-field colon loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _s = Flag { on: for _x in xs {\n        "
+                + _ddl_ghost
+                + "\n    } };",
+            )
+        ),
+    )
+    check(
+        "and-and loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = ready() && loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "bang loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = !loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "minus loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = -loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "plus loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = +loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "star loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = *loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "eqeq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x == loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "noteq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x != loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "lt-eq loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = x <= loop {\n        " + _ddl_ghost + "\n    };",
+            )
+        ),
+    )
+    check(
+        "struct-field colon loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _s = Flag { on: for _x in xs { migration_v60_x(conn)?; } };",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "and-and loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _v = ready() && loop { migration_v60_x(conn)?; };",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    # Brace-less match-arm loop bodies now anchor conditional via
+    # the general boundary; non-loop arm bodies still replay.
+    check(
+        "brace-less match-arm loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    match x {\n        _ => loop {\n            "
+                + _ddl_ghost
+                + "\n        }\n    }",
+            )
+        ),
+    )
+    check(
+        "brace-less match-arm loop dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    match x {\n        _ => loop {\n            migration_v60_x(conn)?;\n        }\n    }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "brace-less match-arm non-loop DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    match x {\n        _ => " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "comparison against loop_value replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if x == loop_value {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "loop_value struct-field condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if Flag { on: loop_value }.on {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    check(
+        "for_each method-chain condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if xs.for_each(tick) {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # Comment-blanked FORMAT search: a format! DDL literal inside a
+    # comment no longer matches (comments are blanked before the
+    # search); string contents stay visible and still match.
+    check(
+        "format! DDL literal in comment replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    // format!("CREATE TABLE ghost (v TEXT);")\n    ' + _ddl_aux,
+            )
+        ),
+    )
     return 1 if failures else 0
 
 
