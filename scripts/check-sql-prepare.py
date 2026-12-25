@@ -267,8 +267,10 @@ MIG_CALL_RE = re.compile(
     r"(?<![\w.])(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\("
 )
 FORMAT_DDL_RE = re.compile(
-    r"format!(?:\s|/\*.*?\*/|//[^\n]*)*"
-    r"\(\s*(?:r(#+)\"(.*?)\"\1|r\"([^\"]*)\"|\"([^\"]*)\")",
+    r"format(?:\s|/\*.*?\*/|//[^\n]*)*!"
+    r"(?:\s|/\*.*?\*/|//[^\n]*)*"
+    r"\((?:\s|/\*.*?\*/|//[^\n]*)*"
+    r"(?:r(#+)\"(.*?)\"\1|r\"([^\"]*)\"|\"([^\"]*)\")",
     re.DOTALL,
 )
 
@@ -651,7 +653,8 @@ def seg_is_unconditional_block(seg: str) -> bool:
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
     if re.search(
-        r"(?:^|[;{}])\s*(?:return\s+)?(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
+        r"(?:^|[;{}]|(?<![!<>=])=(?!=))\s*(?:return\s+)?"
+        r"(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
         seg,
     ):
         return False
@@ -2446,6 +2449,115 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
             mig_wrap(
                 "    migration_v60_x(conn)?;",
                 '    for _x in xs {\n        conn.execute_batch(&format!(r"CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    # Spaced-bang / paren-comment format! forms (B v9 review): the
+    # same whitespace/comment gap between format and the bang and
+    # between the open paren and the string must not evade the
+    # dynamic-DDL check.
+    check(
+        "spaced-bang format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format !("CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "paren-comment format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(/*x*/"CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "spaced-bang format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format !("CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    check(
+        "paren-comment format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format!(/*x*/"CREATE TABLE ghost (v TEXT);"));\n    }',
+            )
+        ),
+    )
+    check(
+        "format! comment mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    // format! builds dynamic SQL here\n    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "format! string mention replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    let _s = "format! is dynamic";\n    ' + _ddl_aux,
+            )
+        ),
+    )
+    # Assignment-prefixed loops (B v9 review): a single `=` (not
+    # `==`/`!=`/`<=`/`>=`) before the loop keyword is an anchor
+    # boundary, like `;`/`{`/`}`.
+    check(
+        "let-assignment for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "let-assignment while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    let _v = while ready() {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "plain-assignment for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    _v = for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "assignment for dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    let _v = for _x in xs { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "assignment of loop_value in condition replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if (_x = loop_value) {\n        " + _ddl_aux + "\n    }",
             )
         ),
     )
