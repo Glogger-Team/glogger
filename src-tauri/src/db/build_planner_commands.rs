@@ -4728,6 +4728,52 @@ mod remembered_gear_tests {
     }
 
     #[test]
+    fn remembered_augment_override_blank_power_does_not_override_empty_named_mod() {
+        // Mutant-killing pin for the blank `augment_power` filter in
+        // `apply_remembered_augment_override`: a corrupt empty-named mod
+        // (malformed TSysPowers JSON) paired with a blank stored remembered
+        // augment must leave the candidate untouched. Without the filter the
+        // empty mod would be marked augment (fingerprint below matches that
+        // trial), the named mod would lose augment, and the flags cleared.
+        let mut item = candidate(42096);
+        item.mods = vec![
+            EquippedGearMod {
+                power_name: String::new(),
+                tier: Some(18),
+                is_augment: false,
+            },
+            EquippedGearMod {
+                power_name: "PackAttackDmgMod".to_string(),
+                tier: Some(18),
+                is_augment: true,
+            },
+        ];
+        item.augment_ambiguous = true;
+        item.augment_uncertain = true;
+        let remembered = RememberedGearSlot {
+            equip_slot: "Head".to_string(),
+            item_id: 42096,
+            // Fingerprint of the trial that marks the empty-named mod augment.
+            fingerprint: "42096|Item 42096|Epic|:18:1,PackAttackDmgMod:18:0".to_string(),
+            augment_power: Some(String::new()),
+        };
+        let mut candidates = vec![item];
+        apply_remembered_augment_override(&mut candidates, &remembered);
+        let mods = &candidates[0].mods;
+        assert!(
+            !mods[0].is_augment,
+            "blank remembered power must not augment the empty-named mod"
+        );
+        assert!(mods[1].is_augment, "named mod keeps its augment flag");
+        assert!(candidates[0].augment_ambiguous);
+        assert!(candidates[0].augment_uncertain);
+        assert_eq!(
+            gear_fingerprint(&candidates[0]),
+            "42096|Item 42096|Epic|:18:0,PackAttackDmgMod:18:1"
+        );
+    }
+
+    #[test]
     fn apply_with_unknown_server_identity_uses_latest_snapshot() {
         let mut conn = setup();
         conn.execute(

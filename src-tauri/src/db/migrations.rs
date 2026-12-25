@@ -5360,9 +5360,14 @@ fn mig_table_exists(conn: &Connection, table: &str) -> Result<bool> {
 /// the already-clean row keeps the key (else the first row, trimmed in
 /// place); `user_characters` extras merge `source` (report-sticky),
 /// `is_active` (OR) and login/report times (max) into it, then delete.
-/// Snapshot extras at the same timestamp are the same report slot: their
-/// items and rows delete (the clean snapshot is re-importable). Tables
-/// absent in minimal fixtures are skipped.
+/// Snapshot extras at the same timestamp are the same report slot: the
+/// losing row deletes, but its `character_snapshot_items` merge onto the
+/// kept row (reassigned `item_snapshot_id`, ids preserved — the items
+/// table's only identity is its `id` PK). Items that exactly duplicate
+/// (all payload columns, multiset) an item already on the kept row are
+/// absorbed instead of reassigned, so the dominant same-report collision
+/// does not double-count; divergent items survive. Tables absent in
+/// minimal fixtures are skipped.
 fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
     if mig_table_exists(conn, "user_characters")? {
         #[derive(Clone)]
@@ -5540,13 +5545,72 @@ fn normalize_padded_identity_rows(conn: &Connection) -> Result<()> {
                  SET character_name = ?1, server_name = ?2 WHERE rowid = ?3",
                 rusqlite::params![name, server, canon_id],
             )?;
+            // Merge (TODO 253): reassign the loser's items to the kept
+            // snapshot instead of deleting them (item ids are globally
+            // unique, so no PK collision) — except exact duplicates:
+            // the dominant collision is the same report imported under
+            // padded + clean identities, and blind reassignment would
+            // double every item. Match is multiset over ALL payload
+            // columns (every column except `id`/`item_snapshot_id`;
+            // column-tolerant via SELECT * so minimal-fixture item
+            // tables merge over whatever columns they carry). Per
+            // payload, the merged count is max(kept, each loser): the
+            // per-loser absorption budget stays FIXED at the pre-loser
+            // merged counts — surplus copies reassigned from this loser
+            // must not join the budget (they would absorb later copies
+            // of the same loser and silently delete genuine surplus);
+            // they carry to the next loser via `merged_payloads` only.
+            let read_items = |snap_id: i64| -> Result<Vec<(i64, Vec<rusqlite::types::Value>)>> {
+                let mut stmt = conn.prepare(
+                    "SELECT * FROM character_snapshot_items
+                     WHERE item_snapshot_id = ?1 ORDER BY id",
+                )?;
+                let payload_idx: Vec<usize> = stmt
+                    .column_names()
+                    .enumerate()
+                    .filter(|(_, n)| *n != "id" && *n != "item_snapshot_id")
+                    .map(|(i, _)| i)
+                    .collect();
+                let id_idx = stmt
+                    .column_names()
+                    .position(|n| n == "id")
+                    .ok_or_else(|| rusqlite::Error::InvalidColumnName("id".into()))?;
+                let rows = stmt
+                    .query_map([snap_id], |r| {
+                        let mut payload = Vec::with_capacity(payload_idx.len());
+                        for &i in &payload_idx {
+                            payload.push(r.get::<_, rusqlite::types::Value>(i)?);
+                        }
+                        Ok((r.get::<_, i64>(id_idx)?, payload))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(rows)
+            };
+            let mut merged_payloads: Vec<Vec<rusqlite::types::Value>> = if has_items {
+                read_items(canon_id)?.into_iter().map(|(_, p)| p).collect()
+            } else {
+                Vec::new()
+            };
             for (id, _, _) in group {
                 if *id != canon_id {
                     if has_items {
-                        conn.execute(
-                            "DELETE FROM character_snapshot_items WHERE item_snapshot_id = ?1",
-                            [*id],
-                        )?;
+                        let mut pool = merged_payloads.clone();
+                        for (item_id, payload) in read_items(*id)? {
+                            if let Some(pos) = pool.iter().position(|p| p == &payload) {
+                                pool.remove(pos);
+                                conn.execute(
+                                    "DELETE FROM character_snapshot_items WHERE id = ?1",
+                                    [item_id],
+                                )?;
+                            } else {
+                                conn.execute(
+                                    "UPDATE character_snapshot_items
+                                     SET item_snapshot_id = ?1 WHERE id = ?2",
+                                    rusqlite::params![canon_id, item_id],
+                                )?;
+                                merged_payloads.push(payload.clone());
+                            }
+                        }
                     }
                     conn.execute(
                         "DELETE FROM character_item_snapshots WHERE rowid = ?1",
@@ -5585,12 +5649,48 @@ fn canonicalize_distinct_line_ids(
     Ok(())
 }
 
-/// Heal legacy whitespace-padded twin line ids (TODO 263): rows stored
-/// before dispatch canonicalization carry padded or zero-padded ids and
-/// markers that parse in the collector but miss verbatim SQL identity
-/// filters on rescan. Runs after the canonicalization pass above (its
-/// copies may carry the padding); text storage only — blob ids are the
-/// adversarial class the orphan pass already tolerates by decode-skip.
+/// Blob-stored twin counterpart of `canonicalize_distinct_line_ids`
+/// (TODO 252): values stored as BLOBs decode as UTF-8 and, when they
+/// parse as line ids, rewrite to canonical `file:offset` TEXT under
+/// `update_sql`. The rewrite is unconditional on parse — even a BLOB
+/// whose bytes are already canonical form is stored as the wrong SQL
+/// type for verbatim identity compares (`blob <> text`). Undecodable
+/// or unparseable values stay untouched.
+fn canonicalize_distinct_blob_line_ids(
+    conn: &Connection,
+    select_sql: &str,
+    update_sql: &str,
+    healed: &mut usize,
+) -> Result<()> {
+    let mut stmt = conn.prepare(select_sql)?;
+    let values: Vec<Vec<u8>> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for old in values {
+        let Ok(decoded) = String::from_utf8(old.clone()) else {
+            continue;
+        };
+        if crate::chat_twin::LineId::parse(&decoded).is_some() {
+            let canon = crate::chat_twin::canonical_line_id(&decoded);
+            conn.execute(update_sql, rusqlite::params![canon, old])?;
+            *healed += conn.changes() as usize;
+        }
+    }
+    Ok(())
+}
+
+/// Heal legacy whitespace-padded twin line ids (TODO 263, blob storage
+/// TODO 252): rows stored before dispatch canonicalization carry padded
+/// or zero-padded ids and markers that parse in the collector but miss
+/// verbatim SQL identity filters on rescan. Runs after the
+/// canonicalization pass above (its copies may carry the padding).
+/// Text-stored values heal for `source_line_id` and both markers;
+/// BLOB-stored values heal for `source_line_id` only — marker values
+/// live inside JSON, and JSON cannot hold BLOBs (`json_set` rejects
+/// them, `json_extract` over JSONB returns text), so a blob-stored
+/// marker is unreachable. Unparseable and undecodable values stay
+/// untouched.
 fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
     let mut healed = 0usize;
     canonicalize_distinct_line_ids(
@@ -5628,6 +5728,18 @@ fn canonicalize_legacy_twin_line_ids(conn: &Connection) -> Result<()> {
          WHERE context = 'loot' AND source = 'chat_status'
            AND json_valid(source_details, 10) = 1
            AND json_extract(source_details, '$.english_claimed_by') = ?2",
+        &mut healed,
+    )?;
+    // BLOB-stored counterpart (TODO 252): `source_line_id` only —
+    // markers are JSON values and cannot be BLOB-stored (see doc).
+    canonicalize_distinct_blob_line_ids(
+        conn,
+        "SELECT DISTINCT source_line_id FROM item_transactions
+         WHERE context = 'loot' AND source = 'chat_status'
+           AND typeof(source_line_id) = 'blob' AND source_line_id IS NOT NULL",
+        "UPDATE item_transactions SET source_line_id = CAST(?1 AS TEXT)
+         WHERE source_line_id = ?2 AND typeof(source_line_id) = 'blob'
+           AND context = 'loot' AND source = 'chat_status'",
         &mut healed,
     )?;
     if healed > 0 {
@@ -9462,22 +9574,21 @@ mod v112_twin_repair_tests {
         assert_eq!(english.as_deref(), Some("Chat.log:100"));
     }
 
-    /// Mutant-killing pin for the line-id asymmetry between the two V112
-    /// passes. The completed JSON-first twin's `source_line_id` is a
-    /// valid-UTF-8 BLOB, so canonicalization (which requires
-    /// `typeof(source_line_id) = 'text'`) never rewrites it: the row keeps its
-    /// BLOB id, its `json_twin`/`english_claimed_by` markers and its details.
-    /// The orphan pass, by contrast, decodes BLOB ids through `utf8_marker`
-    /// with no type filter, so the BLOB offset 500 still joins the same-key
-    /// offset set and keeps the English receipt it names from being
-    /// cross-paired with (and deleted by) the later pending twin at 600.
-    /// This asymmetry is intentional tolerance: a missed offset can pair and
-    /// delete the wrong English row, while canonicalization must never hand a
-    /// BLOB to `json_set`.
-    /// Mutant: decode only text in the orphan-pass offset read (drop the
-    /// `utf8_marker` Blob arm / add `typeof(source_line_id) = 'text'`) -> 500
-    /// vanishes -> the English row at 100 pairs with the pending twin at 600
-    /// and is DELETEd.
+    /// Heal + orphan-pass interaction for blob-stored ids (TODO 252). The
+    /// completed JSON-first twin's `source_line_id` is a valid-UTF-8 BLOB,
+    /// so the completed-pair canonicalization UPDATE (which requires
+    /// `typeof(source_line_id) = 'text'` before handing the id to
+    /// `json_set`) skips it — but the legacy-twin heal that runs next
+    /// decodes parseable BLOB ids and rewrites them as canonical text, so
+    /// the row's id becomes text while its `json_twin`/`english_claimed_by`
+    /// markers and details stay untouched. The healed offset 500 still
+    /// joins the same-key offset set in the orphan pass and keeps the
+    /// English receipt it names from being cross-paired with (and
+    /// deleted by) the later pending twin at 600.
+    /// Preservation lock for the orphan pairing after the heal; the
+    /// heal's BLOB->text conversion is mutant-killed by
+    /// `v112_heals_blob_stored_padded_twin_line_id_to_text` (its
+    /// `typeof` assert fails if the blob heal is removed).
     #[test]
     fn orphan_pass_decodes_blob_offset_that_canonicalization_skips() {
         let c = migrated();
@@ -9489,7 +9600,8 @@ mod v112_twin_repair_tests {
         );
         insert(&c, Some("Chat.log:600"), Some("{\"json_twin\":true}"), None);
         migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
-        // Canonicalization left the BLOB twin alone ...
+        // The blob heal rewrote the id to canonical text (TODO 252);
+        // the orphan pass still saw offset 500 and spared the English row ...
         let (kind, line, details, json, english): (
             String,
             String,
@@ -9505,7 +9617,10 @@ mod v112_twin_repair_tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .unwrap();
-        assert_eq!(kind, "blob");
+        assert_eq!(
+            kind, "text",
+            "blob heal rewrote the parseable BLOB id as text"
+        );
         assert_eq!(line, "436861742E6C6F673A353030");
         assert_eq!(
             details.as_deref(),
@@ -9513,7 +9628,7 @@ mod v112_twin_repair_tests {
         );
         assert_eq!(json, Some(1));
         assert_eq!(english.as_deref(), Some("Chat.log:100"));
-        // ... and the orphan pass still saw 500: the English row survives.
+        // ... and the orphan pass still saw 500 (now as healed text): the English row survives.
         let english: i64 = c
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions WHERE source_line_id = 'Chat.log:100'",
@@ -9528,13 +9643,12 @@ mod v112_twin_repair_tests {
         assert_eq!(total, 3);
     }
 
-    /// Mutant-killing pin for the pending-JSON line-id read in the orphan
-    /// pass: a pending twin whose `source_line_id` is a valid-UTF-8 BLOB is
-    /// decoded by `utf8_marker`, so it pairs with the preceding English
-    /// receipt and deletes it. A text-only read would drop the twin and leave
-    /// the English row behind.
-    /// Mutant: decode only text for JSON candidates (`utf8_marker` Blob ->
-    /// None / `typeof(source_line_id) = 'text'`) -> no pair, English survives.
+    /// Pending-JSON blob twin after the TODO 252 heal: a pending twin
+    /// whose `source_line_id` is a valid-UTF-8 BLOB is healed to
+    /// canonical text before the orphan pass, then pairs with the
+    /// preceding English receipt and deletes it. Preservation lock for
+    /// the pairing outcome; the `typeof` assert mutant-kills removal of
+    /// the blob heal (the row would stay a BLOB).
     #[test]
     fn orphan_pass_pairs_pending_blob_json_twin() {
         let c = migrated();
@@ -9553,17 +9667,20 @@ mod v112_twin_repair_tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap();
-        assert_eq!(kind, "blob");
+        assert_eq!(
+            kind, "text",
+            "blob heal rewrote the pending twin id as text"
+        );
         assert_eq!(line, "436861742E6C6F673A323030");
         assert_eq!(json, Some(1));
     }
 
-    /// Mutant-killing pin for the English-candidate line-id read in the
-    /// orphan pass (`utf8_marker` at `migrations.rs:5458`): an English receipt
-    /// whose `source_line_id` is a valid-UTF-8 BLOB is decoded, so it pairs
-    /// with the following pending JSON twin and is deleted.
-    /// Mutant: decode only text for English candidates (`utf8_marker` Blob ->
-    /// None / `typeof(source_line_id) = 'text'`) -> no pair, both rows stay.
+    /// English-candidate blob receipt after the TODO 252 heal: an English
+    /// receipt whose `source_line_id` is a valid-UTF-8 BLOB is healed to
+    /// canonical text before the orphan pass, so it pairs with the
+    /// following pending JSON twin and is deleted. Preservation lock for
+    /// the pairing outcome (pre-heal this pinned `utf8_marker`'s Blob arm,
+    /// which the heal now makes unreachable for parseable ids here).
     #[test]
     fn orphan_pass_pairs_blob_english_receipt() {
         let c = migrated();
@@ -9867,9 +9984,20 @@ mod v112_twin_repair_tests {
         );
     }
 
-    /// Whitespace normalization (TODO 54): padded snapshot rows trim in
-    /// place; a padded duplicate of a clean snapshot at the same timestamp
-    /// is removed with its items (the clean row is the same report slot).
+    /// Whitespace normalization (TODO 54 + 253): padded snapshot rows trim
+    /// in place; a padded duplicate of a clean snapshot at the same
+    /// timestamp loses its row, but its items MERGE onto the kept row
+    /// (reassigned `item_snapshot_id`) so divergent items under one
+    /// timestamp survive, while exact duplicates (multiset over all
+    /// payload columns) are absorbed to max(kept, loser) per payload:
+    /// `SharedItem` clean 1x / padded 3x (surplus >= 2) ends at exactly
+    /// 3x; `MajorItem` clean 2x / padded 1x (fewer-copy loser) ends at
+    /// exactly 2x.
+    /// Mutant-killing: deleting the loser's items (pre-253) drops
+    /// `PaddedItem` and surplus copies; blind reassignment (pre-fix)
+    /// yields 4x `SharedItem` + 3x `MajorItem`; letting reassigned
+    /// surplus join the absorption budget (`pool.push`) yields 2x
+    /// `SharedItem` (K + ceil((L-K)/2) instead of max(K,L)).
     #[test]
     fn v112_normalizes_padded_snapshot_rows() {
         let c = migrated();
@@ -9887,6 +10015,20 @@ mod v112_twin_repair_tests {
         )
         .unwrap();
         c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 5, 3, 'SharedItem')",
+            [clean_id],
+        )
+        .unwrap();
+        for _ in 0..2 {
+            c.execute(
+                "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+                 VALUES (?1, 6, 1, 'MajorItem')",
+                [clean_id],
+            )
+            .unwrap();
+        }
+        c.execute(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
              VALUES (' Alice ', ' Dreva ', 100, '{}')",
             [],
@@ -9896,6 +10038,20 @@ mod v112_twin_repair_tests {
         c.execute(
             "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
              VALUES (?1, 4, 1, 'PaddedItem')",
+            [padded_id],
+        )
+        .unwrap();
+        for _ in 0..3 {
+            c.execute(
+                "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+                 VALUES (?1, 5, 3, 'SharedItem')",
+                [padded_id],
+            )
+            .unwrap();
+        }
+        c.execute(
+            "INSERT INTO character_snapshot_items (item_snapshot_id, type_id, stack_size, item_name)
+             VALUES (?1, 6, 1, 'MajorItem')",
             [padded_id],
         )
         .unwrap();
@@ -9924,16 +10080,31 @@ mod v112_twin_repair_tests {
                 ("Bob".to_string(), "Zoltan".to_string(), "200".to_string()),
             ]
         );
-        let items: Vec<String> = {
+        let items: Vec<(String, i64)> = {
             let mut stmt = c
-                .prepare("SELECT item_name FROM character_snapshot_items ORDER BY id")
+                .prepare(
+                    "SELECT item_name, item_snapshot_id FROM character_snapshot_items ORDER BY id",
+                )
                 .unwrap();
-            stmt.query_map([], |r| r.get(0))
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
                 .unwrap()
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
         };
-        assert_eq!(items, vec!["CleanItem".to_string()]);
+        assert_eq!(
+            items,
+            vec![
+                ("CleanItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
+                ("MajorItem".to_string(), clean_id),
+                ("MajorItem".to_string(), clean_id),
+                ("PaddedItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
+                ("SharedItem".to_string(), clean_id),
+            ],
+            "divergent items survive; identical items absorb to max(kept, loser) count \
+             (Shared 1v3 -> 3, Major 2v1 -> 2)"
+        );
     }
 
     /// Legacy whitespace heal (TODO 263): padded pairs canonicalize first
@@ -9964,6 +10135,58 @@ mod v112_twin_repair_tests {
             )
             .unwrap();
         assert_eq!(claimed.as_deref(), Some("Chat.log:160"));
+    }
+
+    /// Blob-stored twin heal (TODO 252): a padded BLOB-stored id and an
+    /// already-canonical BLOB-stored id both rewrite to canonical TEXT
+    /// and then match verbatim SQL identity filters; an undecodable BLOB
+    /// stays untouched.
+    /// Mutant-killing: remove the blob heal (or make it conditional on
+    /// `canon != decoded`) -> the padded row stays a BLOB (typeof assert
+    /// and verbatim count fail) and/or the canonical row stays a BLOB.
+    #[test]
+    fn v112_heals_blob_stored_padded_twin_line_id_to_text() {
+        let c = migrated();
+        insert_blob_line(
+            &c,
+            b" Chat.log:0100 ",
+            Some("{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:050\"}"),
+        );
+        insert_blob_line(&c, b"Chat.log:300", None);
+        insert_blob_line(&c, &[0xFF], None);
+        migration_v112_collapse_orphaned_loot_twins(&c).unwrap();
+        for (sid, want) in [("Chat.log:100", 1i64), ("Chat.log:300", 1i64)] {
+            let (kind, count): (String, i64) = c
+                .query_row(
+                    "SELECT typeof(source_line_id),
+                            (SELECT COUNT(*) FROM item_transactions
+                             WHERE source_line_id = ?1)
+                     FROM item_transactions WHERE source_line_id = ?1",
+                    [sid],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(kind, "text", "{sid} healed to text storage");
+            assert_eq!(count, want, "{sid} matches verbatim SQL identity filter");
+        }
+        let undecodable: (String, String) = c
+            .query_row(
+                "SELECT typeof(source_line_id), hex(source_line_id)
+                 FROM item_transactions WHERE typeof(source_line_id) = 'blob'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(undecodable, ("blob".to_string(), "FF".to_string()));
+        let english: Option<String> = c
+            .query_row(
+                "SELECT twin_english_claimed_by FROM item_transactions
+                 WHERE source_line_id = 'Chat.log:100'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(english.as_deref(), Some("Chat.log:50"));
     }
 
     /// Sibling-ledger heal (TODO 262 follow-up, Stage B P2): the V112
