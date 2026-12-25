@@ -266,7 +266,11 @@ FN_SPAN_RE = re.compile(
 MIG_CALL_RE = re.compile(
     r"(?<![\w.])(migration_v\d+_\w+)(?:::<" + _GENERIC_BODY + r")?\s*\("
 )
-FORMAT_DDL_RE = re.compile(r"format!\s*\(\s*\"([^\"]*)\"", re.DOTALL)
+FORMAT_DDL_RE = re.compile(
+    r"format!(?:\s|/\*.*?\*/|//[^\n]*)*"
+    r"\(\s*(?:r(#+)\"(.*?)\"\1|r\"([^\"]*)\"|\"([^\"]*)\")",
+    re.DOTALL,
+)
 
 
 def test_ranges(text: str) -> list[tuple[int, int]]:
@@ -646,7 +650,10 @@ def seg_is_unconditional_block(seg: str) -> bool:
     unconditional for replay purposes.)"""
     if re.search(r"\belse\b", seg) or seg.rstrip().endswith("=>"):
         return False
-    if re.search(r"(?:^|[;{}])\s*(while|for|loop)\b", seg):
+    if re.search(
+        r"(?:^|[;{}])\s*(?:return\s+)?(?:'[\w]+\s*:\s*)?(?:while|for|loop)\b",
+        seg,
+    ):
         return False
     if re.search(r"\bcfg\s*!\s*\(", seg):
         return False
@@ -806,7 +813,8 @@ def build_schema(
     def replay_body(name: str) -> None:
         s, e = spans[name]
         body = "\n".join(mig.splitlines()[s:e])
-        for lit in FORMAT_DDL_RE.findall(body):
+        for _m in FORMAT_DDL_RE.finditer(body):
+            lit = next((g for g in _m.groups()[1:] if g is not None), "")
             if DDL_RE.match(lstrip_sql_comments(lit)) or re.search(
                 r"\b(CREATE|ALTER|DROP|TABLE|INDEX)\b", lit
             ):
@@ -2339,6 +2347,105 @@ fn migration_v112_x(conn: &Connection) -> Result<()> {
                 "    if check({ let _y = 1; other }) && Flag { on: true }.on {\n        "
                 + _ddl_aux
                 + "\n    }",
+            )
+        ),
+    )
+    # Labelled/returned loops (red-team round 3): a label prefix
+    # (`'outer: for ...`) or return prefix before the loop keyword
+    # must not defeat the loop anchor. The anchor stays at segment
+    # start or after `;`/`{`/`}` — arbitrary preceding identifiers
+    # (a `loop_value` condition) do not match.
+    check(
+        "labelled for DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: for _x in xs {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled while DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: while ready() {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    'outer: loop {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "return labelled loop DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    return 'outer: loop {\n        " + _ddl_ghost + "\n    }",
+            )
+        ),
+    )
+    check(
+        "labelled for dispatch fails closed",
+        replay_fails(
+            mig_wrap(
+                "    'outer: for _x in xs { migration_v60_x(conn)?; }",
+                "    " + _ddl_aux,
+            )
+        ),
+    )
+    check(
+        "loop-named condition runtime-if DDL replays",
+        "aux"
+        in tables_of(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                "    if loop_value {\n        " + _ddl_aux + "\n    }",
+            )
+        ),
+    )
+    # format! token grammar (red-team round 3): raw-string first
+    # arguments and a comment between the bang and the paren must
+    # not evade the dynamic-DDL fail-closed check.
+    check(
+        "raw-string format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(r"CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "raw-hash-string format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!(r#"CREATE TABLE ghost (v TEXT);"#));',
+            )
+        ),
+    )
+    check(
+        "comment-gap format! DDL fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    conn.execute_batch(&format!/*x*/("CREATE TABLE ghost (v TEXT);"));',
+            )
+        ),
+    )
+    check(
+        "raw-string format! DDL in for-loop fails closed",
+        replay_fails(
+            mig_wrap(
+                "    migration_v60_x(conn)?;",
+                '    for _x in xs {\n        conn.execute_batch(&format!(r"CREATE TABLE ghost (v TEXT);"));\n    }',
             )
         ),
     )
