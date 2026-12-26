@@ -979,8 +979,9 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // JSON-first completed rows (text ids) onto that same shape. The
     // blob/NULL-id pairs V112 skips retain `twin_json` and stay
     // candidates for parseable ids (their own-line replay guard-hits
-    // on the trace above); the candidate query excludes them only
-    // for unparseable ids, which consume by elimination.
+    // on the trace above, and the candidate query admits them only
+    // for the trace owner's line); unparseable ids, which consume
+    // by elimination, never see them.
     // The claim is entity-scoped exactly
     // like the replay check (`None` matches any row), so an
     // entity-knowing caller only consumes its own entity's row — sourced-JSON
@@ -1003,13 +1004,15 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
         // (both fail closed), then consumes only a sole pending twin.
         let english_line = crate::chat_twin::LineId::parse(raw_line_id);
         // Query candidate JSON-twin rows (unconsumed, same entity scope).
-        // The ?8 arm fires only for unparseable English ids, which
-        // consume by elimination below (no adjacency pairing): a
+        // The trace clause restores the pre-retirement NULL-or-self
+        // filter for parseable ids (`?8` NULL, `?9` = this line): a
         // V112-skipped completed pair (blob/NULL `source_line_id`,
-        // `twin_json` + `english_claimed_by` retained) must not be a
-        // sole-candidate steal — that line inserts its own row.
-        // Parseable ids pass NULL and pair by adjacency (their
-        // own-line replay already guard-hit on the trace).
+        // `twin_json` + foreign `english_claimed_by` retained) must
+        // not be consumed by a distinct line that merely sits
+        // adjacent-before its JSON peer — adjacency alone would
+        // steal it and erase the trace its own replay needs. The
+        // `?8` arm fires only for unparseable ids (elimination
+        // consume, no adjacency): they see NULL-trace rows only.
         let mut cstmt = match conn.prepare(
             "SELECT rowid, source_line_id FROM item_transactions
                  WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -1017,7 +1020,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                    AND source = 'chat_status'
                    AND (?7 IS NULL OR from_entity_id IS ?7)
                    AND twin_json IS NOT NULL
-                   AND (?8 IS NULL OR twin_english_claimed_by IS NULL)
+                   AND (twin_english_claimed_by IS NULL
+                        OR (?8 IS NULL AND twin_english_claimed_by IS ?9))
                  ORDER BY rowid",
         ) {
             Ok(s) => s,
@@ -1034,6 +1038,11 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.from_entity_id,
                 if english_line.is_none() {
                     Some(1)
+                } else {
+                    None
+                },
+                if english_line.is_some() {
+                    Some(raw_line_id)
                 } else {
                     None
                 },
@@ -5699,6 +5708,68 @@ mod tests {
         );
         assert!(out.staged_gains.is_empty(), "trace replay stages nothing");
         assert_eq!(item_rows(&pool).len(), 2, "trace replay must not duplicate");
+    }
+
+    #[test]
+    fn english_distinct_line_never_consumes_legacy_pair_by_adjacency() {
+        // Mutant-killing (PR #623 round 3): a distinct parseable
+        // English line sitting adjacent-before a V112-skipped
+        // completed pair's JSON peer must not consume the pair by
+        // adjacency alone — its own JSON twin has not dispatched yet
+        // (in-order dispatch: English precedes JSON). The pair's
+        // foreign `english_claimed_by` trace excludes it from
+        // candidacy (NULL-or-self); without the trace clause the
+        // consume rewrites the pair (erasing the trace its own
+        // replay needs) and loses this pickup.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status',
+                     '{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}',
+                     CAST('Chat.log:200' AS BLOB))",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:150"),
+        );
+        assert_eq!(item_rows(&pool).len(), 2, "distinct pickup inserts own row");
+        let (sid, english_claimed, twin_json): (Option<String>, Option<String>, Option<i64>) = pool
+            .get()
+            .unwrap()
+            .query_row(
+                "SELECT CAST(source_line_id AS TEXT),
+                        json_extract(source_details, '$.english_claimed_by'),
+                        json_extract(source_details, '$.json_twin')
+                 FROM item_transactions WHERE CAST(source_line_id AS TEXT) = 'Chat.log:200'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(sid.as_deref(), Some("Chat.log:200"), "pair row untouched");
+        assert_eq!(
+            english_claimed.as_deref(),
+            Some("Chat.log:100"),
+            "pair trace preserved"
+        );
+        assert_eq!(twin_json, Some(1), "pair marker preserved");
     }
 
     #[test]

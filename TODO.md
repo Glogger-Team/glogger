@@ -33,7 +33,7 @@ Pruned to open-only and validated against `main` `30bac310` on 2026-12-25. Table
 ## Platform / tooling follow-ups
 
 - [ ] Windows-GNU test binaries still unmanifested (#298 residual): manifest embed is MSVC-gated (`/MANIFESTINPUT` is link.exe syntax), so GNU test binaries keep the v5-fallback shape. **Trigger:** a GNU test run hitting comctl. **Suspects:** `src-tauri/build.rs` (`is_windows_msvc` gate).
-- [ ] Retire the replay-guard `english_claimed_by` disjunct in `chat_status_dispatch.rs` — blocked on the V112-skipped cohort (blob-id completed pairs the text-only heal cannot canonicalize; the historical MIN(rowid) writer paired without adjacency, so adjacency pairing rejects those replays and the trace disjunct is load-bearing). Consume-side predicate retired in #623. **Unblocks when:** a migration canonicalizes blob-id completed pairs. **Effort: Small | Impact: Low**
+- [ ] Retire historical `english_claimed_by` predicates in `chat_status_dispatch.rs` (replay-guard disjunct + consume NULL-or-self filter) — investigation in #623 proved both load-bearing for the V112-skipped cohort (blob-id completed pairs the text-only heal cannot canonicalize; the historical MIN(rowid) writer paired without adjacency, so adjacency pairing rejects those replays and a distinct adjacent line could steal the pair). **Unblocks when:** a migration canonicalizes blob-id completed pairs. **Effort: Small | Impact: Low**
 
 ## Dormant triggers (revisit only when the trigger fires)
 
