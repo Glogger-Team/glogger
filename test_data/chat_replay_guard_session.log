@@ -31,6 +31,10 @@
 #   XP_OUTCOMES (emission only, no DB row): 45 events, amount sum 4460.
 #   PRODIGY_OUTCOMES: 6 events, amount sum 4005.
 #   LEVELUP_OUTCOMES: 1 (Aberration Anatomy; first award at that level).
+#   QUEST_COMPLETIONS: 1 row (GuardHero@Dreva, quest 10052, completed_at
+#     2026-12-18 02:41:36 UTC — local 21:41:36 at -05:00, fixture line 61,
+#     source_line_id Chat.log:61; name NULL id-only under the guard's empty
+#     GameData). Alt: 0 rows. Asserted after pass 1, replay, and scan.
 # GROUND TRUTH - Session B (OtherAlt@OtherAltServer):
 #   LEDGER_ROWS: 1 (Mandrake Root x5). Hero tallies unchanged.
 #   Councils +100 with no anchor row: no wallet move (no bleed into hero

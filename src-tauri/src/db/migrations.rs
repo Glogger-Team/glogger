@@ -606,6 +606,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 112)?;
     }
 
+    if current_version < 113 {
+        migration_v113_quest_completion_ledger(conn)?;
+        super::record_migration(conn, 113)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -2202,6 +2207,38 @@ fn migration_v104_quest_accept_ledger(conn: &Connection) -> Result<()> {
             COALESCE(source_line_id, ''));
         CREATE INDEX IF NOT EXISTS idx_quest_accepts_char_ts
             ON quest_accepts(character_name, server_name, accepted_at);",
+    )?;
+    Ok(())
+}
+
+/// Migration V113: per-completion quest ledger (`quest_completions`).
+///
+/// Mirrors the v104 `quest_accepts` ledger for the completion twin:
+/// `[JSON:CompleteQuest] {"QuestId":N}` is live in Chat.log (11 sightings
+/// in a 2026-12-25 catch-up scan; shape frozen in the replay-guard
+/// fixture) but had no parser variant, so completion timestamps — the
+/// input repeatable-quest cooldowns need — did not exist. Same key shape
+/// as v104: no PRIMARY KEY, plain UNIQUE index over
+/// `COALESCE(source_line_id, '')`, `completed_at` space-format naive UTC,
+/// best-effort `quest_name` at write time (NULL = id-only). No backfill:
+/// pre-existing completions are unrecoverable line identities, same
+/// accepted limit as v96/v97/v103/v104. Lifecycle: `SCOPED_TABLES` in
+/// `setup_commands.rs` (delete + rename coverage), never PURGE.
+fn migration_v113_quest_completion_ledger(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS quest_completions (
+            character_name TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            completed_at TEXT NOT NULL,
+            quest_id INTEGER NOT NULL,
+            quest_name TEXT,
+            source_line_id TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_quest_completions_line ON quest_completions(
+            character_name, server_name, completed_at, quest_id,
+            COALESCE(source_line_id, ''));
+        CREATE INDEX IF NOT EXISTS idx_quest_completions_char_ts
+            ON quest_completions(character_name, server_name, completed_at);",
     )?;
     Ok(())
 }
@@ -6689,13 +6726,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            112,
+            113,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 113);
     }
 
     #[test]
@@ -6829,7 +6866,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 112) plus the purge itself on the three aggregate source tables.
+        // 113) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6837,7 +6874,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 112, "migration chain head");
+        assert_eq!(head, 113, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6889,7 +6926,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 112. The dispatch
+        // Chain wiring: full run_migrations head must be 113. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6900,7 +6937,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 112, "migration chain head");
+        assert_eq!(head, 113, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8953,7 +8990,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -9018,7 +9055,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 112);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()

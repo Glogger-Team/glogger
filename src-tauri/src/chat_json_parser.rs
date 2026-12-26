@@ -86,6 +86,9 @@ pub enum ChatJsonEvent {
     /// `quest_id` resolves via CDN `quest_<id>` → `Name`, else the daily
     /// fallback maps, else id-only at read time.
     QuestAccepted { timestamp: String, quest_id: u32 },
+    /// `CompleteQuest`: quest completion (sole record, mirroring
+    /// `StartQuest`). `quest_id` resolves the same way as accepts.
+    QuestCompleted { timestamp: String, quest_id: u32 },
     /// Any `Type` with no frozen schema yet — structured ingest skips it,
     /// the raw chat row stays searchable.
     Unknown { json_type: String },
@@ -130,7 +133,7 @@ struct RecipeUsageJson {
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct StartQuestJson {
+struct QuestIdJson {
     quest_id: u32,
 }
 
@@ -230,11 +233,21 @@ pub fn parse_json_message(msg: &ChatMessage) -> Option<ChatJsonEvent> {
             })
         }
         "StartQuest" => {
-            let v: StartQuestJson = serde_json::from_str(body).ok()?;
+            let v: QuestIdJson = serde_json::from_str(body).ok()?;
             if v.quest_id == 0 {
                 return None;
             }
             Some(ChatJsonEvent::QuestAccepted {
+                timestamp,
+                quest_id: v.quest_id,
+            })
+        }
+        "CompleteQuest" => {
+            let v: QuestIdJson = serde_json::from_str(body).ok()?;
+            if v.quest_id == 0 {
+                return None;
+            }
+            Some(ChatJsonEvent::QuestCompleted {
                 timestamp,
                 quest_id: v.quest_id,
             })
@@ -461,6 +474,42 @@ mod tests {
                 assert_eq!(quest_id, 25542);
             }
             other => panic!("expected QuestAccepted, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn complete_quest_parses_to_quest_completed() {
+        // Live shape frozen 2026-12-25 (11 sightings in one catch-up scan;
+        // fixture line in test_data/chat_replay_guard_session.log).
+        let msgs =
+            parse_chat_lines("26-12-17 21:41:36\t[JSON:CompleteQuest] {\"QuestId\":10052}\n");
+        assert_eq!(msgs.len(), 1);
+        match parse_json_message(&msgs[0]) {
+            Some(ChatJsonEvent::QuestCompleted {
+                timestamp,
+                quest_id,
+            }) => {
+                assert_eq!(timestamp, "2026-12-17 21:41:36");
+                assert_eq!(quest_id, 10052);
+            }
+            other => panic!("expected QuestCompleted, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn complete_quest_malformed_yields_none() {
+        // Same contract as StartQuest: missing/zero/wrong-type id is
+        // malformed (caller counts-and-skips), never Unknown.
+        for body in [
+            "{}",
+            "{\"QuestId\":0}",
+            "{\"QuestId\":\"10052\"}",
+            "{\"QuestID\":10052}",
+        ] {
+            let line = format!("26-12-17 21:41:36\t[JSON:CompleteQuest] {body}\n");
+            let msgs = parse_chat_lines(&line);
+            assert_eq!(msgs.len(), 1, "body {body}");
+            assert!(parse_json_message(&msgs[0]).is_none(), "body {body}");
         }
     }
 

@@ -281,6 +281,57 @@ mod tests {
         .unwrap()
     }
 
+    /// `quest_completions` rows for one identity as
+    /// (completed_at, quest_id, quest_name, source_line_id), stable order.
+    #[allow(clippy::type_complexity)]
+    fn quest_completion_rows(
+        pool: &DbPool,
+        character: &str,
+        server: &str,
+    ) -> Vec<(String, i64, Option<String>, Option<String>)> {
+        let conn = pool.get_write().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT completed_at, quest_id, quest_name, source_line_id
+                 FROM quest_completions
+                 WHERE character_name = ?1 AND server_name = ?2
+                 ORDER BY completed_at, quest_id, source_line_id",
+            )
+            .unwrap();
+        stmt.query_map(rusqlite::params![character, server], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    }
+
+    /// Quest-ledger ground truth for the fixture (TODO backlog from PR
+    /// #622): exactly one completion — Session A's `CompleteQuest` line
+    /// (fixture line 61, quest 10052). `completed_at` is the UTC stamp
+    /// (local 2026-12-17 21:41:36 at the -05:00 login offset); the name
+    /// stays NULL because the guard's GameData is empty and 10052 has no
+    /// daily-fallback entry, so the row is id-only. The alt session has
+    /// no completion lines. Called after pass 1 and again after replay
+    /// (and scan) so convergence — not just recording — is owned here,
+    /// not only by the dispatch unit tests.
+    fn assert_quest_completions(pool: &DbPool) {
+        assert_eq!(
+            quest_completion_rows(pool, HERO.0, HERO.1),
+            vec![(
+                "2026-12-18 02:41:36".to_string(),
+                10052,
+                None,
+                Some("Chat.log:61".to_string()),
+            )],
+            "hero quest completions (exact row, line identity)"
+        );
+        assert!(
+            quest_completion_rows(pool, ALT.0, ALT.1).is_empty(),
+            "alt has no quest completions"
+        );
+    }
+
     fn skill_level_xp(pool: &DbPool, skill: &str) -> (i64, i64) {
         let conn = pool.get_write().unwrap();
         conn.query_row(
@@ -672,6 +723,7 @@ mod tests {
         // wallet accumulator re-accrues.
         let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
         assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+        assert_quest_completions(&pool);
 
         // Pass 2: live-mode replay over the same lines converges - nothing
         // new. Scan mode below could retention-skip old entity-less receipts
@@ -700,6 +752,7 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        assert_quest_completions(&pool);
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
             (57, 500),
@@ -734,6 +787,7 @@ mod tests {
         // The old alt row is retention-skipped in scan mode; live pass 2 owns
         // alt replay. This only pins no alt staging on the scan path.
         assert_eq!(scan.alt_staged, 0, "scan stages nothing for alt");
+        assert_quest_completions(&pool);
 
         drop(pool);
         for suffix in ["", "-wal", "-shm", "-journal"] {
@@ -879,6 +933,7 @@ mod tests {
         assert_entity_twins(&pool);
         let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
         assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+        assert_quest_completions(&pool);
 
         // Replay in the same JSON-first order converges: JSON lines hit
         // their own canonicalized rows via the `claimed_by` trace, English
@@ -900,6 +955,7 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        assert_quest_completions(&pool);
         // Post-replay skill stability + alt council row (TODO 213 parity).
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
@@ -1053,6 +1109,7 @@ mod tests {
         assert_entity_twins(&pool);
         let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
         assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+        assert_quest_completions(&pool);
 
         let second = dispatch_pass(&pool, &gd, &lines, false, true);
         assert_eq!(second.staged_pushes, 0, "replay stages nothing");
@@ -1069,6 +1126,7 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        assert_quest_completions(&pool);
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
             (57, 500),
@@ -1202,6 +1260,7 @@ mod tests {
         assert_entity_twins(&pool);
         let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
         assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+        assert_quest_completions(&pool);
 
         let second = dispatch_pass(&pool, &gd, &lines, false, true);
         assert_eq!(second.staged_pushes, 0, "replay stages nothing");
@@ -1218,6 +1277,7 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        assert_quest_completions(&pool);
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
             (57, 500),
@@ -1388,6 +1448,7 @@ mod tests {
         assert_entity_twins(&pool);
         let hero_councils_pass1 = council_rows(&pool, HERO.0, HERO.1);
         assert_eq!(hero_councils_pass1, 20, "hero council ledger after pass 1");
+        assert_quest_completions(&pool);
 
         let second = dispatch_pass(&pool, &gd, &lines, false, true);
         assert_eq!(second.staged_pushes, 0, "replay stages nothing");
@@ -1404,6 +1465,7 @@ mod tests {
             hero_councils_pass1,
             "hero council ledger converges on replay (no duplicate rows)"
         );
+        assert_quest_completions(&pool);
         assert_eq!(
             skill_level_xp(&pool, "Carpentry"),
             (57, 500),

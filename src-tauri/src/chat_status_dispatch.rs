@@ -2171,6 +2171,72 @@ fn dispatch_json_event(
                 }
             }
         }
+        E::QuestCompleted {
+            timestamp,
+            quest_id,
+        } => {
+            if let Some(id) = ctx.identity
+                && let Ok(conn) = ctx.db.get_write()
+            {
+                // Mirror of the QuestAccepted arm (v104 precedent): name
+                // best-effort at write time, ledger-guard dedupe on the
+                // canonical line identity, single-statement atomicity.
+                let quest_name: Option<String> = ctx
+                    .game_data
+                    .try_read()
+                    .ok()
+                    .and_then(|gd| crate::quest_names::quest_display_name(&gd, *quest_id));
+                let source_line_id = ctx
+                    .source_line_id
+                    .as_deref()
+                    .map(crate::chat_twin::canonical_line_id)
+                    .filter(|s| !s.is_empty());
+                let seen: bool = match conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM quest_completions
+                         WHERE character_name = ?1 AND server_name = ?2
+                           AND completed_at = ?3 AND quest_id = ?4
+                           AND (?5 IS NULL OR source_line_id IS NULL OR source_line_id IS ?5))",
+                    rusqlite::params![
+                        id.character,
+                        id.server,
+                        timestamp,
+                        *quest_id as i64,
+                        source_line_id
+                    ],
+                    |r| r.get(0),
+                ) {
+                    Ok(seen) => seen,
+                    Err(e) => {
+                        // Guard unreadable (e.g. v113 not applied): fail
+                        // closed and loud, not a silent skip — a later
+                        // replay retries the whole completion.
+                        eprintln!(
+                            "[chat_status_dispatch] quest completion replay-guard failed, skipping: {e}"
+                        );
+                        return;
+                    }
+                };
+                if seen {
+                    return;
+                }
+                match conn
+                    .execute(
+                        "INSERT OR IGNORE INTO quest_completions
+                            (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        rusqlite::params![id.character, id.server, timestamp, *quest_id as i64, quest_name, source_line_id],
+                    ) {
+                    Ok(n) => {
+                        if n > 0 {
+                            out.domain("quests");
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("[chat_status_dispatch] quest completion insert failed, domain withheld: {e}");
+                    }
+                }
+            }
+        }
         E::Unknown { json_type } => {
             out.unknown_json.push(json_type.clone());
         }
@@ -3566,6 +3632,169 @@ mod tests {
                 Some("chat.log:97".to_string())
             ],
             "stored ids canonical (TODO 262)"
+        );
+    }
+
+    /// One `quest_completions` row as read back by tests.
+    #[allow(clippy::type_complexity)]
+    fn quest_completion_rows(
+        conn: &rusqlite::Connection,
+    ) -> Vec<(String, String, String, i64, Option<String>, Option<String>)> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT character_name, server_name, completed_at, quest_id, quest_name, source_line_id
+                 FROM quest_completions ORDER BY completed_at, quest_id",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn complete_quest_persists_with_identity_and_cdn_name() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        seed_quest(
+            &gd,
+            "quest_25542",
+            "Queen's Request: Mope's Mantis Infestation",
+        );
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-12-17 21:41:36";
+        let m = json_msg("CompleteQuest", r#"{"QuestId":25542}"#, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:42"),
+        );
+        assert!(out.domains.contains(&"quests".to_string()));
+        assert!(out.unknown_json.is_empty());
+        let conn = pool.get_write().unwrap();
+        let rows = quest_completion_rows(&conn);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "Alice");
+        assert_eq!(rows[0].1, "Dreva");
+        assert_eq!(rows[0].2, "2026-12-17 21:41:36");
+        assert_eq!(rows[0].3, 25542);
+        assert_eq!(
+            rows[0].4.as_deref(),
+            Some("Queen's Request: Mope's Mantis Infestation")
+        );
+        assert_eq!(rows[0].5.as_deref(), Some("chat.log:42"));
+    }
+
+    #[test]
+    fn complete_quest_unknown_id_stores_id_only() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-12-17 21:41:36";
+        let m = json_msg("CompleteQuest", r#"{"QuestId":999999}"#, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch(&pool, &gd, Some(&id()), &m, ts, &mut st);
+        assert!(out.domains.contains(&"quests".to_string()));
+        let conn = pool.get_write().unwrap();
+        let rows = quest_completion_rows(&conn);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].3, 999999);
+        assert_eq!(rows[0].4, None);
+    }
+
+    #[test]
+    fn complete_quest_malformed_stays_malformed_never_unknown() {
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-12-17 21:41:36";
+        let m = json_msg("CompleteQuest", r#"{"Nope":1}"#, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch(&pool, &gd, Some(&id()), &m, ts, &mut st);
+        assert_eq!(out.malformed_json, vec!["CompleteQuest".to_string()]);
+        assert!(out.unknown_json.is_empty());
+        assert!(!out.domains.contains(&"quests".to_string()));
+    }
+
+    #[test]
+    fn complete_quest_replay_converges_on_line_identity() {
+        // Same ledger discipline as accepts: a stamped replay collapses,
+        // an unstamped rescan collapses, a distinct same-second line inserts.
+        let (_guard, pool) = test_pool();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-12-17 21:41:36";
+        let m = json_msg("CompleteQuest", r#"{"QuestId":25542}"#, ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some(" chat.log:0042 "),
+        );
+        assert!(out.domains.contains(&"quests".to_string()));
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some(" chat.log:0042 "),
+        );
+        assert!(!out.domains.contains(&"quests".to_string()));
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch(&pool, &gd, Some(&id()), &m, ts, &mut st);
+        assert!(!out.domains.contains(&"quests".to_string()));
+        let conn = pool.get_write().unwrap();
+        assert_eq!(quest_completion_rows(&conn).len(), 1);
+        drop(conn);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &m,
+            ts,
+            &mut st,
+            Some("chat.log:97"),
+        );
+        assert!(out.domains.contains(&"quests".to_string()));
+        let conn = pool.get_write().unwrap();
+        let mut stored_ids: Vec<Option<String>> = quest_completion_rows(&conn)
+            .into_iter()
+            .map(|r| r.5)
+            .collect();
+        stored_ids.sort();
+        assert_eq!(
+            stored_ids,
+            vec![
+                Some("chat.log:42".to_string()),
+                Some("chat.log:97".to_string())
+            ],
+            "stored ids canonical"
         );
     }
 
