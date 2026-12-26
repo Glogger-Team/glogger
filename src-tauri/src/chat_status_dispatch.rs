@@ -920,14 +920,14 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // row's identity: legacy match-any collapse, preserving replay collapse.
     // `Some` line id collapses only across representations or onto this
     // line's own trace: a true replay (a row carrying this line's id) or a
-    // row this line already consumed still skips. (The historical
-    // `english_claimed_by` disjunct retired with the V112 release:
-    // migrations run at pool init, before any dispatch, and V112
-    // canonicalizes completed text-id pairs onto
-    // `source_line_id`/`claimed_by`, so they match on the English id
-    // directly; blob/NULL-id pairs the heal skips converge via the
-    // consume step below for parseable ids, and NULL-id rows still
-    // match here via `source_line_id IS NULL`.) The two line-blind
+    // row this line already consumed still skips. The historical
+    // `english_claimed_by` disjunct is retained, not retired: V112
+    // canonicalizes completed pairs only when `source_line_id` is
+    // TEXT, so blob-id pairs keep the trace (and the later blob heal
+    // converts the id without re-running the pair canonicalization),
+    // and the historical MIN(rowid) writer paired without adjacency,
+    // so those rows' replays guard-hit only on this trace. NULL-id
+    // rows match via `source_line_id IS NULL`. The two line-blind
     // disjuncts
     // (`from_entity_id IS NOT NULL`, `json_twin IS NOT NULL`) are gone: a
     // stamped/JSON row from another line no longer collapses a genuine
@@ -951,7 +951,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
                AND item_name = ?4 AND quantity = ?5 AND context = ?6 AND source = 'chat_status'
                AND (?7 IS NULL OR from_entity_id IS ?7)
-               AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8))",
+               AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8
+                    OR twin_english_claimed_by IS ?8))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -977,9 +978,9 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // with no `json_twin` marker, and V112 canonicalizes pre-V112
     // JSON-first completed rows (text ids) onto that same shape. The
     // blob/NULL-id pairs V112 skips retain `twin_json` and stay
-    // candidates for parseable ids (adjacency pairing self-heals them
-    // on replay); the candidate query excludes them only for
-    // unparseable ids, which consume by elimination.
+    // candidates for parseable ids (their own-line replay guard-hits
+    // on the trace above); the candidate query excludes them only
+    // for unparseable ids, which consume by elimination.
     // The claim is entity-scoped exactly
     // like the replay check (`None` matches any row), so an
     // entity-knowing caller only consumes its own entity's row — sourced-JSON
@@ -1007,8 +1008,8 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
         // V112-skipped completed pair (blob/NULL `source_line_id`,
         // `twin_json` + `english_claimed_by` retained) must not be a
         // sole-candidate steal — that line inserts its own row.
-        // Parseable ids pass NULL and pair by adjacency, which also
-        // lets them self-heal such a pair on replay.
+        // Parseable ids pass NULL and pair by adjacency (their
+        // own-line replay already guard-hit on the trace).
         let mut cstmt = match conn.prepare(
             "SELECT rowid, source_line_id FROM item_transactions
                  WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -5646,6 +5647,58 @@ mod tests {
             Some("Chat.log:100"),
             "pair trace preserved"
         );
+    }
+
+    #[test]
+    fn english_replay_hits_legacy_english_claimed_trace_blob_pair() {
+        // Mutant-killing (guard disjunct retained, PR #623 round 2):
+        // a V112-skipped completed pair (blob `source_line_id`, the
+        // heal is text-only) whose historical MIN(rowid) pairing is
+        // non-adjacent — an intervening same-key offset (500) sits
+        // between the JSON peer (110) and the English line (900) —
+        // guard-hits on its `english_claimed_by` trace. Without the
+        // disjunct: guard miss, adjacency pairing rejected, INSERT
+        // duplicates the gain.
+        let (_guard, pool) = test_pool();
+        let w = pool.get_write().unwrap();
+        w.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_details, source_line_id)
+             VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                 'loot', 'chat_status',
+                 '{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:900\"}',
+                 CAST('Chat.log:110' AS BLOB))",
+            [],
+        )
+        .unwrap();
+        w.execute(
+            "INSERT INTO item_transactions
+                (timestamp, character_name, server_name, item_name, quantity,
+                 context, source, source_details, source_line_id)
+             VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                 'loot', 'chat_status', NULL, 'Chat.log:500')",
+            [],
+        )
+        .unwrap();
+        drop(w);
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        let out = dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("Chat.log:900"),
+        );
+        assert!(out.staged_gains.is_empty(), "trace replay stages nothing");
+        assert_eq!(item_rows(&pool).len(), 2, "trace replay must not duplicate");
     }
 
     #[test]
