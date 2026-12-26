@@ -923,9 +923,12 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // row this line already consumed still skips. (The historical
     // `english_claimed_by` disjunct retired with the V112 release:
     // migrations run at pool init, before any dispatch, and V112
-    // canonicalizes completed pairs onto `source_line_id`/`claimed_by`,
-    // so a completed row matches on the English id directly.) The two
-    // line-blind disjuncts
+    // canonicalizes completed text-id pairs onto
+    // `source_line_id`/`claimed_by`, so they match on the English id
+    // directly; blob/NULL-id pairs the heal skips converge via the
+    // consume step below for parseable ids, and NULL-id rows still
+    // match here via `source_line_id IS NULL`.) The two line-blind
+    // disjuncts
     // (`from_entity_id IS NOT NULL`, `json_twin IS NOT NULL`) are gone: a
     // stamped/JSON row from another line no longer collapses a genuine
     // second receipt — that receipt falls through to the consume step and
@@ -969,10 +972,15 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // pending JSON-twin row for this line instead of inserting a twin —
     // twin-second stages nothing because the JSON receipt already staged the
     // gain. Pending = carries the `json_twin` marker.
-    // Completed pairs are never consumable: an English-first completed row
-    // carries the JSON claim (`claimed_by`) with no `json_twin` marker, and
-    // V112 canonicalizes pre-V112 JSON-first completed rows onto that same
-    // shape, so neither is a consume candidate. The claim is entity-scoped exactly
+    // Completed pairs are not consumable as pending twins: an
+    // English-first completed row carries the JSON claim (`claimed_by`)
+    // with no `json_twin` marker, and V112 canonicalizes pre-V112
+    // JSON-first completed rows (text ids) onto that same shape. The
+    // blob/NULL-id pairs V112 skips retain `twin_json` and stay
+    // candidates for parseable ids (adjacency pairing self-heals them
+    // on replay); the candidate query excludes them only for
+    // unparseable ids, which consume by elimination.
+    // The claim is entity-scoped exactly
     // like the replay check (`None` matches any row), so an
     // entity-knowing caller only consumes its own entity's row — sourced-JSON
     // twin-second convergence is unchanged (`None` match-any). A genuine
@@ -994,6 +1002,13 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
         // (both fail closed), then consumes only a sole pending twin.
         let english_line = crate::chat_twin::LineId::parse(raw_line_id);
         // Query candidate JSON-twin rows (unconsumed, same entity scope).
+        // The ?8 arm fires only for unparseable English ids, which
+        // consume by elimination below (no adjacency pairing): a
+        // V112-skipped completed pair (blob/NULL `source_line_id`,
+        // `twin_json` + `english_claimed_by` retained) must not be a
+        // sole-candidate steal — that line inserts its own row.
+        // Parseable ids pass NULL and pair by adjacency, which also
+        // lets them self-heal such a pair on replay.
         let mut cstmt = match conn.prepare(
             "SELECT rowid, source_line_id FROM item_transactions
                  WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
@@ -1001,6 +1016,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                    AND source = 'chat_status'
                    AND (?7 IS NULL OR from_entity_id IS ?7)
                    AND twin_json IS NOT NULL
+                   AND (?8 IS NULL OR twin_english_claimed_by IS NULL)
                  ORDER BY rowid",
         ) {
             Ok(s) => s,
@@ -1015,6 +1031,11 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.quantity as i32,
                 item.context,
                 item.from_entity_id,
+                if english_line.is_none() {
+                    Some(1)
+                } else {
+                    None
+                },
             ],
             |r| {
                 // Distinguish a SQL NULL (legacy JSON row: skip, the
@@ -5562,6 +5583,69 @@ mod tests {
         );
         assert_eq!(claimed.as_deref(), Some("Chat.log:110"));
         assert_eq!(twin_json, None, "pending-twin marker removed");
+    }
+
+    #[test]
+    fn english_unparseable_line_id_never_consumes_completed_legacy_pair() {
+        // Mutant-killing (`english_claimed_by` retirement): a
+        // V112-skipped completed pair (blob `source_line_id` — the
+        // heal is text-only — with `json_twin` + `english_claimed_by`
+        // retained) is not a pending twin. An unparseable
+        // English id consumes by elimination only, so the pair must be
+        // excluded from candidacy and the genuine receipt inserts its
+        // own row instead of rewriting the completed pair. Pre-fix:
+        // sole-candidate elimination consumed the pair and lost the
+        // gain.
+        let (_guard, pool) = test_pool();
+        pool.get_write()
+            .unwrap()
+            .execute(
+                "INSERT INTO item_transactions
+                    (timestamp, character_name, server_name, item_name, quantity,
+                     context, source, source_details, source_line_id)
+                 VALUES ('2026-11-17 08:50:27', 'Alice', 'Dreva', 'Toxic Sludge', 1,
+                     'loot', 'chat_status',
+                     '{\"json_twin\":true,\"english_claimed_by\":\"Chat.log:100\"}',
+                     CAST('Chat.log:110' AS BLOB))",
+                [],
+            )
+            .unwrap();
+        let gd = game_data();
+        let mut arena = ArenaTracker::new();
+        let mut dmg = Vec::new();
+        let ts = "26-11-17 08:50:27";
+        let english = status_msg("Toxic Sludge added to inventory.", ts);
+        let mut st = state(&mut arena, &mut dmg);
+        dispatch_with_line(
+            &pool,
+            &gd,
+            Some(&id()),
+            &english,
+            ts,
+            &mut st,
+            Some("garbage"),
+        );
+        let rows = item_rows(&pool);
+        assert_eq!(rows.len(), 2, "genuine receipt inserts its own row");
+        let (sid, claimed, english_claimed): (Option<String>, Option<String>, Option<String>) =
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT CAST(source_line_id AS TEXT),
+                        json_extract(source_details, '$.claimed_by'),
+                        json_extract(source_details, '$.english_claimed_by')
+                 FROM item_transactions WHERE CAST(source_line_id AS TEXT) = 'Chat.log:110'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+        assert_eq!(sid.as_deref(), Some("Chat.log:110"), "pair row untouched");
+        assert_eq!(claimed, None, "pair row not rewritten");
+        assert_eq!(
+            english_claimed.as_deref(),
+            Some("Chat.log:100"),
+            "pair trace preserved"
+        );
     }
 
     #[test]
