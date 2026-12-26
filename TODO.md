@@ -33,7 +33,6 @@ Pruned to open-only and validated against `main` `30bac310` on 2026-12-25. Table
 ## Platform / tooling follow-ups
 
 - [ ] Windows-GNU test binaries still unmanifested (#298 residual): manifest embed is MSVC-gated (`/MANIFESTINPUT` is link.exe syntax), so GNU test binaries keep the v5-fallback shape. **Trigger:** a GNU test run hitting comctl. **Suspects:** `src-tauri/build.rs` (`is_windows_msvc` gate).
-- [ ] Retire historical `english_claimed_by` predicates in `chat_status_dispatch.rs` (safe since the V112 release shipped in v1.22.0: pool migrates before dispatch; NULL-line-id rows keep matching via `source_line_id IS NULL`). Conservatism cleanup only — scope to both predicates + comments. **Effort: Trivial | Impact: Low**
 
 ## Dormant triggers (revisit only when the trigger fires)
 

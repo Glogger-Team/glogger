@@ -29,7 +29,7 @@ Line shape: `YY-MM-DD HH:MM:SS\t[JSON:Type] {single-line JSON}` — no sender pr
 
 ## Twin rule (idempotency across the pair)
 
-English-twin identity key stays `(timestamp, character, server, item, qty, context, source='chat_status')`, narrowed by per-occurrence `file:offset` (`source_line_id`) line identity plus stamped-entity/`json_twin`/`claimed_by`/`english_claimed_by` traces.
+English-twin identity key stays `(timestamp, character, server, item, qty, context, source='chat_status')`, narrowed by per-occurrence `file:offset` (`source_line_id`) line identity plus stamped-entity/`json_twin`/`claimed_by` traces.
 The English guard never sees entities. The JSON guard is entity-aware: exact-entity `EXISTS` first,
 then a FIFO one-to-one claim over unstamped ENGLISH twins (`from_name`/`from_entity_id` enrichment).
 Twin identity is offset-based (`chat_twin::are_loot_twins`): same file, English offset strictly before

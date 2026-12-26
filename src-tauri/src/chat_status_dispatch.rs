@@ -920,10 +920,12 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // row's identity: legacy match-any collapse, preserving replay collapse.
     // `Some` line id collapses only across representations or onto this
     // line's own trace: a true replay (a row carrying this line's id) or a
-    // row this line already consumed still skips. The `english_claimed_by`
-    // disjunct is historical only: no live writer sets that marker (V112
-    // canonicalizes completed pairs onto `claimed_by`), but pre-V112 rows
-    // keep the arm meaningful. The two line-blind disjuncts
+    // row this line already consumed still skips. (The historical
+    // `english_claimed_by` disjunct retired with the V112 release:
+    // migrations run at pool init, before any dispatch, and V112
+    // canonicalizes completed pairs onto `source_line_id`/`claimed_by`,
+    // so a completed row matches on the English id directly.) The two
+    // line-blind disjuncts
     // (`from_entity_id IS NOT NULL`, `json_twin IS NOT NULL`) are gone: a
     // stamped/JSON row from another line no longer collapses a genuine
     // second receipt — that receipt falls through to the consume step and
@@ -946,8 +948,7 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
              WHERE timestamp = ?1 AND character_name = ?2 AND server_name = ?3
                AND item_name = ?4 AND quantity = ?5 AND context = ?6 AND source = 'chat_status'
                AND (?7 IS NULL OR from_entity_id IS ?7)
-               AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8
-                    OR twin_english_claimed_by IS ?8))",
+               AND (?8 IS NULL OR source_line_id IS NULL OR source_line_id IS ?8))",
             rusqlite::params![
                 item.timestamp,
                 item.character,
@@ -967,13 +968,11 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
     // Consume marker (twin-second): on a replay-check miss, claim one
     // pending JSON-twin row for this line instead of inserting a twin —
     // twin-second stages nothing because the JSON receipt already staged the
-    // gain. Pending = carries the `json_twin` marker and is not already
-    // consumed by another line (`english_claimed_by` NULL-or-self).
+    // gain. Pending = carries the `json_twin` marker.
     // Completed pairs are never consumable: an English-first completed row
-    // carries the JSON claim (`claimed_by`) with no `json_twin` marker, and a
-    // pre-V112 JSON-first completed row carries an `english_claimed_by` trace
-    // (V112 canonicalizes those onto `claimed_by`), so neither is a consume
-    // candidate. The claim is entity-scoped exactly
+    // carries the JSON claim (`claimed_by`) with no `json_twin` marker, and
+    // V112 canonicalizes pre-V112 JSON-first completed rows onto that same
+    // shape, so neither is a consume candidate. The claim is entity-scoped exactly
     // like the replay check (`None` matches any row), so an
     // entity-knowing caller only consumes its own entity's row — sourced-JSON
     // twin-second convergence is unchanged (`None` match-any). A genuine
@@ -1002,7 +1001,6 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                    AND source = 'chat_status'
                    AND (?7 IS NULL OR from_entity_id IS ?7)
                    AND twin_json IS NOT NULL
-                   AND (twin_english_claimed_by IS NULL OR twin_english_claimed_by IS ?8)
                  ORDER BY rowid",
         ) {
             Ok(s) => s,
@@ -1017,7 +1015,6 @@ fn insert_item_transaction_guarded(db: &DbPool, item: ItemLedgerCtx<'_>) -> bool
                 item.quantity as i32,
                 item.context,
                 item.from_entity_id,
-                raw_line_id,
             ],
             |r| {
                 // Distinguish a SQL NULL (legacy JSON row: skip, the
@@ -6687,8 +6684,7 @@ mod tests {
         // Preservation lock (stable pre- and post-fix): replay the full
         // consume interleave with original line ids — nothing restages,
         // nothing duplicates. Each replay hits its own trace (insert line or
-        // JSON `claimed_by`; the English `english_claimed_by` trace exists
-        // only on pre-V112 rows).
+        // JSON `claimed_by`).
         let (_guard, pool) = test_pool();
         let gd = game_data();
         let mut arena = ArenaTracker::new();
