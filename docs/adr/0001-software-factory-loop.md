@@ -1,6 +1,6 @@
 # Software factory loop: local inbox, tickets, small-ticket lane, docs auto-merge
 
-`TODO.md` is tracked and `main` is PR-protected, so capturing an idea during a ticket meant a branch and a PR; in practice captures either got jammed into the open PR or lost. Handing a `Large` or multi-part backlog entry straight to one worker produced oversized PRs, and the fixed four-stage review loop made batching economically rational. We split capture from curation (local gitignored `.scratch/inbox/` folded into `TODO.md` by closeout commits or `mise run todo:fold`), made a **Ticket** (one worktree, one PR) the unit of work with local specs and blocking edges, scaled review down for small tickets (≤500 changed lines and no risk class: A + one-reviewer B + Closeout, no Red-team), and auto-merge docs-only PRs once the `Lint` workflow succeeds — the single exception to "merging is a fresh user instruction".
+`TODO.md` is tracked and `main` is PR-protected, so capturing an idea during a ticket meant a branch and a PR; in practice captures either got jammed into the open PR or lost. Handing a `Large` or multi-part backlog entry straight to one worker produced oversized PRs, and the fixed four-stage review loop made batching economically rational. We split capture from curation (local gitignored `.scratch/inbox/` folded into `TODO.md` by closeout commits or `mise run todo:fold`), made a **Ticket** (one worktree, one PR) the unit of work with local specs and blocking edges, scaled review down for small tickets (≤500 changed lines and no risk class: A + one-reviewer B + Closeout, no Red-team), and auto-merge docs-only PRs once the `Lint` workflow succeeds — the agent-workflow exception to "merging is a fresh user instruction" (release-tag version-sync PRs are separately auto-merged by `release.yml`).
 
 ## Considered Options
 
@@ -12,6 +12,6 @@
 ## Consequences
 
 - Review depth depends on the frozen diff's size and risk classes; the risk-class list lives in `AGENTS.md`.
-- Any `*.md`-only PR from a same-repo branch merges without human review once `Lint` is green; hand review is for non-docs PRs.
+- Any non-draft `*.md`-only PR from a same-repo branch targeting `main` merges without human review once `Lint` is green; hand review is for non-docs PRs.
 - The inbox is machine-local and not shared across worktrees, so worker briefs carry its absolute path.
 - `Slice` in `GLOSSARY.md` keeps its lint meaning; the unit of work is a **Ticket**.

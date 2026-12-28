@@ -1,0 +1,78 @@
+name: Docs auto-merge
+
+# Docs-only PRs (`*.md` only, head branch in this repo, base main) are
+# squash-merged once the Lint workflow succeeds. This is the agent-workflow
+# exception to "merging is a fresh user instruction" (AGENTS.md; release.yml
+# separately auto-merges version-sync PRs): the Protect-main
+# ruleset has no required status checks, so `gh pr merge --auto` would merge
+# immediately; gating on workflow_run of Lint makes green CI the gate.
+#
+# Safety: only merges when the head branch lives in this repo (not a fork),
+# the PR is open, not a draft, targets main, and its head commit is exactly
+# the Lint run's head commit, and every changed file ends in `.md`. No
+# repository code is checked out or executed.
+
+on:
+  # zizmor: ignore[dangerous-triggers] workflow_run is the green-CI gate; no repo code is checked out or executed (gh API metadata-only, same-repo + docs-only + head-sha guards)
+  workflow_run:
+    workflows: ["Lint"]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: docs-automerge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge docs-only PR
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge docs-only PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "no PR attached to this workflow_run; skipping"
+            exit 0
+          fi
+          pr_json=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state,isDraft,baseRefName,isCrossRepository,headRefOid,changedFiles)
+          state=$(echo "$pr_json" | jq -r '.state')
+          draft=$(echo "$pr_json" | jq -r '.isDraft')
+          base=$(echo "$pr_json" | jq -r '.baseRefName')
+          cross=$(echo "$pr_json" | jq -r '.isCrossRepository')
+          head=$(echo "$pr_json" | jq -r '.headRefOid')
+          changed=$(echo "$pr_json" | jq -r '.changedFiles')
+          if [ "$state" != "OPEN" ] || [ "$draft" != "false" ] || [ "$base" != "main" ] || [ "$cross" != "false" ] || [ "$head" != "${HEAD_SHA}" ]; then
+            echo "pr #$PR_NUMBER is not an open same-repo non-draft PR against main at ${HEAD_SHA}; skipping"
+            exit 0
+          fi
+          filenames=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename')
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -z "$filenames" ] || [ -z "$files" ]; then
+            echo "pr #$PR_NUMBER has no changed files; skipping"
+            exit 0
+          fi
+          listed=$(printf '%s\n' "$filenames" | wc -l | tr -d ' ')
+          if [ "$listed" -ne "$changed" ]; then
+            echo "pr #$PR_NUMBER lists $listed files but reports $changed changed files; skipping"
+            exit 0
+          fi
+          non_md=$(printf '%s\n' "$files" | grep -v '\.md$' || true)
+          if [ -n "$non_md" ]; then
+            echo "pr #$PR_NUMBER touches non-markdown files; skipping"
+            exit 0
+          fi
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"
