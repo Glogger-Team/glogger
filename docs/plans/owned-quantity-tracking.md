@@ -1,213 +1,287 @@
-# Owned Quantity Changes Over Time — Investigation
+# Owned quantity changes over time
+
+Consolidates the earlier investigation, the quantity-tracking-over-time plan, and
+the time-series history plan (2026-11-27) into one current plan.
 
 ## Goal
 
-Track how total owned quantities of items change over time, starting with currencies and expanding to other items. This enables trend analysis ("am I gaining or losing councils?"), historical views, and rate-of-change insights.
+Track how owned quantities of currencies and items change over time, answering
+"how much X on date Y?", "graph gold over time", and "net change this week".
+Start with currencies, then expand to item quantities.
 
-## What Already Exists
+## Current state
 
-The codebase has a robust item tracking pipeline that gives us strong foundations:
+### Currencies
 
-### Parser Layer (`src-tauri/src/player_event_parser.rs`)
+- Currencies are **not** inventory items. They live in a dedicated `Currencies`
+  object in the character export JSON (14 keys observed: `GOLD`,
+  `GUILDCREDITS`, `REDWINGTOKENS`, `DRUIDCREDITS`, `WARDENPOINTS`,
+  `FAEENERGY`, `LIVEEVENTCREDITS`, `GLAMOUR_CREDITS`, `COMBAT_WISDOM`,
+  `BLOOD_OATHS`, `VIDARIA_RENOWN`, `STATEHELM_RENOWN`,
+  `STATEHELM_DEMERITS`, `NORALA_TOKENS`).
+- Character exports seed `character_currencies` (per-import snapshot rows) and
+  anchor `currency_estimate` (v56: `anchor_amount` at `anchor_at`, plus
+  `delta_since` from chat). Exports are overwritten by the game, so they do not
+  backfill currency history by themselves.
+- Chat status parsing detects council/cash changes (`CouncilsChanged`,
+  `CoinsLooted`) in `chat_status_parser.rs`; dispatch accrues them through
+  `accrue_currency_delta` (`chat_status_dispatch.rs`).
+- **Implemented (v103):** per-event council ledger `council_events` (see
+  "Council ledger contract" below). This is the delta series for councils.
 
-Three core item events are already emitted:
+### Items
 
-- **ItemAdded** — from `ProcessAddItem`. Registers instance in `instance_registry`, seeds stack_size=1 for new items (`slotIndex=-1, isNew=True`). Storage withdrawals (`slotIndex>=0`) defer seeding to `ProcessRemoveFromStorageVault`.
-- **ItemStackChanged** — from `ProcessUpdateItemCode`. Decodes `((stackSize-1) << 16) | itemTypeId` (0-based encoding, +1 for actual count), computes signed delta against previous stack. Suppresses first update for existing items (baseline establishment).
-- **ItemDeleted** — from `ProcessDeleteItem`. Uses 1-line lookahead to classify context: `StorageTransfer`, `VendorSale`, `Consumed`, or `Unknown`.
+- `game_state_inventory` and `game_state_storage` hold current owned state per
+  character/server (inventory + vaults). `inventoryItemCounts`,
+  `heldItemCounts`, and `ownedItemCounts` in `gameStateStore.ts` derive
+  in-memory totals.
+- `item_transactions` (v15, v96 per-occurrence identity) is an append-only audit
+  trail of item gains/losses (signed quantity, context, source, instance id,
+  vault key).
+- Storage report import (`*_items_*.json`, Export Storage as JSON in
+  Settings → VIP) seeds `game_state_inventory` / `game_state_storage` and writes
+  `character_item_snapshots` + `character_snapshot_items`. PG does not
+  overwrite old inventory reports in the reports folder, so they are a historical
+  backfill source.
 
-### State Tracking
+### Existing time-series family (no new tables needed)
 
-- **`instance_registry`** — `HashMap<u64, InstanceInfo>` maps instance_id to item name + type_id.
-- **`stack_sizes`** — `HashMap<u64, u32>` tracks last known stack per instance.
-- **`pending_deletes`** — 1-line lookahead buffer for delete context resolution.
+`item_transactions`, `favor_events` (v91/v97), `chat_xp_awards` +
+`xp_snapshot_at` anchor (v101), per-import snapshot children
+(`character_currencies`, `character_recipe_completions`, ...),
+`combat_wisdom_earns` (v51), `player_messages`, milking/pooping logs.
 
-### Database Tables
+## Gaps
 
-- **`game_state_inventory`** — Current inventory state per character/server. Columns: instance_id, item_name, item_type_id, stack_size, slot_index, last_confirmed_at, source.
-- **`game_state_storage`** — Same structure but per vault. Keyed by (character, server, vault_key, instance_id).
-- **`item_transactions`** (v15 migration) — Append-only audit trail of every item gain/loss. Columns: timestamp, character_name, server_name, item_name, internal_name, item_type_id, quantity (signed), context (loot/vendor_sell/storage_deposit/etc.), source (player_log/chat_status), instance_id, vault_key.
+- No point-in-time quantity history for currencies (all 14 keys) or for
+  aggregated item totals. `character_currencies` answers per-export balances,
+  not "councils in window W" or a plotted series.
+- No periodic report of current owned item totals (`inventory_count`,
+  `storage_count`, `total_count`) over time.
+- No backend range/point-in-time query commands for quantity trends.
+- No trend UI (currency/item picker, date range, chart).
 
-### Chat Cross-Validation (`src-tauri/src/chat_status_parser.rs`)
+## Governing rule: the time-question test
 
-- **ItemGained** — parsed from `"X added to inventory."` / `"X xN added to inventory."` chat lines.
-- Inventory quantities come from Character report imports (authoritative snapshot slices); there is no chat-driven stack-correction path.
-- Chat-sourced transactions recorded separately with `source='chat_status'`.
+A domain keeps history only if a named consumer reads past points (widget,
+window query, reconciliation math). Otherwise it stays a last-known-value row.
 
-### Frontend (`src/stores/gameStateStore.ts`)
+Precedent: `garden_almanac_history` appended one row per import per season with
+zero readers, so v102 dropped it as dead surface. `harvest_almanac` is the same
+shape (snapshot-replace, no history). Every history table in this plan ships
+with a named consumer.
 
-- **`liveItemMap`** — in-memory per-session inventory state.
-- **`liveEventLog`** — last 50 inventory events.
-- **`inventoryItemCounts`** — computed property merging DB + live inventory into `Record<itemName, totalQuantity>` (excludes storage).
-- **`heldItemCounts`** — items on the player (inventory + saddlebag when tracked).
-- **`ownedItemCounts`** — total owned across inventory + storage.
+## `game_state_*` disposition (post-v1 8-set)
 
-### Storage Report Import (`src-tauri/src/db/inventory_commands.rs`)
+| Domain | Live writer | Time question | Disposition |
+|---|---|---|---|
+| `game_state_area` | coordinator `AreaTransition` arm (upsert) | Travel/time-in-zone is real, but presence is derivable from `chat_messages` timestamps + kill/death area columns | Point-in-time. No table |
+| `game_state_npc_vendor` | report seeder (spend/reset) + `VendorGoldChanged` chat arm (gold availability) | Gold availability is transient; per-NPC spend already has a per-import series in `character_npc_favor` | Point-in-time live row. No table |
+| `game_state_guild` | none (write-dead since v33; seed-only) | Join/leave log needs a producer that does not exist | No producer, no consumer. Wire-or-drop decision, not history |
+| `game_state_directed_goals` | none (write-dead since v33; seed-only) | Completion timestamps belong to the quest-tracking effort when it lands | Point-in-time. No table |
+| `game_state_strings` | none (write-dead since v33; seed-only) | Generic KV cache; a key with time semantics gets its own table | Point-in-time. No table |
+| `game_state_books` | books watcher + chat dispatch + coordinator (replace on re-read) | "What changed since last export" is a read-time diff of stored `raw_json`; Books/ files are the archive | Point-in-time latest content. No table |
+| `game_state_teleportation` | `ingest_teleportation_binds` + mushroom-circle command | Bind moves are rare; no bind-change events parsed today | Point-in-time. No table |
+| `game_state_moon` | none (write-dead since v33, world singleton) | Phase is a deterministic function of date | Point-in-time. No table |
 
-- Export Storage as JSON (Settings → VIP) import seeds `game_state_inventory` and `game_state_storage`.
-- Uses `character_item_snapshots` and `character_snapshot_items` tables.
-- PG doesn't overwrite old inventory reports in the reports folder — historical backfill source.
+None of the 8 gets a history table. Four (`guild`, `directed_goals`, `strings`,
+`moon`) are write-dead since v33 (zero live writers/readers outside lifecycle
+lists and test seeds) — a wire-or-drop decision for a future slice, not history
+scope.
 
-## What's Missing
+Build triggers (only when a named consumer lands):
 
-### No Time-Series Storage
+- `area`: zone-time/area-history view → presence log (enter/exit events), not
+  snapshot sampling.
+- `npc_vendor`: vendor-economy view + a restock event source → availability
+  series.
+- `guild`: guild events exist → join/leave log (or drop the dead table first).
+- `directed_goals`: quest-tracking effort wants completion timestamps → ships
+  with that effort.
+- `strings`: a specific key gains time semantics → a per-key table; `strings`
+  itself never gets history.
+- `books`: book-diff view → read-time `raw_json` diff, no table.
+- `teleportation`: bind-change audit + bind-change events → bind-move log.
+- `moon`: only if the game decouples phase from the real moon (override events,
+  not nightly snapshots).
 
-Current tables track **current state** only. `item_transactions` has the raw events but no pre-aggregated "total owned at time T" series. Answering "how many councils did I have last Tuesday?" requires replaying all transactions from a known baseline — expensive and fragile without a starting Character/Storage report.
+## Council ledger contract (implemented, v103)
 
-### No Historical Quantity Reports
+Named consumer: council wealth history view (timeboxed window query / line graph
+of council amount over time). The ledger breaks out the council side of the
+quantity-history goal; the wealth/trend view remains planned.
 
-There's no mechanism to periodically record "at this moment, you own X of item Y across inventory + storage." The `game_state_*` tables are overwritten as state changes, so historical values are lost.
-
-### No Currency-Specific Tracking
-
-Currencies (councils, gold, etc.) may appear in:
-
-- Character JSON exports (overwritten on each export though)
-- Inventory reports (not overwritten — historical backfill possible)
-- Chat status messages
-- The context bar (`ContextBar.vue`) reads currencies from game state
-
-There's no dedicated currency tracking path — they're just items in the general system.
-
-### No Aggregation or Rollup Queries
-
-No backend commands exist for:
-
-- Item transaction history by date range
-- Net quantity change over a period
-- Rate of gain/loss (items/hour, items/day)
-
-### No Trend UI
-
-No charts, graphs, or historical views for quantity data.
-
-## Currency Data (Resolved)
-
-Currencies are **not** inventory items. They live in a dedicated `Currencies` object in the character export JSON, completely separate from the item system:
-
-```json
-"Currencies": {
-    "GOLD": 105912,
-    "GUILDCREDITS": 30,
-    "REDWINGTOKENS": 0,
-    "DRUIDCREDITS": 0,
-    "WARDENPOINTS": 0,
-    "FAEENERGY": 0,
-    "LIVEEVENTCREDITS": 24,
-    "GLAMOUR_CREDITS": 37,
-    "COMBAT_WISDOM": 25504,
-    "BLOOD_OATHS": 0,
-    "VIDARIA_RENOWN": 470,
-    "STATEHELM_RENOWN": 640,
-    "STATEHELM_DEMERITS": 0,
-    "NORALA_TOKENS": 0
-}
-```
-
-14 currency types total. These do **not** appear in Storage export item files — those only contain actual items (~1,078 items across ~34 storage vaults in the sample). Character exports are overwritten on each export, so they can't be used for historical backfill.
-
-This means currency tracking and item quantity tracking are two separate data paths:
-
-- **Currencies:** Must come from character export imports (report-seeded `character_currencies`) or from parsing chat/log events (if currency change messages exist).
-- **Items:** Come from the existing inventory pipeline (`game_state_inventory` + `game_state_storage`) and can be backfilled from old Storage export (`*_items_*.json`) reports.
-
-## Storage Size Estimate
-
-A flat `(timestamp, item_name, count)` table is simple and plenty efficient:
-
-- ~1,078 items in a typical export. A report row is ~100 bytes.
-- 4 hours/day play, reports every 30 min = 8 reports/day = ~8,600 rows/day.
-- **1 year ≈ 3.1M rows ≈ 300 MB. 10 years ≈ 3 GB.**
-- SQLite handles this without issue. No need for a two-table report/entries split — a single flat table is simpler and the data volume doesn't justify the complexity.
-
-## Key Design Questions
-
-### 1. What's the "owned quantity" boundary?
-
-Does "owned" mean inventory only, or inventory + storage? Storage is persistent and under the player's control, so probably both. But what about items in shop stalls (not yet tracked) or items mailed to others?
-
-**Recommendation:** Start with inventory + storage. It's what we have data for.
-
-### 2. Report-based vs. transaction-replay?
-
-**Option A: Periodic reports** — Record total owned counts at regular intervals (every N minutes while active, on session start/end). Simple to query ("what was my count at time T?"), but misses granularity between reports.
-
-**Option B: Transaction replay from baseline** — Use `item_transactions` to reconstruct state at any point from a known baseline. Precise, but expensive for large histories and requires a reliable baseline.
-
-**Option C: Hybrid** — Take periodic reports AND keep the transaction log. Query reports for rough trends, replay transactions for precise windows.
-
-**Recommendation:** Option C (hybrid). Periodic reports (e.g., every 30 minutes while active + on session boundaries) give cheap trend queries. Transaction log fills in detail when needed.
-
-### 3. Report granularity
-
-Report everything — storage is cheap (see estimate above), and deciding what to track retroactively is painful. Display is the filtering layer.
-
-## Potential Schema
-
-A single flat table:
+### Schema
 
 ```sql
-item_quantity_history (
-    timestamp TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS council_events (
     character_name TEXT NOT NULL,
     server_name TEXT NOT NULL,
-    item_name TEXT NOT NULL,
-    item_type_id INTEGER,
-    inventory_count INTEGER NOT NULL DEFAULT 0,
-    storage_count INTEGER NOT NULL DEFAULT 0,
-    total_count INTEGER NOT NULL DEFAULT 0,
-    snapshot_type TEXT NOT NULL,  -- 'periodic', 'session_start', 'session_end', 'import'
-    PRIMARY KEY (timestamp, character_name, server_name, item_name)
-)
+    event_ts TEXT NOT NULL,        -- space-format naive UTC (v98 contract)
+    delta INTEGER NOT NULL,        -- signed; negative = spend/theft/gift
+    kind TEXT NOT NULL,            -- 'councils_changed' | 'coins_looted'
+    source_line_id TEXT            -- "file:offset" per-occurrence identity
+);
+CREATE UNIQUE INDEX idx_council_events_line ON council_events(
+    character_name, server_name, event_ts, delta, kind,
+    COALESCE(source_line_id, ''));
+CREATE INDEX idx_council_events_char_ts
+    ON council_events(character_name, server_name, event_ts);
 ```
 
-Currencies would use a similar table (or the same one with a flag), recording from character export imports:
+No PRIMARY KEY (v97 `favor_events` precedent): a plain UNIQUE index treats NULLs
+as distinct and rescans would reduplicate; the `COALESCE` expression key keeps
+legacy NULL rows collapsing among themselves. `event_ts` is normalized via
+`normalize_contract_ts` (`game_state_commands.rs`) so ordering never mixes `T`
+and space families. No backfill (pre-existing rows are unrecoverable line
+identities, same accepted limit as v96/v97).
 
-```sql
-currency_quantity_history (
-    timestamp TEXT NOT NULL,
-    character_name TEXT NOT NULL,
-    server_name TEXT NOT NULL,
-    currency_key TEXT NOT NULL,  -- 'GOLD', 'COMBAT_WISDOM', etc.
-    amount INTEGER NOT NULL,
-    source TEXT NOT NULL,  -- 'character_export', 'chat_event'
-    PRIMARY KEY (timestamp, character_name, server_name, currency_key)
-)
-```
+### Writer sites
 
-## Potential Implementation Phases
+1. Parse (existing): `try_coins_looted`, `try_councils_changed`,
+   `try_councils_misc` in `chat_status_parser.rs` produce `CoinsLooted` /
+   `CouncilsChanged` events.
+2. Dispatch (existing): `CoinsLooted` / `CouncilsChanged` arms in
+   `chat_status_dispatch.rs` funnel into `accrue_currency_delta`.
+3. `accrue_currency_delta` takes `kind` + `source_line_id` (from
+   `DispatchCtx.source_line_id`, populated live as `file:offset` in
+   `coordinator.rs`); it wraps the `delta_since` UPDATE and the ledger INSERT in
+   one unchecked transaction and returns the same contract (true iff accrued).
+4. Gating: the ledger INSERT is not gated on the anchor guard — pre-anchor and
+   anchor-less events still happened, and the anchor filter applies at read
+   time. `count_currency = false` scan paths record neither accrual nor ledger
+   (live owns accumulation).
 
-### Phase 1: Item Quantity Reports
+### Anchor-reconciliation contract
 
-- New migration for `item_quantity_history` table
-- Backend logic to record current owned quantities from `game_state_inventory` + `game_state_storage`
-- Trigger reports on session start, session end, and periodic timer
-- Backend query commands for retrieval
+`currency_estimate` (v56) remains the estimate: `anchor_amount` at `anchor_at`
+(seed: character-export GOLD, re-anchor on newer export only) plus
+`delta_since` from chat. The ledger reconciles against it, never replaces it:
 
-### Phase 2: Currency Tracking
+`delta_since == SUM(council_events.delta WHERE event_ts > anchor_at)`
 
-- New migration for `currency_quantity_history` table
-- Parse currencies from character export imports
-- Investigate whether chat/log events exist for currency changes (e.g., "You received 500 councils")
+This holds while (a) every post-anchor event accrued exactly once (live owns
+accrual; `count_currency = true` rescans double-accrue — the accumulator's
+documented limit — while the ledger `OR IGNORE`s to one row), and (b) no
+second-granularity same-content twin collapsed on an unstamped line (same
+accepted limit as `favor_events`).
 
-### Phase 3: Historical Backfill
+Lifecycle: `council_events` is in `SCOPED_TABLES` (`setup_commands.rs`, delete +
+rename coverage) and the test seed; it is NOT in `PURGE_TABLES` (time-series are
+not age-purged, same as `favor_events` / `chat_xp_awards`).
 
-- Import old Storage export (`*_items_*.json`) reports as historical item reports
-- Import old character exports for historical currency reports (if any exist un-overwritten)
+## Planned: currency & item quantity history
 
-### Phase 4: Trend UI
+`council_events` covers council deltas. The remaining gap is a point-in-time
+absolute series across all currencies and aggregated item totals.
 
-- Simple trend view — table or basic chart showing quantity over time
-- Filterable by item/currency
-- Rate-of-change calculations from report deltas
+### Data model
 
-### Phase 5: Dashboard Integration
+**`currency_quantity_history`** (planned)
 
-- Dashboard card for critical resource trends
-- Net gain/loss summaries per session
+- Columns: `timestamp`, `character_name`, `server_name`, `currency_key`,
+  `amount` (absolute), `delta`, `source`
+  (`snapshot_import` / `chat_event` / `periodic` / `session_boundary`).
+- Index: `(character_name, server_name, currency_key, timestamp)`.
+- PK: `(timestamp, character_name, server_name, currency_key)`.
 
-## Remaining Open Questions
+**`item_quantity_history`** (planned)
 
-1. **Are there chat/log messages for currency changes?** (e.g., "You received 500 councils") — would provide event-level currency tracking between character exports.
-2. **Session boundary detection** — Is there a reliable session start/end event to trigger reports? The parser may already have this.
-3. **Character export frequency** — How often do users run Export Character as JSON? If rare, currency tracking between exports will have big gaps unless we find chat/log events for currency changes. Enable Automatically Export on Logout (Settings → VIP) to keep exports fresh — it also re-exports on every zone change.
+- Columns: `timestamp`, `character_name`, `server_name`, `item_name`,
+  `item_type_id`, `inventory_count`, `storage_count`, `total_count`,
+  `snapshot_type` (`periodic` / `session_start` / `session_end` / `import`).
+- Index: `(character_name, server_name, item_name, timestamp)`.
+- PK: `(timestamp, character_name, server_name, item_name)`.
+
+Storage is cheap at expected volumes (~1,078 items/report, ~8 reports/day at
+30-minute cadence ≈ 8,600 rows/day ≈ ~300 MB/year for a flat table), so the flat
+single-table shape is preferred over a split report/entries model.
+
+### Recording strategy (hybrid)
+
+#### Currencies
+
+1. Event-driven: persist council/coin chat deltas to history (council delta
+   ledger exists; extend coverage to the absolute series).
+2. Report-based: write absolute currency values on character report import.
+3. Periodic: record `game_state_currencies` on a fixed interval while active and
+   at session boundaries.
+
+Event-driven alone is insufficient because only council changes are detected
+from chat today; other currencies have no chat events.
+
+#### Items
+
+Periodic reports of `game_state_inventory` + `game_state_storage` aggregated by
+`item_name`, plus report-based writes on inventory/storage import.
+`item_transactions` remains the event-level detail source; quantity history adds
+point-in-time totals.
+
+### Backfill
+
+- **Items:** scan historical `*_items_*.json` files (PG does not overwrite them)
+  and mine existing `character_snapshots` / `character_snapshot_items` already in
+  the DB.
+- **Currencies:** mine `character_snapshots` / `character_currencies` already in
+  the DB. Historical file backfill is limited because character exports are
+  overwritten on each export (enable "Automatically Export on Logout" in
+  Settings → VIP to keep exports fresh).
+
+### Query patterns
+
+- "How much X on date Y?" — latest row at or before Y
+  (`ORDER BY timestamp DESC LIMIT 1`) using the compound index.
+- "Graph value over time" — range query returning a time series for direct chart
+  rendering.
+- "Net change this week" — two point-in-time queries with subtraction (or
+  delta-sum over the window where a delta series exists).
+
+## UI (planned)
+
+Charts follow the existing `vue-data-ui` pattern (`VueUiXy` line/area charts,
+see `LootDonutChart.vue`). Lives in Economics.
+
+- **Currency trends view:** currency picker using `CURRENCY_DISPLAY_ORDER`,
+  date range selector, line chart.
+- **Item trends view:** searchable item picker, date range selector, line chart.
+- Time range presets: 24h, 7d, 30d, all time, plus custom.
+- Dashboard widget for pinned item/currency trends (named consumer for the item
+  history series).
+
+## Phases
+
+1. **Currency history infrastructure** — `currency_quantity_history` migration,
+   Tauri insert/query commands, write on character report import, backfill from
+   existing `character_snapshots` / `character_currencies`.
+2. **Live currency persistence** — persist council/coin chat events to the
+   absolute currency history and record periodic `game_state_currencies`
+   snapshots (e.g. every 30 minutes while active) + session boundaries.
+3. **Currency trends UI** — `CurrencyTrendsView` with chart, currency picker,
+   date range.
+4. **Item quantity history** — `item_quantity_history` migration, periodic
+   inventory+storage reports, backfill from historical inventory reports.
+5. **Item trends UI** — `ItemTrendsView` with item picker + chart, and a
+   dashboard widget for pinned trends.
+
+## Open questions
+
+1. **Non-council currency change events:** only council/coin changes are parsed
+   from chat today. Are there chat/log messages for other currency changes? If
+   not, non-council currencies rely on report/periodic snapshots between
+   exports.
+2. **Session boundary detection:** what reliable session start/end signal should
+   trigger boundary reports? (Parser/coordinator lifecycle events are the
+   candidate; confirm before implementing.)
+3. **Character export frequency:** currency backfill depends on how often users
+   export. "Automatically Export on Logout" (Settings → VIP) reduces gaps but is
+   opt-in.
+
+## Non-goals
+
+- Timeboxed-view changes and vendor/anchor semantics beyond what the council
+  ledger contract states (anchor is read-only here).
+- A `character_currencies` absolutes-history redesign (per-import rows already
+  answer per-export balances; the wealth view pins level via the anchor).
+- History tables for the post-v1 `game_state_*` domains without a named
+  consumer.
+- Schema, backend, or UI implementation in this docs ticket.
