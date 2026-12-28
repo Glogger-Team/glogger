@@ -95,6 +95,13 @@
         Craftability hint unavailable: {{ craftableError }}
       </div>
       <div
+        v-if="!snapshotIdentityMismatch && completionsError"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base"
+        role="alert"
+      >
+        Completion history unavailable: {{ completionsError }}
+      </div>
+      <div
         v-if="
           !snapshotIdentityMismatch &&
           activeTab !== 'turn_ins' &&
@@ -308,6 +315,7 @@
               :favor-by-npc="gameState.favorByNpc"
               :turn-in-status="selectedBatchStatus"
               :last-completed-at="lastCompletedAtForQuest(selectedBatchQuest)"
+              :completions-error="completionsError"
               :plan-action="false"
             />
           </div>
@@ -371,7 +379,14 @@
                 </span>
               </div>
               <div class="flex items-center gap-2 text-[0.65rem] min-w-0">
-                <template v-if="questCooldownView(q).kind === 'unreadable'">
+                <template v-if="completionsError">
+                  <span class="text-text-dim italic truncate">
+                    Completion history unavailable
+                  </span>
+                </template>
+                <template
+                  v-else-if="questCooldownView(q).kind === 'unreadable'"
+                >
                   <span class="text-text-dim truncate">
                     Last: unreadable timestamp
                   </span>
@@ -434,6 +449,7 @@
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />
       </div>
@@ -464,6 +480,7 @@
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />
       </div>
@@ -566,6 +583,7 @@ function isRepeatable(q: QuestInfo): boolean {
 // ── Repeatable quest completion / cooldown state (Chat JSON quest_completions) ──
 const lastCompletionRows = ref<QuestLastCompletion[]>([]);
 const completionsLoading = ref(false);
+const completionsError = ref("");
 let completionsLoadSeq = 0;
 const nowMs = ref(Date.now());
 let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
@@ -585,6 +603,7 @@ async function loadQuestLastCompletions() {
     completionsLoadSeq++;
     completionsLoading.value = false;
     lastCompletionRows.value = [];
+    completionsError.value = "";
     return;
   }
   const seq = ++completionsLoadSeq;
@@ -606,10 +625,18 @@ async function loadQuestLastCompletions() {
       return;
     }
     lastCompletionRows.value = rows;
+    completionsError.value = "";
   } catch (e) {
-    if (seq === completionsLoadSeq) {
+    if (
+      seq === completionsLoadSeq &&
+      settingsStore.settings.activeCharacterName === name &&
+      settingsStore.settings.activeServerName === server
+    ) {
       console.warn("[QuestsScreen] Failed to load quest completions:", e);
-      lastCompletionRows.value = [];
+      // Keep previously loaded same-character rows; the error state suppresses
+      // cooldown/"no record" claims until a retry succeeds.
+      const message = e instanceof Error ? e.message : String(e);
+      completionsError.value = message || "Failed to load completion history";
     }
   } finally {
     if (seq === completionsLoadSeq) completionsLoading.value = false;
@@ -638,6 +665,7 @@ watch(
   ],
   () => {
     lastCompletionRows.value = [];
+    completionsError.value = "";
     void loadQuestLastCompletions();
   },
   { immediate: true },

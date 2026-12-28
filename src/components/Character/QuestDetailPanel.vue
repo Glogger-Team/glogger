@@ -86,7 +86,10 @@
           <div v-if="reuseTime" class="text-sm flex gap-2">
             <span class="text-text-muted min-w-24">Last Completed:</span>
             <span class="text-text-secondary">
-              <template v-if="cooldownView.kind === 'unreadable'">
+              <template v-if="completionsError">
+                Unknown (completion history unavailable)
+              </template>
+              <template v-else-if="cooldownView.kind === 'unreadable'">
                 Unreadable timestamp
               </template>
               <template v-else-if="cooldownView.lastCompletedAt">
@@ -99,6 +102,7 @@
             <span class="text-text-muted min-w-24">Cooldown:</span>
             <span
               :class="
+                completionsError ||
                 cooldownView.kind === 'unreadable' ||
                 cooldownView.kind === 'no_record'
                   ? 'text-text-secondary'
@@ -107,7 +111,10 @@
                     : 'text-green-300'
               "
             >
-              <template v-if="cooldownView.kind === 'unreadable'">
+              <template v-if="completionsError">
+                Unknown (completion history unavailable)
+              </template>
+              <template v-else-if="cooldownView.kind === 'unreadable'">
                 Unknown (unreadable timestamp)
               </template>
               <template v-else-if="cooldownView.kind === 'no_record'">
@@ -305,8 +312,10 @@ const props = withDefaults(
     planAction?: boolean;
     /** Last Chat.log completion timestamp for this quest (quest_completions). */
     lastCompletedAt?: string | null;
+    /** Error loading completion history; suppress "no completion" claims. */
+    completionsError?: string;
   }>(),
-  { planAction: true, lastCompletedAt: null },
+  { planAction: true, lastCompletedAt: null, completionsError: "" },
 );
 
 const emit = defineEmits<{ "plan-turn-in": [] }>();
