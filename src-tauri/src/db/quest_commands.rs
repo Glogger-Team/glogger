@@ -1,0 +1,128 @@
+use serde::Serialize;
+use tauri::State;
+
+use crate::cdn_commands::GameDataState;
+use crate::db::DbPool;
+
+#[derive(Debug, Serialize, Clone, Default, specta::Type)]
+pub struct QuestLastCompletion {
+    pub quest_id: i64,
+    pub quest_internal_name: Option<String>,
+    pub quest_name: Option<String>,
+    pub last_completed_at: String,
+}
+
+/// Pure DB read: last completion timestamp per quest for one character/server.
+/// Returns one row per `quest_id` (latest `completed_at` wins).
+pub fn quest_last_completions_for<C: crate::db::DbRead + ?Sized>(
+    conn: &C,
+    character_name: &str,
+    server_name: &str,
+) -> Result<Vec<(i64, Option<String>, String)>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT quest_id, quest_name, MAX(completed_at) as last_completed_at
+         FROM quest_completions
+         WHERE character_name = ?1 AND server_name = ?2
+         GROUP BY quest_id
+         ORDER BY last_completed_at DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![character_name, server_name], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    rows.collect()
+}
+
+#[tauri::command]
+pub async fn get_quest_last_completions(
+    db: State<'_, DbPool>,
+    game_data: State<'_, GameDataState>,
+    character_name: String,
+    server_name: String,
+) -> Result<Vec<QuestLastCompletion>, String> {
+    let rows = {
+        let conn = db
+            .get()
+            .map_err(|e| format!("Database connection error: {e}"))?;
+        quest_last_completions_for(&conn, &character_name, &server_name)
+            .map_err(|e| format!("Query failed: {e}"))?
+    };
+
+    let gd = game_data.read().await;
+    Ok(rows
+        .into_iter()
+        .map(|(quest_id, quest_name, last_completed_at)| {
+            let quest_internal_name = gd
+                .quests
+                .get(&format!("quest_{quest_id}"))
+                .map(|q| q.internal_name.clone());
+            QuestLastCompletion {
+                quest_id,
+                quest_internal_name,
+                quest_name,
+                last_completed_at,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::run_migrations;
+    use rusqlite::Connection;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().expect("in-memory db");
+        run_migrations(&conn, None).expect("migrations");
+        conn
+    }
+
+    #[test]
+    fn last_completion_groups_by_quest_and_character() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Hero', 'ServerA', '2026-01-01 10:00:00', 10052, 'A Quest', 'line-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Hero', 'ServerA', '2026-02-01 10:00:00', 10052, 'A Quest', 'line-2')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Hero', 'ServerA', '2026-01-15 10:00:00', 20001, 'Other', 'line-3')",
+            [],
+        )
+        .unwrap();
+        // Different character — must not leak.
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Alt', 'ServerA', '2026-03-01 10:00:00', 10052, 'A Quest', 'line-4')",
+            [],
+        )
+        .unwrap();
+
+        let rows = quest_last_completions_for(&conn, "Hero", "ServerA").unwrap();
+        assert_eq!(rows.len(), 2);
+        // Ordered by last_completed_at DESC.
+        assert_eq!(rows[0].0, 10052);
+        assert_eq!(rows[0].2, "2026-02-01 10:00:00");
+        assert_eq!(rows[1].0, 20001);
+        assert_eq!(rows[1].2, "2026-01-15 10:00:00");
+    }
+
+    #[test]
+    fn last_completion_empty_when_none() {
+        let conn = setup();
+        let rows = quest_last_completions_for(&conn, "Nobody", "ServerA").unwrap();
+        assert!(rows.is_empty());
+    }
+}

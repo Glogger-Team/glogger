@@ -230,6 +230,7 @@ use db::market_commands::{
 use db::player_commands::{
     add_market_price, add_sale, get_market_prices_for_item, get_recent_events, get_recent_sales,
 };
+use db::quest_commands::get_quest_last_completions;
 use db::resuscitate_commands::get_character_resuscitations;
 use db::survey_commands::get_all_survey_types;
 use db::timeboxed_commands::{get_timeboxed_kills, get_timeboxed_loot, get_timeboxed_xp};
@@ -1063,6 +1064,7 @@ pub fn run() {
             get_snapshot_stats,
             get_snapshot_currencies,
             get_snapshot_active_quests,
+            get_quest_last_completions,
             compare_snapshots,
             // Character deaths
             get_character_deaths,

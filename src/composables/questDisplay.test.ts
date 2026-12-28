@@ -1,0 +1,156 @@
+/**
+ * Pins for quest cooldown classification and completion-row mapping.
+ * Run: `node --test src/composables/questDisplay.test.ts`
+ */
+// @ts-ignore: no @types/node on purpose
+import { describe, it } from "node:test";
+// @ts-ignore: no @types/node on purpose
+import assert from "node:assert/strict";
+import {
+  getQuestCooldownState,
+  mapQuestCompletionsByInternalName,
+  questCooldownEndsAt,
+} from "../utils/questDisplay.ts";
+import type { QuestInfo } from "../types/gameData/quests.ts";
+import type { QuestLastCompletion } from "../types/database.ts";
+
+function quest(raw: QuestInfo["raw"]): QuestInfo {
+  return { internal_name: "Q1", raw };
+}
+
+function row(over: Partial<QuestLastCompletion> = {}): QuestLastCompletion {
+  return {
+    quest_id: 1,
+    quest_internal_name: null,
+    quest_name: null,
+    last_completed_at: "2026-01-01 00:00:00",
+    ...over,
+  };
+}
+
+describe("getQuestCooldownState", () => {
+  it("returns no_record when there is no completion timestamp", () => {
+    const s = getQuestCooldownState(
+      quest({ ReuseTime_Hours: 22 }),
+      null,
+      Date.UTC(2026, 0, 10),
+    );
+    assert.deepEqual(s, { kind: "no_record" });
+  });
+
+  it("returns ready when completion is older than reuse duration", () => {
+    const s = getQuestCooldownState(
+      quest({ ReuseTime_Hours: 22 }),
+      "2026-01-01 00:00:00",
+      Date.UTC(2026, 0, 2, 0, 0, 0),
+    );
+    assert.equal(s.kind, "ready");
+  });
+
+  it("returns on_cooldown when completion is within reuse duration", () => {
+    const s = getQuestCooldownState(
+      quest({ ReuseTime_Hours: 22 }),
+      "2026-01-01 00:00:00",
+      Date.UTC(2026, 0, 1, 10, 0, 0),
+    );
+    assert.equal(s.kind, "on_cooldown");
+  });
+
+  it("returns unreadable for malformed timestamp (never ready)", () => {
+    const s = getQuestCooldownState(
+      quest({ ReuseTime_Hours: 22 }),
+      "not-a-timestamp",
+      Date.UTC(2026, 0, 10),
+    );
+    assert.deepEqual(s, { kind: "unreadable", raw: "not-a-timestamp" });
+    assert.notEqual(s.kind, "ready");
+    assert.equal(
+      questCooldownEndsAt(quest({ ReuseTime_Hours: 22 }), "not-a-timestamp"),
+      null,
+    );
+  });
+});
+
+describe("mapQuestCompletionsByInternalName", () => {
+  const quests: QuestInfo[] = [
+    { internal_name: "UniqueQuest", raw: { Name: "Unique Quest" } },
+    { internal_name: "TackA", raw: { Name: "Tack Hammers" } },
+    { internal_name: "TackB", raw: { Name: "Tack Hammers" } },
+  ];
+
+  it("prefers the backend-resolved internal_name", () => {
+    const rows = [
+      row({
+        quest_internal_name: "UniqueQuest",
+        quest_name: "Tack Hammers",
+        last_completed_at: "2026-02-01 00:00:00",
+      }),
+    ];
+    const m = mapQuestCompletionsByInternalName(rows, quests);
+    assert.equal(m.get("UniqueQuest")?.quest_id, 1);
+  });
+
+  it("falls back to a CDN display Name only when that Name is unique", () => {
+    const rows = [
+      row({
+        quest_name: "Unique Quest",
+        last_completed_at: "2026-02-01 00:00:00",
+      }),
+    ];
+    const m = mapQuestCompletionsByInternalName(rows, quests);
+    assert.equal(m.size, 1);
+    assert.equal(m.get("UniqueQuest")?.quest_name, "Unique Quest");
+  });
+
+  it("leaves an ambiguous duplicate CDN Name unmatched", () => {
+    const rows = [
+      row({
+        quest_name: "Tack Hammers",
+        last_completed_at: "2026-02-01 00:00:00",
+      }),
+    ];
+    const m = mapQuestCompletionsByInternalName(rows, quests);
+    assert.equal(m.size, 0);
+  });
+
+  it("keeps the newest row on key collision (rows newest-first)", () => {
+    const rows = [
+      row({
+        quest_id: 10,
+        quest_internal_name: "UniqueQuest",
+        last_completed_at: "2026-02-01 00:00:00",
+      }),
+      row({
+        quest_id: 10,
+        quest_internal_name: "UniqueQuest",
+        last_completed_at: "2026-01-01 00:00:00",
+      }),
+    ];
+    const m = mapQuestCompletionsByInternalName(rows, quests);
+    assert.equal(
+      m.get("UniqueQuest")?.last_completed_at,
+      "2026-02-01 00:00:00",
+    );
+  });
+
+  it("does not let an older name-fallback row overwrite a newer resolved row", () => {
+    const rows = [
+      row({
+        quest_id: 10,
+        quest_internal_name: "UniqueQuest",
+        last_completed_at: "2026-02-01 00:00:00",
+      }),
+      row({
+        quest_id: 10,
+        quest_internal_name: null,
+        quest_name: "Unique Quest",
+        last_completed_at: "2026-01-01 00:00:00",
+      }),
+    ];
+    const m = mapQuestCompletionsByInternalName(rows, quests);
+    assert.equal(
+      m.get("UniqueQuest")?.last_completed_at,
+      "2026-02-01 00:00:00",
+    );
+  });
+});

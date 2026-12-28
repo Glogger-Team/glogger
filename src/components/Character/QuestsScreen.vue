@@ -95,6 +95,13 @@
         Craftability hint unavailable: {{ craftableError }}
       </div>
       <div
+        v-if="!snapshotIdentityMismatch && completionsError"
+        class="text-xs text-text-error px-2 py-1 border border-error/40 rounded bg-surface-base"
+        role="alert"
+      >
+        Completion history unavailable: {{ completionsError }}
+      </div>
+      <div
         v-if="
           !snapshotIdentityMismatch &&
           activeTab !== 'turn_ins' &&
@@ -307,6 +314,8 @@
               :skills-by-name="gameState.skillsByName"
               :favor-by-npc="gameState.favorByNpc"
               :turn-in-status="selectedBatchStatus"
+              :last-completed-at="lastCompletedAtForQuest(selectedBatchQuest)"
+              :completions-error="completionsError"
               :plan-action="false"
             />
           </div>
@@ -319,7 +328,7 @@
       />
       <!-- Work Orders tab: full-width enriched panel with board grouping -->
       <WorkOrdersPanel v-else-if="activeTab === 'work_orders'" />
-      <!-- Repeatable-cooldown foundation (own layout: reuse durations, no timestamps) -->
+      <!-- Repeatable quests: static reuse time + last completion / cooldown state -->
       <div
         v-else-if="activeTab === 'repeatables'"
         class="flex gap-3 flex-1 min-h-0"
@@ -328,9 +337,8 @@
           <div
             class="text-[0.7rem] text-text-secondary italic px-2 py-1 border border-surface-elevated rounded bg-surface-base"
           >
-            Cooldown state unavailable — completion timestamps are gated on
-            Character-export records. Durations below are static CDN reuse
-            times, not live cooldowns.
+            Cooldowns use Chat.log completion timestamps. Quests completed
+            before glogger recorded them show no completion time.
           </div>
           <div
             class="overflow-y-auto flex-1 border border-surface-elevated"
@@ -346,28 +354,82 @@
               :aria-current="
                 selectedQuestKey === q.internal_name ? 'true' : undefined
               "
-              class="w-full flex items-center gap-2 px-2 py-1 cursor-pointer border-b border-surface-dark text-xs text-left hover:bg-surface-row-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
+              class="w-full flex flex-col gap-0.5 px-2 py-1.5 cursor-pointer border-b border-surface-dark text-xs text-left hover:bg-surface-row-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/60"
               :class="{
                 'bg-surface-card border-l-2 border-l-accent-gold':
                   selectedQuestKey === q.internal_name,
               }"
               @click="selectQuest(q.internal_name)"
             >
-              <span class="flex-1 text-text-primary/75 truncate">{{
-                getQuestDisplayName(q)
-              }}</span>
-              <span
-                v-if="completedKeySet.has(q.internal_name)"
-                class="text-[0.65rem] px-1.5 py-0.5 rounded border shrink-0 bg-green-400/20 border-green-400/40 text-green-300"
-              >
-                Done
-              </span>
-              <span
-                v-if="formatReuseTime(q)"
-                class="text-[0.65rem] px-1.5 py-0.5 rounded border shrink-0 bg-purple-400/15 border-purple-400/30 text-purple-300"
-              >
-                {{ formatReuseTime(q) }}
-              </span>
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="flex-1 text-text-primary/75 truncate">{{
+                  getQuestDisplayName(q)
+                }}</span>
+                <span
+                  v-if="completedKeySet.has(q.internal_name)"
+                  class="text-[0.65rem] px-1.5 py-0.5 rounded border shrink-0 bg-green-400/20 border-green-400/40 text-green-300"
+                >
+                  Done
+                </span>
+                <span
+                  v-if="formatReuseTime(q)"
+                  class="text-[0.65rem] px-1.5 py-0.5 rounded border shrink-0 bg-purple-400/15 border-purple-400/30 text-purple-300"
+                >
+                  {{ formatReuseTime(q) }}
+                </span>
+              </div>
+              <div class="flex items-center gap-2 text-[0.65rem] min-w-0">
+                <template v-if="completionsError">
+                  <span class="text-text-dim italic truncate">
+                    Completion history unavailable
+                  </span>
+                </template>
+                <template
+                  v-else-if="questCooldownView(q).kind === 'unreadable'"
+                >
+                  <span class="text-text-dim truncate">
+                    Last: unreadable timestamp
+                  </span>
+                  <span class="ml-auto shrink-0 text-text-secondary">
+                    Unknown
+                  </span>
+                </template>
+                <template
+                  v-else-if="questCooldownView(q).kind === 'on_cooldown'"
+                >
+                  <span class="text-text-dim truncate">
+                    Last:
+                    {{
+                      formatQuestTimestamp(
+                        questCooldownView(q).lastCompletedAt!,
+                      )
+                    }}
+                  </span>
+                  <span class="ml-auto shrink-0 text-amber-300">
+                    Cooldown
+                    {{
+                      formatCooldownRemaining(
+                        questCooldownView(q).endsAt!,
+                        nowMs,
+                      )
+                    }}
+                  </span>
+                </template>
+                <template v-else-if="questCooldownView(q).kind === 'ready'">
+                  <span class="text-text-dim truncate">
+                    Last:
+                    {{
+                      formatQuestTimestamp(
+                        questCooldownView(q).lastCompletedAt!,
+                      )
+                    }}
+                  </span>
+                  <span class="ml-auto shrink-0 text-green-300">Ready</span>
+                </template>
+                <span v-else class="text-text-dim italic">
+                  No completion recorded
+                </span>
+              </div>
             </button>
             <div
               v-if="repeatableList.length === 0"
@@ -383,9 +445,11 @@
           :skills-by-name="gameState.skillsByName"
           :favor-by-npc="gameState.favorByNpc"
           :turn-in-status="selectedTurnInStatus"
+          :last-completed-at="selectedQuestLastCompletedAt"
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />
       </div>
@@ -412,9 +476,11 @@
           :skills-by-name="gameState.skillsByName"
           :favor-by-npc="gameState.favorByNpc"
           :turn-in-status="selectedTurnInStatus"
+          :last-completed-at="selectedQuestLastCompletedAt"
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />
       </div>
@@ -425,6 +491,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useCharacterStore } from "../../stores/characterStore";
 import { useGameDataStore } from "../../stores/gameDataStore";
 import { useGameStateStore } from "../../stores/gameStateStore";
@@ -435,6 +502,7 @@ import type {
   QuestTurnInStatus,
   PlannedRoute,
 } from "../../types/tripRouter.specta";
+import type { QuestLastCompletion } from "../../types/database";
 import EmptyState from "../Shared/EmptyState.vue";
 import QuestListPanel from "./QuestListPanel.vue";
 import QuestDetailPanel from "./QuestDetailPanel.vue";
@@ -458,6 +526,11 @@ import TurnInPlannerControls from "../Shared/TurnInPlannerControls.vue";
 import {
   getQuestDisplayName,
   formatReuseTime,
+  formatQuestTimestamp,
+  formatCooldownRemaining,
+  getQuestCooldownState,
+  isRepeatableQuest,
+  mapQuestCompletionsByInternalName,
   parseWorkOrderBoard,
 } from "../../utils/questDisplay";
 
@@ -504,8 +577,106 @@ function toQuestInfo(key: string): QuestInfo {
 }
 
 function isRepeatable(q: QuestInfo): boolean {
-  return !!(q.raw?.ReuseTime_Minutes || q.raw?.ReuseTime_Days);
+  return isRepeatableQuest(q);
 }
+
+// ── Repeatable quest completion / cooldown state (Chat JSON quest_completions) ──
+const lastCompletionRows = ref<QuestLastCompletion[]>([]);
+const completionsLoading = ref(false);
+const completionsError = ref("");
+let completionsLoadSeq = 0;
+const nowMs = ref(Date.now());
+let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
+let questsUnmounted = false;
+
+const lastCompletionsByQuest = computed(() =>
+  mapQuestCompletionsByInternalName(
+    lastCompletionRows.value,
+    gameData.allQuestsCache,
+  ),
+);
+
+async function loadQuestLastCompletions() {
+  const name = settingsStore.settings.activeCharacterName;
+  const server = settingsStore.settings.activeServerName;
+  if (!name || !server) {
+    completionsLoadSeq++;
+    completionsLoading.value = false;
+    lastCompletionRows.value = [];
+    completionsError.value = "";
+    return;
+  }
+  const seq = ++completionsLoadSeq;
+  completionsLoading.value = true;
+  try {
+    const rows = await invoke<QuestLastCompletion[]>(
+      "get_quest_last_completions",
+      {
+        characterName: name,
+        serverName: server,
+      },
+    );
+    if (seq !== completionsLoadSeq) return;
+    // Guard against identity drift during the await.
+    if (
+      settingsStore.settings.activeCharacterName !== name ||
+      settingsStore.settings.activeServerName !== server
+    ) {
+      return;
+    }
+    lastCompletionRows.value = rows;
+    completionsError.value = "";
+  } catch (e) {
+    if (
+      seq === completionsLoadSeq &&
+      settingsStore.settings.activeCharacterName === name &&
+      settingsStore.settings.activeServerName === server
+    ) {
+      console.warn("[QuestsScreen] Failed to load quest completions:", e);
+      // Keep previously loaded same-character rows; the error state suppresses
+      // cooldown/"no record" claims until a retry succeeds.
+      const message = e instanceof Error ? e.message : String(e);
+      completionsError.value = message || "Failed to load completion history";
+    }
+  } finally {
+    if (seq === completionsLoadSeq) completionsLoading.value = false;
+  }
+}
+
+function questCooldownView(q: QuestInfo): {
+  kind: "no_record" | "unreadable" | "ready" | "on_cooldown";
+  lastCompletedAt: string | null;
+  endsAt: Date | null;
+} {
+  const last =
+    lastCompletionsByQuest.value.get(q.internal_name)?.last_completed_at ??
+    null;
+  const s = getQuestCooldownState(q, last, nowMs.value);
+  if (s.kind === "no_record" || s.kind === "unreadable") {
+    return { kind: s.kind, lastCompletedAt: null, endsAt: null };
+  }
+  return { kind: s.kind, lastCompletedAt: s.lastCompletedAt, endsAt: s.endsAt };
+}
+
+watch(
+  [
+    () => settingsStore.settings.activeCharacterName,
+    () => settingsStore.settings.activeServerName,
+  ],
+  () => {
+    lastCompletionRows.value = [];
+    completionsError.value = "";
+    void loadQuestLastCompletions();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => gameData.allQuestsCache.length,
+  (len, prev) => {
+    if (len > 0 && prev === 0) void loadQuestLastCompletions();
+  },
+);
 
 // ── Quest keys grouped by the category stored in the character snapshot ────────
 const activeKeys = computed(() =>
@@ -1015,9 +1186,9 @@ const uncompletedList = computed<QuestInfo[]>(() => {
   return out;
 });
 
-// Repeatable-cooldown foundation: every non-work-order CDN quest with a reuse
-// timer. No completion timestamps exist (gated on Character-export records), so
-// this lists static reuse durations only — never a live cooldown.
+// Repeatable quests: every non-work-order CDN quest with a reuse timer.
+// Cooldown state comes from Chat.log `quest_completions` (last completion per
+// quest id) joined with the CDN reuse duration.
 const repeatableList = computed<QuestInfo[]>(() => {
   const out = gameData.allQuestsCache.filter(
     (q) => !q.raw?.WorkOrderSkill && isRepeatable(q),
@@ -1123,6 +1294,22 @@ const selectedQuest = computed<QuestInfo | null>(() => {
   );
 });
 
+const selectedQuestLastCompletedAt = computed(() => {
+  if (!selectedQuestKey.value) return null;
+  return (
+    lastCompletionsByQuest.value.get(selectedQuestKey.value)
+      ?.last_completed_at ?? null
+  );
+});
+
+function lastCompletedAtForQuest(quest: QuestInfo | null): string | null {
+  if (!quest) return null;
+  return (
+    lastCompletionsByQuest.value.get(quest.internal_name)?.last_completed_at ??
+    null
+  );
+}
+
 function clearQuestRoute() {
   questPlanSeq++;
   turnInRoute.value = null;
@@ -1136,12 +1323,34 @@ function onTravelConfigChanged() {
   batchPlanning.value = false;
   clearQuestRoute();
 }
-onMounted(() =>
-  window.addEventListener("tripPlannerConfigChanged", onTravelConfigChanged),
-);
-onUnmounted(() =>
-  window.removeEventListener("tripPlannerConfigChanged", onTravelConfigChanged),
-);
+let unlistenQuests: (() => void) | null = null;
+onMounted(async () => {
+  questsUnmounted = false;
+  window.addEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
+  cooldownNowTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 60_000);
+  const unlisten = await listen<string[]>("game-state-updated", (e) => {
+    if (Array.isArray(e.payload) && e.payload.includes("quests")) {
+      void loadQuestLastCompletions();
+    }
+  });
+  if (questsUnmounted) {
+    unlisten();
+  } else {
+    unlistenQuests = unlisten;
+  }
+});
+onUnmounted(() => {
+  questsUnmounted = true;
+  window.removeEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
+  unlistenQuests?.();
+  unlistenQuests = null;
+  if (cooldownNowTimer) {
+    clearInterval(cooldownNowTimer);
+    cooldownNowTimer = null;
+  }
+});
 function selectQuest(key: string) {
   selectedQuestKey.value = key;
   clearQuestRoute();
