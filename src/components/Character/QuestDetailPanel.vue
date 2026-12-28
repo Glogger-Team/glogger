@@ -86,25 +86,40 @@
           <div v-if="reuseTime" class="text-sm flex gap-2">
             <span class="text-text-muted min-w-24">Last Completed:</span>
             <span class="text-text-secondary">
-              {{ lastCompletedDisplay ?? "No completion recorded" }}
+              <template v-if="cooldownView.kind === 'unreadable'">
+                Unreadable timestamp
+              </template>
+              <template v-else-if="cooldownView.lastCompletedAt">
+                {{ formatQuestTimestamp(cooldownView.lastCompletedAt) }}
+              </template>
+              <template v-else>No completion recorded</template>
             </span>
           </div>
           <div v-if="reuseTime" class="text-sm flex gap-2">
             <span class="text-text-muted min-w-24">Cooldown:</span>
             <span
               :class="
-                !lastCompletedDisplay
+                cooldownView.kind === 'unreadable' ||
+                cooldownView.kind === 'no_record'
                   ? 'text-text-secondary'
-                  : cooldownOnCooldown
+                  : cooldownView.kind === 'on_cooldown'
                     ? 'text-amber-300'
                     : 'text-green-300'
               "
             >
-              <template v-if="!lastCompletedDisplay">
+              <template v-if="cooldownView.kind === 'unreadable'">
+                Unknown (unreadable timestamp)
+              </template>
+              <template v-else-if="cooldownView.kind === 'no_record'">
                 Unknown (no completion recorded)
               </template>
-              <template v-else-if="cooldownOnCooldown && cooldownEndsAt">
-                On cooldown ({{ formatCooldownRemaining(cooldownEndsAt) }})
+              <template
+                v-else-if="
+                  cooldownView.kind === 'on_cooldown' && cooldownView.endsAt
+                "
+              >
+                On cooldown
+                {{ formatCooldownRemaining(cooldownView.endsAt, nowMs) }}
               </template>
               <template v-else>Ready now</template>
             </span>
@@ -244,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import type {
   QuestTurnInStatus,
   PlannedRoute,
@@ -265,7 +280,7 @@ import {
   formatReuseTime,
   formatQuestTimestamp,
   formatCooldownRemaining,
-  questCooldownEndsAt,
+  getQuestCooldownState,
   extractNpcKeyFromFavorPath,
 } from "../../utils/questDisplay";
 import QuestRequirementsSection from "./QuestDetailSections/QuestRequirementsSection.vue";
@@ -313,20 +328,49 @@ const evaluated = computed(() => {
   );
 });
 
+const nowMs = ref(Date.now());
+let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  cooldownNowTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 60_000);
+});
+onUnmounted(() => {
+  if (cooldownNowTimer) {
+    clearInterval(cooldownNowTimer);
+    cooldownNowTimer = null;
+  }
+});
+
 const reuseTime = computed(() =>
   props.quest ? formatReuseTime(props.quest) : null,
 );
-const lastCompletedDisplay = computed(() =>
-  props.lastCompletedAt ? formatQuestTimestamp(props.lastCompletedAt) : null,
-);
-const cooldownEndsAt = computed(() =>
-  props.quest ? questCooldownEndsAt(props.quest, props.lastCompletedAt) : null,
-);
-const cooldownOnCooldown = computed(
-  () =>
-    cooldownEndsAt.value != null && cooldownEndsAt.value.getTime() > Date.now(),
-);
-
+const cooldownView = computed(() => {
+  if (!props.quest) {
+    return {
+      kind: "no_record" as const,
+      lastCompletedAt: null as string | null,
+      endsAt: null as Date | null,
+    };
+  }
+  const s = getQuestCooldownState(
+    props.quest,
+    props.lastCompletedAt,
+    nowMs.value,
+  );
+  if (s.kind === "no_record" || s.kind === "unreadable") {
+    return {
+      kind: s.kind,
+      lastCompletedAt: null as string | null,
+      endsAt: null as Date | null,
+    };
+  }
+  return {
+    kind: s.kind,
+    lastCompletedAt: s.lastCompletedAt as string | null,
+    endsAt: s.endsAt as Date | null,
+  };
+});
 watch(
   () => props.quest,
   (quest) => {

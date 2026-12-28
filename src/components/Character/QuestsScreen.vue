@@ -371,25 +371,45 @@
                 </span>
               </div>
               <div class="flex items-center gap-2 text-[0.65rem] min-w-0">
-                <template v-if="questCooldownState(q).lastCompletedAt">
+                <template v-if="questCooldownView(q).kind === 'unreadable'">
+                  <span class="text-text-dim truncate">
+                    Last: unreadable timestamp
+                  </span>
+                  <span class="ml-auto shrink-0 text-text-secondary">
+                    Unknown
+                  </span>
+                </template>
+                <template
+                  v-else-if="questCooldownView(q).kind === 'on_cooldown'"
+                >
                   <span class="text-text-dim truncate">
                     Last:
                     {{
                       formatQuestTimestamp(
-                        questCooldownState(q).lastCompletedAt!,
+                        questCooldownView(q).lastCompletedAt!,
                       )
                     }}
                   </span>
-                  <span
-                    v-if="questCooldownState(q).onCooldown"
-                    class="ml-auto shrink-0 text-amber-300"
-                  >
+                  <span class="ml-auto shrink-0 text-amber-300">
                     Cooldown
-                    {{ formatCooldownRemaining(questCooldownState(q).endsAt!) }}
+                    {{
+                      formatCooldownRemaining(
+                        questCooldownView(q).endsAt!,
+                        nowMs,
+                      )
+                    }}
                   </span>
-                  <span v-else class="ml-auto shrink-0 text-green-300">
-                    Ready
+                </template>
+                <template v-else-if="questCooldownView(q).kind === 'ready'">
+                  <span class="text-text-dim truncate">
+                    Last:
+                    {{
+                      formatQuestTimestamp(
+                        questCooldownView(q).lastCompletedAt!,
+                      )
+                    }}
                   </span>
+                  <span class="ml-auto shrink-0 text-green-300">Ready</span>
                 </template>
                 <span v-else class="text-text-dim italic">
                   No completion recorded
@@ -491,9 +511,9 @@ import {
   formatReuseTime,
   formatQuestTimestamp,
   formatCooldownRemaining,
+  getQuestCooldownState,
   isRepeatableQuest,
   parseWorkOrderBoard,
-  questCooldownEndsAt,
 } from "../../utils/questDisplay";
 
 import RouteStepsPanel from "../Shared/RouteStepsPanel.vue";
@@ -543,15 +563,40 @@ function isRepeatable(q: QuestInfo): boolean {
 }
 
 // ── Repeatable quest completion / cooldown state (Chat JSON quest_completions) ──
-const lastCompletionsByQuest = ref<Map<string, QuestLastCompletion>>(new Map());
+const lastCompletionRows = ref<QuestLastCompletion[]>([]);
 const completionsLoading = ref(false);
 let completionsLoadSeq = 0;
+const nowMs = ref(Date.now());
+let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
+let questsUnmounted = false;
+
+const lastCompletionsByQuest = computed(() => {
+  const m = new Map<string, QuestLastCompletion>();
+  let nameToInternal: Map<string, string> | null = null;
+  for (const row of lastCompletionRows.value) {
+    let key = row.quest_internal_name ?? null;
+    if (!key && row.quest_name) {
+      if (!nameToInternal) {
+        nameToInternal = new Map();
+        for (const q of gameData.allQuestsCache) {
+          const name = q.raw?.Name;
+          if (name) nameToInternal.set(name, q.internal_name);
+        }
+      }
+      key = nameToInternal.get(row.quest_name) ?? null;
+    }
+    if (key) m.set(key, row);
+  }
+  return m;
+});
 
 async function loadQuestLastCompletions() {
   const name = settingsStore.settings.activeCharacterName;
   const server = settingsStore.settings.activeServerName;
   if (!name || !server) {
-    lastCompletionsByQuest.value = new Map();
+    completionsLoadSeq++;
+    completionsLoading.value = false;
+    lastCompletionRows.value = [];
     return;
   }
   const seq = ++completionsLoadSeq;
@@ -565,34 +610,37 @@ async function loadQuestLastCompletions() {
       },
     );
     if (seq !== completionsLoadSeq) return;
-    const m = new Map<string, QuestLastCompletion>();
-    for (const row of rows) {
-      if (row.quest_internal_name) {
-        m.set(row.quest_internal_name, row);
-      }
+    // Guard against identity drift during the await.
+    if (
+      settingsStore.settings.activeCharacterName !== name ||
+      settingsStore.settings.activeServerName !== server
+    ) {
+      return;
     }
-    lastCompletionsByQuest.value = m;
+    lastCompletionRows.value = rows;
   } catch (e) {
     if (seq === completionsLoadSeq) {
       console.warn("[QuestsScreen] Failed to load quest completions:", e);
-      lastCompletionsByQuest.value = new Map();
+      lastCompletionRows.value = [];
     }
   } finally {
     if (seq === completionsLoadSeq) completionsLoading.value = false;
   }
 }
 
-function questCooldownState(q: QuestInfo): {
+function questCooldownView(q: QuestInfo): {
+  kind: "no_record" | "unreadable" | "ready" | "on_cooldown";
   lastCompletedAt: string | null;
   endsAt: Date | null;
-  onCooldown: boolean;
 } {
   const last =
     lastCompletionsByQuest.value.get(q.internal_name)?.last_completed_at ??
     null;
-  const endsAt = questCooldownEndsAt(q, last);
-  const onCooldown = endsAt != null && endsAt.getTime() > Date.now();
-  return { lastCompletedAt: last, endsAt, onCooldown };
+  const s = getQuestCooldownState(q, last, nowMs.value);
+  if (s.kind === "no_record" || s.kind === "unreadable") {
+    return { kind: s.kind, lastCompletedAt: null, endsAt: null };
+  }
+  return { kind: s.kind, lastCompletedAt: s.lastCompletedAt, endsAt: s.endsAt };
 }
 
 watch(
@@ -601,9 +649,17 @@ watch(
     () => settingsStore.settings.activeServerName,
   ],
   () => {
+    lastCompletionRows.value = [];
     void loadQuestLastCompletions();
   },
   { immediate: true },
+);
+
+watch(
+  () => gameData.allQuestsCache.length,
+  (len, prev) => {
+    if (len > 0 && prev === 0) void loadQuestLastCompletions();
+  },
 );
 
 // ── Quest keys grouped by the category stored in the character snapshot ────────
@@ -1253,17 +1309,31 @@ function onTravelConfigChanged() {
 }
 let unlistenQuests: (() => void) | null = null;
 onMounted(async () => {
+  questsUnmounted = false;
   window.addEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
-  unlistenQuests = await listen<string[]>("game-state-updated", (e) => {
+  cooldownNowTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 60_000);
+  const unlisten = await listen<string[]>("game-state-updated", (e) => {
     if (Array.isArray(e.payload) && e.payload.includes("quests")) {
       void loadQuestLastCompletions();
     }
   });
+  if (questsUnmounted) {
+    unlisten();
+  } else {
+    unlistenQuests = unlisten;
+  }
 });
 onUnmounted(() => {
+  questsUnmounted = true;
   window.removeEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
   unlistenQuests?.();
   unlistenQuests = null;
+  if (cooldownNowTimer) {
+    clearInterval(cooldownNowTimer);
+    cooldownNowTimer = null;
+  }
 });
 function selectQuest(key: string) {
   selectedQuestKey.value = key;

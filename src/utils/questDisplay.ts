@@ -165,6 +165,31 @@ export function questCooldownEndsAt(
   return new Date(completed.getTime() + mins * 60 * 1000);
 }
 
+export type QuestCooldownState =
+  | { kind: "no_record" }
+  | { kind: "unreadable"; raw: string }
+  | { kind: "ready"; lastCompletedAt: string; endsAt: Date | null }
+  | { kind: "on_cooldown"; lastCompletedAt: string; endsAt: Date };
+
+export function getQuestCooldownState(
+  quest: QuestInfo,
+  lastCompletedAt: string | null | undefined,
+  now = Date.now(),
+): QuestCooldownState {
+  if (!lastCompletedAt) return { kind: "no_record" };
+  const completed = parseNaiveUtc(lastCompletedAt);
+  if (!completed) return { kind: "unreadable", raw: lastCompletedAt };
+  const mins = reuseTimeMinutes(quest);
+  if (mins == null) {
+    return { kind: "ready", lastCompletedAt, endsAt: null };
+  }
+  const endsAt = new Date(completed.getTime() + mins * 60 * 1000);
+  if (endsAt.getTime() > now) {
+    return { kind: "on_cooldown", lastCompletedAt, endsAt };
+  }
+  return { kind: "ready", lastCompletedAt, endsAt };
+}
+
 export function formatCooldownRemaining(
   endsAt: Date,
   now = Date.now(),
