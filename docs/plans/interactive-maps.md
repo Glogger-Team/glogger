@@ -9,6 +9,7 @@ Players frequently need to find NPCs, landmarks, storage vaults, and other point
 ## What Makes This Different from a Wiki Map
 
 Glogger already tracks:
+
 - **Current zone** (from `game_state_area`)
 - **NPC favor levels** per character (color-code NPCs by favor)
 - **Vendor gold/restock status** (highlight vendors with gold available)
@@ -18,19 +19,30 @@ Glogger already tracks:
 
 An interactive map that overlays this live data is far more valuable than a static reference.
 
-## Data Sources
+## Data Sources (verified 2026-12-28)
 
-### CDN Data (already loaded)
-- Area definitions with zone metadata
-- NPC data with location references
-- Need to verify: do CDN area or NPC records include x,y,z coordinates? If not, coordinates may need to come from wiki data or community-sourced files.
+Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, versioned with the game data) and the matching Rust loaders under `src-tauri/src/game_data/`.
 
-### Map Images
-- PG wiki has zone map images
-- Need to source, cache, and serve these (licensing/attribution to verify)
-- Coordinate transform needed: PG 3D world coords → 2D pixel positions on map images
+### CDN data (already loaded)
 
-### Live Game State (already tracked)
+- `areas.json` (`src-tauri/src/game_data/areas.rs`): 36 area records; fields observed are `FriendlyName` and `ShortFriendlyName` only. No coordinates, no bounds/extents, no map-image reference, no world-to-map calibration metadata.
+- `npcs.json` (`src-tauri/src/game_data/npcs.rs`): 337 NPC records; 308 carry a `Pos` string, 29 do not. Coordinate key: `Pos`. Area/linkage keys: `AreaName`, `AreaFriendlyName`. `Pos` is parsed/retained as `pos: Option<Value>`.
+- `landmarks.json` (`src-tauri/src/game_data/landmarks.rs`): 36 area keys, 280 landmark entries total; all 280 carry `Loc`. Keys observed per landmark: `Combo`, `Desc`, `Loc`, `Name`, `Type`. Types observed: `Portal` (180), `MeditationPillar` (55), `TeleportationPlatform` (45). Landmarks are currently parsed as opaque raw JSON (no typed coord extraction).
+- `storagevaults.json` (`src-tauri/src/game_data/storage_vaults.rs`): no position/coordinate fields. Vaults carry `Area`, `NpcFriendlyName`, `HasAssociatedNpc`, slot/requirement fields; a map marker would need to be derived from the associated NPC/area, not from vault coords.
+
+Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). `y` is the vertical axis (NPC `Pos` y: -126.00042 to 923.119995; landmark `Loc` y: -126.488998 to 973.969971), so a 2D top-down map uses world `x` and `z`.
+
+NPCs without `Pos` (29/337) are mostly non-placed/system objects (work-order signs, altars/pedestals, guild roster, dye/placeholder NPCs, trainer spheres, etc.); placed NPC coverage is still high, but missing-`Pos` cases need a fallback (hide marker or anchor to area).
+
+### Map images
+
+- PG wiki zone maps exist under `Category:Zone_Map` (16 files on 2026-12-28 across 15 zones; Povus has both marked and empty variants: Anagoge, Eltibule, Fae Realm, Gazluk, Ilmari, Kur Mountains, Phantom Ilmari Desert, Povus, Rahu, Red Wing Casino, Serbule Hills, Serbule, Statehelm, Sun Vale, Vidaria). Dungeon/Special/Riding map categories also exist on the wiki. Source: <http://wiki.projectgorgon.com/wiki/Category:Zone_Map>.
+- The inspected file page (`http://wiki.projectgorgon.com/wiki/File:SerbuleMarkedMap.jpg`) shows no Licensing section and no visible license/permission metadata in the extracted page text (checked 2026-12-28). `Project:Copyrights` does not exist (HTTP 404). `Project:General_disclaimer` is generic MediaWiki boilerplate.
+- The official CDN (`https://cdn.projectgorgon.com/`) states the JSON data is made available for third-party reference websites and apps (CDN index page text; Cloudflare-challenged on direct fetch from this shell, but consistent with the repo's existing CDN usage). That statement covers CDN JSON data, not wiki map image files.
+- Gorgon Codex states "Some portions copyright © 2026 Elder Game, LLC. Game data and icons are used under the following terms: Copyright is retained by Elder Game, LLC..." and "Elder Game, LLC reserves the right to restrict file usage by specific individuals or purposes." (<https://www.gorgoncodex.com/about>, fetched 2026-12-28). This is not a map-image license grant.
+
+### Live game state (already tracked)
+
 - Current area from `ProcessSetArea`
 - NPC interactions from `InteractionStarted` events
 - Vendor state from `VendorGoldChanged`
@@ -39,26 +51,94 @@ An interactive map that overlays this live data is far more valuable than a stat
 ## Feature Areas
 
 ### 1. Static Zone Maps
+
 Base map images with fixed POI markers (NPCs, storage, landmarks). Zoom, pan, search. This is the minimum viable version.
 
 ### 2. Player Context Overlay
+
 Layer glogger's live data onto the map: current zone highlight, NPC favor coloring, vendor gold status, storage capacity indicators.
 
 ### 3. Route Visualization
+
 Show trip planner routes on the map. The trip routing system already calculates multi-zone paths with teleport awareness — visualizing these on connected zone maps would be a natural extension.
 
 ### 4. Custom Markers
+
 Let users place their own markers (farming spots, gathering routes, personal notes). Persisted per character.
 
 ## Technical Approach
 
-- **Frontend-heavy:** Most work is Leaflet.js (or similar) integration in Vue
-- **Backend:** Minimal — serve coordinate data from CDN, possibly a Tauri command for map image paths
-- **Coordinate mapping** is the main technical risk — PG uses 3D coordinates and map images may not have consistent projections
+- **Frontend-heavy:** Most work is a map component (Leaflet.js or equivalent) in Vue.
+- **Backend:** Minimal — serve/resolve coordinate data from CDN-loaded records and expose map image asset paths/metadata via a Tauri command only if bundling or local caching requires it.
+- **Coordinate mapping** is the main technical risk (see feasibility below).
 
-## Open Questions
+## Feasibility Findings (2026-12-28)
 
-- Do CDN records include NPC/landmark position coordinates? Need to check the actual JSON fields.
-- What's the licensing situation for PG wiki map images?
-- Is there a community-maintained coordinate dataset we could use?
-- Should this be a full screen or an overlay/panel (like the data browser)?
+### 1. Do CDN area/NPC records carry x,y,z coordinates?
+
+**Answer: NPC and landmark records do; area and storage-vault records do not.**
+
+| CDN file | Coord field | Coverage (CDN examples) | Shape |
+| --- | --- | ---: | --- |
+| `areas.json` | none | 0/36 areas | `FriendlyName`, `ShortFriendlyName` only |
+| `npcs.json` | `Pos` | 308/337 NPCs | `"x:<f> y:<f> z:<f>"` string |
+| `landmarks.json` | `Loc` | 280/280 landmarks | `"x:<f> y:<f> z:<f>"` string |
+| `storagevaults.json` | none | 0/92 vaults (coord fields) | area/NPC linkage + slot metadata only |
+
+Implications:
+
+- NPC markers and landmark markers (portals, meditation pillars, teleportation platforms) can be positioned from CDN data after a world->image transform.
+- Area-level map selection can use `AreaName`/area keys, but area bounds/center must come from calibration or derived point extents.
+- Storage vault markers have no direct coords; place them by resolving the vault's NPC/area linkage (and accept "area only" when no NPC coord resolves).
+- The 29 NPCs without `Pos` need an explicit fallback (omit marker, or list-only entry). They are mostly non-placed/system records (examples from CDN: work-order signs, altars/pedestals, guild roster, placeholder/dye NPCs, trainer spheres).
+
+### 2. PG wiki map-image licensing / attribution
+
+**Answer: no clear reuse license is published on the wiki; treat map images as permission-required before bundling.**
+
+- Zone map images are present on the wiki (Category:Zone_Map, 16 files). File pages inspected do not show a license/permission block (example: `File:SerbuleMarkedMap.jpg`, no Licensing section, 574x599 px). The wiki has no `Project:Copyrights` page and only a generic MediaWiki disclaimer page.
+- The images depict Elder Game's Project Gorgon world and are community uploads; [INFERENCE] copyright/permission is likely controlled by Elder Game, LLC and/or the individual uploaders, not by a reusable content license.
+- The CDN's third-party-use statement applies to CDN JSON data, not wiki map images. Gorgon Codex's about page explicitly notes Elder Game copyright retention and a right to restrict file usage for game data/icons.
+- **Attribution / permission recommendation (blocking for shipping assets):** before bundling any wiki/community map image, obtain written permission (Elder Game, and the image author where applicable), record the source URL + author + license/permission terms in-repo, and ship an attribution notice alongside the asset manifest. If permission is not granted, use self-made/commissioned maps or a schematic (non-image) layout instead.
+
+### 3. 3D world -> 2D pixel transform
+
+**Answer: feasible, but calibration data is missing from CDN; use a per-image affine calibration.**
+
+- World coordinates are 3D (`x`, `y`, `z`). The vertical axis is `y`; the map plane is `x` (horizontal) and `z` (depth). Image coordinates are pixel `(px, py)` with `py` increasing downward.
+- CDN provides no map extents, origin, scale, rotation, or image dimensions. Therefore there is no automatic authoritative transform in current data.
+- Recommended MVP transform (axis-aligned north-up assumption, to be verified per image):
+
+  ```text
+  px = a * x + b
+  py = c * z + d    (c is negative when image north = smaller py)
+  ```
+
+  `a,b,c,d` are solved per map image by least-squares fit from >=3 calibration points (known world `x,z` from CDN `Pos`/`Loc` matched to manually sampled image `px,py` for the same NPC/landmark/portal). Store coefficients per area/image in a small data file.
+
+- Validation: re-project all remaining known points for the area and report max/median pixel error; reject/adjust maps with non-linear projection or mismatched crop.
+- Fallback approximation (calibration bootstrap only): min/max-normalize world `x/z` from known points into image bounds. This is unsafe as the final transform because image padding/crop and unmapped world extents can skew placement.
+- Existing precedent: `pg-map` (<https://pg-map.com/>, <https://github.com/Onmogeloos/project-gorgon-interactive-map>, no declared license) stores hand-placed image-space `[y, x]` marker coordinates against bundled PNG map images — no world-coordinate transform. This confirms manual image-space placement works, but it is not a reusable world-coordinate dataset and not directly importable without compatible images + permission.
+
+### 4. Full screen vs overlay panel
+
+**Answer: full-screen view (primary), not an overlay panel.**
+
+- The app already supports both patterns: Data Browser is a full-screen `PaneLayout` nav view (`src/components/DataBrowser/DataBrowser.vue`) and also a modal overlay (`src/components/DataBrowser/DataBrowserOverlay.vue`, Teleport fixed inset overlay with backdrop).
+- Map use is interaction-dense (zoom/pan, marker hit targets, search, layer toggles, route lines, future custom markers). A modal inset overlay is cramped and competes for pointer/keyboard/Esc focus; it fits quick lookup, not primary navigation.
+- Recommendation: ship the map as a **full-screen nav view** (PaneLayout screen key, same class as other primary screens). Keep the overlay pattern as an optional future "peek" affordance only if a real quick-lookup use case appears; do not start there.
+- [INFERENCE] A split layout inside the full-screen view (map canvas + collapsible details side panel) will cover the "panel" need without making the whole map an overlay.
+
+## Decision
+
+- **Coordinates:** CDN is sufficient for NPC and landmark placement (`Pos`/`Loc`, XZ plane). Area/storage-vault coords are not present; storage markers must be derived from linked NPC/area and may be area-level only. Build a small coord-extraction layer (parse `"x:... y:... z:..."`) and a per-area calibration table for image mapping.
+- **Map images:** do **not** bundle wiki map images until licensing/permission is resolved. Feasibility is blocked on asset permission, not on coordinate data.
+- **Transform:** per-map-image affine calibration (`px=ax+b`, `py=cz+d`) solved from CDN-known reference points manually sampled against the chosen image; validate by reprojection error. No automatic transform is possible from CDN alone.
+- **Surface:** full-screen nav view (PaneLayout). Overlay panel rejected as primary surface.
+
+## Remaining Open Questions
+
+- Which map image source is permitted for redistribution in a desktop app (Elder Game-provided, self-made, commissioned, or wiki with explicit permission)?
+- Do we need dungeon/interior maps in MVP, or only overworld zones? (Dungeon map coverage is larger and coordinates may be less uniform.)
+- For storage vaults with no NPC coord, is area-level grouping acceptable for v1?
+- Should landmark/NPC coord parsing live in the Rust CDN loader (typed fields) or be parsed frontend-side from existing raw JSON? (Frontend avoids a Rust data shape change; Rust gives one canonical parse.)
