@@ -117,8 +117,6 @@ def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
             new = lines[:body_end] + bullets
         if end < len(lines):
             new += [""] + lines[end:]
-        else:
-            new += [""]
         return "\n".join(new) + "\n"
     dormant = next(
         (j for j, line in enumerate(lines) if line.startswith(DORMANT_PREFIX)),
@@ -131,8 +129,6 @@ def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
     new = before + ["", heading, ""] + bullets
     if after:
         new += [""] + after
-    else:
-        new += [""]
     return "\n".join(new) + "\n"
 
 
@@ -195,6 +191,24 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         return 0
     inbox_dir = root / INBOX_REL
     if not inbox_dir.is_dir():
+        return 0
+    if not any(inbox_dir.glob("*.md")):
+        return 0
+    fetch = subprocess.run(
+        ["git", "fetch", "origin", "main"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if fetch.returncode != 0:
+        note("todo-fold: cannot fetch origin/main; skipping.")
+        return 0
+    local_main = run(["git", "rev-parse", "main"], root).stdout.strip()
+    origin_main = run(["git", "rev-parse", "origin/main"], root).stdout.strip()
+    if local_main != origin_main:
+        note("todo-fold: local main is not at origin/main; pull first, then fold.")
         return 0
     todo_path = root / TODO_NAME
     if not todo_path.is_file():
@@ -331,7 +345,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         )
     except Exception:
         subprocess.run(
-            ["git", "push", "origin", "--delete", branch],
+            ["git", "push", "--no-verify", "origin", "--delete", branch],
             cwd=str(root),
             capture_output=True,
             check=False,
@@ -403,7 +417,11 @@ def self_test() -> int:
     )
     no_dormant = "# TODO\n\n- [ ] A\n"
     new4 = fold_todo(no_dormant, ["B"], "2026-12-28")
-    check("no dormant appends at end", new4.rstrip().endswith("- [ ] B"), new4)
+    check(
+        "no dormant exact trailing newline",
+        new4 == "# TODO\n\n- [ ] A\n\n## Inbox fold 2026-12-28\n\n- [ ] B\n",
+        repr(new4),
+    )
     pruned = prune_content("- keep me\n- drop me\n", {normalize("drop me")})
     check("prune removes matched", pruned == "- keep me\n", repr(pruned))
     check(

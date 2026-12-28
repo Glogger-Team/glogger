@@ -3,11 +3,10 @@
 
 Pre-commit-managed stages (pre-commit + pre-push + commit-msg, defined in
 .pre-commit-config.yaml) via the mise-provided runner, plus directly
-written post-checkout and post-merge hooks (pre-commit cannot manage those
-hook types, so the pre-commit-managed hooks are untouched): post-checkout
-re-runs `npm install` when the lockfile moved under a stale node_modules;
-post-merge runs `scripts/todo-fold.py` on `main` when local inbox captures
-exist.
+written post-checkout and post-merge hooks kept as simple shell hooks
+independent of the pre-commit runner: post-checkout re-runs `npm install`
+when the lockfile moved under a stale node_modules; post-merge runs
+`scripts/todo-fold.py` on `main` when `.scratch/inbox/*.md` exists.
 
 Idempotent: safe to re-run. Skipped-locally work is never silent — CI runs
 the same mise tasks, and `git commit/push --no-verify` bypasses loudly.
@@ -79,7 +78,8 @@ cd "$top" || { echo "post-merge: cannot cd to toplevel, skipping todo fold" >&2;
 unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || exit 0
 [ "$branch" = "main" ] || exit 0
-[ -d .scratch/inbox ] || exit 0
+set -- .scratch/inbox/*.md
+[ -e "$1" ] || exit 0
 if command -v mise >/dev/null 2>&1; then
   mise exec -- python scripts/todo-fold.py --from-hook || echo "post-merge: todo fold failed, continuing" >&2
 elif command -v python3 >/dev/null 2>&1; then
@@ -165,7 +165,8 @@ def self_test() -> int:
     check(
         "post-merge main guard",
         '[ "$branch" = "main" ]' in POST_MERGE_SH
-        and "[ -d .scratch/inbox ]" in POST_MERGE_SH,
+        and "set -- .scratch/inbox/*.md" in POST_MERGE_SH
+        and '[ -e "$1" ] || exit 0' in POST_MERGE_SH,
     )
     check(
         "post-merge calls fold hook path",
@@ -381,6 +382,9 @@ def self_test() -> int:
         capture_output=True,
     )
     (pm_repo / ".scratch" / "inbox").mkdir(parents=True)
+    (pm_repo / ".scratch" / "inbox" / "notes.md").write_text(
+        "- capture\n", encoding="utf-8"
+    )
     (pm_repo / "scripts").mkdir()
     (pm_repo / "scripts" / "todo-fold.py").write_text("", encoding="utf-8")
     pm_hook = pm_repo / "post-merge"
@@ -422,6 +426,7 @@ def self_test() -> int:
         proc.returncode == 0 and not pm_marker.exists(),
         f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
     )
+    shutil.rmtree(pm, ignore_errors=True)
 
     print(f"setup-hooks self-test: {passed}/{total} passed")
     return 0 if passed == total else 1

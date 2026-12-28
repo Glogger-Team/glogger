@@ -1,8 +1,9 @@
 name: Docs auto-merge
 
 # Docs-only PRs (`*.md` only, head branch in this repo, base main) are
-# squash-merged once the Lint workflow succeeds. This is the one exception
-# to "merging is a fresh user instruction" (AGENTS.md): the Protect-main
+# squash-merged once the Lint workflow succeeds. This is the agent-workflow
+# exception to "merging is a fresh user instruction" (AGENTS.md; release.yml
+# separately auto-merges version-sync PRs): the Protect-main
 # ruleset has no required status checks, so `gh pr merge --auto` would merge
 # immediately; gating on workflow_run of Lint makes green CI the gate.
 #
