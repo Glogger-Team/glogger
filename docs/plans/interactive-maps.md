@@ -26,17 +26,17 @@ Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, ver
 ### CDN data (already loaded)
 
 - `areas.json` (`src-tauri/src/game_data/areas.rs`): 36 area records; fields observed are `FriendlyName` and `ShortFriendlyName` only. No coordinates, no bounds/extents, no map-image reference, no world-to-map calibration metadata.
-- `npcs.json` (`src-tauri/src/game_data/npcs.rs`): 337 NPC records; 308 carry a `Pos` string, 29 do not. Coord-like keys observed: `Pos` and `AreaFriendlyName` (plus `AreaName` for linkage). `Pos` is parsed/retained as `pos: Option<Value>`.
+- `npcs.json` (`src-tauri/src/game_data/npcs.rs`): 337 NPC records; 308 carry a `Pos` string, 29 do not. Coordinate key: `Pos`. Area/linkage keys: `AreaName`, `AreaFriendlyName`. `Pos` is parsed/retained as `pos: Option<Value>`.
 - `landmarks.json` (`src-tauri/src/game_data/landmarks.rs`): 36 area keys, 280 landmark entries total; all 280 carry `Loc`. Keys observed per landmark: `Combo`, `Desc`, `Loc`, `Name`, `Type`. Types observed: `Portal` (180), `MeditationPillar` (55), `TeleportationPlatform` (45). Landmarks are currently parsed as opaque raw JSON (no typed coord extraction).
 - `storagevaults.json` (`src-tauri/src/game_data/storage_vaults.rs`): no position/coordinate fields. Vaults carry `Area`, `NpcFriendlyName`, `HasAssociatedNpc`, slot/requirement fields; a map marker would need to be derived from the associated NPC/area, not from vault coords.
 
-Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). `y` is the vertical axis (samples range roughly 0 to 923), so a 2D top-down map uses world `x` and `z`.
+Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). `y` is the vertical axis (NPC `Pos` y: -126.00042 to 923.119995; landmark `Loc` y: -126.488998 to 973.969971), so a 2D top-down map uses world `x` and `z`.
 
 NPCs without `Pos` (29/337) are mostly non-placed/system objects (work-order signs, altars/pedestals, guild roster, dye/placeholder NPCs, trainer spheres, etc.); placed NPC coverage is still high, but missing-`Pos` cases need a fallback (hide marker or anchor to area).
 
 ### Map images
 
-- PG wiki zone maps exist under `Category:Zone_Map` (16 files on 2026-12-28: Anagoge, Eltibule, Fae Realm, Gazluk, Ilmari, Kur Mountains, Phantom Ilmari Desert, Povus, Rahu, Red Wing Casino, Serbule Hills, Serbule, Statehelm, Sun Vale, Vidaria). Dungeon/Special/Riding map categories also exist on the wiki. Source: <http://wiki.projectgorgon.com/wiki/Category:Zone_Map>.
+- PG wiki zone maps exist under `Category:Zone_Map` (16 files on 2026-12-28 across 15 zones; Povus has both marked and empty variants: Anagoge, Eltibule, Fae Realm, Gazluk, Ilmari, Kur Mountains, Phantom Ilmari Desert, Povus, Rahu, Red Wing Casino, Serbule Hills, Serbule, Statehelm, Sun Vale, Vidaria). Dungeon/Special/Riding map categories also exist on the wiki. Source: <http://wiki.projectgorgon.com/wiki/Category:Zone_Map>.
 - The inspected file page (`http://wiki.projectgorgon.com/wiki/File:SerbuleMarkedMap.jpg`) shows no Licensing section and no visible license/permission metadata in the extracted page text (checked 2026-12-28). `Project:Copyrights` does not exist (HTTP 404). `Project:General_disclaimer` is generic MediaWiki boilerplate.
 - The official CDN (`https://cdn.projectgorgon.com/`) states the JSON data is made available for third-party reference websites and apps (CDN index page text; Cloudflare-challenged on direct fetch from this shell, but consistent with the repo's existing CDN usage). That statement covers CDN JSON data, not wiki map image files.
 - Gorgon Codex states "Some portions copyright © 2026 Elder Game, LLC. Game data and icons are used under the following terms: Copyright is retained by Elder Game, LLC..." and "Elder Game, LLC reserves the right to restrict file usage by specific individuals or purposes." (<https://www.gorgoncodex.com/about>, fetched 2026-12-28). This is not a map-image license grant.
@@ -83,7 +83,7 @@ Let users place their own markers (farming spots, gathering routes, personal not
 | `areas.json` | none | 0/36 areas | `FriendlyName`, `ShortFriendlyName` only |
 | `npcs.json` | `Pos` | 308/337 NPCs | `"x:<f> y:<f> z:<f>"` string |
 | `landmarks.json` | `Loc` | 280/280 landmarks | `"x:<f> y:<f> z:<f>"` string |
-| `storagevaults.json` | none | 0 vault records | area/NPC linkage + slot metadata only |
+| `storagevaults.json` | none | 0/92 vaults (coord fields) | area/NPC linkage + slot metadata only |
 
 Implications:
 
