@@ -62,6 +62,11 @@ Pruned to open-only and validated against `main` `30bac310` on 2026-12-25. Table
 - [ ] setup-hooks drill 6 hardcodes .git/hooks in the temp repo while POST_REWRITE_SH resolves git-path hooks; pin core.hooksPath .git/hooks in the drill temp repo — Effort: Low | Impact: Low — Suspects: scripts/setup-hooks.py self-test.
 - [ ] todo-fold: `gh pr list` for open-PR guard has no `--limit` (defaults to 30); add --limit/1000 or pagination so >30 open PRs cannot miss a fold PR — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py open_prs query.
 - [ ] todo-fold: bare checkbox capture line `- [ ]` parses as bullet text `[ ]` and folds as `- [ ] [ ]`; treat bare `[ ]` as empty — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py bullet_text.
+- [ ] Recipe Items should say where the item is in your inventory
+- [ ] Character -> Quest -> Needs: ability to filter to a single area
+- [ ] Character -> Quest -> Needs: free-text filter should keep its value even when data is refreshed (currently blanks out whenever a new report or something is parsed)
+- [ ] Character -> Quest -> Needs: ability to select quests and add them to the turn-in planner
+- [ ] Character -> Quest -> Needs workflow: search for some quests, select them one by one, then hit a button and have glogger plan out how to complete them — take me to the correct areas to achieve objectives, route me to pick up storage items to turn in, and give the ability to create a crafting project to complete any items that need crafting
 
 ## Dormant triggers (revisit only when the trigger fires)
 
