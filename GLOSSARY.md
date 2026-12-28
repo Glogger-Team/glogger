@@ -5,12 +5,26 @@ Local-first Project Gorgon log ingester and dashboard (Tauri v2 + Vue 3): watche
 ## Language
 
 **Slice**:
-One `mise run lint:*` entry plus the CI job that runs it.
+One `mise run lint:*` entry plus the CI job that runs it. A unit of work is a **Ticket**, never a slice.
 _Avoid_: check, gate, job
 
 **Scope**:
 The path set deciding whether a slice runs on a given PR.
 _Avoid_: filter, paths, target
+
+### Workflow
+
+**Ticket**:
+One independently shippable unit of work that owns one worktree and one pull request; the unit a **Backlog entry** is decomposed into.
+_Avoid_: slice, sprint, task
+
+**Backlog entry**:
+One open item of curated work in `TODO.md`; the ledger line a **Ticket** closes.
+_Avoid_: issue, slice
+
+**Inbox capture**:
+A raw, uncategorised note recorded outside version control, waiting to be folded into a **Backlog entry**.
+_Avoid_: TODO, ticket
 
 ### Quest state
 
