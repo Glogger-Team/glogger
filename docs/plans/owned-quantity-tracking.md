@@ -80,7 +80,7 @@ with a named consumer.
 | Domain | Live writer | Time question | Disposition |
 |---|---|---|---|
 | `game_state_area` | coordinator `AreaTransition` arm (upsert) | Travel/time-in-zone is real, but presence is derivable from `chat_messages` timestamps + kill/death area columns | Point-in-time. No table |
-| `game_state_npc_vendor` | report seeder (spend/reset) + `VendorGoldChanged` chat arm (gold availability) | Gold availability is transient; per-NPC spend already has a per-import series in `character_npc_favor` | Point-in-time live row. No table |
+| `game_state_npc_vendor` | report seeder (character import: spend/reset, `councils_earned_current`/`vendor_gold_timer_start`) + manual `set_manual_vendor_gold` command (available/max/timer) | Gold availability is transient; per-NPC spend already has a per-import series in `character_npc_favor` | Point-in-time live row. No table |
 | `game_state_guild` | none (write-dead since v33; seed-only) | Join/leave log needs a producer that does not exist | No producer, no consumer. Wire-or-drop decision, not history |
 | `game_state_directed_goals` | none (write-dead since v33; seed-only) | Completion timestamps belong to the quest-tracking effort when it lands | Point-in-time. No table |
 | `game_state_strings` | none (write-dead since v33; seed-only) | Generic KV cache; a key with time semantics gets its own table | Point-in-time. No table |
