@@ -513,6 +513,7 @@ import {
   formatCooldownRemaining,
   getQuestCooldownState,
   isRepeatableQuest,
+  mapQuestCompletionsByInternalName,
   parseWorkOrderBoard,
 } from "../../utils/questDisplay";
 
@@ -570,25 +571,12 @@ const nowMs = ref(Date.now());
 let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
 let questsUnmounted = false;
 
-const lastCompletionsByQuest = computed(() => {
-  const m = new Map<string, QuestLastCompletion>();
-  let nameToInternal: Map<string, string> | null = null;
-  for (const row of lastCompletionRows.value) {
-    let key = row.quest_internal_name ?? null;
-    if (!key && row.quest_name) {
-      if (!nameToInternal) {
-        nameToInternal = new Map();
-        for (const q of gameData.allQuestsCache) {
-          const name = q.raw?.Name;
-          if (name) nameToInternal.set(name, q.internal_name);
-        }
-      }
-      key = nameToInternal.get(row.quest_name) ?? null;
-    }
-    if (key) m.set(key, row);
-  }
-  return m;
-});
+const lastCompletionsByQuest = computed(() =>
+  mapQuestCompletionsByInternalName(
+    lastCompletionRows.value,
+    gameData.allQuestsCache,
+  ),
+);
 
 async function loadQuestLastCompletions() {
   const name = settingsStore.settings.activeCharacterName;

@@ -190,6 +190,61 @@ export function getQuestCooldownState(
   return { kind: "ready", lastCompletedAt, endsAt };
 }
 
+export interface QuestCompletionRowLike {
+  quest_id: number;
+  quest_internal_name: string | null;
+  quest_name: string | null;
+  last_completed_at: string;
+}
+
+/**
+ * Unique display-Name → internal_name map for the CDN quest cache.
+ * Duplicate names are omitted rather than guessed (several CDN quests share
+ * a display Name, e.g. "Tack Hammers").
+ */
+export function buildUniqueQuestNameMap(
+  quests: readonly QuestInfo[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  const first = new Map<string, string>();
+  for (const q of quests) {
+    const name = q.raw?.Name;
+    if (!name || !q.internal_name) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (!first.has(name)) first.set(name, q.internal_name);
+  }
+  const unique = new Map<string, string>();
+  for (const [name, count] of counts) {
+    if (count !== 1) continue;
+    const internal = first.get(name);
+    if (internal) unique.set(name, internal);
+  }
+  return unique;
+}
+
+/**
+ * Map `quest_completions` rows to `internal_name` keys.
+ * - Prefers the backend-resolved `quest_internal_name` (from `quest_<id>`).
+ * - Falls back to a CDN display Name only when that Name is unique.
+ * - Rows are expected newest-first (`ORDER BY last_completed_at DESC`); the
+ *   newest row wins on key collision.
+ */
+export function mapQuestCompletionsByInternalName<
+  T extends QuestCompletionRowLike,
+>(rows: readonly T[], quests: readonly QuestInfo[]): Map<string, T> {
+  const out = new Map<string, T>();
+  let nameToInternal: Map<string, string> | null = null;
+  for (const row of rows) {
+    let key = row.quest_internal_name ?? null;
+    if (!key && row.quest_name) {
+      if (!nameToInternal) nameToInternal = buildUniqueQuestNameMap(quests);
+      key = nameToInternal.get(row.quest_name) ?? null;
+    }
+    if (key && !out.has(key)) out.set(key, row);
+  }
+  return out;
+}
+
 export function formatCooldownRemaining(
   endsAt: Date,
   now = Date.now(),
