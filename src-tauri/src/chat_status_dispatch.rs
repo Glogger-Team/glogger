@@ -3004,7 +3004,7 @@ mod tests {
 
     #[test]
     fn council_ledger_rows_land_per_event_and_replays_converge() {
-        // Plan reconciliation pins (timeseries-history-plan section 2): ledger
+        // Plan reconciliation pins (owned-quantity-tracking.md, Council ledger contract): ledger
         // rows land per event with timestamp + delta + kind + identity, and a
         // rescan/replay converges to one row per line.
         let (_guard, pool) = test_pool();

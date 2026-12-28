@@ -2139,8 +2139,8 @@ fn migration_v102_drop_garden_almanac_history(conn: &Connection) -> Result<()> {
 
 /// Migration V103: per-event council ledger (`council_events`).
 ///
-/// The council wealth history view (plan `docs/plans/timeseries-history-plan.md`
-/// section 2, triggered 2026-11-27) needs per-event wallet deltas:
+/// The council wealth history view (plan `docs/plans/owned-quantity-tracking.md`,
+/// "Council ledger contract", triggered 2026-11-27) needs per-event wallet deltas:
 /// `currency_estimate` (v56) keeps only a running anchor + `delta_since`, so no
 /// range query over existing rows could answer "councils in window W". This
 /// table is that ledger — one row per observed accrual event.
