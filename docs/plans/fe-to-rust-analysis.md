@@ -20,9 +20,11 @@ worktree (`feature/fe-to-rust-analysis`).
   specta-generated shapes where applicable).
 
 The same direction already exists in build planner persistence:
-`save_preset_full` + `validate_preset_rows` live in
-`src-tauri/src/db/build_planner_commands.rs` (registered `lib.rs:182,1136`), while
-`src/stores/buildPlannerStore.ts` orchestrates UI state, sequencing, and prompts.
+`save_preset_full` is a registered Tauri command (`src-tauri/src/db/build_planner_commands.rs`,
+imported `src-tauri/src/lib.rs:182`, registered `lib.rs:1136`) that delegates to
+internal `validate_preset_rows` (`db/build_planner_commands.rs:357`) for save/import
+validation, while `src/stores/buildPlannerStore.ts` orchestrates UI state, sequencing,
+and prompts.
 
 ## Scope / evidence
 
@@ -38,9 +40,9 @@ Named candidates (current line counts):
 Rust commands/data already used by these areas (non-exhaustive): crafting project CRUD +
 `check_material_availability` (`src-tauri/src/db/crafting_commands.rs`,
 `lib.rs:1109-1122`), CDN/recipe lookups (`get_recipes_for_item`, `resolve_recipe`,
-`resolve_recipes_batch`, `lib.rs:863-886,953`), build planner
-`save_preset_full`/identity resolution (`src-tauri/src/db/build_planner_commands.rs`,
-`lib.rs:182,1136`).
+`resolve_recipes_batch`; registered at `lib.rs:863-864,886`), build planner
+`save_preset_full`/identity resolution (`src-tauri/src/db/build_planner_commands.rs`;
+`save_preset_full` registered `lib.rs:182,1136`).
 
 ## Candidate moves
 
@@ -64,7 +66,7 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
   backlog. `resolveRecipeIngredients` (`craftingStore.ts:403`) walks the recipe graph and
   on cache miss calls `getCachedRecipesForItem` (`:84`) per node, which resolves through
   game-data invokes. `resolveStockTargets` (`:964`) resolves recipes per entry then
-  invokes `check_material_availability`. `buildProjectNeedsIndex` (`:1075`) loops all
+  invokes `check_material_availability`. `buildProjectNeedsIndex` (`:1060`) loops all
   projects, loads each project (`get_crafting_project`), resolves stock targets, then
   resolves every entry's tree and flattens/intermediate-collects it.
 - The store already carries IPC-amortizing caches (`recipesForItemCache`,
@@ -83,7 +85,7 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 - Need parity fixtures for chance-to-consume buffer, cycle detection (`visited`),
   intermediate stock consumption, slot-pinned recipes, and keyword-slot matching.
 
-**Effort**: Medium-Large (largest payoff, but touches core crafting UX).
+**Effort**: Medium-Large (largest structural payoff [INFERENCE — no runtime benchmark; based on IPC/tree-walk fan-out evidence], but touches core crafting UX).
 
 ### 2. `craftingStore.ts` — consolidate material-availability orchestration behind one Rust command
 
@@ -152,16 +154,17 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 
 #### Why
 
-- The planner is deterministic and algorithmic (`plan` computed, ~390-line core starting
-  `:430`): grouping/duplicate detection, capacity-aware move selection, zone
+- The planner is deterministic and algorithmic (`plan` computed, `:425-715`, ~291 lines):
+  grouping/duplicate detection, capacity-aware move selection, zone
   pickup/dropoff/local classification, and stats. It is a good fit for a Rust unit-tested
   pure function/command.
 
 #### Why not first
 
 - It currently computes over data already present in frontend stores (no per-node IPC).
-  Benefit is mainly testability, isolation from Vue reactivity, and predictable perf for
-  large datasets; it does not remove the same IPC tax as crafting.
+  Benefit is mainly testability and isolation from Vue reactivity; [INFERENCE] it may
+  also improve perf for large datasets, but it does not remove the same per-node IPC tax
+  as crafting.
 
 #### Risks / costs
 
@@ -201,8 +204,9 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 
 ## Ordering (recommended)
 
-1. **Crafting tree resolution command(s)** (candidate 1) — highest IPC/churn reduction,
-   pure domain logic, matches `compute_ability_build_stats` shape.
+1. **Crafting tree resolution command(s)** (candidate 1) — highest expected IPC/churn
+   reduction [INFERENCE — structural, no runtime benchmark], pure domain logic, matches
+   `compute_ability_build_stats` shape.
 2. **Crafting material-availability consolidation** (candidate 2) — removes remaining
    multi-invoke fan-out and centralizes joins; can share DTOs with (1).
 3. **Build planner selective derivation extraction** (candidate 3) — only where rules are
