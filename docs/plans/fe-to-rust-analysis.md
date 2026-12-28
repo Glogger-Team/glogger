@@ -123,7 +123,7 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 
 #### What should not move
 
-- Write sequencing and correctness guards in `commitFull` (`:616`), generation/select
+- Write sequencing and correctness guards in `commitFull` (`:606`), generation/select
   sequencing, `writeChain`, prompt/report sessions, and loading/error state. These are
   UI/session orchestration concerns (reactive store lifecycle), not domain computations.
 - Identity resolution flow is already partly Rust-backed
@@ -133,7 +133,7 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 
 - The store is large (2580 lines) but much of it is state-machine/orchestration, not
   heavy computation. The high-value domain logic (full-save validation/persistence) is
-  already in Rust (`save_preset_full` / `validate_preset_rows`,
+  already in Rust (`save_preset_full` command plus internal `validate_preset_rows` validator,
   `db/build_planner_commands.rs`). Moving orchestration would fight the Pinia model and
   add IPC without reducing complexity.
 
