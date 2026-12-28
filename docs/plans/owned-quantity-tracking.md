@@ -53,13 +53,17 @@ Start with currencies, then expand to item quantities.
 
 ## Gaps
 
-- No point-in-time quantity history for currencies (all 14 keys) or for
-  aggregated item totals. `character_currencies` answers per-export balances,
-  not "councils in window W" or a plotted series.
+- No point-in-time absolute quantity history for all currencies (14 keys) or for
+  aggregated item totals. `character_currencies` answers per-export balances only;
+  councils have a delta ledger (`council_events`, v103) and an implemented wealth
+  history view (`CouncilWealthView.vue` via `get_council_history`), but there is no
+  multi-currency absolute series or trend view beyond councils.
 - No periodic report of current owned item totals (`inventory_count`,
   `storage_count`, `total_count`) over time.
-- No backend range/point-in-time query commands for quantity trends.
-- No trend UI (currency/item picker, date range, chart).
+- No backend range/point-in-time query commands for non-council currency or item
+  quantity trends.
+- No trend UI for multi-currency or item quantities (currency/item picker, date
+  range, chart) beyond the council wealth view.
 
 ## Governing rule: the time-question test
 
@@ -107,9 +111,11 @@ Build triggers (only when a named consumer lands):
 
 ## Council ledger contract (implemented, v103)
 
-Named consumer: council wealth history view (timeboxed window query / line graph
-of council amount over time). The ledger breaks out the council side of the
-quantity-history goal; the wealth/trend view remains planned.
+Named consumer (implemented): council wealth history view
+(`CouncilWealthView.vue` via `get_council_history`, mounted in Economics;
+timeboxed window query / line graph of council amount over time). The ledger
+breaks out the council side of the quantity-history goal; broader
+multi-currency and item quantity trend views remain planned.
 
 ### Schema
 
@@ -236,12 +242,16 @@ point-in-time totals.
 - "Net change this week" — two point-in-time queries with subtraction (or
   delta-sum over the window where a delta series exists).
 
-## UI (planned)
+## Trend UI (planned)
+
+Council wealth history is already implemented (`CouncilWealthView.vue` via
+`get_council_history`). The remaining trend UI covers non-council currencies and
+item quantities.
 
 Charts follow the existing `vue-data-ui` pattern (`VueUiXy` line/area charts,
 see `LootDonutChart.vue`). Lives in Economics.
 
-- **Currency trends view:** currency picker using `CURRENCY_DISPLAY_ORDER`,
+- **Multi-currency trends view:** currency picker using `CURRENCY_DISPLAY_ORDER`,
   date range selector, line chart.
 - **Item trends view:** searchable item picker, date range selector, line chart.
 - Time range presets: 24h, 7d, 30d, all time, plus custom.
@@ -256,7 +266,7 @@ see `LootDonutChart.vue`). Lives in Economics.
 2. **Live currency persistence** — persist council/coin chat events to the
    absolute currency history and record periodic `game_state_currencies`
    snapshots (e.g. every 30 minutes while active) + session boundaries.
-3. **Currency trends UI** — `CurrencyTrendsView` with chart, currency picker,
+3. **Multi-currency trends UI** — `CurrencyTrendsView` with chart, currency picker,
    date range.
 4. **Item quantity history** — `item_quantity_history` migration, periodic
    inventory+storage reports, backfill from historical inventory reports.
