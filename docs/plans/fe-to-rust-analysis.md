@@ -39,8 +39,8 @@ Named candidates (current line counts):
 
 Rust commands/data already used by these areas (non-exhaustive): crafting project CRUD +
 `check_material_availability` (`src-tauri/src/db/crafting_commands.rs`,
-`lib.rs:1109-1122`), CDN/recipe lookups (`get_recipes_for_item`, `resolve_recipe`,
-`resolve_recipes_batch`; registered at `lib.rs:863-864,886`), build planner
+`lib.rs:1109-1122`), CDN/recipe lookups (`resolve_recipe`, `resolve_recipes_batch`,
+registered at `lib.rs:863-864`, and `get_recipes_for_item` at `lib.rs:886`), build planner
 `save_preset_full`/identity resolution (`src-tauri/src/db/build_planner_commands.rs`;
 `save_preset_full` registered `lib.rs:182,1136`).
 
@@ -154,7 +154,7 @@ Rust commands/data already used by these areas (non-exhaustive): crafting projec
 
 #### Why
 
-- The planner is deterministic and algorithmic (`plan` computed, `:425-715`, ~291 lines):
+- The planner is deterministic and algorithmic (`plan` computed, `:425-712`, 288 lines):
   grouping/duplicate detection, capacity-aware move selection, zone
   pickup/dropoff/local classification, and stats. It is a good fit for a Rust unit-tested
   pure function/command.
