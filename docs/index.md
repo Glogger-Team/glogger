@@ -177,6 +177,7 @@ Active implementation plans and feature designs.
 - [quest-tracking.md](plans/quest-tracking.md) — Quest tracking system: quest event parsing, repeatable cooldowns, work orders, Statehelm quests, active quest browser.
 - [interactive-maps.md](plans/interactive-maps.md) — Interactive zone maps with NPC locations, landmarks, and live game state overlays.
 - [owned-quantity-tracking.md](plans/owned-quantity-tracking.md) — Track item/currency quantity changes over time with historical trend data.
+- [fe-to-rust-analysis.md](plans/fe-to-rust-analysis.md) — Frontend-to-Rust move analysis: candidates, thin-store pattern, ordering, and recommended first slice.
 
 ## Archive
 
