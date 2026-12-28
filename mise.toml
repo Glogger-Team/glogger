@@ -188,8 +188,12 @@ run = [
 description = "Full gate (alias of lint:full; rustfmt is gated via lint:fmt in lint:fast)"
 depends = ["lint:full"]
 
+[tasks."todo:fold"]
+description = "Fold local .scratch/inbox captures into TODO.md (docs-only auto-merged PR; --self-test for pins)"
+run = ["python scripts/todo-fold.py"]
+
 [tasks.worktree]
-description = "Cut a slice worktree + install its node_modules (usage: mise run worktree <branch> [base] [--path <dir>])"
+description = "Cut a ticket worktree + install its node_modules (usage: mise run worktree <branch> [base] [--path <dir>])"
 run = ["python scripts/new_worktree.py"]
 
 [tasks."test:frontend-helpers"]
