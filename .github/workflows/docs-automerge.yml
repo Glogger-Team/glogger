@@ -47,19 +47,26 @@ jobs:
             echo "no PR attached to this workflow_run; skipping"
             exit 0
           fi
-          pr_json=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state,isDraft,baseRefName,isCrossRepository,headRefOid)
+          pr_json=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state,isDraft,baseRefName,isCrossRepository,headRefOid,changedFiles)
           state=$(echo "$pr_json" | jq -r '.state')
           draft=$(echo "$pr_json" | jq -r '.isDraft')
           base=$(echo "$pr_json" | jq -r '.baseRefName')
           cross=$(echo "$pr_json" | jq -r '.isCrossRepository')
           head=$(echo "$pr_json" | jq -r '.headRefOid')
+          changed=$(echo "$pr_json" | jq -r '.changedFiles')
           if [ "$state" != "OPEN" ] || [ "$draft" != "false" ] || [ "$base" != "main" ] || [ "$cross" != "false" ] || [ "$head" != "${HEAD_SHA}" ]; then
             echo "pr #$PR_NUMBER is not an open same-repo non-draft PR against main at ${HEAD_SHA}; skipping"
             exit 0
           fi
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
-          if [ -z "$files" ]; then
+          filenames=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename')
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -z "$filenames" ] || [ -z "$files" ]; then
             echo "pr #$PR_NUMBER has no changed files; skipping"
+            exit 0
+          fi
+          listed=$(printf '%s\n' "$filenames" | wc -l | tr -d ' ')
+          if [ "$listed" -ne "$changed" ]; then
+            echo "pr #$PR_NUMBER lists $listed files but reports $changed changed files; skipping"
             exit 0
           fi
           non_md=$(printf '%s\n' "$files" | grep -v '\.md$' || true)
@@ -67,4 +74,4 @@ jobs:
             echo "pr #$PR_NUMBER touches non-markdown files; skipping"
             exit 0
           fi
-          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"

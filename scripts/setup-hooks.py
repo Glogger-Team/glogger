@@ -43,6 +43,9 @@ POST_CHECKOUT_SH = """#!/bin/sh
 # post-checkout: re-run npm install when the lockfile moved under a stale
 # node_modules. Installed by scripts/setup-hooks.py (pre-commit cannot
 # manage post-checkout). Fail-open: never blocks a checkout.
+if [ "${GLOGGER_SKIP_POST_CHECKOUT:-}" = "1" ]; then
+  exit 0
+fi
 if [ "$3" != "1" ]; then
   exit 0
 fi
@@ -73,15 +76,18 @@ POST_MERGE_SH = """#!/bin/sh
 # post-merge). Fail-open: never blocks a pull or merge.
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "post-merge: no toplevel, skipping todo fold" >&2; exit 0; }
 cd "$top" || { echo "post-merge: cannot cd to toplevel, skipping todo fold" >&2; exit 0; }
+unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || exit 0
 [ "$branch" = "main" ] || exit 0
 [ -d .scratch/inbox ] || exit 0
-if command -v python >/dev/null 2>&1; then
-  python scripts/todo-fold.py --from-hook || echo "post-merge: todo fold failed, continuing" >&2
+if command -v mise >/dev/null 2>&1; then
+  mise exec -- python scripts/todo-fold.py --from-hook || echo "post-merge: todo fold failed, continuing" >&2
 elif command -v python3 >/dev/null 2>&1; then
   python3 scripts/todo-fold.py --from-hook || echo "post-merge: todo fold failed, continuing" >&2
+elif command -v python >/dev/null 2>&1; then
+  python scripts/todo-fold.py --from-hook || echo "post-merge: todo fold failed, continuing" >&2
 else
-  echo "post-merge: no python found, skipping todo fold" >&2
+  echo "post-merge: no python/mise found, skipping todo fold" >&2
 fi
 exit 0
 """
@@ -166,6 +172,20 @@ def self_test() -> int:
         "scripts/todo-fold.py --from-hook" in POST_MERGE_SH,
     )
     check("post-merge no blocking exit", not re.search(r"exit [1-9]", POST_MERGE_SH))
+    check(
+        "post-merge clears git local env",
+        "git rev-parse --local-env-vars" in POST_MERGE_SH,
+    )
+    check(
+        "post-merge prefers mise before python",
+        POST_MERGE_SH.index("command -v mise")
+        < POST_MERGE_SH.index("command -v python3")
+        < POST_MERGE_SH.index("command -v python "),
+    )
+    check(
+        "post-checkout sentinel guard",
+        "GLOGGER_SKIP_POST_CHECKOUT" in POST_CHECKOUT_SH,
+    )
 
     def posix_shell() -> str:
         """Hook bodies are POSIX sh; Git for Windows keeps sh.exe off PATH."""
@@ -328,11 +348,11 @@ def self_test() -> int:
     pm_bin = pm / "bin"
     pm_bin.mkdir()
     pm_marker = pm / "fold-called"
-    (pm_bin / "python").write_text(
+    (pm_bin / "mise").write_text(
         f'#!/bin/sh\necho "$@" >> "{pm_marker.as_posix()}"\n',
         encoding="utf-8",
     )
-    os.chmod(pm_bin / "python", 0o755)
+    os.chmod(pm_bin / "mise", 0o755)
     pm_env = clean_env(
         PATH=f"{pm_bin.as_posix()}{os.pathsep}{os.environ.get('PATH', '')}"
     )
@@ -379,7 +399,7 @@ def self_test() -> int:
         proc.returncode == 0
         and pm_marker.exists()
         and pm_marker.read_text(encoding="utf-8").strip()
-        == "scripts/todo-fold.py --from-hook",
+        == "exec -- python scripts/todo-fold.py --from-hook",
         f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
     )
     subprocess.run(
@@ -388,7 +408,7 @@ def self_test() -> int:
         check=True,
         env=pm_env,
     )
-    pm_marker.unlink()
+    pm_marker.unlink(missing_ok=True)
     proc = subprocess.run(
         [shell, str(pm_hook)],
         cwd=pm_repo,

@@ -2,12 +2,12 @@
 """Fold local .scratch/inbox captures into TODO.md as a docs-only PR.
 
 Capture is local and uncommitted (`.scratch/inbox/*.md`, gitignored); this
-script promotes unmatched `- ` bullets into `TODO.md` verbatim under a dated
-`## Inbox fold YYYY-MM-DD` heading (above the dormant appendix), opens a
-docs-only PR, and lets `.github/workflows/docs-automerge.yml` squash-merge
-it once the `Lint` workflow succeeds. Idempotent: bullets already in
-`TODO.md` are pruned from the inbox on the next run (no PR), so a closed
-fold PR loses nothing.
+script appends unmatched `- ` bullets to `TODO.md` as open `- [ ]` Backlog
+entries (text verbatim) under a dated `## Inbox fold YYYY-MM-DD` heading
+(above the dormant appendix), opens a docs-only PR, and lets
+`.github/workflows/docs-automerge.yml` squash-merge it once the `Lint`
+workflow succeeds. Idempotent: bullets already in `TODO.md` are pruned from
+the inbox on the next run (no PR), so a closed fold PR loses nothing.
 
 Runs from the main checkout on branch `main` with a clean tree (the
 `post-merge` hook installed by `scripts/setup-hooks.py` calls it after
@@ -22,6 +22,7 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,7 @@ def bullet_text(line: str) -> str | None:
 
 
 def inbox_bullets(content: str) -> list[str]:
+    content = content.lstrip("\ufeff")
     bullets: list[str] = []
     for line in content.splitlines():
         text = bullet_text(line)
@@ -97,7 +99,7 @@ def collect(
 
 def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
     heading = f"{FOLD_HEADING_PREFIX}{day}"
-    bullets = [f"- {text}" for text in unmatched]
+    bullets = [f"- [ ] {text}" for text in unmatched]
     lines = todo_text.splitlines()
     if heading in lines:
         idx = lines.index(heading)
@@ -109,7 +111,10 @@ def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
         body_end = end
         while body_end > idx + 1 and not lines[body_end - 1].strip():
             body_end -= 1
-        new = lines[:body_end] + bullets
+        if body_end == idx + 1:
+            new = lines[:body_end] + [""] + bullets
+        else:
+            new = lines[:body_end] + bullets
         if end < len(lines):
             new += [""] + lines[end:]
         else:
@@ -149,7 +154,9 @@ def prune_content(content: str, matched: set[str]) -> str | None:
     return "\n".join(out).rstrip() + "\n"
 
 
-def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run(
+    cmd: list[str], cwd: Path, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(
         cmd,
         cwd=str(cwd),
@@ -157,6 +164,7 @@ def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         encoding="utf-8",
         check=False,
+        env=env,
     )
     if proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip()
@@ -191,10 +199,10 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     todo_path = root / TODO_NAME
     if not todo_path.is_file():
         raise RuntimeError(f"{TODO_NAME} not found at {root}")
-    todo_text = todo_path.read_text(encoding="utf-8")
+    todo_text = todo_path.read_text(encoding="utf-8-sig")
     existing = todo_keys(todo_text)
     files = sorted(inbox_dir.glob("*.md"))
-    contents = {path: path.read_text(encoding="utf-8") for path in files}
+    contents = {path: path.read_text(encoding="utf-8-sig") for path in files}
     matched, unmatched, per_file = collect(contents, existing)
 
     pruned_any = False
@@ -240,8 +248,13 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     branch = f"{FOLD_BRANCH_PREFIX}{datetime.now().strftime('%Y%m%d-%H%M%S')}"
     tmp_parent = Path(tempfile.mkdtemp(prefix="glogger-todo-fold-"))
     worktree = tmp_parent / "wt"
+    skip_hook_env = {**os.environ, "GLOGGER_SKIP_POST_CHECKOUT": "1"}
     try:
-        run(["git", "worktree", "add", "-b", branch, str(worktree), "main"], root)
+        run(
+            ["git", "worktree", "add", "-b", branch, str(worktree), "main"],
+            root,
+            env=skip_hook_env,
+        )
         (worktree / TODO_NAME).write_text(new_todo, encoding="utf-8", newline="\n")
         run(["git", "add", TODO_NAME], worktree)
         body = (
@@ -265,44 +278,65 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
             worktree,
         )
     finally:
+        remove_ok = True
         if worktree.exists():
-            subprocess.run(
+            removed = subprocess.run(
                 ["git", "worktree", "remove", "--force", str(worktree)],
                 cwd=str(root),
                 capture_output=True,
+                text=True,
+                encoding="utf-8",
                 check=False,
             )
+            if removed.returncode != 0:
+                remove_ok = False
+                detail = removed.stderr.strip() or removed.stdout.strip()
+                print(
+                    f"todo-fold: warning: worktree remove failed for {worktree}: "
+                    f"{detail}",
+                    file=sys.stderr,
+                )
         subprocess.run(
             ["git", "branch", "-D", branch],
             cwd=str(root),
             capture_output=True,
             check=False,
         )
-        shutil.rmtree(tmp_parent, ignore_errors=True)
+        if remove_ok:
+            shutil.rmtree(tmp_parent, ignore_errors=True)
 
     pr_body = (
         f"Folds {len(unmatched)} local inbox capture(s) into `{TODO_NAME}` under "
         f"`{heading}`.\n\nGenerated by `mise run todo:fold`; docs-only — "
         "`docs-automerge` squash-merges on green Lint."
     )
-    created = run(
-        [
-            "gh",
-            "pr",
-            "create",
-            "--repo",
-            slug,
-            "--base",
-            "main",
-            "--head",
-            branch,
-            "--title",
-            "docs: fold inbox captures",
-            "--body",
-            pr_body,
-        ],
-        root,
-    )
+    try:
+        created = run(
+            [
+                "gh",
+                "pr",
+                "create",
+                "--repo",
+                slug,
+                "--base",
+                "main",
+                "--head",
+                branch,
+                "--title",
+                "docs: fold inbox captures",
+                "--body",
+                pr_body,
+            ],
+            root,
+        )
+    except Exception:
+        subprocess.run(
+            ["git", "push", "origin", "--delete", branch],
+            cwd=str(root),
+            capture_output=True,
+            check=False,
+        )
+        raise
     print(created.stdout.strip())
     return 0
 
@@ -325,6 +359,11 @@ def self_test() -> int:
         inbox_bullets(notes) == ["first capture", "boxed capture"],
         inbox_bullets(notes),
     )
+    check(
+        "bom tolerated",
+        inbox_bullets("\ufeff- first\n- second\n") == ["first", "second"],
+        inbox_bullets("\ufeff- first\n- second\n"),
+    )
     todo = (
         "# TODO\n\n- [ ] Existing entry\n\n## Inbox fold 2026-01-02\n\n"
         "- Folded bullet\n\n## Dormant triggers\n\n- [ ] dormant\n"
@@ -338,21 +377,33 @@ def self_test() -> int:
     new = fold_todo(todo, ["New capture — Effort: Small | Impact: Low"], "2026-12-28")
     check(
         "insert before dormant",
-        "## Inbox fold 2026-12-28\n\n- New capture — Effort: Small | Impact: Low\n\n"
+        "## Inbox fold 2026-12-28\n\n- [ ] New capture — Effort: Small | Impact: Low\n\n"
         "## Dormant triggers" in new,
         new,
     )
     check("dormant preserved", "- [ ] dormant" in new)
     todo2 = (
-        "# TODO\n\n- [ ] A\n\n## Inbox fold 2026-12-28\n\n- One\n\n"
+        "# TODO\n\n- [ ] A\n\n## Inbox fold 2026-12-28\n\n- [ ] One\n\n"
         "## Dormant triggers\n\n- [ ] D\n"
     )
     new2 = fold_todo(todo2, ["Two"], "2026-12-28")
     check(
         "append same day",
-        "## Inbox fold 2026-12-28\n\n- One\n- Two\n\n## Dormant" in new2,
+        "## Inbox fold 2026-12-28\n\n- [ ] One\n- [ ] Two\n\n## Dormant" in new2,
         new2,
     )
+    empty_heading = (
+        "# TODO\n\n## Inbox fold 2026-12-28\n\n## Dormant triggers\n\n- [ ] D\n"
+    )
+    new3 = fold_todo(empty_heading, ["New"], "2026-12-28")
+    check(
+        "empty same-day heading keeps blank line",
+        "## Inbox fold 2026-12-28\n\n- [ ] New\n\n## Dormant triggers" in new3,
+        new3,
+    )
+    no_dormant = "# TODO\n\n- [ ] A\n"
+    new4 = fold_todo(no_dormant, ["B"], "2026-12-28")
+    check("no dormant appends at end", new4.rstrip().endswith("- [ ] B"), new4)
     pruned = prune_content("- keep me\n- drop me\n", {normalize("drop me")})
     check("prune removes matched", pruned == "- keep me\n", repr(pruned))
     check(
