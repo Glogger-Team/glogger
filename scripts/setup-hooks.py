@@ -3,10 +3,12 @@
 
 Pre-commit-managed stages (pre-commit + pre-push + commit-msg, defined in
 .pre-commit-config.yaml) via the mise-provided runner, plus directly
-written post-checkout and post-merge hooks kept as simple shell hooks
-independent of the pre-commit runner: post-checkout re-runs `npm install`
-when the lockfile moved under a stale node_modules; post-merge runs
-`scripts/todo-fold.py` on `main` when `.scratch/inbox/*.md` exists.
+written post-checkout, post-merge, and post-rewrite hooks kept as simple
+shell hooks independent of the pre-commit runner: post-checkout re-runs
+`npm install` when the lockfile moved under a stale node_modules;
+post-merge runs `scripts/todo-fold.py` on `main` when
+`.scratch/inbox/*.md` exists; post-rewrite delegates rebase rewrites to
+post-merge so `git pull --rebase` runs the same fold.
 
 Idempotent: safe to re-run. Skipped-locally work is never silent — CI runs
 the same mise tasks, and `git commit/push --no-verify` bypasses loudly.
@@ -93,6 +95,20 @@ exit 0
 """
 
 
+# Rebase pulls end in post-rewrite, not post-merge; delegate rebase rewrites
+# to the post-merge hook so the fold still runs on the next `main` pull.
+POST_REWRITE_SH = """#!/bin/sh
+# post-rewrite: git pull --rebase ends in post-rewrite (arg "rebase"), not
+# post-merge. Installed by scripts/setup-hooks.py. Fail-open: never blocks.
+[ "${1:-}" = "rebase" ] || exit 0
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$top" || exit 0
+hook_dir=$(git rev-parse --git-path hooks 2>/dev/null) || exit 0
+[ -x "$hook_dir/post-merge" ] || exit 0
+exec "$hook_dir/post-merge"
+"""
+
+
 def hooks_dir() -> Path:
     proc = subprocess.run(
         ["git", "-C", str(ROOT), "rev-parse", "--git-path", "hooks"],
@@ -123,6 +139,15 @@ def install_post_merge() -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     # Idempotent: one overwrite leaves exactly one working hook.
     target.write_text(POST_MERGE_SH, encoding="utf-8", newline="\n")
+    target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return target
+
+
+def install_post_rewrite() -> Path:
+    target = hooks_dir() / "post-rewrite"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Idempotent: one overwrite leaves exactly one working hook.
+    target.write_text(POST_REWRITE_SH, encoding="utf-8", newline="\n")
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return target
 
@@ -173,6 +198,18 @@ def self_test() -> int:
         "scripts/todo-fold.py --from-hook" in POST_MERGE_SH,
     )
     check("post-merge no blocking exit", not re.search(r"exit [1-9]", POST_MERGE_SH))
+    check(
+        "post-rewrite rebase gate",
+        '[ "${1:-}" = "rebase" ] || exit 0' in POST_REWRITE_SH,
+    )
+    check(
+        "post-rewrite delegates to post-merge",
+        'exec "$hook_dir/post-merge"' in POST_REWRITE_SH
+        and '[ -x "$hook_dir/post-merge" ]' in POST_REWRITE_SH,
+    )
+    check(
+        "post-rewrite no blocking exit", not re.search(r"exit [1-9]", POST_REWRITE_SH)
+    )
     check(
         "post-merge clears git local env",
         "git rev-parse --local-env-vars" in POST_MERGE_SH,
@@ -426,6 +463,43 @@ def self_test() -> int:
         proc.returncode == 0 and not pm_marker.exists(),
         f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
     )
+    hooks = pm_repo / ".git" / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "post-merge").write_text(POST_MERGE_SH, encoding="utf-8", newline="\n")
+    (hooks / "post-rewrite").write_text(POST_REWRITE_SH, encoding="utf-8", newline="\n")
+    os.chmod(hooks / "post-merge", 0o755)
+    os.chmod(hooks / "post-rewrite", 0o755)
+    subprocess.run(
+        ["git", "checkout", "-q", "main"], cwd=pm_repo, check=True, env=pm_env
+    )
+    pm_marker.unlink(missing_ok=True)
+    proc = subprocess.run(
+        [shell, str(hooks / "post-rewrite"), "rebase"],
+        cwd=pm_repo,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=pm_env,
+    )
+    check(
+        "post-rewrite rebase runs fold via post-merge",
+        proc.returncode == 0 and pm_marker.exists(),
+        f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
+    )
+    pm_marker.unlink(missing_ok=True)
+    proc = subprocess.run(
+        [shell, str(hooks / "post-rewrite"), "amend"],
+        cwd=pm_repo,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=pm_env,
+    )
+    check(
+        "post-rewrite amend silent",
+        proc.returncode == 0 and not pm_marker.exists(),
+        f"rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
+    )
     shutil.rmtree(pm, ignore_errors=True)
 
     print(f"setup-hooks self-test: {passed}/{total} passed")
@@ -480,11 +554,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         target = install_post_checkout()
         merge_target = install_post_merge()
+        rewrite_target = install_post_rewrite()
     except RuntimeError as exc:
         print(f"setup-hooks: {exc}", file=sys.stderr)
         return 1
     print(f"post-checkout hook installed: {target}.")
     print(f"post-merge hook installed: {merge_target}.")
+    print(f"post-rewrite hook installed: {rewrite_target}.")
     return 0
 
 

@@ -216,7 +216,12 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     todo_text = todo_path.read_text(encoding="utf-8-sig")
     existing = todo_keys(todo_text)
     files = sorted(inbox_dir.glob("*.md"))
-    contents = {path: path.read_text(encoding="utf-8-sig") for path in files}
+    contents: dict[Path, str] = {}
+    for path in files:
+        try:
+            contents[path] = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise RuntimeError(f"cannot decode inbox capture {path}: {exc}") from exc
     matched, unmatched, per_file = collect(contents, existing)
 
     pruned_any = False
@@ -252,8 +257,12 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         ],
         root,
     ).stdout
-    if any(name.startswith(FOLD_BRANCH_PREFIX) for name in open_prs.splitlines()):
+    branches = [name for name in open_prs.splitlines() if name]
+    if any(name.startswith(FOLD_BRANCH_PREFIX) for name in branches):
         note("todo-fold: an open fold PR already exists; skipping.")
+        return 0
+    if branches:
+        note("todo-fold: another PR is open; skipping.")
         return 0
 
     day = date.today().isoformat()
