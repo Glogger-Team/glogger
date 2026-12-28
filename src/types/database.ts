@@ -341,6 +341,13 @@ export interface SnapshotActiveQuest {
   category: "active" | "work_order" | "completed_work_order" | "completed";
 }
 
+export interface QuestLastCompletion {
+  quest_id: number;
+  quest_internal_name: string | null;
+  quest_name: string | null;
+  last_completed_at: string;
+}
+
 // Inventory import types
 
 export interface SnapshotItem {

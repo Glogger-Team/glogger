@@ -40,6 +40,7 @@ export interface QuestData {
   IsCancellable?: boolean;
   ReuseTime_Minutes?: number;
   ReuseTime_Days?: number;
+  ReuseTime_Hours?: number;
   FavorNpc?: string;
   Reward_Favor?: number;
   Objectives?: QuestObjective[];

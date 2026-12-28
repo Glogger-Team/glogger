@@ -1063,6 +1063,7 @@ pub fn run() {
             get_snapshot_stats,
             get_snapshot_currencies,
             get_snapshot_active_quests,
+            get_quest_last_completions,
             compare_snapshots,
             // Character deaths
             get_character_deaths,

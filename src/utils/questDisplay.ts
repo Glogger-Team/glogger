@@ -108,18 +108,78 @@ export function getRequirementDisplay(req: QuestRequirement): string {
   return req.T;
 }
 
+export function reuseTimeMinutes(quest: QuestInfo): number | null {
+  const days = quest.raw?.ReuseTime_Days ?? 0;
+  const hours = quest.raw?.ReuseTime_Hours ?? 0;
+  const minutes = quest.raw?.ReuseTime_Minutes ?? 0;
+  const total = days * 24 * 60 + hours * 60 + minutes;
+  return total > 0 ? total : null;
+}
+
+export function isRepeatableQuest(quest: QuestInfo): boolean {
+  return reuseTimeMinutes(quest) != null;
+}
+
 export function formatReuseTime(quest: QuestInfo): string | null {
-  if (quest.raw?.ReuseTime_Days) {
-    return `${quest.raw.ReuseTime_Days} days`;
-  }
-  if (quest.raw?.ReuseTime_Minutes) {
-    const hours = Math.floor(quest.raw.ReuseTime_Minutes / 60);
-    const mins = quest.raw.ReuseTime_Minutes % 60;
-    if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-    if (hours > 0) return `${hours}h`;
-    return `${mins}m`;
-  }
-  return null;
+  const total = reuseTimeMinutes(quest);
+  if (total == null) return null;
+  const d = Math.floor(total / (24 * 60));
+  const h = Math.floor((total % (24 * 60)) / 60);
+  const m = total % 60;
+  // Preserve existing "N days" display for whole-day cooldowns.
+  if (d > 0 && h === 0 && m === 0) return `${d} days`;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d}d`);
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0) parts.push(`${m}m`);
+  return parts.join(" ");
+}
+
+export function parseNaiveUtc(value: string): Date | null {
+  const normalized = value.includes("T") ? value : value.replace(" ", "T");
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const d = new Date(hasZone ? normalized : normalized + "Z");
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function formatQuestTimestamp(value: string): string {
+  const d = parseNaiveUtc(value);
+  if (!d) return value;
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function questCooldownEndsAt(
+  quest: QuestInfo,
+  lastCompletedAt: string | null | undefined,
+): Date | null {
+  const mins = reuseTimeMinutes(quest);
+  if (mins == null || !lastCompletedAt) return null;
+  const completed = parseNaiveUtc(lastCompletedAt);
+  if (!completed) return null;
+  return new Date(completed.getTime() + mins * 60 * 1000);
+}
+
+export function formatCooldownRemaining(
+  endsAt: Date,
+  now = Date.now(),
+): string {
+  const diffMs = endsAt.getTime() - now;
+  if (diffMs <= 0) return "Ready now";
+  const totalMinutes = Math.ceil(diffMs / 60000);
+  const d = Math.floor(totalMinutes / (24 * 60));
+  const h = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const m = totalMinutes % 60;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d}d`);
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0 && d === 0) parts.push(`${m}m`);
+  return parts.join(" ") || "<1m";
 }
 
 /** Extract the CDN key (e.g. "NPC_Foo") from a FavorNpc path like "AreaName/NPC_Foo" */

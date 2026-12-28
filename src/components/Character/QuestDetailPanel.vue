@@ -83,6 +83,32 @@
             <span class="text-text-muted min-w-24">Reuse Time:</span>
             <span class="text-text-secondary">{{ reuseTime }}</span>
           </div>
+          <div v-if="reuseTime" class="text-sm flex gap-2">
+            <span class="text-text-muted min-w-24">Last Completed:</span>
+            <span class="text-text-secondary">
+              {{ lastCompletedDisplay ?? "No completion recorded" }}
+            </span>
+          </div>
+          <div v-if="reuseTime" class="text-sm flex gap-2">
+            <span class="text-text-muted min-w-24">Cooldown:</span>
+            <span
+              :class="
+                !lastCompletedDisplay
+                  ? 'text-text-secondary'
+                  : cooldownOnCooldown
+                    ? 'text-amber-300'
+                    : 'text-green-300'
+              "
+            >
+              <template v-if="!lastCompletedDisplay">
+                Unknown (no completion recorded)
+              </template>
+              <template v-else-if="cooldownOnCooldown && cooldownEndsAt">
+                On cooldown ({{ formatCooldownRemaining(cooldownEndsAt) }})
+              </template>
+              <template v-else>Ready now</template>
+            </span>
+          </div>
           <div
             v-if="quest.raw?.WorkOrderSkill"
             class="text-sm flex items-baseline gap-2"
@@ -237,6 +263,9 @@ import {
   getQuestLevel,
   getQuestArea,
   formatReuseTime,
+  formatQuestTimestamp,
+  formatCooldownRemaining,
+  questCooldownEndsAt,
   extractNpcKeyFromFavorPath,
 } from "../../utils/questDisplay";
 import QuestRequirementsSection from "./QuestDetailSections/QuestRequirementsSection.vue";
@@ -259,8 +288,10 @@ const props = withDefaults(
     planning?: boolean;
     /** Hide the plan action when another surface owns planning (turn-in planner). */
     planAction?: boolean;
+    /** Last Chat.log completion timestamp for this quest (quest_completions). */
+    lastCompletedAt?: string | null;
   }>(),
-  { planAction: true },
+  { planAction: true, lastCompletedAt: null },
 );
 
 const emit = defineEmits<{ "plan-turn-in": [] }>();
@@ -284,6 +315,16 @@ const evaluated = computed(() => {
 
 const reuseTime = computed(() =>
   props.quest ? formatReuseTime(props.quest) : null,
+);
+const lastCompletedDisplay = computed(() =>
+  props.lastCompletedAt ? formatQuestTimestamp(props.lastCompletedAt) : null,
+);
+const cooldownEndsAt = computed(() =>
+  props.quest ? questCooldownEndsAt(props.quest, props.lastCompletedAt) : null,
+);
+const cooldownOnCooldown = computed(
+  () =>
+    cooldownEndsAt.value != null && cooldownEndsAt.value.getTime() > Date.now(),
 );
 
 watch(
