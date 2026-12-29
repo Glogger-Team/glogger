@@ -95,13 +95,16 @@ Per-tab category map (`currentTabQuests` / `currentTabCategories`):
 
 Readiness covers the Active tab and accepted work orders in the Work Orders backlog. Inventory-scroll-only orders stay out; the Work Orders tab keeps its own full-width panel and status filter. Unverified objectives are collected objectives with no item identifier, non-item objectives, and collected objectives with no quantity; they never count as covered.
 
-### `isRepeatable`
+### `isRepeatableQuest` / `formatReuseTime`
 
 ```text
-isRepeatable(q) = !!(q.raw?.ReuseTime_Minutes || q.raw?.ReuseTime_Days)
+reuseTimeMinutes(q) = (q.raw?.ReuseTime_Days ?? 0) * 1440
+                    + (q.raw?.ReuseTime_Hours ?? 0) * 60
+                    + (q.raw?.ReuseTime_Minutes ?? 0)
+isRepeatableQuest(q) = reuseTimeMinutes(q) != null
 ```
 
-Any quest with a `ReuseTime_Minutes` or `ReuseTime_Days` CDN field counts as repeatable. It drives two behaviors: completed repeatable quests reappear in the Uncompleted tab (permanently completed non-repeatables are hidden), and the Uncompleted tab badges them `Repeatable` instead of `Available`. `NpcQuestsSection` uses the same fields (explicit `> 0` checks) for its repeat marker.
+Any quest with a positive `ReuseTime_Days`, `ReuseTime_Hours`, or `ReuseTime_Minutes` CDN field counts as repeatable. It drives two behaviors: completed repeatable quests reappear in the Uncompleted tab (permanently completed non-repeatables are hidden), and the Uncompleted tab badges them `Repeatable` instead of `Available`. `NpcQuestsSection` and `QuestBrowser` use the shared helpers from `src/utils/questDisplay.ts` for their repeat marker and reuse-time label.
 
 ## Components
 

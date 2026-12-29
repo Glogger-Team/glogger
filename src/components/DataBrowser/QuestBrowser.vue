@@ -463,7 +463,10 @@ import NpcInline from "../Shared/NPC/NpcInline.vue";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
 import QuestInline from "../Shared/Quest/QuestInline.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
-import { extractNpcKeyFromFavorPath } from "../../utils/questDisplay";
+import {
+  extractNpcKeyFromFavorPath,
+  formatReuseTime,
+} from "../../utils/questDisplay";
 
 const props = defineProps<{
   navTarget?: EntityNavigationTarget | null;
@@ -731,20 +734,6 @@ function getRequirementDisplay(req: QuestRequirement): string {
     return `Active skill: ${req.Skill}`;
   }
   return req.T;
-}
-
-function formatReuseTime(quest: QuestInfo): string | null {
-  if (quest.raw?.ReuseTime_Days) {
-    return `${quest.raw.ReuseTime_Days} days`;
-  }
-  if (quest.raw?.ReuseTime_Minutes) {
-    const hours = Math.floor(quest.raw.ReuseTime_Minutes / 60);
-    const mins = quest.raw.ReuseTime_Minutes % 60;
-    if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-    if (hours > 0) return `${hours}h`;
-    return `${mins}m`;
-  }
-  return null;
 }
 
 // Navigate to a specific quest when navTarget changes
