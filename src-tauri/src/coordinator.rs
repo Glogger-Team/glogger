@@ -3992,6 +3992,18 @@ mod retryable_switch_tests {
         app: &tauri::App<tauri::test::MockRuntime>,
     ) -> TestCoordinator {
         let settings = Arc::new(SettingsManager::new(dir.join("settings-dir")).expect("settings"));
+        // Isolate the game/chat root. `AppSettings::default()` points
+        // `game_data_path` at the machine's real Project Gorgon directory, so
+        // the catch-up scan in `poll` reads the live ChatLogs folder — slow
+        // and host-dependent under parallel test runs.
+        let game_root = dir.join("game-root");
+        std::fs::create_dir_all(game_root.join("ChatLogs")).expect("temp game root");
+        settings
+            .update_with(None, |s| {
+                s.game_data_path = game_root.to_string_lossy().into_owned();
+                true
+            })
+            .expect("isolate settings");
         DataIngestCoordinator::new(pool, settings, app.handle().clone(), game_data())
             .expect("coordinator")
     }
@@ -4570,6 +4582,18 @@ mod retryable_player_drain_tests {
         app: &tauri::App<tauri::test::MockRuntime>,
     ) -> TestCoordinator {
         let settings = Arc::new(SettingsManager::new(dir.join("settings-dir")).expect("settings"));
+        // Isolate the game/chat root. `AppSettings::default()` points
+        // `game_data_path` at the machine's real Project Gorgon directory, so
+        // the catch-up scan in `poll` reads the live ChatLogs folder — slow
+        // and host-dependent under parallel test runs.
+        let game_root = dir.join("game-root");
+        std::fs::create_dir_all(game_root.join("ChatLogs")).expect("temp game root");
+        settings
+            .update_with(None, |s| {
+                s.game_data_path = game_root.to_string_lossy().into_owned();
+                true
+            })
+            .expect("isolate settings");
         DataIngestCoordinator::new(pool, settings, app.handle().clone(), game_data())
             .expect("coordinator")
     }
