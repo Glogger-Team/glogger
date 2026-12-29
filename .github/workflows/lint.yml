@@ -315,6 +315,7 @@ jobs:
           mise exec -- python scripts/setup-hooks.py --self-test
           mise exec -- python scripts/todo-fold.py --self-test
           mise exec -- python scripts/lint-scoped.py --self-test
+          mise exec -- python scripts/scratch-cleanup.py --self-test
           mise exec -- python scripts/check-store-hmr.py --base "$BASE"
           mise exec -- python scripts/check-exec-bit.py --base "$BASE"
           mise exec -- python scripts/check-doc-orphans.py --base "$BASE"

@@ -99,8 +99,8 @@ description = "Watcher-forms gate: single-getter-array watch must be multi-sourc
 run = ["python scripts/check-watch-forms.py", "python scripts/check-watch-forms.py --self-test"]
 
 [tasks."lint:authoring"]
-description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook self-test (commit set)"
-run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test"]
+description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/scratch self-tests (commit set)"
+run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
 [tasks."lint:parity"]
 description = "Lint-parity drift guard: hook/docs refs resolve, TODO location contract, fast-set weight (commit-fast slice)"
 # Fails closed on drift between mise.toml (single source of truth),
@@ -196,6 +196,10 @@ depends = ["lint:full"]
 [tasks."todo:fold"]
 description = "Fold local .scratch/inbox captures into TODO.md (docs-only auto-merged PR; --self-test for pins)"
 run = ["python scripts/todo-fold.py"]
+
+[tasks."scratch:cleanup"]
+description = "Inventory/clean .scratch workspace (dry run default; --apply deletes only recognized PR body drafts; --self-test for pins)"
+run = ["python scripts/scratch-cleanup.py"]
 
 [tasks.worktree]
 description = "Cut a ticket worktree + install its node_modules (usage: mise run worktree <branch> [base] [--path <dir>])"
