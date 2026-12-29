@@ -26,6 +26,8 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -245,24 +247,30 @@ def run(
     return proc
 
 
-def repo_slug(root: Path) -> str:
-    remote = run(["git", "remote", "get-url", "origin"], root).stdout.strip()
+def repo_slug(root: Path, run_fn=run) -> str:
+    remote = run_fn(["git", "remote", "get-url", "origin"], root).stdout.strip()
     match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", remote)
     if not match:
         raise RuntimeError(f"cannot derive owner/repo from origin remote: {remote}")
     return match.group(1)
 
 
-def fold_inbox(root: Path, from_hook: bool) -> int:
+def fold_inbox(
+    root: Path,
+    from_hook: bool,
+    *,
+    run_fn=run,
+    write_receipt_fn=write_receipt,
+) -> int:
     def note(message: str) -> None:
         if not from_hook:
             print(message)
 
-    branch_proc = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], root)
+    branch_proc = run_fn(["git", "rev-parse", "--abbrev-ref", "HEAD"], root)
     if branch_proc.stdout.strip() != "main":
         note("todo-fold: not on main; skipping.")
         return 0
-    dirty = run(["git", "status", "--porcelain", "--untracked-files=no"], root)
+    dirty = run_fn(["git", "status", "--porcelain", "--untracked-files=no"], root)
     if dirty.stdout.strip():
         note("todo-fold: main checkout has tracked changes; skipping.")
         return 0
@@ -282,8 +290,8 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     if fetch.returncode != 0:
         note("todo-fold: cannot fetch origin/main; skipping.")
         return 0
-    local_main = run(["git", "rev-parse", "main"], root).stdout.strip()
-    origin_main = run(["git", "rev-parse", "origin/main"], root).stdout.strip()
+    local_main = run_fn(["git", "rev-parse", "main"], root).stdout.strip()
+    origin_main = run_fn(["git", "rev-parse", "origin/main"], root).stdout.strip()
     if local_main != origin_main:
         note("todo-fold: local main is not at origin/main; pull first, then fold.")
         return 0
@@ -304,6 +312,15 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     matched, unmatched, per_file = collect(contents, existing)
     unmatched = foldable_unmatched(unmatched, receipt_keys)
 
+    # Consume receipt keys BEFORE pruning captures. If the receipt write
+    # fails, the inbox files stay intact: pruning first then failing would
+    # leave stale suppression keys on disk for captures already deleted,
+    # silently suppressing a future identical capture.
+    consumed_receipt = receipt_keys & matched
+    if consumed_receipt:
+        receipt_keys -= consumed_receipt
+        write_receipt_fn(receipt_path, receipt_keys)
+
     pruned_any = False
     for path, bullets in per_file.items():
         if not any(normalize(text) in matched for text in bullets):
@@ -315,18 +332,13 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
             path.write_text(new_content, encoding="utf-8", newline="\n")
         pruned_any = True
 
-    consumed_receipt = receipt_keys & matched
-    if consumed_receipt:
-        receipt_keys -= consumed_receipt
-        write_receipt(receipt_path, receipt_keys)
-
     if not unmatched:
         if pruned_any:
             note("todo-fold: pruned folded captures; nothing new to fold.")
         return 0
 
-    slug = repo_slug(root)
-    open_prs = run(
+    slug = repo_slug(root, run_fn)
+    open_prs = run_fn(
         [
             "gh",
             "pr",
@@ -360,18 +372,18 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     worktree = tmp_parent / "wt"
     skip_hook_env = {**os.environ, "GLOGGER_SKIP_POST_CHECKOUT": "1"}
     try:
-        run(
+        run_fn(
             ["git", "worktree", "add", "-b", branch, str(worktree), "main"],
             root,
             env=skip_hook_env,
         )
         (worktree / TODO_NAME).write_text(new_todo, encoding="utf-8", newline="\n")
-        run(["git", "add", TODO_NAME], worktree)
+        run_fn(["git", "add", TODO_NAME], worktree)
         body = (
             f"Folded {len(unmatched)} inbox capture(s) into `{TODO_NAME}` "
             f"under `{heading}`."
         )
-        run(
+        run_fn(
             [
                 "git",
                 "commit",
@@ -383,7 +395,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
             ],
             worktree,
         )
-        run(
+        run_fn(
             ["git", "push", "--no-verify", "origin", f"HEAD:refs/heads/{branch}"],
             worktree,
         )
@@ -423,8 +435,8 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     new_receipt_keys = {normalize(text) for text in unmatched}
     receipt_keys |= new_receipt_keys
     try:
-        write_receipt(receipt_path, receipt_keys)
-        created = run(
+        write_receipt_fn(receipt_path, receipt_keys)
+        created = run_fn(
             [
                 "gh",
                 "pr",
@@ -445,7 +457,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     except Exception:
         receipt_keys -= new_receipt_keys
         try:
-            write_receipt(receipt_path, receipt_keys)
+            write_receipt_fn(receipt_path, receipt_keys)
         except Exception as receipt_exc:  # noqa: BLE001 - best-effort rollback
             print(
                 f"todo-fold: warning: receipt rollback failed: {receipt_exc}",
@@ -610,6 +622,310 @@ def self_test() -> int:
         check("corrupt receipt fails closed", corrupt_failed)
         write_receipt(receipt, set())
         check("empty receipt deleted", not receipt.exists())
+
+    # Executable failure-path drills for fold_inbox against a real temp git
+    # repo + bare origin. gh commands are intercepted by an injected runner
+    # and receipt writes by an injected writer, so no source inspection or
+    # real network/GitHub call is involved.
+    def clean_git_env() -> dict[str, str]:
+        # Strip GIT_* exported by an outer commit/hook; scratch repos must
+        # not inherit the caller's index/worktree context.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(
+            GIT_AUTHOR_NAME="Test",
+            GIT_AUTHOR_EMAIL="t@t",
+            GIT_COMMITTER_NAME="Test",
+            GIT_COMMITTER_EMAIL="t@t",
+        )
+        return env
+
+    @contextlib.contextmanager
+    def patched_environ(env: dict[str, str]):
+        old = os.environ.copy()
+        os.environ.clear()
+        os.environ.update(env)
+        try:
+            yield
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+    def git_out(args: list[str], cwd: Path) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            env=clean_git_env(),
+        )
+        return proc.stdout
+
+    def make_fold_repo(
+        tmp: Path,
+        *,
+        todo: str = "# TODO\n\n- [ ] Existing\n",
+        inbox: str = "- New capture\n",
+        receipt: set[str] | None = None,
+    ) -> tuple[Path, Path]:
+        env = clean_git_env()
+        bare = tmp / "origin.git"
+        repo = tmp / "repo"
+        repo.mkdir()
+        subprocess.run(
+            ["git", "init", "--bare", "-q", str(bare)],
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main"],
+            cwd=repo,
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "t@t"],
+            cwd=repo,
+            check=True,
+            env=env,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "t"],
+            cwd=repo,
+            check=True,
+            env=env,
+        )
+        (repo / TODO_NAME).write_text(todo, encoding="utf-8", newline="\n")
+        inbox_dir = repo / ".scratch" / "inbox"
+        inbox_dir.mkdir(parents=True)
+        (inbox_dir / "notes.md").write_text(inbox, encoding="utf-8", newline="\n")
+        if receipt is not None:
+            (repo / FOLD_RECEIPT_REL).write_text(
+                json.dumps(sorted(receipt)), encoding="utf-8", newline="\n"
+            )
+        subprocess.run(
+            ["git", "add", TODO_NAME],
+            cwd=repo,
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "init"],
+            cwd=repo,
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "remote", "add", "origin", str(bare)],
+            cwd=repo,
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "push", "-q", "-u", "origin", "main"],
+            cwd=repo,
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+        return repo, bare
+
+    def fake_runner(*, fail_pr_create: bool = False):
+        def runner(cmd, cwd, env=None):
+            if cmd[:3] == ["git", "remote", "get-url"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout="https://github.com/Test/Repo.git\n", stderr=""
+                )
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            if cmd[:3] == ["gh", "pr", "create"]:
+                if fail_pr_create:
+                    raise RuntimeError("gh pr create failed: injected")
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout="https://github.com/Test/Repo/pull/1\n",
+                    stderr="",
+                )
+            return run(cmd, cwd, env)
+
+        return runner
+
+    def fold_branches(cwd: Path) -> list[str]:
+        out = git_out(["branch", "--list", "docs/todo-fold-*"], cwd)
+        return [
+            line.replace("* ", "").strip() for line in out.splitlines() if line.strip()
+        ]
+
+    def worktree_registered_count(repo: Path) -> int:
+        return sum(
+            1
+            for line in git_out(["worktree", "list", "--porcelain"], repo).splitlines()
+            if line.startswith("worktree ")
+        )
+
+    def cleanup_intact(repo: Path, bare: Path) -> bool:
+        return (
+            not fold_branches(repo)
+            and not fold_branches(bare)
+            and worktree_registered_count(repo) == 1
+        )
+
+    # Receipt consume write failure happens before inbox pruning: the
+    # capture and the on-disk receipt keys stay intact for a later retry.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, _bare = make_fold_repo(
+            Path(tmp),
+            todo="# TODO\n\n- [ ] Already folded\n",
+            inbox="- Already folded\n",
+            receipt={"Already folded"},
+        )
+
+        def fail_consume(path: Path, keys: set[str]) -> None:
+            raise OSError("injected consume receipt write failure")
+
+        with patched_environ(clean_git_env()):
+            try:
+                fold_inbox(
+                    repo,
+                    False,
+                    run_fn=fake_runner(),
+                    write_receipt_fn=fail_consume,
+                )
+                consume_raised = False
+            except OSError:
+                consume_raised = True
+        inbox_path = repo / ".scratch" / "inbox" / "notes.md"
+        check(
+            "consume receipt write failure preserves inbox capture",
+            consume_raised
+            and inbox_path.is_file()
+            and "Already folded" in inbox_path.read_text(encoding="utf-8"),
+            f"raised={consume_raised} exists={inbox_path.is_file()}",
+        )
+        check(
+            "consume receipt write failure keeps receipt keys on disk",
+            read_receipt(repo / FOLD_RECEIPT_REL) == {"Already folded"},
+        )
+
+    # Pre-PR receipt write failure: rollback write runs, remote branch and
+    # local worktree/branch are cleaned up.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bare = make_fold_repo(Path(tmp))
+        receipt_calls: list[set[str]] = []
+
+        def fail_first_receipt(path: Path, keys: set[str]) -> None:
+            receipt_calls.append(set(keys))
+            if len(receipt_calls) == 1:
+                raise OSError("injected pre-PR receipt write failure")
+            write_receipt(path, keys)
+
+        with patched_environ(clean_git_env()):
+            try:
+                fold_inbox(
+                    repo,
+                    False,
+                    run_fn=fake_runner(),
+                    write_receipt_fn=fail_first_receipt,
+                )
+                pre_pr_raised = False
+            except OSError:
+                pre_pr_raised = True
+        check(
+            "pre-PR receipt write failure re-raises and rolls back",
+            pre_pr_raised
+            and len(receipt_calls) == 2
+            and not (repo / FOLD_RECEIPT_REL).exists(),
+            f"raised={pre_pr_raised} calls={receipt_calls}",
+        )
+        check(
+            "pre-PR receipt write failure cleans branch and worktree",
+            cleanup_intact(repo, bare),
+        )
+
+    # PR create failure: receipt rolls back to its prior keys and cleanup
+    # deletes the pushed remote branch too.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bare = make_fold_repo(Path(tmp), receipt={"prior key"})
+        with patched_environ(clean_git_env()):
+            try:
+                fold_inbox(repo, False, run_fn=fake_runner(fail_pr_create=True))
+                pr_failed = False
+            except RuntimeError as exc:
+                pr_failed = "injected" in str(exc)
+        check(
+            "PR create failure rolls receipt back to prior keys",
+            pr_failed and read_receipt(repo / FOLD_RECEIPT_REL) == {"prior key"},
+            f"failed={pr_failed}",
+        )
+        check(
+            "PR create failure deletes remote branch and worktree",
+            cleanup_intact(repo, bare),
+        )
+
+    # Rollback write failure: warning is printed, the original error still
+    # propagates, and branch/worktree cleanup still runs.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bare = make_fold_repo(Path(tmp))
+
+        def always_fail_receipt(path: Path, keys: set[str]) -> None:
+            raise OSError("injected receipt write failure")
+
+        stderr = io.StringIO()
+        with patched_environ(clean_git_env()), contextlib.redirect_stderr(stderr):
+            try:
+                fold_inbox(
+                    repo,
+                    False,
+                    run_fn=fake_runner(),
+                    write_receipt_fn=always_fail_receipt,
+                )
+                rollback_raised = False
+            except OSError:
+                rollback_raised = True
+        check(
+            "rollback failure warns and re-raises",
+            rollback_raised and "receipt rollback failed" in stderr.getvalue(),
+            stderr.getvalue(),
+        )
+        check(
+            "rollback failure still deletes remote branch and worktree",
+            cleanup_intact(repo, bare),
+        )
+
+    # Success path: TODO/receipt written, local branch + worktree removed,
+    # pushed PR branch left on origin for the open PR.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bare = make_fold_repo(Path(tmp))
+        with patched_environ(clean_git_env()):
+            rc = fold_inbox(repo, False, run_fn=fake_runner())
+        remote_branches = fold_branches(bare)
+        folded_todo = (
+            git_out(["show", f"refs/heads/{remote_branches[0]}:{TODO_NAME}"], bare)
+            if len(remote_branches) == 1
+            else ""
+        )
+        check(
+            "fold success writes TODO and receipt",
+            rc == 0
+            and "- [ ] New capture" in folded_todo
+            and read_receipt(repo / FOLD_RECEIPT_REL) == {normalize("New capture")},
+            f"branches={remote_branches} folded={folded_todo!r}",
+        )
+        check(
+            "fold success cleans local branch and worktree",
+            rc == 0
+            and not fold_branches(repo)
+            and len(fold_branches(bare)) == 1
+            and worktree_registered_count(repo) == 1,
+            f"local={fold_branches(repo)} remote={fold_branches(bare)}",
+        )
     print(f"todo-fold self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
 
