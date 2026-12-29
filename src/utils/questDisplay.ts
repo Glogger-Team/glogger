@@ -192,8 +192,8 @@ export function getQuestCooldownState(
 
 export interface QuestCompletionRowLike {
   quest_id: number;
-  quest_internal_name: string | null;
-  quest_name: string | null;
+  quest_internal_name?: string | null;
+  quest_name?: string | null;
   last_completed_at: string;
 }
 
