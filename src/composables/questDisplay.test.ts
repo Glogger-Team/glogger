@@ -7,7 +7,9 @@ import { describe, it } from "node:test";
 // @ts-ignore: no @types/node on purpose
 import assert from "node:assert/strict";
 import {
+  formatReuseTime,
   getQuestCooldownState,
+  isRepeatableQuest,
   mapQuestCompletionsByInternalName,
   questCooldownEndsAt,
 } from "../utils/questDisplay.ts";
@@ -152,5 +154,31 @@ describe("mapQuestCompletionsByInternalName", () => {
       m.get("UniqueQuest")?.last_completed_at,
       "2026-02-01 00:00:00",
     );
+  });
+});
+
+describe("isRepeatableQuest / formatReuseTime", () => {
+  it("treats hour-only reuse times as repeatable", () => {
+    const q = quest({ ReuseTime_Hours: 22 });
+    assert.equal(isRepeatableQuest(q), true);
+    assert.equal(formatReuseTime(q), "22h");
+  });
+
+  it("combines hours and minutes and preserves whole-day labels", () => {
+    assert.equal(
+      formatReuseTime(quest({ ReuseTime_Hours: 2, ReuseTime_Minutes: 30 })),
+      "2h 30m",
+    );
+    assert.equal(formatReuseTime(quest({ ReuseTime_Days: 1 })), "1 days");
+  });
+
+  it("treats zero reuse fields as non-repeatable", () => {
+    const q = quest({
+      ReuseTime_Days: 0,
+      ReuseTime_Hours: 0,
+      ReuseTime_Minutes: 0,
+    });
+    assert.equal(isRepeatableQuest(q), false);
+    assert.equal(formatReuseTime(q), null);
   });
 });

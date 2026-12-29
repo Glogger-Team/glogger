@@ -14,7 +14,7 @@
       >
         <QuestInline :reference="quest.internal_name" />
         <span
-          v-if="isRepeatable(quest)"
+          v-if="isRepeatableQuest(quest)"
           class="text-[10px] text-cyan-400 shrink-0"
           title="Repeatable"
         >
@@ -33,9 +33,9 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import type { QuestInfo } from "../../../types/gameData";
 import { useGameDataStore } from "../../../stores/gameDataStore";
 import QuestInline from "../../Shared/Quest/QuestInline.vue";
+import { isRepeatableQuest } from "../../../utils/questDisplay";
 
 const props = defineProps<{
   npcKey: string;
@@ -43,18 +43,11 @@ const props = defineProps<{
 
 const gameData = useGameDataStore();
 
-function isRepeatable(quest: QuestInfo): boolean {
-  return (
-    (quest.raw.ReuseTime_Minutes != null && quest.raw.ReuseTime_Minutes > 0) ||
-    (quest.raw.ReuseTime_Days != null && quest.raw.ReuseTime_Days > 0)
-  );
-}
-
 const sortedQuests = computed(() => {
   const quests = gameData.getQuestsForNpc(props.npcKey);
   return [...quests].sort((a, b) => {
-    const aRepeat = isRepeatable(a) ? 1 : 0;
-    const bRepeat = isRepeatable(b) ? 1 : 0;
+    const aRepeat = isRepeatableQuest(a) ? 1 : 0;
+    const bRepeat = isRepeatableQuest(b) ? 1 : 0;
     if (aRepeat !== bRepeat) return aRepeat - bRepeat;
     return (b.raw.Reward_Favor ?? 0) - (a.raw.Reward_Favor ?? 0);
   });

@@ -179,7 +179,7 @@ Cross-references player inventory with NPC gift preferences:
 Shows quests associated with the NPC via `gameDataStore.getQuestsForNpc()`:
 
 - Quest names via QuestInline component
-- Repeatable indicator for quests with `ReuseTime_Minutes` or `ReuseTime_Days`
+- Repeatable indicator for quests with `ReuseTime_Minutes`, `ReuseTime_Hours`, or `ReuseTime_Days` (shared `isRepeatableQuest` helper)
 - Favor reward amounts
 - Sorted: non-repeatable first, then repeatable; within each group by favor reward descending
 
