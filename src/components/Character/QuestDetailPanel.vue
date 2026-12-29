@@ -89,6 +89,9 @@
               <template v-if="completionsError">
                 Unknown (completion history unavailable)
               </template>
+              <template v-else-if="completionsLoading">
+                Loading completion history...
+              </template>
               <template v-else-if="cooldownView.kind === 'unreadable'">
                 Unreadable timestamp
               </template>
@@ -103,6 +106,7 @@
             <span
               :class="
                 completionsError ||
+                completionsLoading ||
                 cooldownView.kind === 'unreadable' ||
                 cooldownView.kind === 'no_record'
                   ? 'text-text-secondary'
@@ -113,6 +117,9 @@
             >
               <template v-if="completionsError">
                 Unknown (completion history unavailable)
+              </template>
+              <template v-else-if="completionsLoading">
+                Loading completion history...
               </template>
               <template v-else-if="cooldownView.kind === 'unreadable'">
                 Unknown (unreadable timestamp)
@@ -312,10 +319,17 @@ const props = withDefaults(
     planAction?: boolean;
     /** Last Chat.log completion timestamp for this quest (quest_completions). */
     lastCompletedAt?: string | null;
+    /** Loading completion history; suppress "no completion" claims. */
+    completionsLoading?: boolean;
     /** Error loading completion history; suppress "no completion" claims. */
     completionsError?: string;
   }>(),
-  { planAction: true, lastCompletedAt: null, completionsError: "" },
+  {
+    planAction: true,
+    lastCompletedAt: null,
+    completionsLoading: false,
+    completionsError: "",
+  },
 );
 
 const emit = defineEmits<{ "plan-turn-in": [] }>();
