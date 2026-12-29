@@ -37,6 +37,27 @@ pub fn quest_last_completions_for<C: crate::db::DbRead + ?Sized>(
     rows.collect()
 }
 
+/// Map DB rows to IPC rows, resolving `quest_<id>` through the CDN quests map.
+fn map_last_completions(
+    rows: Vec<(i64, Option<String>, String)>,
+    game_data: &crate::game_data::GameData,
+) -> Vec<QuestLastCompletion> {
+    rows.into_iter()
+        .map(|(quest_id, quest_name, last_completed_at)| {
+            let quest_internal_name = game_data
+                .quests
+                .get(&format!("quest_{quest_id}"))
+                .map(|q| q.internal_name.clone());
+            QuestLastCompletion {
+                quest_id,
+                quest_internal_name,
+                quest_name,
+                last_completed_at,
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn get_quest_last_completions(
     db: State<'_, DbPool>,
@@ -53,21 +74,7 @@ pub async fn get_quest_last_completions(
     };
 
     let gd = game_data.read().await;
-    Ok(rows
-        .into_iter()
-        .map(|(quest_id, quest_name, last_completed_at)| {
-            let quest_internal_name = gd
-                .quests
-                .get(&format!("quest_{quest_id}"))
-                .map(|q| q.internal_name.clone());
-            QuestLastCompletion {
-                quest_id,
-                quest_internal_name,
-                quest_name,
-                last_completed_at,
-            }
-        })
-        .collect())
+    Ok(map_last_completions(rows, &gd))
 }
 
 #[cfg(test)]
@@ -125,6 +132,81 @@ mod tests {
         let conn = setup();
         let rows = quest_last_completions_for(&conn, "Nobody", "ServerA").unwrap();
         assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn last_completion_scopes_same_character_by_server() {
+        let conn = setup();
+        for (server, ts) in [
+            ("ServerA", "2026-01-01 10:00:00"),
+            ("ServerB", "2026-03-01 10:00:00"),
+        ] {
+            conn.execute(
+                "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+                 VALUES ('Hero', ?1, ?2, 10052, 'A Quest', ?3)",
+                rusqlite::params![server, ts, format!("line-{server}")],
+            )
+            .unwrap();
+        }
+
+        let server_a = quest_last_completions_for(&conn, "Hero", "ServerA").unwrap();
+        assert_eq!(
+            server_a,
+            vec![(
+                10052,
+                Some("A Quest".to_string()),
+                "2026-01-01 10:00:00".to_string()
+            )]
+        );
+        let server_b = quest_last_completions_for(&conn, "Hero", "ServerB").unwrap();
+        assert_eq!(
+            server_b,
+            vec![(
+                10052,
+                Some("A Quest".to_string()),
+                "2026-03-01 10:00:00".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn last_completion_maps_quest_key_to_cdn_internal_name() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Hero', 'ServerA', '2026-02-01 10:00:00', 10052, 'A Quest', 'line-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO quest_completions (character_name, server_name, completed_at, quest_id, quest_name, source_line_id)
+             VALUES ('Hero', 'ServerA', '2026-01-15 10:00:00', 20001, 'Other', 'line-2')",
+            [],
+        )
+        .unwrap();
+
+        let rows = quest_last_completions_for(&conn, "Hero", "ServerA").unwrap();
+        let mut game_data = crate::game_data::GameData::empty();
+        game_data.quests.insert(
+            "quest_10052".to_string(),
+            crate::game_data::QuestInfo {
+                internal_name: "Quest_CDN_A".to_string(),
+                raw: serde_json::json!({"InternalName": "Quest_CDN_A"}),
+            },
+        );
+
+        let mapped = map_last_completions(rows, &game_data);
+        assert_eq!(mapped.len(), 2);
+        assert_eq!(mapped[0].quest_id, 10052);
+        assert_eq!(
+            mapped[0].quest_internal_name.as_deref(),
+            Some("Quest_CDN_A")
+        );
+        assert_eq!(mapped[0].quest_name.as_deref(), Some("A Quest"));
+        assert_eq!(mapped[0].last_completed_at, "2026-02-01 10:00:00");
+        assert_eq!(mapped[1].quest_id, 20001);
+        assert_eq!(mapped[1].quest_internal_name, None);
+        assert_eq!(mapped[1].quest_name.as_deref(), Some("Other"));
     }
 }
 
