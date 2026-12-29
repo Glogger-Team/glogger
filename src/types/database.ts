@@ -1,7 +1,7 @@
 // Database statistics and admin types
 //
 // Byte-identical shapes are re-exported from the generated Specta bindings
-// (`admin` / `character` / `inventory` / `chat` / `settings` / `chatDb`
+// (`admin` / `character` / `inventory` / `chat` / `settings` / `chatDb` / `quest`
 // `*.specta.ts`). The hand definitions that remain differ from the bindings
 // (`PurgeOptions` optional vs required-null; `MarketPrice*`/`Sale*` prices are
 // `number` here but `number | null` in the bindings and `*Input` vendor/method
@@ -47,6 +47,7 @@ export type {
   ChatItemLinkRow as ChatItemLink,
   ChatDayRow as ChatDay,
 } from "./chatDb.specta";
+export type { QuestLastCompletion } from "./quest.specta";
 import type { ChatItemLinkRow as ChatItemLink } from "./chatDb.specta";
 import type {
   ConditionMatch,
@@ -339,13 +340,6 @@ export interface SnapshotStat {
 export interface SnapshotActiveQuest {
   quest_key: string;
   category: "active" | "work_order" | "completed_work_order" | "completed";
-}
-
-export interface QuestLastCompletion {
-  quest_id: number;
-  quest_internal_name: string | null;
-  quest_name: string | null;
-  last_completed_at: string;
 }
 
 // Inventory import types
