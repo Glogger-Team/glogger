@@ -21,6 +21,8 @@ import MilkingTimersWidget from "./widgets/MilkingTimersWidget.vue";
 import MushroomFarmingWidget from "./widgets/MushroomFarmingWidget.vue";
 import WordsOfPowerWidget from "./widgets/WordsOfPowerWidget.vue";
 import TimerWidget from "./widgets/TimerWidget.vue";
+import RecurrentTimerWidget from "./widgets/RecurrentTimerWidget.vue";
+import RecurrentTimerConfig from "./widgets/RecurrentTimerConfig.vue";
 import TripPlannerWidget from "./widgets/TripPlannerWidget.vue";
 import TripPlannerWidgetConfig from "./widgets/TripPlannerWidgetConfig.vue";
 import TurnInPlannerWidget from "./widgets/TurnInPlannerWidget.vue";
@@ -206,6 +208,13 @@ export const DASHBOARD_WIDGETS: DashboardWidget[] = [
     id: "harvest-almanac",
     name: "Almanac of Corruption",
     component: HarvestAlmanacWidget,
+    defaultSize: "small",
+  },
+  {
+    id: "recurrent-timer",
+    name: "Recurring Events",
+    component: RecurrentTimerWidget,
+    configComponent: RecurrentTimerConfig,
     defaultSize: "small",
   },
   {
