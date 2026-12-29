@@ -23,6 +23,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
+import os
 import re
 import sys
 import tempfile
@@ -202,6 +205,7 @@ def self_test() -> int:
             "board.md": "board\n",
             "PROMPTS.md": "prompts\n",
             "notes.md": "notes\n",
+            "spec.md": "spec\n",
             "todo-fold-receipt.json": "[]\n",
             "weird.txt": "unknown\n",
             "pr-body-demo.txt": "not a draft\n",
@@ -212,15 +216,22 @@ def self_test() -> int:
             "inbox/capture.md",
             "briefs/brief.md",
             "notes/nested.md",
+            "prompts/prompt.md",
             "feature-a/issues/01.md",
             "feature-b/spec.md",
             "feature-b/issues/02.md",
+            "feature-c/spec.md",
             "managed-skills-backup-x/SKILL.md",
             "review/pr-body-nested.md",
         ):
             path = scratch / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("x\n", encoding="utf-8")
+        link_supported = True
+        try:
+            os.symlink(scratch / "weird.txt", scratch / "pr-body-link.md")
+        except OSError:
+            link_supported = False
         classified = classify(scratch)
         check(
             "ephemeral classification is PR body drafts only",
@@ -234,26 +245,52 @@ def self_test() -> int:
                 "board.md",
                 "PROMPTS.md",
                 "notes.md",
+                "spec.md",
                 "todo-fold-receipt.json",
                 "inbox",
                 "briefs",
                 "notes",
+                "prompts",
                 "feature-a",
                 "feature-b",
+                "feature-c",
             },
             sorted(p.name for p in classified.protected),
         )
+        expected_unrecognized = {
+            "weird.txt",
+            "pr-body-demo.txt",
+            "managed-skills-backup-x",
+            "review",
+        }
+        if link_supported:
+            expected_unrecognized.add("pr-body-link.md")
         check(
             "unrecognized classification covers unknown/backups/review/nested drafts",
-            {p.name for p in classified.unrecognized}
-            == {
-                "weird.txt",
-                "pr-body-demo.txt",
-                "managed-skills-backup-x",
-                "review",
-            },
+            {p.name for p in classified.unrecognized} == expected_unrecognized,
             sorted(p.name for p in classified.unrecognized),
         )
+        if link_supported:
+            check(
+                "symlink named like a draft stays unrecognized and target preserved",
+                (scratch / "pr-body-link.md").is_symlink()
+                and (scratch / "weird.txt").is_file(),
+            )
+        # Snapshot every non-ephemeral file before any operation so each
+        # later check proves protected + unrecognized preservation.
+        protected_snapshot = {
+            p.relative_to(scratch).as_posix(): p.read_bytes()
+            for p in scratch.rglob("*")
+            if p.is_file()
+            and p.relative_to(scratch).parts[0] not in {"pr-body-demo.md", "pr-body.md"}
+        }
+
+        def preserved() -> bool:
+            return all(
+                (scratch / rel).is_file() and (scratch / rel).read_bytes() == data
+                for rel, data in protected_snapshot.items()
+            )
+
         # Dry run: lists entries, deletes nothing.
         rc, out, _err = collect_output(lambda o, e: run_cleanup(scratch, out=o, err=e))
         check(
@@ -261,22 +298,21 @@ def self_test() -> int:
             rc == 0
             and "dry run" in out
             and "pr-body-demo.md" in out
+            and "board.md" in out
+            and "inbox/" in out
+            and "weird.txt" in out
+            and "managed-skills-backup-x/" in out
             and "protected preserved" in out
             and "unrecognized left untouched" in out
             and "deleted=0" in out
             and (scratch / "pr-body-demo.md").is_file()
-            and (scratch / "pr-body.md").is_file(),
+            and (scratch / "pr-body.md").is_file()
+            and preserved(),
             out,
         )
         # Apply with an injected unlink failure: only the failing draft stays,
         # the other ephemeral file is deleted, and nothing protected/unknown
         # is touched.
-        protected_snapshot = {
-            p.relative_to(scratch).as_posix(): p.read_bytes()
-            for p in scratch.rglob("*")
-            if p.is_file()
-            and p.relative_to(scratch).parts[0] not in {"pr-body-demo.md", "pr-body.md"}
-        }
         calls: list[str] = []
 
         def fail_first_unlink(path: Path) -> None:
@@ -302,10 +338,7 @@ def self_test() -> int:
         )
         check(
             "apply failure leaves protected and unrecognized entries untouched",
-            all(
-                (scratch / rel).read_bytes() == data
-                for rel, data in protected_snapshot.items()
-            ),
+            preserved(),
         )
         # Apply success removes the remaining draft and is idempotent.
         rc, out, _err = collect_output(
@@ -316,7 +349,10 @@ def self_test() -> int:
             rc == 0
             and not (scratch / "pr-body-demo.md").exists()
             and "deleted=1 failed=0" in out
-            and "protected preserved" in out,
+            and "protected preserved" in out
+            and "board.md" in out
+            and "weird.txt" in out
+            and preserved(),
             out,
         )
         rc, out, _err = collect_output(
@@ -324,8 +360,43 @@ def self_test() -> int:
         )
         check(
             "second apply is a clean no-op",
-            rc == 0 and "ephemeral=0" in out and "deleted=0" in out,
+            rc == 0 and "ephemeral=0" in out and "deleted=0" in out and preserved(),
             out,
+        )
+        # CLI boundary: default dry run, --apply removes only ephemeral files.
+        cli_root = base / "cli-root"
+        cli_scratch = cli_root / SCRATCH_NAME
+        cli_scratch.mkdir(parents=True)
+        (cli_scratch / "pr-body-cli.md").write_text("draft\n", encoding="utf-8")
+        (cli_scratch / "board.md").write_text("board\n", encoding="utf-8")
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            contextlib.redirect_stdout(out_buf),
+            contextlib.redirect_stderr(err_buf),
+        ):
+            rc = main(["--root", str(cli_root)])
+        check(
+            "main default is dry run",
+            rc == 0
+            and "dry run" in out_buf.getvalue()
+            and (cli_scratch / "pr-body-cli.md").is_file(),
+            f"rc={rc} out={out_buf.getvalue()!r} err={err_buf.getvalue()!r}",
+        )
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            contextlib.redirect_stdout(out_buf),
+            contextlib.redirect_stderr(err_buf),
+        ):
+            rc = main(["--root", str(cli_root), "--apply"])
+        check(
+            "main --apply deletes only recognized ephemeral draft",
+            rc == 0
+            and not (cli_scratch / "pr-body-cli.md").exists()
+            and (cli_scratch / "board.md").is_file()
+            and "deleted=1 failed=0" in out_buf.getvalue(),
+            f"rc={rc} out={out_buf.getvalue()!r} err={err_buf.getvalue()!r}",
         )
         # A non-directory .scratch fails closed.
         weird_root = base / "weird-root"
