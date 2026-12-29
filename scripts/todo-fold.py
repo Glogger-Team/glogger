@@ -22,6 +22,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -33,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INBOX_REL = Path(".scratch") / "inbox"
+FOLD_RECEIPT_REL = Path(".scratch") / "todo-fold-receipt.json"
 TODO_NAME = "TODO.md"
 FOLD_HEADING_PREFIX = "## Inbox fold "
 FOLD_BRANCH_PREFIX = "docs/todo-fold-"
@@ -47,19 +49,49 @@ def bullet_text(line: str) -> str | None:
     if not line.startswith("- "):
         return None
     text = line[2:].strip()
+    if text == "[ ]":
+        return None
     if text.startswith("[ ] "):
         text = text[4:].strip()
     return text or None
 
 
-def inbox_bullets(content: str) -> list[str]:
+def inbox_blocks(content: str) -> list[tuple[str, int, int]]:
+    """Return (stitched text, start line, end line) per top-level bullet.
+
+    Indented non-bullet lines are continuation lines stitched onto the
+    preceding bullet; nested bullets stay ignored for capture text but remain
+    inside the block's line range so pruning removes them with their parent.
+    """
     content = content.lstrip("\ufeff")
-    bullets: list[str] = []
-    for line in content.splitlines():
-        text = bullet_text(line)
-        if text is not None:
-            bullets.append(text)
-    return bullets
+    lines = content.splitlines()
+    blocks: list[tuple[str, int, int]] = []
+    i = 0
+    while i < len(lines):
+        text = bullet_text(lines[i])
+        if text is None:
+            i += 1
+            continue
+        start = i
+        parts = [text]
+        i += 1
+        nested = False
+        while i < len(lines):
+            line = lines[i]
+            if not line.strip() or not line[:1].isspace():
+                break
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                nested = True
+            elif not nested:
+                parts.append(stripped)
+            i += 1
+        blocks.append((" ".join(parts).strip(), start, i))
+    return blocks
+
+
+def inbox_bullets(content: str) -> list[str]:
+    return [text for text, _, _ in inbox_blocks(content)]
 
 
 def todo_keys(content: str) -> set[str]:
@@ -74,6 +106,41 @@ def todo_keys(content: str) -> set[str]:
         if body:
             keys.add(normalize(body))
     return keys
+
+
+def read_receipt(path: Path) -> set[str]:
+    """Load folded inbox keys; missing file is empty, corrupt file fails closed."""
+    if not path.is_file():
+        return set()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"cannot read fold receipt {path}: {exc}") from exc
+    if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
+        raise RuntimeError(f"invalid fold receipt {path}: expected JSON string list")
+    return set(raw)
+
+
+def write_receipt(path: Path, keys: set[str]) -> None:
+    if not keys:
+        if path.exists():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        tmp_path.write_text(
+            json.dumps(sorted(keys), indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tmp_path.replace(path)
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def collect(
@@ -95,6 +162,11 @@ def collect(
                 seen.add(key)
                 unmatched.append(text)
     return matched, unmatched, per_file
+
+
+def foldable_unmatched(unmatched: list[str], receipt_keys: set[str]) -> list[str]:
+    """Drop already-folded captures without treating them as prunable."""
+    return [text for text in unmatched if normalize(text) not in receipt_keys]
 
 
 def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
@@ -133,18 +205,19 @@ def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
 
 
 def prune_content(content: str, matched: set[str]) -> str | None:
-    """Drop matched bullets; None means delete the file (nothing left)."""
+    """Drop matched bullets and their continuation lines; None if empty."""
     lines = content.splitlines()
-    out: list[str] = []
-    removed = False
-    for line in lines:
-        text = bullet_text(line)
-        if text is not None and normalize(text) in matched:
-            removed = True
-            continue
-        out.append(line)
-    if not removed:
+    blocks = inbox_blocks(content)
+    if not any(normalize(text) in matched for text, _, _ in blocks):
         return content
+    out: list[str] = []
+    pos = 0
+    for text, start, end in blocks:
+        out.extend(lines[pos:start])
+        if normalize(text) not in matched:
+            out.extend(lines[start:end])
+        pos = end
+    out.extend(lines[pos:])
     if not any(line.strip() for line in out):
         return None
     return "\n".join(out).rstrip() + "\n"
@@ -214,6 +287,8 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     if not todo_path.is_file():
         raise RuntimeError(f"{TODO_NAME} not found at {root}")
     todo_text = todo_path.read_text(encoding="utf-8-sig")
+    receipt_path = root / FOLD_RECEIPT_REL
+    receipt_keys = read_receipt(receipt_path)
     existing = todo_keys(todo_text)
     files = sorted(inbox_dir.glob("*.md"))
     contents: dict[Path, str] = {}
@@ -223,6 +298,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         except UnicodeDecodeError as exc:
             raise RuntimeError(f"cannot decode inbox capture {path}: {exc}") from exc
     matched, unmatched, per_file = collect(contents, existing)
+    unmatched = foldable_unmatched(unmatched, receipt_keys)
 
     pruned_any = False
     for path, bullets in per_file.items():
@@ -234,6 +310,11 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         else:
             path.write_text(new_content, encoding="utf-8", newline="\n")
         pruned_any = True
+
+    consumed_receipt = receipt_keys & matched
+    if consumed_receipt:
+        receipt_keys -= consumed_receipt
+        write_receipt(receipt_path, receipt_keys)
 
     if not unmatched:
         if pruned_any:
@@ -250,6 +331,8 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
             slug,
             "--state",
             "open",
+            "--limit",
+            "1000",
             "--json",
             "headRefName",
             "--jq",
@@ -333,7 +416,10 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         f"`{heading}`.\n\nGenerated by `mise run todo:fold`; docs-only — "
         "`docs-automerge` squash-merges on green Lint."
     )
+    new_receipt_keys = {normalize(text) for text in unmatched}
+    receipt_keys |= new_receipt_keys
     try:
+        write_receipt(receipt_path, receipt_keys)
         created = run(
             [
                 "gh",
@@ -353,6 +439,14 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
             root,
         )
     except Exception:
+        receipt_keys -= new_receipt_keys
+        try:
+            write_receipt(receipt_path, receipt_keys)
+        except Exception as receipt_exc:  # noqa: BLE001 - best-effort rollback
+            print(
+                f"todo-fold: warning: receipt rollback failed: {receipt_exc}",
+                file=sys.stderr,
+            )
         subprocess.run(
             ["git", "push", "--no-verify", "origin", "--delete", branch],
             cwd=str(root),
@@ -452,6 +546,66 @@ def self_test() -> int:
         matched == {normalize("one")} and unmatched == ["two", "three"],
         (matched, unmatched),
     )
+    stitched = "- wrapped capture line one\n  continued line two\n- [ ] next capture\n"
+    check(
+        "continuation lines stitched",
+        inbox_bullets(stitched)
+        == ["wrapped capture line one continued line two", "next capture"],
+        inbox_bullets(stitched),
+    )
+    pruned_cont = prune_content(
+        stitched, {normalize("wrapped capture line one continued line two")}
+    )
+    check(
+        "prune removes continuation with bullet",
+        pruned_cont == "- [ ] next capture\n",
+        repr(pruned_cont),
+    )
+    check(
+        "bare checkbox capture ignored",
+        inbox_bullets("- [ ]\n- [ ]   \n- [ ] real\n") == ["real"],
+        inbox_bullets("- [ ]\n- [ ]   \n- [ ] real\n"),
+    )
+    nested_pruned = prune_content(
+        "- first capture\n  - nested ignored\n- [ ] boxed capture\n",
+        {normalize("first capture")},
+    )
+    check(
+        "prune removes nested lines with bullet",
+        nested_pruned == "- [ ] boxed capture\n",
+        repr(nested_pruned),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        receipt = Path(tmp) / "receipt.json"
+        check("missing receipt is empty", read_receipt(receipt) == set())
+        write_receipt(receipt, {"a", "b"})
+        receipt_keys = read_receipt(receipt)
+        check("receipt round-trips", receipt_keys == {"a", "b"}, receipt_keys)
+        matched_r, unmatched_r, _ = collect({Path("a.md"): "- a\n- c\n"}, set())
+        foldable_r = foldable_unmatched(unmatched_r, receipt_keys)
+        check(
+            "receipt suppresses re-fold without pruning absent TODO entry",
+            matched_r == set() and foldable_r == ["c"] and receipt_keys == {"a", "b"},
+            (matched_r, foldable_r, receipt_keys),
+        )
+        matched_todo, _, _ = collect({Path("a.md"): "- a\n"}, {"a"})
+        receipt_keys -= matched_todo
+        write_receipt(receipt, receipt_keys)
+        check(
+            "TODO-present match prunes and consumes receipt key",
+            matched_todo == {"a"} and read_receipt(receipt) == {"b"},
+            (matched_todo, read_receipt(receipt)),
+        )
+        bad = Path(tmp) / "bad.json"
+        bad.write_text("{", encoding="utf-8")
+        try:
+            read_receipt(bad)
+            corrupt_failed = False
+        except RuntimeError:
+            corrupt_failed = True
+        check("corrupt receipt fails closed", corrupt_failed)
+        write_receipt(receipt, set())
+        check("empty receipt deleted", not receipt.exists())
     print(f"todo-fold self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
 
