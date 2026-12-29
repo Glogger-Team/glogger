@@ -34,7 +34,8 @@ DEFAULT_BASE = "origin/main"
 # scope takes the full fallback instead, so these never run standalone.
 HEAVY_SLICES = ("lint:test", "lint:clippy", "test:frontend-helpers")
 
-# CI scopes that force the full/CI-parity gate locally.
+# CI scopes that force the full gate locally (Cargo/npm manifests are
+# matched by these scopes' own filter patterns).
 FULL_FALLBACK_SCOPES = ("rust", "frontend", "runall")
 
 # CI scopes that always run (ungated CI jobs/steps): run every time.
@@ -83,6 +84,9 @@ EXPECTED_SCOPES = frozenset(
 
 FILTERS_BLOCK_RE = re.compile(r"^(\s*)filters:\s*\|\s*$")
 SCOPE_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_]+):\s*(?:#.*)?$")
+# Glob features glob_to_regex does not implement: fail closed instead of
+# silently mismatching a future CI filter pattern.
+UNSUPPORTED_GLOB_CHARS = frozenset("!{}[]()+@")
 
 
 @dataclass
@@ -134,6 +138,11 @@ def parse_ci_filters(workflow_text: str) -> dict[str, list[str]]:
                 raw = raw[1:-1]
             if not raw:
                 raise ValueError(f"empty filter pattern under {current}")
+            if any(ch in UNSUPPORTED_GLOB_CHARS for ch in raw):
+                raise ValueError(
+                    f"unsupported glob syntax in CI filter pattern {raw!r} "
+                    "(update lint-scoped.py)"
+                )
             filters[current].append(raw)
             continue
         match = SCOPE_LINE_RE.match(line)
@@ -294,6 +303,22 @@ def git_output(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def git_output_bytes(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+
+
+def parse_nul_paths(raw: bytes) -> list[str]:
+    """Decode `git diff -z` output: raw NUL-delimited paths, no quoting."""
+    return [
+        part.decode("utf-8", "surrogateescape") for part in raw.split(b"\0") if part
+    ]
+
+
 def changed_files(base_ref: str) -> tuple[str, list[str]]:
     status = git_output(["status", "--porcelain", "--untracked-files=no"])
     if status.returncode != 0:
@@ -309,11 +334,13 @@ def changed_files(base_ref: str) -> tuple[str, list[str]]:
             f"cannot resolve merge-base with {base_ref}: {merge_base.stderr.strip()}"
         )
     base_sha = merge_base.stdout.strip()
-    diff = git_output(["diff", "--name-only", base_sha, "HEAD"])
+    diff = git_output_bytes(
+        ["diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD"]
+    )
     if diff.returncode != 0:
-        raise RuntimeError(f"git diff failed: {diff.stderr.strip()}")
-    files = [line for line in diff.stdout.splitlines() if line.strip()]
-    return base_sha, files
+        detail = diff.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git diff failed: {detail}")
+    return base_sha, parse_nul_paths(diff.stdout)
 
 
 def self_test() -> int:
@@ -363,6 +390,16 @@ def self_test() -> int:
         and glob_to_regex("scripts/**").match("scripts/nested/x.py") is not None
         and glob_to_regex("scripts/**").match("src/foo.py") is None,
     )
+    non_ascii = parse_nul_paths("docs/café.md\0scripts/ok.py\0".encode())
+    check(
+        "nul path decoding keeps raw non-ASCII paths",
+        non_ascii == ["docs/café.md", "scripts/ok.py"],
+        non_ascii,
+    )
+    check(
+        "non-ASCII docs path activates markdown scope",
+        "markdown" in build_plan(filters, non_ascii, "BASE").active_scopes,
+    )
 
     # Synthetic script/docs-only diff: scoped mode, executes the relevant
     # script/doc checks, skips Rust/frontend heavy slices.
@@ -393,6 +430,12 @@ def self_test() -> int:
         ),
         cmds,
     )
+    always_cmds = [" ".join(cmd) for cmd in ALWAYS_COMMANDS]
+    check(
+        "scoped plan includes every always-run command",
+        all(cmd in cmds for cmd in always_cmds),
+        [cmd for cmd in always_cmds if cmd not in cmds],
+    )
     report = format_report(plan)
     skipped_part = report.split("lint-scoped: scopes skipped:", 1)[-1]
     check(
@@ -414,6 +457,28 @@ def self_test() -> int:
         "scoped plan executes exactly the planned commands",
         rc == 0 and executed == cmds and "mise run lint:test" not in executed,
         executed,
+    )
+    failed_exec: list[str] = []
+    rc_fail = run_plan(
+        plan,
+        runner=lambda cmd: failed_exec.append(" ".join(cmd)) or 7,
+        out=lambda _line: None,
+    )
+    check(
+        "failing command stops the plan and propagates exit code",
+        rc_fail == 7 and failed_exec == cmds[:1],
+        f"rc={rc_fail} executed={failed_exec}",
+    )
+
+    github_plan = build_plan(filters, [".github/dependabot.yml"], "BASE")
+    github_cmds = [" ".join(cmd) for cmd in github_plan.commands]
+    check(
+        "yamllint+actions share one lint:yaml command",
+        github_plan.mode == "scoped"
+        and {"actions", "yamllint"} <= github_plan.active_scopes
+        and github_cmds.count("mise run lint:yaml") == 1
+        and "mise run lint:arbitre" in github_cmds,
+        github_cmds,
     )
 
     docs_plan = build_plan(filters, ["README.md"], "BASE")
@@ -443,6 +508,12 @@ def self_test() -> int:
             and full_plan.active_scopes == set(filters),
             f"mode={full_plan.mode} commands={full_plan.commands}",
         )
+        if path == "mise.toml":
+            check(
+                "runall fallback reason names only runall",
+                full_plan.reason == "runall",
+                full_plan.reason,
+            )
 
     audit_plan = build_plan(filters, ["scripts/cargo-audit-gate.py"], "BASE")
     audit_cmds = [" ".join(cmd) for cmd in audit_plan.commands]
@@ -460,6 +531,21 @@ def self_test() -> int:
     except ValueError:
         missing_failed = True
     check("missing filter block fails closed", missing_failed)
+
+    malformed = (
+        ("duplicate scope", "filters: |\n  a:\n    - 'x'\n  a:\n    - 'y'\n"),
+        ("empty scope", "filters: |\n  a:\n  b:\n    - 'x'\n"),
+        ("pattern before scope", "filters: |\n  - 'x'\n"),
+        ("brace expansion", "filters: |\n  a:\n    - 'src/*.{ts,vue}'\n"),
+        ("negation", "filters: |\n  a:\n    - '!docs/**'\n"),
+    )
+    for label, text in malformed:
+        try:
+            parse_ci_filters(text)
+            rejected = False
+        except ValueError:
+            rejected = True
+        check(f"malformed filter block rejected: {label}", rejected)
 
     print(f"lint-scoped self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
