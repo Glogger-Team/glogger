@@ -47,17 +47,13 @@ Pruned to open-only and validated against `main` `30bac310` on 2026-12-25. Table
 
 ## Inbox fold 2026-12-28
 
-- [ ] todo-fold: stitch indented continuation lines onto the preceding inbox bullet so wrapped captures are not truncated (and prune removes them with the bullet) — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py (inbox_bullets, prune_content).
 - [ ] docs-automerge: a merge with GITHUB_TOKEN does not trigger the push-to-main Lint run; either document that in the workflow header/lint push contract or merge with a PAT if the post-merge full gate is wanted — Effort: Low | Impact: Low — Suspects: .github/workflows/docs-automerge.yml, .github/workflows/lint.yml.
-- [ ] todo-fold: folded capture resurrects if its TODO entry is deleted before the prune run; consider a local gitignored receipt of folded keys consumed on prune — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py (existing todo_keys dedupe, prune).
 - [ ] fold docs: AGENTS.md:70, release SKILL:67, fanout:67 say "no ticket PR in flight" but the guard skips on any open PR, and omit the local-main==origin/main precondition; align wording (and todo-fold.py docstring mentions only the post-merge hook) — Effort: Low | Impact: Low — Suspects: AGENTS.md, .agents/skills/glogger-release/SKILL.md, .agents/skills/glogger-fanout/SKILL.md, scripts/todo-fold.py docstring.
 - [ ] fold docs: "workers never edit TODO.md for follow-ups" contradicts the worker-authored closeout fold into TODO.md; qualify to capture-time prohibitions — Effort: Low | Impact: Low — Suspects: AGENTS.md:69/103, .agents/skills/glogger-fanout/SKILL.md:67.
 - [ ] fanout SKILL:21,66 still say "sole exception" for docs auto-merge without the release.yml version-sync qualifier (lines 13/69 have it) — Effort: Low | Impact: Low — Suspects: .agents/skills/glogger-fanout/SKILL.md.
 - [ ] mise.toml lint:authoring description says "hook self-test" while the run list adds todo-fold self-test (AGENTS row already says hook/fold) — Effort: Low | Impact: Low — Suspects: mise.toml.
 - [ ] scripts/new_worktree.py docstring says "slice work" after GLOSSARY reserves Slice for lint and work unit is Ticket — Effort: Low | Impact: Low — Suspects: scripts/new_worktree.py.
 - [ ] setup-hooks drill 6 hardcodes .git/hooks in the temp repo while POST_REWRITE_SH resolves git-path hooks; pin core.hooksPath .git/hooks in the drill temp repo — Effort: Low | Impact: Low — Suspects: scripts/setup-hooks.py self-test.
-- [ ] todo-fold: `gh pr list` for open-PR guard has no `--limit` (defaults to 30); add --limit/1000 or pagination so >30 open PRs cannot miss a fold PR — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py open_prs query.
-- [ ] todo-fold: bare checkbox capture line `- [ ]` parses as bullet text `[ ]` and folds as `- [ ] [ ]`; treat bare `[ ]` as empty — Effort: Low | Impact: Low — Suspects: scripts/todo-fold.py bullet_text.
 - [ ] Recipe Items should say where the item is in your inventory
 - [ ] Character -> Quest -> Needs: ability to filter to a single area
 - [ ] Character -> Quest -> Needs: free-text filter should keep its value even when data is refreshed (currently blanks out whenever a new report or something is parsed)
