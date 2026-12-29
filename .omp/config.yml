@@ -1,0 +1,18 @@
+autolearn:
+  enabled: false
+
+bashInterceptor:
+  enabled: true
+  patterns:
+    - pattern: '^\s*git\s+(?:status|diff|log|show|rev-parse|ls-files)(?:\s|$)'
+      tool: read
+      message: "Use the read tool's git:// routes for read-only git inspection (git://status, git://diff, git://log, git://show/<rev>[:<path>], git://branch/<name>, git://tag/<name>); keep mutating git in the embedded bash shell."
+    - pattern: '^\s*git\s+branch(?:\s*(?:$|-(?:vv|av|va|rv|vr|a|r|v|l)(?:\s|$)|--(?:list|all|remotes|show-current|verbose|no-color|contains|merged|no-merged|points-at|sort|format|column)(?:\s|=|$)))'
+      tool: read
+      message: "Use read git://branch/<name> for read-only branch inspection; mutating git branch (-d/-D/-m/-c/create) stays in the embedded bash shell."
+    - pattern: '^\s*git\s+tag(?:\s*(?:$|-(?:l|n\d*)(?:\s|$)|--(?:list|contains|merged|no-merged|points-at|sort|format|column|verify)(?:\s|=|$)))'
+      tool: read
+      message: "Use read git://tag/<name> for read-only tag inspection; tag creation/deletion stays in the embedded bash shell."
+    - pattern: '^\s*gh\s+(?:pr\s+(?:view|diff|list)|repo\s+view)(?:\s|$)'
+      tool: read
+      message: "Use the read tool's pr://<N> routes or the github tool for read-only GitHub inspection; keep gh for merge, check watch, and event listen."
