@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""Path-scoped local Stage A gate: mirror CI's lint path-filter scopes.
+
+Reads the inline `filters: |` block in `.github/workflows/lint.yml` (the
+single source of path scopes), classifies the committed branch diff
+(`git diff <merge-base(base, HEAD)>..HEAD`), and runs only the slices whose
+scope is active plus the always-run slices. Any rust, frontend, or runall
+scope (including Rust/frontend manifests and repo config) falls back to
+`mise run lint:full`, so Rust tests, clippy, frontend helper tests, and the
+rest of the full/CI-parity set still run for those diffs.
+
+Usage:
+  python scripts/lint-scoped.py [--base REF] [--plan] [--files PATH ...]
+  python scripts/lint-scoped.py --self-test
+
+`--files` overrides the git diff with an explicit changed-file list (for
+synthetic scope checks); `--plan` prints the plan without executing it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = ROOT / ".github" / "workflows" / "lint.yml"
+DEFAULT_BASE = "origin/main"
+
+# Heavy slices skipped on a script/docs-only diff. Any rust/frontend/runall
+# scope takes the full fallback instead, so these never run standalone.
+HEAVY_SLICES = ("lint:test", "lint:clippy", "test:frontend-helpers")
+
+# CI scopes that force the full/CI-parity gate locally.
+FULL_FALLBACK_SCOPES = ("rust", "frontend", "runall")
+
+# CI scopes that always run (ungated CI jobs/steps): run every time.
+ALWAYS_COMMANDS = (
+    ("mise", "run", "lint:commit"),
+    ("mise", "run", "lint:authoring"),
+    ("mise", "run", "lint:parity"),
+    ("mise", "run", "lint:workflow"),
+    ("mise", "run", "lint:constraints"),
+)
+
+# CI scope -> local mise slices. `markdown` is built per-run with `--base`.
+SCOPE_COMMANDS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "ruff": (("mise", "run", "lint:ruff"),),
+    "yamllint": (("mise", "run", "lint:yaml"),),
+    "actions": (("mise", "run", "lint:yaml"), ("mise", "run", "lint:arbitre")),
+    "grids": (("mise", "run", "lint:grids"),),
+    "review": (("mise", "run", "lint:review"),),
+    "watchers": (("mise", "run", "lint:watchers"),),
+    "parity_ipc": (("mise", "run", "lint:parity-ipc"),),
+    "sql": (("mise", "run", "lint:sql"),),
+    "version_sync": (("mise", "run", "lint:version-sync"),),
+    "migration_chain": (("mise", "run", "lint:migrations"),),
+    "audit": (("mise", "run", "lint:audit"),),
+}
+
+EXPECTED_SCOPES = frozenset(
+    {
+        "ruff",
+        "yamllint",
+        "actions",
+        "markdown",
+        "frontend",
+        "grids",
+        "review",
+        "watchers",
+        "parity_ipc",
+        "sql",
+        "version_sync",
+        "migration_chain",
+        "rust",
+        "audit",
+        "runall",
+    }
+)
+
+FILTERS_BLOCK_RE = re.compile(r"^(\s*)filters:\s*\|\s*$")
+SCOPE_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_]+):\s*(?:#.*)?$")
+
+
+@dataclass
+class Plan:
+    mode: str  # "scoped" | "full"
+    base: str
+    files: list[str]
+    active_scopes: set[str]
+    all_scopes: set[str]
+    commands: list[list[str]]
+    reason: str
+
+
+def parse_ci_filters(workflow_text: str) -> dict[str, list[str]]:
+    """Parse the inline `filters: |` block from the workflow (fail closed)."""
+    lines = workflow_text.splitlines()
+    start = None
+    base_indent = 0
+    for idx, line in enumerate(lines):
+        match = FILTERS_BLOCK_RE.match(line)
+        if match:
+            start = idx + 1
+            base_indent = len(match.group(1))
+            break
+    if start is None:
+        raise ValueError(f"no inline `filters: |` block in {WORKFLOW.name}")
+    block: list[str] = []
+    for line in lines[start:]:
+        if not line.strip():
+            block.append(line)
+            continue
+        if len(line) - len(line.lstrip(" ")) <= base_indent:
+            break
+        block.append(line)
+    content = [
+        line for line in block if line.strip() and not line.strip().startswith("#")
+    ]
+    if not content:
+        raise ValueError("path filter block is empty")
+    filters: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in content:
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            if current is None:
+                raise ValueError(f"filter pattern before scope name: {stripped}")
+            raw = stripped[2:].strip()
+            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+                raw = raw[1:-1]
+            if not raw:
+                raise ValueError(f"empty filter pattern under {current}")
+            filters[current].append(raw)
+            continue
+        match = SCOPE_LINE_RE.match(line)
+        if not match:
+            raise ValueError(f"unrecognized filter line: {stripped}")
+        current = match.group(1)
+        if current in filters:
+            raise ValueError(f"duplicate filter scope: {current}")
+        filters[current] = []
+    if not filters:
+        raise ValueError("path filter block has no scopes")
+    empty = [scope for scope, patterns in filters.items() if not patterns]
+    if empty:
+        raise ValueError(f"filter scope(s) without patterns: {', '.join(empty)}")
+    return filters
+
+
+def glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Translate a paths-filter glob (globstar aware, path-segment `/`)."""
+    out = ["^"]
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def compute_active_scopes(filters: dict[str, list[str]], files: list[str]) -> set[str]:
+    compiled = {
+        scope: [glob_to_regex(pattern) for pattern in patterns]
+        for scope, patterns in filters.items()
+    }
+    return {
+        scope
+        for scope, regexes in compiled.items()
+        if any(regex.match(path) for path in files for regex in regexes)
+    }
+
+
+def _scope_commands(scope: str, base: str) -> list[list[str]]:
+    if scope == "markdown":
+        return [
+            [
+                "mise",
+                "exec",
+                "--",
+                "python",
+                "scripts/lint-markdown-changed.py",
+                "--base",
+                base,
+            ]
+        ]
+    return [list(cmd) for cmd in SCOPE_COMMANDS[scope]]
+
+
+def build_plan(filters: dict[str, list[str]], files: list[str], base: str) -> Plan:
+    all_scopes = set(filters)
+    active = compute_active_scopes(filters, files)
+    heavy = sorted(active & set(FULL_FALLBACK_SCOPES))
+    if heavy:
+        return Plan(
+            mode="full",
+            base=base,
+            files=list(files),
+            active_scopes=all_scopes,
+            all_scopes=all_scopes,
+            commands=[["mise", "run", "lint:full"]],
+            reason=", ".join(heavy),
+        )
+    unknown = active - set(SCOPE_COMMANDS) - {"markdown"}
+    if unknown:
+        raise ValueError(f"unmapped CI scope(s): {', '.join(sorted(unknown))}")
+    commands: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    for cmd in ALWAYS_COMMANDS:
+        key = tuple(cmd)
+        if key not in seen:
+            seen.add(key)
+            commands.append(list(cmd))
+    for scope in sorted(active):
+        for cmd in _scope_commands(scope, base):
+            key = tuple(cmd)
+            if key not in seen:
+                seen.add(key)
+                commands.append(cmd)
+    return Plan(
+        mode="scoped",
+        base=base,
+        files=list(files),
+        active_scopes=active,
+        all_scopes=all_scopes,
+        commands=commands,
+        reason="script/docs-only scopes",
+    )
+
+
+def format_report(plan: Plan) -> str:
+    ran = ", ".join(sorted(plan.active_scopes)) or "(none)"
+    skipped = ", ".join(sorted(plan.all_scopes - plan.active_scopes)) or "(none)"
+    lines = [
+        (
+            f"lint-scoped: mode: {plan.mode} (base {plan.base}; "
+            f"{len(plan.files)} changed file(s))"
+        ),
+        f"lint-scoped: scopes ran: {ran}",
+        f"lint-scoped: scopes skipped: {skipped}",
+    ]
+    if plan.mode == "full":
+        lines.append(f"lint-scoped: full fallback triggered by: {plan.reason}")
+        lines.append("lint-scoped: skipped heavy slices: (none; full gate)")
+    else:
+        lines.append(f"lint-scoped: skipped heavy slices: {', '.join(HEAVY_SLICES)}")
+    return "\n".join(lines)
+
+
+def run_command(cmd: list[str]) -> int:
+    proc = subprocess.run(cmd, cwd=ROOT, check=False)
+    return proc.returncode
+
+
+def run_plan(plan: Plan, runner=run_command, out=print) -> int:
+    out(format_report(plan))
+    for cmd in plan.commands:
+        out(f"lint-scoped: run: {' '.join(cmd)}")
+        rc = runner(cmd)
+        if rc != 0:
+            print(
+                f"lint-scoped: command failed (exit {rc}): {' '.join(cmd)}",
+                file=sys.stderr,
+            )
+            return rc
+    out(f"lint-scoped: PASS ({len(plan.commands)} command(s), mode {plan.mode})")
+    return 0
+
+
+def git_output(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def changed_files(base_ref: str) -> tuple[str, list[str]]:
+    status = git_output(["status", "--porcelain", "--untracked-files=no"])
+    if status.returncode != 0:
+        raise RuntimeError(f"git status failed: {status.stderr.strip()}")
+    if status.stdout.strip():
+        raise RuntimeError(
+            "tracked worktree changes present; commit or stash first "
+            "(CI parity needs the committed diff)"
+        )
+    merge_base = git_output(["merge-base", base_ref, "HEAD"])
+    if merge_base.returncode != 0:
+        raise RuntimeError(
+            f"cannot resolve merge-base with {base_ref}: {merge_base.stderr.strip()}"
+        )
+    base_sha = merge_base.stdout.strip()
+    diff = git_output(["diff", "--name-only", base_sha, "HEAD"])
+    if diff.returncode != 0:
+        raise RuntimeError(f"git diff failed: {diff.stderr.strip()}")
+    files = [line for line in diff.stdout.splitlines() if line.strip()]
+    return base_sha, files
+
+
+def self_test() -> int:
+    passed = 0
+    total = 0
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        nonlocal passed, total
+        total += 1
+        if ok:
+            passed += 1
+        else:
+            print(f"self-test FAIL: {name} {detail}")
+
+    filters = parse_ci_filters(WORKFLOW.read_text(encoding="utf-8"))
+    check(
+        "parses the full CI scope set",
+        set(filters) == set(EXPECTED_SCOPES),
+        f"parsed={sorted(filters)}",
+    )
+    check(
+        "all CI scopes have a local mapping",
+        (set(filters) - set(SCOPE_COMMANDS) - {"markdown"} - set(FULL_FALLBACK_SCOPES))
+        == set(),
+        sorted(
+            set(filters)
+            - set(SCOPE_COMMANDS)
+            - {"markdown"}
+            - set(FULL_FALLBACK_SCOPES)
+        ),
+    )
+    check(
+        "globstar matches root and nested markdown",
+        glob_to_regex("**/*.md").match("TODO.md") is not None
+        and glob_to_regex("**/*.md").match("docs/agents/x.md") is not None
+        and glob_to_regex("**/*.md").match("src/foo.ts") is None,
+    )
+    check(
+        "globstar matches zero or more vue path segments",
+        glob_to_regex("src/**/*.vue").match("src/App.vue") is not None
+        and glob_to_regex("src/**/*.vue").match("src/components/A.vue") is not None
+        and glob_to_regex("src/**/*.vue").match("src/App.ts") is None,
+    )
+    check(
+        "directory glob matches any file under it",
+        glob_to_regex("scripts/**").match("scripts/todo-fold.py") is not None
+        and glob_to_regex("scripts/**").match("scripts/nested/x.py") is not None
+        and glob_to_regex("scripts/**").match("src/foo.py") is None,
+    )
+
+    # Synthetic script/docs-only diff: scoped mode, executes the relevant
+    # script/doc checks, skips Rust/frontend heavy slices.
+    script_docs = ["scripts/todo-fold.py", "docs/agents/workflow-contract.md"]
+    plan = build_plan(filters, script_docs, "BASE")
+    cmds = [" ".join(cmd) for cmd in plan.commands]
+    check(
+        "script/docs diff is scoped",
+        plan.mode == "scoped"
+        and {"ruff", "markdown"} <= plan.active_scopes
+        and "rust" not in plan.active_scopes
+        and "frontend" not in plan.active_scopes,
+        f"mode={plan.mode} active={sorted(plan.active_scopes)}",
+    )
+    check(
+        "script/docs diff executes relevant checks and self-tests",
+        "mise run lint:ruff" in cmds
+        and "mise run lint:authoring" in cmds
+        and "mise run lint:commit" in cmds
+        and any("lint-markdown-changed.py --base BASE" in c for c in cmds),
+        cmds,
+    )
+    check(
+        "script/docs diff skips rust/clippy/frontend-helper slices",
+        not any(
+            any(heavy in cmd for heavy in HEAVY_SLICES) or "lint:full" in cmd
+            for cmd in cmds
+        ),
+        cmds,
+    )
+    report = format_report(plan)
+    skipped_part = report.split("lint-scoped: scopes skipped:", 1)[-1]
+    check(
+        "report states ran and skipped scopes",
+        "lint-scoped: scopes ran: markdown, ruff" in report
+        and "rust" in skipped_part
+        and "frontend" in skipped_part
+        and "skipped heavy slices: lint:test, lint:clippy, test:frontend-helpers"
+        in report,
+        report,
+    )
+    executed: list[str] = []
+    rc = run_plan(
+        plan,
+        runner=lambda cmd: executed.append(" ".join(cmd)) or 0,
+        out=lambda _line: None,
+    )
+    check(
+        "scoped plan executes exactly the planned commands",
+        rc == 0 and executed == cmds and "mise run lint:test" not in executed,
+        executed,
+    )
+
+    docs_plan = build_plan(filters, ["README.md"], "BASE")
+    docs_cmds = [" ".join(cmd) for cmd in docs_plan.commands]
+    check(
+        "docs-only diff runs markdown without ruff",
+        docs_plan.mode == "scoped"
+        and docs_plan.active_scopes == {"markdown"}
+        and all("lint:ruff" not in cmd for cmd in docs_cmds),
+        sorted(docs_plan.active_scopes),
+    )
+
+    full_cases = (
+        ("rust source", "src-tauri/src/lib.rs"),
+        ("rust manifest", "src-tauri/Cargo.toml"),
+        ("frontend source", "src/App.vue"),
+        ("frontend manifest", "package.json"),
+        ("runall mise.toml", "mise.toml"),
+        ("runall lint workflow", ".github/workflows/lint.yml"),
+    )
+    for label, path in full_cases:
+        full_plan = build_plan(filters, [path], "BASE")
+        check(
+            f"{label} diff falls back to full gate",
+            full_plan.mode == "full"
+            and full_plan.commands == [["mise", "run", "lint:full"]]
+            and full_plan.active_scopes == set(filters),
+            f"mode={full_plan.mode} commands={full_plan.commands}",
+        )
+
+    audit_plan = build_plan(filters, ["scripts/cargo-audit-gate.py"], "BASE")
+    audit_cmds = [" ".join(cmd) for cmd in audit_plan.commands]
+    check(
+        "audit script diff runs audit slice without rust tests",
+        audit_plan.mode == "scoped"
+        and "mise run lint:audit" in audit_cmds
+        and "mise run lint:test" not in audit_cmds,
+        audit_cmds,
+    )
+
+    try:
+        parse_ci_filters("name: no-filter-block\n")
+        missing_failed = False
+    except ValueError:
+        missing_failed = True
+    check("missing filter block fails closed", missing_failed)
+
+    print(f"lint-scoped self-test: {passed}/{total} passed")
+    return 0 if passed == total else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args == ["--self-test"]:
+        return self_test()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base", default=DEFAULT_BASE)
+    parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--files", nargs="*", default=None)
+    try:
+        opts = parser.parse_args(args)
+    except SystemExit as exc:
+        return int(exc.code or 0)
+    try:
+        filters = parse_ci_filters(WORKFLOW.read_text(encoding="utf-8"))
+        if opts.files is not None:
+            base = opts.base
+            files = list(opts.files)
+        else:
+            base, files = changed_files(opts.base)
+        plan = build_plan(filters, files, base)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"lint-scoped: {exc}", file=sys.stderr)
+        return 2
+    if opts.plan:
+        print(format_report(plan))
+        for cmd in plan.commands:
+            print(f"lint-scoped: command: {' '.join(cmd)}")
+        return 0
+    return run_plan(plan)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
