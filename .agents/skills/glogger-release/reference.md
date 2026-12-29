@@ -31,7 +31,7 @@ The release config is a thin overlay (identifier + window title) on the base
 
 ## Commands
 
-```powershell
+```bash
 # Build the Release installer (from main):
 npm run tauri:build
 # → src-tauri/target/release/bundle/nsis/*.exe
@@ -48,9 +48,9 @@ npm run build
 
 ## Routine: "I want fix X in my daily glogger"
 
-1. **Source the fix.** If it lives on a side branch: `git merge fix/<name>`
-   into `main`. If it's uncommitted work: commit it to `main` in logical
-   chunks first (small commits, honest messages).
+1. **Land the fix.** Fixes go through a feature branch and PR per the
+   workflow contract (`docs/agents/workflow-contract.md`); after the PR
+   merges, fast-forward local `main`.
 2. **Verify:** `cd src-tauri && cargo test --lib` and `npm run build`
    (vue-tsc) if frontend changed.
 3. **Build:** `npm run tauri:build` (~3–10 min; first build ~20 min).

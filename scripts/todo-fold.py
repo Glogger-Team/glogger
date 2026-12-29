@@ -9,11 +9,15 @@ entries (text verbatim) under a dated `## Inbox fold YYYY-MM-DD` heading
 workflow succeeds. Idempotent: bullets already in `TODO.md` are pruned from
 the inbox on the next run (no PR), so a closed fold PR loses nothing.
 
-Runs from the main checkout on branch `main` with a clean tree (the
-`post-merge` hook installed by `scripts/setup-hooks.py` calls it after
-`main` moves). Skips silently when there is nothing to do. Commits/pushes
-with `--no-verify` inside a throwaway worktree: the change is a mechanical
-docs append and the PR's Lint run gates the auto-merge.
+Runs from the main checkout on branch `main` with no tracked changes,
+`.scratch/inbox/*.md` present, and local `main` at `origin/main` after a
+fetch; fold-PR creation is skipped while any PR is open (fold or other).
+The local `post-merge` and `post-rewrite` hooks installed by
+`scripts/setup-hooks.py` (rebase pulls delegate `post-rewrite` to
+`post-merge`) invoke it with `--from-hook` after `main` moves. Skips
+silently when there is nothing to do. Commits/pushes with `--no-verify`
+inside a throwaway worktree: the change is a mechanical docs append and
+the PR's Lint run gates the auto-merge.
 
 Usage:
   python scripts/todo-fold.py [--from-hook]
