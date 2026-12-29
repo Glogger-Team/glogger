@@ -98,9 +98,10 @@ Readiness covers the Active tab and accepted work orders in the Work Orders back
 ### `isRepeatableQuest` / `formatReuseTime`
 
 ```text
-reuseTimeMinutes(q) = (q.raw?.ReuseTime_Days ?? 0) * 1440
-                    + (q.raw?.ReuseTime_Hours ?? 0) * 60
-                    + (q.raw?.ReuseTime_Minutes ?? 0)
+total(q) = (q.raw?.ReuseTime_Days ?? 0) * 1440
+         + (q.raw?.ReuseTime_Hours ?? 0) * 60
+         + (q.raw?.ReuseTime_Minutes ?? 0)
+reuseTimeMinutes(q) = total(q) > 0 ? total(q) : null
 isRepeatableQuest(q) = reuseTimeMinutes(q) != null
 ```
 
