@@ -198,7 +198,7 @@ description = "Fold local .scratch/inbox captures into TODO.md (docs-only auto-m
 run = ["python scripts/todo-fold.py"]
 
 [tasks."scratch:cleanup"]
-description = "Inventory/clean .scratch workspace (dry run default; --apply deletes only recognized PR body drafts; --self-test for pins)"
+description = "Inventory/clean .scratch workspace in the main checkout (dry run default; --apply deletes only recognized PR body drafts; --root <dir> from worktrees; --self-test for pins)"
 run = ["python scripts/scratch-cleanup.py"]
 
 [tasks.worktree]
