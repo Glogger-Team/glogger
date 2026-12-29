@@ -159,8 +159,9 @@ cd src-tauri && cargo test --lib
 Before committing, run the repo gates rather than individual tools (the check list lives in `mise.toml`; see `AGENTS.md` → `## Linting`):
 
 ```bash
-mise run lint:fast   # commit gate: seconds-scale slices
-mise run lint:full   # full gate: push set + tests + audit + constraints
+mise run lint:fast     # commit gate: seconds-scale slices
+mise run lint:scoped   # path-scoped Stage A gate for script/docs-only diffs
+mise run lint:full     # full gate: push set + tests + audit + constraints
 ```
 
 ## Tech Stack
