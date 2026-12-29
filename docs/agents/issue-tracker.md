@@ -1,12 +1,12 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for issue mutations (`create`/`comment`/`edit`/`close`) and `read issue://<number>` for cached issue reads; harness tool routing lives in `docs/agents/workflow-contract.md`.
 
 ## Conventions
 
 - **Create an issue**: `gh issue create -R Glogger-Team/glogger --title "..." --body "..."`. Use a heredoc for multi-line bodies.
 - **Scope**: issues are for user and non-contributor reports (bugs, triage of incoming reports). AI work follow-ups and internal captures go to the local inbox / `TODO.md` — never file them as issues.
-- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
+- **Read an issue**: `read issue://<number>` (cached); fall back to `gh issue view <number> --json number,title,body,labels,comments` when the resource cache cannot answer.
 - **List issues**: `gh issue list --state open --limit 1000 --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters. `gh issue list` defaults to 30 entries — when results must be exhaustive, keep the explicit `--limit` (or page) and confirm the count covers the tracker.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> -R Glogger-Team/glogger ...`, or `gh issue edit <parent> --add-sub-issue <child> -R Glogger-Team/glogger` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> -R Glogger-Team/glogger ...` or `gh issue edit <child> --add-blocked-by <blocker> -R Glogger-Team/glogger` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
@@ -26,11 +26,11 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
 
-- **Read a PR**: `gh pr view <number>`, then `gh pr view <number> --comments` (off a TTY, `--comments` prints only the comments, not the body), and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`.
+- **Read a PR**: `read pr://<number>` for state/reviews/merge state and `read pr://<number>/diff` for the diff (harness-native routing; see `docs/agents/workflow-contract.md`).
+- **List external PRs for triage**: use the `github` tool; read-only `gh pr list` is routed to the dedicated tools.
 - **Comment / label / close**: `gh pr comment -R Glogger-Team/glogger`, `gh pr edit -R Glogger-Team/glogger --add-label`/`--remove-label`, `gh pr close -R Glogger-Team/glogger`.
 
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `read pr://42` and fall back to `read issue://42`.
 
 ## When a skill says "publish to the issue tracker"
 

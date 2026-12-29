@@ -11,7 +11,7 @@
 
 ## Consequences
 
-- Review depth depends on the frozen diff's size and risk classes; the risk-class list lives in `AGENTS.md`.
+- Review depth depends on the frozen diff's size and risk classes; the risk-class list lives in the workflow contract (`docs/agents/workflow-contract.md`).
 - Any non-draft `*.md`-only PR from a same-repo branch targeting `main` merges without human review once `Lint` is green; hand review is for non-docs PRs.
 - The inbox is machine-local and not shared across worktrees, so worker briefs carry its absolute path.
 - `Slice` in `GLOSSARY.md` keeps its lint meaning; the unit of work is a **Ticket**.

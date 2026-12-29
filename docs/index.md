@@ -167,6 +167,7 @@ Per-screen documentation organized by view.
 
 ## Agent Guides
 
+- [workflow-contract.md](agents/workflow-contract.md) — Authoritative workflow/review contract: tickets, backlog folds, review stages, merge authorization, harness tool routing.
 - [agents/](agents/) — Issue tracker conventions, triage-label vocabulary, and glossary/ADR workflow.
 
 ## Plans
