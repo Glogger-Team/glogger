@@ -273,7 +273,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch } from "vue";
+import { useQuestCooldownNow } from "../../composables/useQuestCooldownClock";
 import type {
   QuestTurnInStatus,
   PlannedRoute,
@@ -351,19 +352,7 @@ const evaluated = computed(() => {
   );
 });
 
-const nowMs = ref(Date.now());
-let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
-onMounted(() => {
-  cooldownNowTimer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, 60_000);
-});
-onUnmounted(() => {
-  if (cooldownNowTimer) {
-    clearInterval(cooldownNowTimer);
-    cooldownNowTimer = null;
-  }
-});
+const nowMs = useQuestCooldownNow();
 
 const reuseTime = computed(() =>
   props.quest ? formatReuseTime(props.quest) : null,

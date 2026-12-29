@@ -258,8 +258,8 @@ export function formatCooldownRemaining(
   const parts: string[] = [];
   if (d > 0) parts.push(`${d}d`);
   if (h > 0) parts.push(`${h}h`);
-  if (m > 0 && d === 0) parts.push(`${m}m`);
-  return parts.join(" ") || "<1m";
+  if (m > 0) parts.push(`${m}m`);
+  return parts.join(" ");
 }
 
 /** Extract the CDN key (e.g. "NPC_Foo") from a FavorNpc path like "AreaName/NPC_Foo" */

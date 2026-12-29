@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 // @ts-ignore: no @types/node on purpose
 import assert from "node:assert/strict";
 import {
+  formatCooldownRemaining,
   formatReuseTime,
   getQuestCooldownState,
   isRepeatableQuest,
@@ -180,5 +181,30 @@ describe("isRepeatableQuest / formatReuseTime", () => {
     });
     assert.equal(isRepeatableQuest(q), false);
     assert.equal(formatReuseTime(q), null);
+  });
+});
+
+describe("formatCooldownRemaining", () => {
+  const base = Date.UTC(2026, 0, 1, 0, 0, 0);
+
+  it("returns Ready now once the cooldown has elapsed", () => {
+    assert.equal(formatCooldownRemaining(new Date(base), base), "Ready now");
+    assert.equal(
+      formatCooldownRemaining(new Date(base - 1000), base),
+      "Ready now",
+    );
+  });
+
+  it("keeps minutes when days are present", () => {
+    const endsAt = new Date(base + (24 * 60 + 2 * 60 + 5) * 60_000);
+    assert.equal(formatCooldownRemaining(endsAt, base), "1d 2h 5m");
+  });
+
+  it("rounds any positive remainder up to at least one minute", () => {
+    assert.equal(formatCooldownRemaining(new Date(base + 1000), base), "1m");
+    assert.equal(
+      formatCooldownRemaining(new Date(base + 2 * 60 * 60_000), base),
+      "2h",
+    );
   });
 });

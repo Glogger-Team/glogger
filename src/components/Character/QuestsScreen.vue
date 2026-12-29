@@ -529,6 +529,7 @@ import type {
 import { resolveZoneKey } from "../../composables/useZoneKeys";
 import { useRovingList } from "../../composables/useRovingList";
 import { useOverlayEscape } from "../../composables/useOverlayEscape";
+import { useQuestCooldownNow } from "../../composables/useQuestCooldownClock";
 import { useTurnInPlannerPrefs } from "../../composables/useTurnInPlannerPrefs";
 import TurnInPlannerControls from "../Shared/TurnInPlannerControls.vue";
 import {
@@ -593,8 +594,7 @@ const lastCompletionRows = ref<QuestLastCompletion[]>([]);
 const completionsLoading = ref(false);
 const completionsError = ref("");
 let completionsLoadSeq = 0;
-const nowMs = ref(Date.now());
-let cooldownNowTimer: ReturnType<typeof setInterval> | null = null;
+const nowMs = useQuestCooldownNow();
 let questsUnmounted = false;
 
 const lastCompletionsByQuest = computed(() =>
@@ -1335,9 +1335,6 @@ let unlistenQuests: (() => void) | null = null;
 onMounted(async () => {
   questsUnmounted = false;
   window.addEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
-  cooldownNowTimer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, 60_000);
   const unlisten = await listen<string[]>("game-state-updated", (e) => {
     if (Array.isArray(e.payload) && e.payload.includes("quests")) {
       void loadQuestLastCompletions();
@@ -1354,10 +1351,6 @@ onUnmounted(() => {
   window.removeEventListener("tripPlannerConfigChanged", onTravelConfigChanged);
   unlistenQuests?.();
   unlistenQuests = null;
-  if (cooldownNowTimer) {
-    clearInterval(cooldownNowTimer);
-    cooldownNowTimer = null;
-  }
 });
 function selectQuest(key: string) {
   selectedQuestKey.value = key;
