@@ -155,6 +155,11 @@ def collect(
     return matched, unmatched, per_file
 
 
+def foldable_unmatched(unmatched: list[str], receipt_keys: set[str]) -> list[str]:
+    """Drop already-folded captures without treating them as prunable."""
+    return [text for text in unmatched if normalize(text) not in receipt_keys]
+
+
 def fold_todo(todo_text: str, unmatched: list[str], day: str) -> str:
     heading = f"{FOLD_HEADING_PREFIX}{day}"
     bullets = [f"- [ ] {text}" for text in unmatched]
@@ -275,7 +280,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     todo_text = todo_path.read_text(encoding="utf-8-sig")
     receipt_path = root / FOLD_RECEIPT_REL
     receipt_keys = read_receipt(receipt_path)
-    existing = todo_keys(todo_text) | receipt_keys
+    existing = todo_keys(todo_text)
     files = sorted(inbox_dir.glob("*.md"))
     contents: dict[Path, str] = {}
     for path in files:
@@ -284,6 +289,7 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         except UnicodeDecodeError as exc:
             raise RuntimeError(f"cannot decode inbox capture {path}: {exc}") from exc
     matched, unmatched, per_file = collect(contents, existing)
+    unmatched = foldable_unmatched(unmatched, receipt_keys)
 
     pruned_any = False
     for path, bullets in per_file.items():
@@ -560,18 +566,20 @@ def self_test() -> int:
         write_receipt(receipt, {"a", "b"})
         receipt_keys = read_receipt(receipt)
         check("receipt round-trips", receipt_keys == {"a", "b"}, receipt_keys)
-        matched_r, unmatched_r, _ = collect({Path("a.md"): "- a\n- c\n"}, receipt_keys)
+        matched_r, unmatched_r, _ = collect({Path("a.md"): "- a\n- c\n"}, set())
+        foldable_r = foldable_unmatched(unmatched_r, receipt_keys)
         check(
-            "receipt suppresses resurrection after TODO deletion",
-            matched_r == {"a"} and unmatched_r == ["c"],
-            (matched_r, unmatched_r),
+            "receipt suppresses re-fold without pruning absent TODO entry",
+            matched_r == set() and foldable_r == ["c"] and receipt_keys == {"a", "b"},
+            (matched_r, foldable_r, receipt_keys),
         )
-        receipt_keys -= matched_r
+        matched_todo, _, _ = collect({Path("a.md"): "- a\n"}, {"a"})
+        receipt_keys -= matched_todo
         write_receipt(receipt, receipt_keys)
         check(
-            "receipt consumed on prune",
-            read_receipt(receipt) == {"b"},
-            read_receipt(receipt),
+            "TODO-present match prunes and consumes receipt key",
+            matched_todo == {"a"} and read_receipt(receipt) == {"b"},
+            (matched_todo, read_receipt(receipt)),
         )
         bad = Path(tmp) / "bad.json"
         bad.write_text("{", encoding="utf-8")
