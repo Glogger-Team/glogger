@@ -36,11 +36,12 @@ description = "Commit-msg hook self-test (commit-fast slice)"
 run = ["python scripts/check-commit-msg.py --self-test"]
 
 [tasks."lint:yaml"]
-description = "yamllint + zizmor + pinact on .github/ (commit-fast slice)"
+description = "yamllint + zizmor + pinact + pre-commit validate-config on .github/ (commit-fast slice)"
 run = [
   "yamllint .github/",
   "zizmor -o --config \"{{config_root}}/.github/zizmor.yml\" --min-severity medium \"{{config_root}}/.github/workflows/\"",
   "pinact run --check",
+  "pre-commit validate-config",
 ]
 [tasks."lint:arbitre"]
 description = "arbitre workflow/action/Dependabot lint with shellcheck integration (commit-fast slice)"
@@ -146,11 +147,11 @@ description = "Commit stage: seconds-scale checks, no build/test; pinact perform
 depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:arbitre", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]
-description = "Push-weight gates (pre-push hook entrypoint; manual stage A runs lint:full, CI adds lint:build)"
+description = "Push-weight gates (pre-push hook entrypoint; Stage A runs lint:scoped or lint:full, CI adds lint:build)"
 # Single entrypoint the pre-push hook calls: lint:fast slices plus the
 # push slices (markdown-push + parity-push + typecheck + clippy).
-# Full-weight slices (test/audit/constraints) live in `lint:full` (manual
-# stage A; CI runs every slice individually) — the full vite bundle
+# Full-weight slices (test/audit/constraints) live in `lint:full`
+# (full/fallback Stage A; CI runs every slice individually) — the full vite bundle
 # (lint:build) stays CI-only on top of lint:typecheck. Adding a check
 # means adding it to one slice task above; it lands everywhere with no
 # second list to update.
@@ -166,7 +167,7 @@ run = [
 ]
 
 [tasks."lint:full"]
-description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (manual stage A; CI runs slices individually + lint:build)"
+description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
 run = [
   "mise run lint",
   "mise run lint:test",
@@ -176,7 +177,7 @@ run = [
 ]
 
 [tasks."lint:scoped"]
-description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; rust/frontend/manifest/runall diffs fall back to lint:full"
+description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
 run = ["python scripts/lint-scoped.py"]
 
 [tasks.review-local]

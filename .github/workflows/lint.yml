@@ -30,11 +30,11 @@
 # (plus clippy `-D warnings` on all targets), plus fast local-feedback
 # linters. CI calls each `mise run lint:*` slice individually (the check
 # list and every tool version live in exactly one place (`mise.toml`));
-# local gates are three entrypoints: the pre-commit hook runs `lint:fast`
+# local gates are four entrypoints: the pre-commit hook runs `lint:fast`
 # (commit set, seconds-scale), the pre-push hook runs `lint` (push set:
-# fast + markdown-push + parity-push + typecheck + clippy), and scoped
-# Stage A runs `lint:scoped`. The full gate is manual `mise run lint:full`
-# (push set + test + audit + constraints);
+# fast + markdown-push + parity-push + typecheck + clippy), scoped
+# Stage A runs `lint:scoped`, and the manual full gate is `mise run
+# lint:full` (push set + test + audit + constraints);
 # only the full vite bundle (`lint:build`) is CI-only — too slow even for
 # push. Formatters are gated: prettier defaults on the frontend scope
 # (`lint:format`) and rustfmt on the rust scope (`lint:fmt`), both also
@@ -711,10 +711,11 @@ jobs:
           fi
 
       - name: Game-interaction hard lines (TOS/CoC)
-        # Same `mise run lint:constraints` slice (`lint:full` full gate —
-        # no longer in push `lint`; CI + manual stage A + release
-        # `validate` enforce). UNGATED: always runs, so the job exits 0
-        # with a real check even when every gated scope skips.
+        # Same `mise run lint:constraints` slice (`lint:full` full gate and
+        # always-run in `lint:scoped` — no longer in push `lint`; CI +
+        # manual Stage A gates + release `validate` enforce). UNGATED:
+        # always runs, so the job exits 0 with a real check even when
+        # every gated scope skips.
         shell: pwsh
         run: mise run lint:constraints
 
