@@ -127,11 +127,20 @@ def write_receipt(path: Path, keys: set[str]) -> None:
             path.unlink()
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(sorted(keys), indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    tmp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        tmp_path.write_text(
+            json.dumps(sorted(keys), indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tmp_path.replace(path)
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def collect(
@@ -409,8 +418,8 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
     )
     new_receipt_keys = {normalize(text) for text in unmatched}
     receipt_keys |= new_receipt_keys
-    write_receipt(receipt_path, receipt_keys)
     try:
+        write_receipt(receipt_path, receipt_keys)
         created = run(
             [
                 "gh",
@@ -431,7 +440,13 @@ def fold_inbox(root: Path, from_hook: bool) -> int:
         )
     except Exception:
         receipt_keys -= new_receipt_keys
-        write_receipt(receipt_path, receipt_keys)
+        try:
+            write_receipt(receipt_path, receipt_keys)
+        except Exception as receipt_exc:  # noqa: BLE001 - best-effort rollback
+            print(
+                f"todo-fold: warning: receipt rollback failed: {receipt_exc}",
+                file=sys.stderr,
+            )
         subprocess.run(
             ["git", "push", "--no-verify", "origin", "--delete", branch],
             cwd=str(root),
