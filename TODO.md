@@ -66,6 +66,10 @@ Pruned to open-only and validated against `main` `30bac310` on 2026-12-25. Table
 - [ ] Quest completion loading-state UI lacks executable behavior pin — QuestsScreen/QuestDetailPanel `Loading completion history...` branches were verified statically + typecheck/lint only (no component test or live smoke demonstrating the in-flight state and error-first precedence); add a component/helper pin for the loading vs error transition. **Effort: Small | Impact: Low** — Suspects: `src/components/Character/QuestsScreen.vue`, `src/components/Character/QuestDetailPanel.vue`.
 - [ ] Shared quest cooldown clock can be up to 60s stale on fresh mount — `useQuestCooldownNow()` reuses the module-load ref without refreshing on consumer mount; bump `questCooldownNow.value = Date.now()` in the accessor or on first mount so countdowns are fresh immediately. **Effort: Low | Impact: Low** — Suspects: `src/composables/useQuestCooldownClock.ts`.
 
+## Inbox fold 2026-12-29
+
+- [ ] todo-fold: receipt consume write failure after inbox prune can leave stale suppression keys — a failed atomic write_receipt after pruning leaves old receipt keys on disk while captures are gone, so a future identical capture is silently suppressed; move consume write before pruning (or restore old bytes on rollback) and warn on consume write failure. **Effort: Low | Impact: Low** — Suspects: scripts/todo-fold.py (fold_inbox consume/rollback paths).
+
 ## Dormant triggers (revisit only when the trigger fires)
 
 One-to-two lines each by design; full history is in git/PRs. All P3/Low unless noted.
