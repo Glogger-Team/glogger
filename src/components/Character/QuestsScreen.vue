@@ -315,6 +315,7 @@
               :favor-by-npc="gameState.favorByNpc"
               :turn-in-status="selectedBatchStatus"
               :last-completed-at="lastCompletedAtForQuest(selectedBatchQuest)"
+              :completions-loading="completionsLoading"
               :completions-error="completionsError"
               :plan-action="false"
             />
@@ -384,6 +385,11 @@
                     Completion history unavailable
                   </span>
                 </template>
+                <template v-else-if="completionsLoading">
+                  <span class="text-text-dim italic truncate">
+                    Loading completion history...
+                  </span>
+                </template>
                 <template
                   v-else-if="questCooldownView(q).kind === 'unreadable'"
                 >
@@ -449,6 +455,7 @@
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-loading="completionsLoading"
           :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />
@@ -480,6 +487,7 @@
           :route="turnInRoute"
           :route-error="routeError"
           :planning="questRoutePlanning"
+          :completions-loading="completionsLoading"
           :completions-error="completionsError"
           @plan-turn-in="planTurnInTrip"
         />

@@ -107,6 +107,8 @@ isRepeatableQuest(q) = reuseTimeMinutes(q) != null
 
 Any quest with a positive `ReuseTime_Days`, `ReuseTime_Hours`, or `ReuseTime_Minutes` CDN field counts as repeatable. It drives two behaviors: completed repeatable quests reappear in the Uncompleted tab (permanently completed non-repeatables are hidden), and the Uncompleted tab badges them `Repeatable` instead of `Available`. `NpcQuestsSection` and `QuestBrowser` use the shared helpers from `src/utils/questDisplay.ts` for their repeat marker and reuse-time label.
 
+Completion history loads asynchronously per character/server. While the request is in flight, the Repeatables tab and quest detail panel show `Loading completion history...` instead of `No completion recorded`; a load error takes precedence and suppresses completion claims until a retry succeeds.
+
 ## Components
 
 ### QuestsScreen (`src/components/Character/QuestsScreen.vue`)
