@@ -120,7 +120,7 @@ Hard guardrails (details in the contract):
 
 Before committing, lint every file type you changed and fix what the linter reports — local feedback first, not CI. Tools live in `mise.toml` (`mise install` fetches them); run from the repo root:
 
-- `mise run lint` — the push set (pre-push hook entrypoint: `lint:fast` slices + `lint:markdown-push` + `lint:parity-push` + `lint:typecheck` + `lint:clippy`). `mise run lint:full` — the full gate, push set plus `lint:test` + `test:frontend-helpers` + `lint:audit` + `lint:constraints` (manual stage A; CI runs each gated `lint:*` slice individually — aggregate, push-only and advisory tasks are local-only). Only the full vite bundle stays CI-only (`lint:build`, not in either — too slow even for push).
+- `mise run lint` — the push set (pre-push hook entrypoint: `lint:fast` slices + `lint:markdown-push` + `lint:parity-push` + `lint:typecheck` + `lint:clippy`). `mise run lint:full` — the full gate, push set plus `lint:test` + `test:frontend-helpers` + `lint:audit` + `lint:constraints` (manual stage A; CI runs each gated `lint:*` slice individually — aggregate, push-only and advisory tasks are local-only). `mise run lint:scoped` — path-scoped Stage A gate for script/docs-only diffs: reads the CI path-filter scopes from `.github/workflows/lint.yml`, runs the always-run and matching slices, and skips Rust tests/clippy/frontend helper tests; rust/frontend/manifest/runall diffs fall back to `mise run lint:full`. Only the full vite bundle stays CI-only (`lint:build`, not in either — too slow even for push).
 
 | File type | Linter | Covered by |
 | --------- | ------ | ---------- |
