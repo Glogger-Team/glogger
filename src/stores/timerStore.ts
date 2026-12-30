@@ -173,11 +173,28 @@ export const useTimerStore = defineStore("user-timers", () => {
   let mutationVersion = 0;
   let pendingOps = 0;
   let reloadAfterOps = false;
-  const persistenceFailedKeys = new Set<string>();
+  const failedTimersByKey = new Map<string, Set<string>>();
   let persistenceChain: Promise<void> = Promise.resolve();
   const removedTimerIds = new Set<string>();
   const removedTimerIndex = new Map<string, number>();
   const tempIdAliases = new Map<string, string>();
+
+  function markFailed(key: string, token: string) {
+    const set = failedTimersByKey.get(key) ?? new Set<string>();
+    set.add(token);
+    failedTimersByKey.set(key, set);
+  }
+
+  function clearFailed(key: string, token: string) {
+    const set = failedTimersByKey.get(key);
+    if (!set) return;
+    set.delete(token);
+    if (set.size === 0) failedTimersByKey.delete(key);
+  }
+
+  function hasFailed(key: string): boolean {
+    return (failedTimersByKey.get(key)?.size ?? 0) > 0;
+  }
 
   function startTicking() {
     if (tickInterval) return;
@@ -278,6 +295,8 @@ export const useTimerStore = defineStore("user-timers", () => {
       }
     } else if (
       !removedTimerIds.has(oldId) &&
+      !removedTimerIds.has(tempIdAliases.get(oldId) ?? oldId) &&
+      !removedTimerIds.has(mapped.id) &&
       !cached.some((t) => t.id === mapped.id)
     ) {
       cached.push(presetId !== undefined ? { ...mapped, presetId } : mapped);
@@ -290,7 +309,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     persistenceChain = persistenceChain
       .then(task, task)
       .catch((err) => {
-        persistenceFailedKeys.add(ownerKey ?? "");
+        markFailed(ownerKey ?? "", "*");
         error.value = String(err);
         console.warn("Failed to persist user timer:", err);
       })
@@ -299,7 +318,7 @@ export const useTimerStore = defineStore("user-timers", () => {
         if (pendingOps === 0 && reloadAfterOps) {
           reloadAfterOps = false;
           const reloadKey = ownerKey;
-          if (reloadKey === null || !persistenceFailedKeys.has(reloadKey)) {
+          if (reloadKey === null || !hasFailed(reloadKey)) {
             void loadUserTimers();
           }
         }
@@ -317,11 +336,10 @@ export const useTimerStore = defineStore("user-timers", () => {
       return;
     }
     const key = storageKeyFor(identity);
-    persistenceFailedKeys.delete(key);
     if (ownerKey !== key) {
       ownerKey = key;
       timers.value = loadTimers(key);
-      error.value = null;
+      if (!hasFailed(key)) error.value = null;
       syncTicking();
     }
     const versionAtStart = mutationVersion;
@@ -334,14 +352,14 @@ export const useTimerStore = defineStore("user-timers", () => {
       if (
         mutationVersion !== versionAtStart ||
         pendingOps > 0 ||
-        persistenceFailedKeys.has(key)
+        hasFailed(key)
       ) {
         // A local action raced the fetch: keep optimistic state and reload
         // once queued persistence settles instead of clobbering it. A failure
-        // recorded during this load also blocks applying stale rows.
+        // recorded during or before this load also blocks applying stale rows.
         if (pendingOps > 0) {
           reloadAfterOps = true;
-        } else if (!persistenceFailedKeys.has(key)) {
+        } else if (!hasFailed(key)) {
           void loadUserTimers();
         }
         return;
@@ -384,7 +402,8 @@ export const useTimerStore = defineStore("user-timers", () => {
     };
     enqueuePersistence(async () => {
       const resolveId = (id: string) => tempIdAliases.get(id) ?? id;
-      const resolvedOriginalId = resolveId(originalId);
+      const attemptToken = resolveId(originalId);
+      const resolvedOriginalId = attemptToken;
       const resolvedTargetId = resolveId(rawTarget.id);
       const findTimer = () =>
         timers.value.find(
@@ -421,8 +440,9 @@ export const useTimerStore = defineStore("user-timers", () => {
           serverName: identity.serverName,
           timer: input,
         });
-        const wasRemoved =
-          removedTimerIds.has(originalId) || removedTimerIds.has(rawTarget.id);
+        const removedNow = (id: string) =>
+          removedTimerIds.has(id) || removedTimerIds.has(resolveId(id));
+        const wasRemoved = removedNow(originalId) || removedNow(rawTarget.id);
         if (wasRemoved) {
           if (idAtSave == null && row.id != null) {
             // The timer was removed while its insert was in flight — clean up
@@ -435,11 +455,12 @@ export const useTimerStore = defineStore("user-timers", () => {
                 serverName: identity.serverName,
                 id: row.id,
               });
+              clearFailed(key, attemptToken);
             } catch (err) {
-              persistenceFailedKeys.add(key);
+              const mapped = fromBackendTimer(row, rawTarget.presetId);
+              markFailed(key, mapped.id);
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
-              const mapped = fromBackendTimer(row, rawTarget.presetId);
               if (numericId(originalId) == null) {
                 tempIdAliases.set(originalId, mapped.id);
               }
@@ -494,8 +515,9 @@ export const useTimerStore = defineStore("user-timers", () => {
           // switched to another character while the insert was in flight.
           adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
         }
+        clearFailed(key, attemptToken);
       } catch (err) {
-        persistenceFailedKeys.add(key);
+        markFailed(key, attemptToken);
         if (isCurrentIdentity(key)) error.value = String(err);
         console.warn("Failed to save user timer:", err);
       }
@@ -591,6 +613,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       enqueuePersistence(async () => {
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
+        clearFailed(key, id);
       });
       return;
     }
@@ -603,8 +626,9 @@ export const useTimerStore = defineStore("user-timers", () => {
         });
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
+        clearFailed(key, id);
       } catch (err) {
-        persistenceFailedKeys.add(key);
+        markFailed(key, id);
         console.warn("Failed to delete user timer:", err);
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);

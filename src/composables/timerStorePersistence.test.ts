@@ -1400,4 +1400,70 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(store.timers[0].presetId, "pudding");
     assert.notEqual(store.timers[0].pausedRemaining, null);
   });
+
+  it("keeps failed optimistic state when a load starts after the failure", async () => {
+    let nextId = 1;
+    let failSaves = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    installBackend({
+      get_user_timers: () => [...rows.values()],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        if (failSaves > 0) {
+          failSaves--;
+          throw new Error("write broke");
+        }
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("Sticky", 60);
+      await flush();
+      assert.match(store.error ?? "", /write broke/);
+
+      await store.loadUserTimers();
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].label, "Sticky");
+      assert.equal(cachedTimers().length, 1);
+      assert.match(store.error ?? "", /write broke/);
+
+      const tempId = store.timers[0].id;
+      assert.match(tempId, /[a-z]/);
+      store.restartTimer(tempId);
+      await flush();
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(rows.size, 1);
+
+      await store.loadUserTimers();
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(store.error, null);
+      assert.equal(warnings.length, 1);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
 });
