@@ -8,7 +8,7 @@
 //! - <https://wiki.projectgorgon.com/wiki/Dungeons>
 //! - Live `landmarks.json` portal descriptions for portal-only routes
 //!
-//! The graph is small (16 overworld nodes, 20 edges) so we precompute
+//! The graph is small (16 overworld nodes, 19 edges) so we precompute
 //! a full BFS distance matrix at init time.
 
 use std::collections::{HashMap, VecDeque};
@@ -72,7 +72,10 @@ const OVERWORLD_EDGES: &[(&str, &str)] = &[
     (AREA_GAZLUK, AREA_VIDARIA), // live areas.json AreaGazluk adjacent AreaVidaria + "Travel to Vidaria" landmark
     (AREA_SUN_VALE, AREA_WINTER_NEXUS), // wiki Winter Nexus / teleport codes; live areas.json uses AreaCave2 portals (known gap)
     (AREA_WINTER_NEXUS, AREA_FAE_REALM), // Fae Realm "Nexus Portal | Leads to Winter Nexus"; live areas.json lists AreaCave2 (known gap)
-    (AREA_WINTER_NEXUS, AREA_STATEHELM), // live areas.json: AreaPlanes adjacent AreaStatehelm
+    // Live AreaPlanes ("Existential Planes") <-> AreaStatehelm is intentionally
+    // unmodeled: AREA_WINTER_NEXUS is the AreaPlanes proxy for Winter Nexus
+    // portal edges, and bridging it would create false 2-hop Statehelm<->Sun
+    // Vale/Fae Realm routes until AreaPlanes and AreaCave2 are split (TODO).
     (AREA_GAZLUK, AREA_POVUS),
     (AREA_POVUS, AREA_RAHU),
     (AREA_POVUS, AREA_VIDARIA),
@@ -506,6 +509,12 @@ mod tests {
                 (b.to_string(), a.to_string())
             }
         };
+        // Live AreaPlanes (Existential Planes) <-> Statehelm is deliberately
+        // not an edge while AreaPlanes doubles as the Winter Nexus proxy;
+        // bridging it would create false routes (see the regression test and
+        // the TODO backlog entry for the AreaCave2/AreaPlanes split).
+        let unmodeled_gap = normalize(AREA_WINTER_NEXUS, AREA_STATEHELM);
+        let mut skipped_gap = false;
 
         for &zone in g.overworld_zones() {
             assert!(
@@ -537,10 +546,19 @@ mod tests {
             for other in data["AdjacentAreas"].as_array().unwrap() {
                 let other = other.as_str().unwrap();
                 if overworld.contains(other) {
-                    expected.push(normalize(name, other));
+                    let pair = normalize(name, other);
+                    if pair == unmodeled_gap {
+                        skipped_gap = true;
+                    } else {
+                        expected.push(pair);
+                    }
                 }
             }
         }
+        assert!(
+            skipped_gap,
+            "expected live AreaPlanes<->Statehelm adjacency to be the documented unmodeled gap"
+        );
         for (a, b) in &expected {
             assert_eq!(
                 g.distance(a, b),
@@ -565,13 +583,16 @@ mod tests {
             "OVERWORLD_EDGES drifted from live areas.json"
         );
 
+        assert_eq!(g.resolve_overworld(AREA_TOMB1), Some(AREA_SERBULE));
         for &(subzone, parent) in SUBZONE_PARENTS {
             let adjacency = areas[subzone]["AdjacentAreas"].as_array().unwrap();
             if adjacency.is_empty() {
-                if subzone == "AreaApartment1" {
-                    // Live landmarks.json AreaApartment1 Exit: "Return to Statehelm".
-                    assert_eq!(parent, AREA_STATEHELM);
-                }
+                assert_eq!(
+                    subzone, "AreaApartment1",
+                    "unexpected empty AdjacentAreas for {subzone}; decide and pin its parent"
+                );
+                // Live landmarks.json AreaApartment1 Exit: "Return to Statehelm".
+                assert_eq!(parent, AREA_STATEHELM);
                 continue;
             }
             let resolved: Vec<&str> = adjacency
@@ -583,5 +604,30 @@ mod tests {
                 "subzone {subzone} parent {parent} not in live-adjacent overworlds {resolved:?}"
             );
         }
+    }
+
+    /// Live AreaPlanes ("Existential Planes") is adjacent Statehelm, but the
+    /// graph uses AreaPlanes as the historical Winter Nexus portal proxy.
+    /// Bridging Statehelm into that proxy would fabricate 2-hop Statehelm <-> Sun
+    /// Vale/Fae Realm walk routes; keep the pre-split walking distances.
+    #[test]
+    fn test_known_gap_does_not_bridge_statehelm_into_winter_nexus_proxy() {
+        let g = ZoneGraph::new();
+        assert!(
+            !g.neighbors(AREA_STATEHELM)
+                .unwrap()
+                .contains(&AREA_WINTER_NEXUS)
+        );
+        let path = g.shortest_path(AREA_STATEHELM, AREA_SUN_VALE).unwrap();
+        assert_eq!(path.len(), 5); // 4 hops: Casino -> Eltibule -> Serbule -> Sun Vale
+        assert!(!path.contains(&AREA_WINTER_NEXUS));
+        assert_eq!(g.distance(AREA_STATEHELM, AREA_FAE_REALM), Some(6));
+
+        let g_no_casino = ZoneGraph::new_excluding(&[(AREA_CASINO, AREA_STATEHELM)]);
+        let path = g_no_casino
+            .shortest_path(AREA_SERBULE, AREA_STATEHELM)
+            .unwrap();
+        assert_eq!(path.len(), 6); // 5 hops via Eltibule -> Kur -> Gazluk -> Vidaria
+        assert!(!path.contains(&AREA_WINTER_NEXUS));
     }
 }

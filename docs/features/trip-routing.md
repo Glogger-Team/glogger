@@ -34,15 +34,13 @@ The zone adjacency graph is **hardcoded** in `zone_graph.rs` as a static edge li
 - <https://wiki.projectgorgon.com/wiki/Dungeons>
 - Live `landmarks.json` portal descriptions for portal-only routes
 
-### Overworld Zones (16 nodes, 20 edges)
+### Overworld Zones (16 nodes, 19 edges)
 
 ```text
 Anagoge Island ─── Serbule ─── Serbule Hills
                       │
                       ├── Phantom Ilmari Desert (Wake Up portal)
                       ├── Sun Vale ─── Winter Nexus (AreaPlanes) ─── Fae Realm
-                      │                │
-                      │                └── Statehelm
                       │
                       Eltibule ─── Red Wing Casino ─┬─ Rahu
                       │                             └─ Statehelm
@@ -56,9 +54,9 @@ Anagoge Island ─── Serbule ─── Serbule Hills
                            Rahu
 ```
 
-`Red Wing Casino` connects to Rahu only during major moon phases and to Statehelm during crescent/gibbous phases (as in `OVERWORLD_EDGES`); the `Winter Nexus (AreaPlanes)` links to Sun Vale and Fae Realm are portal-derived, and its Statehelm link comes from live `AdjacentAreas` (see Known edge gaps).
+`Red Wing Casino` connects to Rahu only during major moon phases and to Statehelm during crescent/gibbous phases (as in `OVERWORLD_EDGES`); the `Winter Nexus (AreaPlanes)` links to Sun Vale and Fae Realm are portal-derived. The live `AreaPlanes` <-> Statehelm edge is intentionally unmodeled while `AreaPlanes` doubles as the Winter Nexus proxy — bridging it would fabricate 2-hop Statehelm <-> Sun Vale/Fae Realm routes (see Known edge gaps).
 
-The graph is defined in `OVERWORLD_EDGES` — each entry is a bidirectional `(zone_a, zone_b)` tuple using CDN area key constants (e.g., `AREA_SERBULE = "AreaSerbule"`). The live `AdjacentAreas` audit added the direct Gazluk↔Vidaria and AreaPlanes↔Statehelm edges and corrected Phantom Ilmari to connect to Serbule (not Ilmari); the Sun Vale/AreaPlanes/Fae Realm links remain portal-derived because live `AdjacentAreas` instead lists `AreaCave2` for Fae Realm (see Known edge gaps below).
+The graph is defined in `OVERWORLD_EDGES` — each entry is a bidirectional `(zone_a, zone_b)` tuple using CDN area key constants (e.g., `AREA_SERBULE = "AreaSerbule"`). The live `AdjacentAreas` audit added the direct Gazluk↔Vidaria edge and corrected Phantom Ilmari to connect to Serbule (not Ilmari); the Sun Vale/AreaPlanes/Fae Realm links remain portal-derived because live `AdjacentAreas` instead lists `AreaCave2` for Fae Realm, and the live `AreaPlanes`↔Statehelm adjacency is deliberately excluded while the proxy collision below is unresolved (see Known edge gaps below).
 
 ### Sub-Zone Resolution
 
@@ -70,9 +68,9 @@ This means routing doesn't care about dungeon-to-dungeon paths — it only route
 
 ### Known Edge Gaps (live-data discrepancies)
 
-- **Winter Nexus internal-area mismatch** — live `areas.json` names `AreaPlanes` "Existential Planes" and `AreaCave2` "Caves Beneath Kur Mountains", but Winter Nexus NPCs/quests (Corey the Croaker, Fazzi) load from `AreaCave2`, the Fae Realm "Nexus Portal" landmark targets Winter Nexus, and `AreaCave2` landmarks list exits to Kur, Eltibule, Sun Vale, Serbule, and a fairy/one-way connection. The graph keeps the historical `AREA_WINTER_NEXUS = "AreaPlanes"` proxy with wiki/teleport-code Sun Vale↔AreaPlanes↔Fae Realm edges and adds the live `AdjacentAreas` AreaPlanes↔Statehelm edge. Resolving whether Winter Nexus should be `AreaCave2` (and whether its hub exits are bidirectional overworld edges) is a follow-up.
+- **Winter Nexus internal-area mismatch** — live `areas.json` names `AreaPlanes` "Existential Planes" (adjacent only Statehelm) and `AreaCave2` "Caves Beneath Kur Mountains", but Winter Nexus NPCs/quests (Corey the Croaker, Fazzi) load from `AreaCave2`, the Fae Realm "Nexus Portal" landmark targets Winter Nexus, and `AreaCave2` landmarks list exits to Kur, Eltibule, Sun Vale, Serbule, and a fairy/one-way connection. The graph keeps the historical `AREA_WINTER_NEXUS = "AreaPlanes"` proxy with wiki/teleport-code Sun Vale↔AreaPlanes↔Fae Realm edges. The live `AreaPlanes`↔Statehelm adjacency is intentionally omitted: adding it to this proxy would fabricate 2-hop Statehelm↔Sun Vale/Fae Realm walk routes and divert Serbule↔Statehelm through the proxy when Casino↔Statehelm is excluded. The coverage test records `AreaPlanes`→Statehelm as the known unmodeled gap; resolving whether Winter Nexus should be `AreaCave2` (and whether its hub exits are bidirectional overworld edges) is tracked in TODO.
 - **Dungeon-hub portal shortcuts** — live `AreaCave2` landmarks list exits to Eltibule, Sun Vale, Serbule, and Kur, and `AreaFaeRealm1` adjacency includes `AreaCave2`; the routing model collapses dungeons to one parent zone and does not model these dungeon shortcuts as overworld edges.
-- **Unstable/return portals on `AreaPlanes`** — landmarks include "Return to Serbule", "Unstable Serbule Portal", "Unstable Rahu Portal", and "Unstable Random Portal"; only the live `AdjacentAreas` Statehelm link is modeled.
+- **Unstable/return portals on `AreaPlanes`** — landmarks include "Return to Serbule", "Unstable Serbule Portal", "Unstable Rahu Portal", and "Unstable Random Portal"; none are modeled, and the live `AdjacentAreas` Statehelm link is deferred with the proxy split above.
 - **`AreaApartment1`** — live `AdjacentAreas` is empty; its Statehelm parent is inferred from the "Return to Statehelm" landmark exit.
 
 ### Casino Portal (Moonphase-Dependent)
@@ -277,7 +275,7 @@ Bind locations are upserted when the coordinator sees a Teleportation SkillRepor
 
 Rust tests cover the graph and router behaviour directly; no test count is pinned here because the suites grow with each slice.
 
-**zone_graph:** graph construction, zone count, self-distance, adjacent and multi-hop distance, sub-zone resolution, shortest path, unknown zones, symmetry, full reachability, neighbors, casino edges, friendly name resolution, and live `AdjacentAreas` overworld/sub-zone coverage pinned against `docs/CDN-full-examples/areas.json`.
+**zone_graph:** graph construction, zone count, self-distance, adjacent and multi-hop distance, sub-zone resolution, shortest path, unknown zones, symmetry, full reachability, neighbors, casino edges, friendly name resolution, live `AdjacentAreas` overworld/sub-zone coverage pinned against `docs/CDN-full-examples/areas.json`, and a regression pin that the unmodeled AreaPlanes↔Statehelm gap cannot fabricate routes through the Winter Nexus proxy.
 
 **trip_router:** empty and single-stop routes, within-zone ordering, multi-zone routes, greedy ordering, travel-method selection and recall shortcuts, friendly name resolution in config, work-order craft/gather/turn-in stops, station hints, board fallback, unknown quest/zone errors, whole-objective pickups (single and multiple vaults, crossed orders, wildcard-area vaults), inventory-only and partial ownership, all-objective coverage and canonical/fallback item identity, unverified objectives, stock claimed once across keys and orders, Scripted turn-in NPC resolution and its unresolvable error, and specta binding freshness.
 

@@ -19,7 +19,7 @@ Glogger already tracks:
 
 An interactive map that overlays this live data is far more valuable than a static reference.
 
-## Data Sources (verified 2026-12-28)
+## Data Sources (verified 2026-12-28; `areas.json` refreshed 2026-12-30 from CDN v494, other CDN examples v465)
 
 Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, versioned with the game data) and the matching Rust loaders under `src-tauri/src/game_data/`.
 
