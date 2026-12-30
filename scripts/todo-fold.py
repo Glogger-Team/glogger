@@ -7,7 +7,10 @@ entries (text verbatim) under a dated `## Inbox fold YYYY-MM-DD` heading
 (above the dormant appendix), opens a docs-only PR, and lets
 `.github/workflows/docs-automerge.yml` squash-merge it once the `Lint`
 workflow succeeds. Idempotent: bullets already in `TODO.md` are pruned from
-the inbox on the next run (no PR), so a closed fold PR loses nothing.
+the inbox on the next run (no PR). Folded bullets are recorded in the local
+`.scratch/todo-fold-receipt.json` receipt, which suppresses re-folding them
+until the PR merges — captures from an unmerged or closed fold PR stay in
+the inbox but are not re-folded unless their receipt keys are cleared.
 
 Runs from the main checkout on branch `main` with no tracked changes,
 `.scratch/inbox/*.md` present, and local `main` at `origin/main` after a
