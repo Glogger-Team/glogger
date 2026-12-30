@@ -38,7 +38,7 @@ CraftingView.vue                    — 7-tab container (Projects tab includes i
 │   ├── MaterialSummary.vue         — aggregated needs vs available
 │   ├── PickupList.vue              — vault-organized pickup list
 │   ├── ShoppingList.vue            — vendor shopping with cost estimates
-│   └── LiveCraftingPanel.vue       — real-time craft detection overlay
+│   └── LiveCraftingPanel.vue       — manual crafting-progress tracking overlay
 ├── LevelingTab.vue                 — XP leveling optimizer
 ├── HistoryTab.vue                  — crafting stats from character exports
 │   └── SkillCraftingProgress.vue   — per-skill completion bars

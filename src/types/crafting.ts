@@ -234,7 +234,7 @@ export interface SkillCraftingStats {
   completion_percent: number;
 }
 
-// ── Live crafting detection types ───────────────────────────────────────────
+// ── Live crafting tracking types (manual adjustments) ───────────────────────
 
 export interface CraftingTracker {
   /** Which project is being tracked (null for quick-calc) */
@@ -258,13 +258,13 @@ export interface TrackedRecipeEntry {
   output_per_craft: number;
   /** Target quantity (from project entry) */
   target_quantity: number;
-  /** How many output items detected so far */
+  /** Output items recorded so far (manual baseline + adjustments) */
   detected_output: number;
   /** Estimated crafts completed */
   crafts_completed: number;
-  /** Baseline completion_count from RecipeUpdated at tracking start */
+  /** Legacy baseline field retained in the tracker shape (no event-driven updates) */
   baseline_completion_count: number | null;
-  /** Manual +/- adjustment (user overrides for missed/extra detections) */
+  /** Manual +/- adjustment (sole output control after detection listener removal) */
   manual_adjustment: number;
 }
 

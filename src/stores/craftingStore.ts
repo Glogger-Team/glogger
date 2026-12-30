@@ -1416,7 +1416,7 @@ export const useCraftingStore = defineStore("crafting", () => {
     return stats.sort((a, b) => a.skill_name.localeCompare(b.skill_name));
   }
 
-  // ── Live Crafting Detection ────────────────────────────────────────────
+  // ── Live Crafting Tracking (manual adjustments) ────────────────────────
 
   const tracker = ref<CraftingTracker | null>(null);
 

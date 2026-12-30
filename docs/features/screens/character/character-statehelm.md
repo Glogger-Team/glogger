@@ -73,14 +73,14 @@ Each card displays:
 
 | Data | Source |
 |------|--------|
-| Gift events | `game_state_gift_log` (DB), populated from `FavorChanged` events where `is_gift = true` and the game's signals say a gift was actually spent |
+| Gift events | `game_state_gift_log` (DB), populated from `FavorDelta` chat-status events where the game's signals say a gift was actually spent |
 | NPC list & preferences | CDN via `gameDataStore.npcsByKey` |
 | NPC services | CDN `services` array, parsed via `parseServices()` |
 | Favor tiers | `game_state_favor` (DB) via `gameStateStore.favorByNpc` |
 
 ## Key Files
 
-- Gift log persistence: `src-tauri/src/game_state.rs` (in `FavorChanged` handler)
+- Gift log persistence: `src-tauri/src/chat_status_dispatch.rs` (`FavorDelta` arm)
 - Database migration: `src-tauri/src/db/migrations.rs` (v17)
 - Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`, shared `reconcile_gift_count`) and `src-tauri/src/db/statehelm_commands.rs` (`backfill_statehelm_gifts`)
 - Frontend composable: `src/composables/useStatehelmTracker.ts`

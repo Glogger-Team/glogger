@@ -1,3 +1,7 @@
+// DARK (retained for re-enable): the Rust PlayerEvent pipeline
+// (player_event_parser.rs) was removed and no backend player-events-batch
+// emitter remains; kept as the type dependency for gameStateStore's retained
+// handleInventoryEvent.
 // TypeScript types matching Rust PlayerEvent enum (#[serde(tag = "kind")])
 
 // === Item Events ===
