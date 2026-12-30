@@ -45,6 +45,23 @@ function storageKeyFor(identity: TimerIdentity): string {
   return `${STORAGE_KEY_PREFIX}${encodeURIComponent(identity.characterName)}@${encodeURIComponent(identity.serverName)}`;
 }
 
+/** Durable per-identity failure token list: survives restart so unsynced
+ * optimistic timers are not overwritten by a backend load. */
+function failedStorageKey(key: string): string {
+  return `${key}:failed`;
+}
+
+function readFailedTokens(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(failedStorageKey(key));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
 function loadTimers(key: string | null): UserTimer[] {
   if (!key) return [];
   try {
@@ -179,10 +196,22 @@ export const useTimerStore = defineStore("user-timers", () => {
   const removedTimerIndex = new Map<string, number>();
   const tempIdAliases = new Map<string, string>();
 
+  function writeFailedTokens(key: string, set: Set<string>) {
+    try {
+      if (set.size === 0) localStorage.removeItem(failedStorageKey(key));
+      else
+        localStorage.setItem(failedStorageKey(key), JSON.stringify([...set]));
+    } catch (err) {
+      error.value = String(err);
+      console.warn("Failed to persist timer failure state:", err);
+    }
+  }
+
   function markFailed(key: string, token: string) {
     const set = failedTimersByKey.get(key) ?? new Set<string>();
     set.add(token);
     failedTimersByKey.set(key, set);
+    writeFailedTokens(key, set);
   }
 
   function clearFailed(key: string, token: string) {
@@ -190,10 +219,18 @@ export const useTimerStore = defineStore("user-timers", () => {
     if (!set) return;
     set.delete(token);
     if (set.size === 0) failedTimersByKey.delete(key);
+    writeFailedTokens(key, set);
   }
 
   function hasFailed(key: string): boolean {
     return (failedTimersByKey.get(key)?.size ?? 0) > 0;
+  }
+
+  if (ownerKey) {
+    const persistedFailures = readFailedTokens(ownerKey);
+    if (persistedFailures.size > 0) {
+      failedTimersByKey.set(ownerKey, persistedFailures);
+    }
   }
 
   function startTicking() {
@@ -309,7 +346,6 @@ export const useTimerStore = defineStore("user-timers", () => {
     persistenceChain = persistenceChain
       .then(task, task)
       .catch((err) => {
-        markFailed(ownerKey ?? "", "*");
         error.value = String(err);
         console.warn("Failed to persist user timer:", err);
       })
@@ -338,6 +374,12 @@ export const useTimerStore = defineStore("user-timers", () => {
     const key = storageKeyFor(identity);
     if (ownerKey !== key) {
       ownerKey = key;
+      const persistedFailures = readFailedTokens(key);
+      if (persistedFailures.size > 0) {
+        failedTimersByKey.set(key, persistedFailures);
+      } else {
+        failedTimersByKey.delete(key);
+      }
       timers.value = loadTimers(key);
       if (!hasFailed(key)) error.value = null;
       syncTicking();
@@ -458,7 +500,7 @@ export const useTimerStore = defineStore("user-timers", () => {
               clearFailed(key, attemptToken);
             } catch (err) {
               const mapped = fromBackendTimer(row, rawTarget.presetId);
-              markFailed(key, mapped.id);
+              markFailed(key, attemptToken);
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
               if (numericId(originalId) == null) {

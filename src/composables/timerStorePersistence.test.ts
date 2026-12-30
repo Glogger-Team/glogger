@@ -1252,6 +1252,12 @@ describe("timerStore SQLite persistence", () => {
       assert.equal(aliceCache.length, 1);
       assert.equal(aliceCache[0].id, "1");
 
+      await store.loadUserTimers();
+      await flush();
+      assert.equal(store.error, null, "cleanup failure token cleared");
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "1");
+
       store.pauseTimer("1");
       await flush();
       assert.equal(savedInputs.at(-1)?.id, 1, "follow-up updates the row");
@@ -1462,6 +1468,98 @@ describe("timerStore SQLite persistence", () => {
       assert.equal(store.timers[0].id, "1");
       assert.equal(store.error, null);
       assert.equal(warnings.length, 1);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it("keeps failed optimistic state across store restart", async () => {
+    let nextId = 1;
+    let failSaves = 0;
+    const rows = new Map<number, Record<string, unknown>>();
+    installBackend({
+      get_user_timers: () => [...rows.values()],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        if (failSaves > 0) {
+          failSaves--;
+          throw new Error("save offline");
+        }
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store1 = remember(useTimerStore());
+      await flush();
+      failSaves = 1;
+      store1.addTimer("Durable", 60, "pudding");
+      await flush();
+      assert.match(store1.error ?? "", /save offline/);
+      const tempId = store1.timers[0].id;
+      assert.match(tempId, /[a-z]/);
+      assert.ok(
+        storage.get(`${cacheKeyFor()}:failed`)?.includes(tempId),
+        "failed temp token persisted",
+      );
+
+      // Restart: fresh Pinia/store over preserved localStorage; no DB row yet.
+      settingsWith("Alice", "Dreva");
+      const store2 = remember(useTimerStore());
+      await flush();
+      assert.equal(store2.timers.length, 1);
+      assert.equal(store2.timers[0].label, "Durable");
+      assert.equal(store2.timers[0].presetId, "pudding");
+
+      store2.restartTimer(tempId);
+      await flush();
+      assert.equal(store2.timers[0].id, "1");
+      assert.equal(rows.size, 1);
+      assert.equal(storage.get(`${cacheKeyFor()}:failed`), undefined);
+      await store2.loadUserTimers();
+      await flush();
+      assert.equal(store2.timers[0].id, "1");
+      assert.equal(store2.error, null);
+
+      // Failed numeric update survives another restart (DB still has running row).
+      failSaves = 1;
+      store2.pauseTimer("1");
+      await flush();
+      assert.match(store2.error ?? "", /save offline/);
+      assert.notEqual(store2.timers[0].pausedRemaining, null);
+      assert.ok(storage.get(`${cacheKeyFor()}:failed`)?.includes('"1"'));
+
+      settingsWith("Alice", "Dreva");
+      const store3 = remember(useTimerStore());
+      await flush();
+      assert.equal(store3.timers.length, 1);
+      assert.equal(store3.timers[0].id, "1");
+      assert.notEqual(store3.timers[0].pausedRemaining, null);
+      assert.equal(store3.timers[0].endsAt, null);
+
+      store3.resumeTimer("1");
+      await flush();
+      assert.equal(storage.get(`${cacheKeyFor()}:failed`), undefined);
+      assert.equal(rows.get(1)?.paused_at, null);
+      assert.equal(warnings.length, 2);
     } finally {
       console.warn = originalWarn;
     }
