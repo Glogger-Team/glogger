@@ -293,6 +293,14 @@ mod tests {
         cross.paused_at = Some("2026-12-30 10:00:30".to_string());
         let err = save_user_timer_db(&conn, "Bob", "Dreva", &cross).unwrap_err();
         assert!(err.contains("not found"), "unexpected error: {err}");
+        let err = save_user_timer_db(
+            &conn,
+            "Alice",
+            "Other",
+            &input(Some(alice.id), "Wrong server"),
+        )
+        .unwrap_err();
+        assert!(err.contains("not found"), "unexpected error: {err}");
         let rows = list_user_timers(&conn, "Alice", "Dreva").unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].label, "Before");
@@ -316,6 +324,8 @@ mod tests {
         let bob = save_user_timer_db(&conn, "Bob", "Dreva", &input(None, "Bob timer")).unwrap();
 
         delete_user_timer_db(&conn, "Bob", "Dreva", alice.id).unwrap();
+        assert_eq!(list_user_timers(&conn, "Alice", "Dreva").unwrap().len(), 1);
+        delete_user_timer_db(&conn, "Alice", "Other", alice.id).unwrap();
         assert_eq!(list_user_timers(&conn, "Alice", "Dreva").unwrap().len(), 1);
 
         delete_user_timer_db(&conn, "Alice", "Dreva", alice.id).unwrap();

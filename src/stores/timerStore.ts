@@ -173,7 +173,10 @@ export const useTimerStore = defineStore("user-timers", () => {
   let mutationVersion = 0;
   let pendingOps = 0;
   let reloadAfterOps = false;
+  let persistenceFailed = false;
   let persistenceChain: Promise<void> = Promise.resolve();
+  const removedTimerIds = new Set<string>();
+  const removedTimerIndex = new Map<string, number>();
 
   function startTicking() {
     if (tickInterval) return;
@@ -242,8 +245,40 @@ export const useTimerStore = defineStore("user-timers", () => {
     return storageKeyFor(identity) === ownerKey ? identity : null;
   }
 
-  function persistCache(key: string) {
-    if (ownerKey === key) saveTimers(key, timers.value);
+  function restoreTimerToOwner(key: string, timer: UserTimer, index: number) {
+    if (isCurrentIdentity(key)) {
+      if (!timers.value.some((t) => t.id === timer.id)) {
+        timers.value.splice(Math.min(index, timers.value.length), 0, timer);
+        mutationVersion++;
+      }
+      saveTimers(key, timers.value);
+      syncTicking();
+      return;
+    }
+    const cached = loadTimers(key);
+    if (!cached.some((t) => t.id === timer.id)) {
+      cached.splice(Math.min(index, cached.length), 0, timer);
+    }
+    saveTimers(key, cached);
+  }
+
+  function adoptIdInCache(
+    key: string,
+    oldId: string,
+    mapped: UserTimer,
+    presetId?: string,
+  ) {
+    const cached = loadTimers(key);
+    const entry = cached.find((t) => t.id === oldId);
+    if (entry) {
+      entry.id = mapped.id;
+      if (entry.presetId === undefined && presetId !== undefined) {
+        entry.presetId = presetId;
+      }
+    } else if (!removedTimerIds.has(oldId)) {
+      cached.push(presetId !== undefined ? { ...mapped, presetId } : mapped);
+    }
+    saveTimers(key, cached);
   }
 
   function enqueuePersistence(task: () => Promise<void>): void {
@@ -251,6 +286,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     persistenceChain = persistenceChain
       .then(task, task)
       .catch((err) => {
+        persistenceFailed = true;
         error.value = String(err);
         console.warn("Failed to persist user timer:", err);
       })
@@ -258,7 +294,7 @@ export const useTimerStore = defineStore("user-timers", () => {
         pendingOps--;
         if (pendingOps === 0 && reloadAfterOps) {
           reloadAfterOps = false;
-          void loadUserTimers();
+          if (!persistenceFailed) void loadUserTimers();
         }
       });
   }
@@ -266,6 +302,7 @@ export const useTimerStore = defineStore("user-timers", () => {
   async function loadUserTimers(): Promise<void> {
     const identity = activeIdentity();
     const generation = ++loadGeneration;
+    persistenceFailed = false;
     if (!identity) {
       ownerKey = null;
       timers.value = [];
@@ -277,6 +314,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     if (ownerKey !== key) {
       ownerKey = key;
       timers.value = loadTimers(key);
+      error.value = null;
       syncTicking();
     }
     const versionAtStart = mutationVersion;
@@ -320,9 +358,23 @@ export const useTimerStore = defineStore("user-timers", () => {
   ): void {
     const key = storageKeyFor(identity);
     const rawTarget = toRaw(target);
+    const originalId = target.id;
     enqueuePersistence(async () => {
-      const existing = timers.value.find((t) => toRaw(t) === rawTarget);
-      const timerState = existing ?? target;
+      const findTimer = () =>
+        timers.value.find(
+          (t) =>
+            toRaw(t) === rawTarget ||
+            t.id === originalId ||
+            t.id === rawTarget.id,
+        );
+      if (
+        removedTimerIds.has(originalId) ||
+        removedTimerIds.has(rawTarget.id)
+      ) {
+        return;
+      }
+      const existing = findTimer();
+      const timerState = existing ?? rawTarget;
       const idAtSave = numericId(timerState.id);
       const input: SaveTimerInput = {
         id: idAtSave,
@@ -345,39 +397,73 @@ export const useTimerStore = defineStore("user-timers", () => {
           serverName: identity.serverName,
           timer: input,
         });
-        if (!isCurrentIdentity(key)) return;
-        const current = timers.value.find((t) => toRaw(t) === rawTarget);
-        if (!current) {
-          // The timer was removed while its insert was in flight — drop the
-          // newly created backend row instead of resurrecting it on load.
+        const wasRemoved =
+          removedTimerIds.has(originalId) || removedTimerIds.has(rawTarget.id);
+        if (wasRemoved) {
           if (idAtSave == null && row.id != null) {
-            void invoke("delete_user_timer", {
-              characterName: identity.characterName,
-              serverName: identity.serverName,
-              id: row.id,
-            }).catch((err) => {
+            // The timer was removed while its insert was in flight — clean up
+            // the row inside the serialized queue.
+            try {
+              await invoke("delete_user_timer", {
+                characterName: identity.characterName,
+                serverName: identity.serverName,
+                id: row.id,
+              });
+              persistenceFailed = false;
+            } catch (err) {
+              persistenceFailed = true;
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
-            });
+              const mapped = fromBackendTimer(row, rawTarget.presetId);
+              rawTarget.id = mapped.id;
+              restoreTimerToOwner(
+                key,
+                rawTarget,
+                removedTimerIndex.get(originalId) ?? timers.value.length,
+              );
+            }
           }
+          removedTimerIds.delete(originalId);
+          removedTimerIds.delete(rawTarget.id);
+          removedTimerIndex.delete(originalId);
+          if (isCurrentIdentity(key) && !persistenceFailed) error.value = null;
           return;
         }
-        const mapped = fromBackendTimer(row, current.presetId);
-        const unchanged =
-          current.label === snapshot.label &&
-          current.durationSecs === snapshot.durationSecs &&
-          current.endsAt === snapshot.endsAt &&
-          current.pausedRemaining === snapshot.pausedRemaining;
-        if (unchanged) {
-          Object.assign(current, mapped);
-        } else if (idAtSave == null) {
-          // A newer local action raced this insert; keep its optimistic state
-          // but adopt the backend id so the queued follow-up updates it.
-          current.id = mapped.id;
+        const mapped = fromBackendTimer(
+          row,
+          existing?.presetId ?? rawTarget.presetId,
+        );
+        if (idAtSave == null && row.id != null) {
+          rawTarget.id = mapped.id;
         }
-        persistCache(key);
-        error.value = null;
+        if (isCurrentIdentity(key)) {
+          const current = findTimer();
+          if (current) {
+            const unchanged =
+              current.label === snapshot.label &&
+              current.durationSecs === snapshot.durationSecs &&
+              current.endsAt === snapshot.endsAt &&
+              current.pausedRemaining === snapshot.pausedRemaining;
+            if (unchanged) {
+              Object.assign(current, mapped);
+            } else if (idAtSave == null) {
+              // A newer local action raced this insert; keep its optimistic
+              // state but adopt the backend id so follow-ups update it.
+              current.id = mapped.id;
+            }
+            saveTimers(key, timers.value);
+          } else if (idAtSave == null) {
+            adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
+          }
+          error.value = null;
+        } else if (idAtSave == null) {
+          // Adopt the id on the owning identity's cache even if the user has
+          // switched to another character while the insert was in flight.
+          adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
+        }
+        persistenceFailed = false;
       } catch (err) {
+        persistenceFailed = true;
         if (isCurrentIdentity(key)) error.value = String(err);
         console.warn("Failed to save user timer:", err);
       }
@@ -461,6 +547,8 @@ export const useTimerStore = defineStore("user-timers", () => {
     const index = timers.value.findIndex((t) => t.id === id);
     if (index < 0) return;
     const removed = timers.value.splice(index, 1)[0];
+    removedTimerIds.add(id);
+    removedTimerIndex.set(id, index);
     mutationVersion++;
     saveTimers(key, timers.value);
     syncTicking();
@@ -473,18 +561,19 @@ export const useTimerStore = defineStore("user-timers", () => {
           serverName: identity.serverName,
           id: numeric,
         });
+        removedTimerIds.delete(id);
+        removedTimerIndex.delete(id);
+        persistenceFailed = false;
         if (isCurrentIdentity(key)) error.value = null;
       } catch (err) {
+        persistenceFailed = true;
         console.warn("Failed to delete user timer:", err);
-        if (!isCurrentIdentity(key)) return;
-        error.value = String(err);
-        // Keep the last-known timer when the backend delete fails.
-        if (!timers.value.some((t) => t.id === removed.id)) {
-          timers.value.splice(Math.min(index, timers.value.length), 0, removed);
-          mutationVersion++;
-          saveTimers(key, timers.value);
-          syncTicking();
-        }
+        removedTimerIds.delete(id);
+        removedTimerIndex.delete(id);
+        if (isCurrentIdentity(key)) error.value = String(err);
+        // Keep the last-known timer when the backend delete fails, even if the
+        // user switched identity while the delete was in flight.
+        restoreTimerToOwner(key, removed, index);
       }
     });
   }
