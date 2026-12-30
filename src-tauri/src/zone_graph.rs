@@ -1,11 +1,14 @@
 //! Static zone connectivity graph for Project: Gorgon.
 //!
-//! The CDN `areas.json` provides only friendly names — no connectivity data.
-//! This module maintains the zone adjacency graph manually, sourced from:
+//! The graph is maintained manually, sourced from the live CDN `areas.json`
+//! `AdjacentAreas` lists (snapshot pinned at
+//! `docs/CDN-full-examples/areas.json` and checked by
+//! `test_live_adjacent_areas_overworld_coverage`) plus:
 //! - <https://wiki.projectgorgon.com/wiki/Zones>
 //! - <https://wiki.projectgorgon.com/wiki/Dungeons>
+//! - Live `landmarks.json` portal descriptions for portal-only routes
 //!
-//! The graph is small (~16 overworld nodes, ~20 edges) so we precompute
+//! The graph is small (16 overworld nodes, 20 edges) so we precompute
 //! a full BFS distance matrix at init time.
 
 use std::collections::{HashMap, VecDeque};
@@ -46,8 +49,8 @@ pub const AREA_STATEHELM_CAVES2: &str = "AreaStatehelmCaves2";
 pub const AREA_VIDARIA_CAVES: &str = "AreaVidariaCaves";
 pub const AREA_FAE_REALM_CAVES: &str = "AreaFaeRealm1Caves";
 pub const AREA_MYCONIAN_CAVE: &str = "AreaMyconianCave";
-pub const AREA_TOMB1: &str = "AreaTomb1"; // Khyrulek's Crypt — under Kur
-pub const AREA_WINTER_NEXUS: &str = "AreaPlanes"; // Existential Planes / Winter Nexus
+pub const AREA_TOMB1: &str = "AreaTomb1"; // Live areas.json: "Underneath Serbule" (Khyrulek's Crypt); adjacent Serbule + Eltibule
+pub const AREA_WINTER_NEXUS: &str = "AreaPlanes"; // Live areas.json: "Existential Planes"; historically labelled Winter Nexus in the graph (see trip-routing docs known gaps)
 pub const AREA_PHANTOM_ILMARI: &str = "AreaDesert2"; // Phantom Ilmari Desert
 
 // ── Overworld edges ─────────────────────────────────────────────────────────
@@ -57,7 +60,8 @@ const OVERWORLD_EDGES: &[(&str, &str)] = &[
     (AREA_ANAGOGE, AREA_SERBULE),
     (AREA_SERBULE, AREA_SERBULE_HILLS),
     (AREA_SERBULE, AREA_ELTIBULE),
-    (AREA_SERBULE, AREA_SUN_VALE), // boatman
+    (AREA_SERBULE, AREA_SUN_VALE),       // boatman
+    (AREA_SERBULE, AREA_PHANTOM_ILMARI), // Wake Up portal (live areas.json AreaDesert2 adjacent AreaSerbule)
     (AREA_ELTIBULE, AREA_CASINO),
     (AREA_ELTIBULE, AREA_KUR_MOUNTAINS),
     (AREA_CASINO, AREA_RAHU),      // portal during major moon phases
@@ -65,13 +69,14 @@ const OVERWORLD_EDGES: &[(&str, &str)] = &[
     (AREA_KUR_MOUNTAINS, AREA_ILMARI),
     (AREA_ILMARI, AREA_RAHU),
     (AREA_KUR_MOUNTAINS, AREA_GAZLUK),
-    (AREA_SUN_VALE, AREA_WINTER_NEXUS),
-    (AREA_WINTER_NEXUS, AREA_FAE_REALM),
+    (AREA_GAZLUK, AREA_VIDARIA), // live areas.json AreaGazluk adjacent AreaVidaria + "Travel to Vidaria" landmark
+    (AREA_SUN_VALE, AREA_WINTER_NEXUS), // wiki Winter Nexus / teleport codes; live areas.json uses AreaCave2 portals (known gap)
+    (AREA_WINTER_NEXUS, AREA_FAE_REALM), // Fae Realm "Nexus Portal | Leads to Winter Nexus"; live areas.json lists AreaCave2 (known gap)
+    (AREA_WINTER_NEXUS, AREA_STATEHELM), // live areas.json AreaPlanes adjacent AreaStatehelm + "To Statehelm Sewers" landmark
     (AREA_GAZLUK, AREA_POVUS),
     (AREA_POVUS, AREA_RAHU),
     (AREA_POVUS, AREA_VIDARIA),
     (AREA_VIDARIA, AREA_STATEHELM),
-    (AREA_ILMARI, AREA_PHANTOM_ILMARI),
 ];
 
 // ── Sub-zone → parent mapping ───────────────────────────────────────────────
@@ -93,12 +98,13 @@ const SUBZONE_PARENTS: &[(&str, &str)] = &[
     (AREA_VIDARIA_CAVES, AREA_VIDARIA),
     (AREA_FAE_REALM_CAVES, AREA_FAE_REALM),
     (AREA_MYCONIAN_CAVE, AREA_SERBULE),
-    (AREA_TOMB1, AREA_KUR_MOUNTAINS),
+    (AREA_TOMB1, AREA_SERBULE), // live areas.json: adjacent Serbule + Eltibule ("Underneath Serbule")
     // AreaCave2 is another dungeon entry for Kur caves
     ("AreaCave2", AREA_KUR_MOUNTAINS),
-    // Instanced zones — map to a reasonable parent for routing
-    ("AreaApartment1", AREA_SERBULE),
-    ("AreaGuildHall1", AREA_SERBULE),
+    // Instanced zones — live landmarks/areas.json put the apartment exit in
+    // Statehelm ("Return to Statehelm") and the guild hall in the Casino.
+    ("AreaApartment1", AREA_STATEHELM),
+    ("AreaGuildHall1", AREA_CASINO),
 ];
 
 // ── ZoneGraph ───────────────────────────────────────────────────────────────
@@ -474,5 +480,111 @@ mod tests {
         assert_eq!(g.resolve_friendly_name("Ilmari Desert"), Some(AREA_ILMARI));
         assert_eq!(g.resolve_friendly_name("AreaSerbule"), Some(AREA_SERBULE)); // CDN key passthrough
         assert_eq!(g.resolve_friendly_name("Nonexistent Zone"), None);
+    }
+
+    /// Pins the graph to the live CDN `areas.json` `AdjacentAreas` snapshot
+    /// (`docs/CDN-full-examples/areas.json` refreshed 2026-12-30):
+    /// - every non-event/staging live area resolves to an overworld parent;
+    /// - every direct overworld↔overworld `AdjacentAreas` pair is an edge;
+    /// - graph edges are exactly live overworld adjacency plus the two
+    ///   portal-only Winter Nexus links (`AreaPlanes` is "Existential Planes"
+    ///   in live areas.json; see trip-routing docs known gaps);
+    /// - every subzone parent matches a live-adjacent overworld (except the
+    ///   instanced apartment, whose live landmark exit says Statehelm).
+    #[test]
+    fn test_live_adjacent_areas_overworld_coverage() {
+        let g = ZoneGraph::new();
+        let raw: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/CDN-full-examples/areas.json")).unwrap();
+        let areas = raw.as_object().unwrap();
+        let overworld: std::collections::HashSet<&str> =
+            g.overworld_zones().iter().copied().collect();
+
+        for &zone in g.overworld_zones() {
+            assert!(
+                areas.contains_key(zone),
+                "overworld {zone} missing from live areas.json"
+            );
+        }
+        for &(subzone, _) in SUBZONE_PARENTS {
+            assert!(
+                areas.contains_key(subzone),
+                "subzone {subzone} missing from live areas.json"
+            );
+        }
+        for key in areas.keys() {
+            if key == "AreaEvent1" || key == "AreaStaging" {
+                continue;
+            }
+            assert!(
+                g.resolve_overworld(key).is_some(),
+                "live area {key} is not routable in zone_graph"
+            );
+        }
+
+        let mut expected: Vec<(String, String)> = Vec::new();
+        for (name, data) in areas {
+            if !overworld.contains(name.as_str()) {
+                continue;
+            }
+            for other in data["AdjacentAreas"].as_array().unwrap() {
+                let other = other.as_str().unwrap();
+                if overworld.contains(other) {
+                    let pair = if name.as_str() < other {
+                        (name.clone(), other.to_string())
+                    } else {
+                        (other.to_string(), name.clone())
+                    };
+                    expected.push(pair);
+                }
+            }
+        }
+        for (a, b) in &expected {
+            assert_eq!(
+                g.distance(a, b),
+                Some(1),
+                "{a} ↔ {b} from live AdjacentAreas missing from OVERWORLD_EDGES"
+            );
+        }
+
+        let mut actual: Vec<(String, String)> = OVERWORLD_EDGES
+            .iter()
+            .map(|&(a, b)| {
+                if a < b {
+                    (a.to_string(), b.to_string())
+                } else {
+                    (b.to_string(), a.to_string())
+                }
+            })
+            .collect();
+        // Portal-only Winter Nexus edges (AreaPlanes sorts before AreaSunVale).
+        expected.push((AREA_WINTER_NEXUS.to_string(), AREA_SUN_VALE.to_string()));
+        expected.push((AREA_FAE_REALM.to_string(), AREA_WINTER_NEXUS.to_string()));
+        expected.sort();
+        expected.dedup();
+        actual.sort();
+        assert_eq!(
+            actual, expected,
+            "OVERWORLD_EDGES drifted from live areas.json"
+        );
+
+        for &(subzone, parent) in SUBZONE_PARENTS {
+            let adjacency = areas[subzone]["AdjacentAreas"].as_array().unwrap();
+            if adjacency.is_empty() {
+                if subzone == "AreaApartment1" {
+                    // Live landmarks.json AreaApartment1 Exit: "Return to Statehelm".
+                    assert_eq!(parent, AREA_STATEHELM);
+                }
+                continue;
+            }
+            let resolved: Vec<&str> = adjacency
+                .iter()
+                .filter_map(|v| g.resolve_overworld(v.as_str().unwrap()))
+                .collect();
+            assert!(
+                resolved.contains(&parent),
+                "subzone {subzone} parent {parent} not in live-adjacent overworlds {resolved:?}"
+            );
+        }
     }
 }
