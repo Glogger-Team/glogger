@@ -10,8 +10,10 @@
 # push/runall overrides too, so a forced check is never called "skipped".
 # Always-run set: commit-msg self-test, author-discipline gates
 # (unconditional `authoring` job), lint-parity drift guard (unconditional
-# in the yaml job), game-interaction constraints. Per-slice scopes: ruff
-# on scripts/**; yamllint/zizmor/pinact/arbitre on .github/** plus pre-commit config;
+# in the yaml job), workflow-expression/LF check (`lint:workflow`,
+# unconditional in the yaml job), game-interaction constraints. Per-slice
+# scopes: ruff on scripts/**; yamllint/zizmor/pinact/arbitre on .github/**
+# plus pre-commit config;
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
 # markdown on **/*.md + its checker; frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
