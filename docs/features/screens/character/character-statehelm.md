@@ -31,24 +31,19 @@ Statehelm NPCs in future CDN updates appear automatically.
 ## Weekly Reset
 
 The week boundary is Monday 00:00 America/New_York, computed by
-`useStatehelmTracker.getCurrentWeekStart` (frontend) and
-`game_state::current_week_start_utc` (backend, for the gift-log reconcile) —
-**the two must stay identical**. Gift counts are derived by filtering
+`useStatehelmTracker.getCurrentWeekStart` (frontend; backend week helpers were
+removed with the Player.log pipeline). Gift counts are derived by filtering
 `game_state_gift_log` entries with `gifted_at >= weekStart`. No data is deleted
 on reset — old gift logs are retained for history.
 
-## Backfill from the game's logs
+## Gift Sources
 
-Gifts given while glogger was closed are recovered by re-reading the game's own
-gift-cap notes from `Player.log`, `Player-prev.log` and the archive in
-`<app data>/player-logs`, then reconciling each capped NPC's current-week row
-count to the game's number. Runs at startup and from the **Rescan logs** button;
-see [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md) for the
-invariants, the archive limits (Settings → General) and the dating rule.
+- Uncapped NPCs: positive chat `FavorDelta` deltas on giftable CDN NPCs insert gift rows (see How It Works).
+- Capped Statehelm NPCs: counts are manual-only via the +/- buttons below; the historical Player.log gift-note backfill / "Rescan logs" reconcile was retired with the Player.log item pipeline (see [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md), retained as a historical design record).
 
 ## Manual Adjustment
 
-Users can manually increment/decrement gift counts per NPC using +/- buttons on each card — those render only for NPCs whose gifts can move their reputation (`giftTracking`, i.e. CDN gift data present). Manual additions insert a row with `favor_delta = 0.0`; removals delete the most recent gift log entry for that NPC within the current week. For a tracked NPC, a manual change is reconciled back to the game's own count the next time a cap note for that NPC is read (live, at startup, or via Rescan logs); a tasteless NPC's notes and backfill entries are skipped, so nothing trims its rows — but its gift block is hidden anyway.
+Users can manually increment/decrement gift counts per NPC using +/- buttons on each card — those render only for NPCs whose gifts can move their reputation (`giftTracking`, i.e. CDN gift data present). Manual additions insert a row with `favor_delta = 0.0`; removals delete the most recent gift log entry for that NPC within the current week. For a tracked NPC, manual changes are the sole source of capped Statehelm counts; there is no automatic reconcile back to cap notes.
 
 ## NPC Card Info
 
@@ -82,7 +77,7 @@ Each card displays:
 
 - Gift log persistence: `src-tauri/src/chat_status_dispatch.rs` (`FavorDelta` arm)
 - Database migration: `src-tauri/src/db/migrations.rs` (v17)
-- Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`) and `src-tauri/src/db/statehelm_commands.rs` (`backfill_statehelm_gifts`)
+- Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`)
 - Frontend composable: `src/composables/useStatehelmTracker.ts`
 - UI: `src/components/Character/StatehelmView.vue`
-- Feature doc: [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md)
+- Historical design record: [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md) (retired with the Player.log pipeline)

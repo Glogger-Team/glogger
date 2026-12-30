@@ -243,8 +243,6 @@ export interface CraftingTracker {
   entries: TrackedRecipeEntry[];
   /** When tracking started */
   started_at: string;
-  /** Whether tracking is active */
-  active: boolean;
 }
 
 export interface TrackedRecipeEntry {

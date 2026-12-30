@@ -5,39 +5,13 @@
   >
     <!-- Header -->
     <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <span
-          class="w-2 h-2 rounded-full"
-          :class="
-            store.tracker.active
-              ? 'bg-status-active animate-pulse'
-              : 'bg-text-muted'
-          "
-        />
-        <h4 class="panel-label m-0">Live Tracking</h4>
-      </div>
-      <div class="flex gap-2">
-        <button
-          v-if="store.tracker.active"
-          class="text-text-muted text-[0.65rem] cursor-pointer bg-transparent border border-border-light rounded px-2 py-0.5 hover:text-text-primary"
-          @click="store.stopTracking()"
-        >
-          Pause
-        </button>
-        <button
-          v-else
-          class="text-accent-gold text-[0.65rem] cursor-pointer bg-transparent border border-accent-gold/30 rounded px-2 py-0.5 hover:bg-accent-gold/10"
-          @click="store.tracker.active = true"
-        >
-          Resume
-        </button>
-        <button
-          class="text-accent-red/60 text-[0.65rem] cursor-pointer bg-transparent border-none hover:text-accent-red"
-          @click="store.clearTracking()"
-        >
-          Clear
-        </button>
-      </div>
+      <h4 class="panel-label m-0">Live Tracking</h4>
+      <button
+        class="text-accent-red/60 text-[0.65rem] cursor-pointer bg-transparent border-none hover:text-accent-red"
+        @click="store.clearTracking()"
+      >
+        Clear
+      </button>
     </div>
 
     <!-- Per-recipe progress -->

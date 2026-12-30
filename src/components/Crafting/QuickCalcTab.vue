@@ -231,7 +231,7 @@
             {{ checkingAvailability ? "Checking..." : "Check Inventory" }}
           </button>
           <button
-            v-if="selectedRecipe && !craftingStore.tracker?.active"
+            v-if="selectedRecipe && !craftingStore.tracker"
             class="btn-secondary text-xs py-1.5"
             @click="startTracking"
           >

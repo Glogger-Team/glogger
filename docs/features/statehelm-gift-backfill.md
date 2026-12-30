@@ -1,5 +1,14 @@
 # Statehelm gift-status backfill from the game's logs
 
+> **Historical / retired feature.** The Player.log gift-note backfill
+> (`backfill_statehelm_gifts`, `statehelm_commands.rs`, the Character → Statehelm
+> "Rescan logs" button, startup reconcile, and the backend week helper) was
+> removed with the Player.log item pipeline. Current behavior: uncapped gifts
+> are inferred from chat `FavorDelta` positive deltas on giftable CDN NPCs, and
+> Statehelm capped counts are manual-only (`add_manual_gift` /
+> `remove_last_gift`). The rest of this document is the historical design
+> record, not current behavior.
+
 Gifts given while glogger was closed used to be lost: the weekly gift tracker
 (`game_state_gift_log` → `useStatehelmTracker` → Character → Statehelm +
 the `statehelm-summary` dashboard widget) only reflected gifts glogger was

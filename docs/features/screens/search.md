@@ -16,15 +16,19 @@ Search provides two interfaces for finding anything in the app: a **quick search
 The search supports plain text and structured filters inspired by [Scryfall](https://scryfall.com/docs/syntax). Multiple filters AND together.
 
 ### Plain text
+
 Just type to search across all fields (name, description, keywords, etc.):
-```
+
+```text
 sword
 fire sword
 ```
 
 ### Quoted phrases
+
 Wrap in quotes for exact phrase matching:
-```
+
+```text
 "fire sword"
 "Serbule Hills"
 ```
@@ -50,24 +54,30 @@ pass vacuously (an NPC can't have an item-only keyword, so `-keyword:X`
 excludes nothing there).
 
 ### Negation
+
 Prefix any filter with `-` to exclude. Negation applies to type, skill,
 area, level, keyword, has, slot, and name filters (e.g. `-skill:Cooking`
 excludes recipes/NPCs/abilities of that skill; `-level:30-50` excludes
 items/recipes in that range; `-area:Serbule` excludes NPCs/quests there;
 `-name:sword` excludes items with "sword" in the name):
-```
+
+```text
 -keyword:NotObtainable sword       → swords without the NotObtainable keyword
 -type:effect fire                  → everything mentioning "fire" except effects
 ```
+
 ### Combining filters
+
 All filters AND together. Combine text with filters freely:
-```
+
+```text
 type:item keyword:Food level:30-50     → food items between level 30-50
 type:recipe skill:Cooking soup         → cooking recipes matching "soup"
 type:npc area:Serbule                  → NPCs in Serbule
 ```
 
 ### Colon handling
+
 Only known filter keys (`type`, `skill`, `area`, `level`, `keyword`, `has`, `slot`, `name`) are treated as filters. Other colons are literal text, so ability names like `"Knife: Precision Slash"` work as expected.
 
 ## Entity Types Searched
@@ -133,7 +143,7 @@ The "Search" nav item in the menu bar. For broader, more detailed exploration.
 
 Items are deduplicated across three sources with this priority:
 
-1. **Backpack / live inventory** — from `ownedItemCounts` (merged DB inventory + live tracking)
+1. **Backpack / inventory** — from `ownedItemCounts` (database inventory + storage; live session-event source is dark)
 2. **Vault storage** — from `storageByVault`, with stacks aggregated per item and vault keys resolved to NPC friendly names
 3. **Other characters** — from `aggregateStore.inventory`, showing which characters hold the item
 
@@ -146,7 +156,7 @@ Results carry a `SearchNavigation` object with `view`, `subTab`, and optionally 
 
 ## Architecture
 
-```
+```text
 QuickSearchOverlay / SearchView
     ↓
 useUnifiedSearch composable

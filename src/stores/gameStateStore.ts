@@ -1083,7 +1083,6 @@ export const useGameStateStore = defineStore("gameState", () => {
   function clearLiveInventory() {
     liveItemMap.value = new Map();
     liveEventLog.value = [];
-    clearActivityFeeds();
   }
 
   /** DARK (retained for re-enable): no backend `player-events-batch` emitter
@@ -1584,8 +1583,8 @@ export const useGameStateStore = defineStore("gameState", () => {
   }
   // ── Character-switch session reset ────────────────────────────────────
   // Session + per-character live state clears synchronously on identity
-  // change (switch, add, delete-active, login): session skills and live
-  // inventory are keyed to whoever was active, combat is live-only, deaths
+  // change (switch, add, delete-active, login): session skills, activity
+  // feeds, and live inventory are keyed to whoever was active, combat is live-only, deaths
   // and their damage-source cache are per-character. Runs before any await so
   // stale rows never render while the reloads run. The generation bump makes
   // an in-flight loadDeaths/loadDamageSources for the previous character drop
@@ -1597,6 +1596,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     const farmingStore = useFarmingStore();
     const rezStore = useResuscitateStore();
     resetSessionSkills();
+    clearActivityFeeds();
     clearLiveInventory();
     combatStore.resetForCharacter();
     farmingStore.resetForCharacter();
@@ -1805,6 +1805,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     // Activity feeds
     itemsIncoming,
     councilChanges,
+    clearActivityFeeds,
 
     // DB actions
     loadAll,

@@ -121,7 +121,7 @@ Each widget is documented in its own file under `dashboard/`:
 | Current area | `gameStateStore.world.area` | Persistent (database) |
 | Area NPCs | `gameDataStore.getNpcsInArea()` | CDN cache |
 | NPC favor ranks | `gameStateStore.favorByNpc` | Persistent (database) |
-| Inventory counts | `gameStateStore.ownedItemCounts` | Persistent + live (merged) |
+| Inventory counts | `gameStateStore.ownedItemCounts` | Persistent (database inventory + storage; live source dark) |
 | Gift tracking | `useStatehelmTracker` composable | Persistent (database) |
 | Session watch alerts | `watchwordAlertStore.recentAlerts` | Session (last 50, in-memory) |
 | Moon phase | `useMoonPhase` composable (calculated) | N/A (derived) |

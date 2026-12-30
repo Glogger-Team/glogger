@@ -1455,7 +1455,6 @@ export const useCraftingStore = defineStore("crafting", () => {
       project_id: projectId,
       entries,
       started_at: new Date().toISOString(),
-      active: true,
     };
   }
 
@@ -1483,12 +1482,6 @@ export const useCraftingStore = defineStore("crafting", () => {
     targetQuantity: number,
   ) {
     await startTracking(null, [{ recipe, targetQuantity }]);
-  }
-
-  function stopTracking() {
-    if (tracker.value) {
-      tracker.value.active = false;
-    }
   }
 
   function clearTracking() {
@@ -1861,7 +1854,6 @@ export const useCraftingStore = defineStore("crafting", () => {
     tracker,
     startProjectTracking,
     startQuickCalcTracking,
-    stopTracking,
     clearTracking,
     adjustTrackedOutput,
     // Work orders

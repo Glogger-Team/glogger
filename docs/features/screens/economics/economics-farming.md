@@ -58,8 +58,8 @@ New rows stopped with the 10/21 client (verbose `LocalPlayer:` lines gone). Chat
 | Skill XP | frozen skill-channel deltas (pre-10/21) | Baseline delta per skill, level-ups detected, XP/hr computed |
 | Items Gained | `ItemStackChanged` (positive delta) | Net quantity per item, items/hr |
 | Items Lost | `ItemStackChanged` (negative delta), `ItemDeleted` (Consumed/Unknown) | Storage transfers and vendor sales excluded |
-| NPC Favor | `FavorChanged` | Accumulated per NPC |
-| Vendor Gold | `VendorSold` | Total gold from vendor sales |
+| NPC Favor | `FavorChanged` (retired with the PlayerEvent pipeline) | Accumulated per NPC |
+| Vendor Gold | `VendorSold` (retired with the PlayerEvent pipeline) | Total gold from vendor sales |
 | Enemy Kills | `enemy-killed` (chat combat) | Kill count per enemy type, kills/hr, loot attributed via CorpseSearch provenance |
 
 ### Item Tracking Design (historic rows only)

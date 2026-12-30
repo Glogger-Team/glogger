@@ -15,7 +15,7 @@ Data belonging to a specific character on a specific server:
 - **Game state** — skills, inventory, equipment, recipes, favor, currencies, attributes, effects, active skills, combat, mount (all `game_state_*` tables)
 - **Character reports** — Export Character as JSON (Settings → VIP) exports
 - **Storage reports** — point-in-time inventory records
-- **Session tracking** — XP rates, skill deltas, live inventory (in-memory, resets on login)
+- **Session tracking** — XP rates, skill deltas, activity feeds (in-memory, resets on login; the live inventory session-event feed is dark/retained)
 - **Crafting projects** — work orders, ingredient tracking
 - **Gourmand progress** — food tracking per character
 
@@ -40,11 +40,12 @@ Data shared across all characters on a server:
 
 Chat logs contain the server name on login:
 
-```
+```text
 26-03-22 18:12:49  **************************************** Logged In As Zenith. Server Dreva. Timezone Offset -07:00:00.
 ```
 
 Parsing flow:
+
 1. `ChatLogWatcher` detects login lines via `parse_chat_login_line()` in `src-tauri/src/chat_parser.rs`
 2. Emits `LogEvent::ServerDetected { server_name, character_name }` **before** `LogEvent::CharacterLogin`
 3. Coordinator handles `ServerDetected`: auto-creates server record in `servers` table, updates `active_server_name` in settings, emits `server-detected` event to frontend
