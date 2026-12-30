@@ -4,15 +4,15 @@ autolearn:
 bashInterceptor:
   enabled: true
   patterns:
-    - pattern: '^\s*git\s+(?:status|diff|log|show|rev-parse|ls-files)(?:\s|$)'
+    - pattern: '^\s*git(?:\s+(?:-[Cc](?:\s+\S+|\S+)|-p|--paginate|--no-pager|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-replace-objects|--no-lazy-fetch|--bare|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--namespace(?:=|\s+)\S+|--config-env(?:=|\s+)\S+|--exec-path(?:=|\s+)\S+))*\s+(?:status|diff|log|show|rev-parse|ls-files)(?:\s|$)'
       tool: read
       message: "Use the read tool's git:// routes for read-only git inspection (git://status, git://diff, git://log, git://show/<rev>[:<path>], git://branch/<name>, git://tag/<name>); keep mutating git in the embedded bash shell."
-    - pattern: '^\s*git\s+branch(?:\s*(?:$|-(?:vv|av|va|rv|vr|a|r|v|l)(?:\s|$)|--(?:list|all|remotes|show-current|verbose|no-color|contains|merged|no-merged|points-at|sort|format|column)(?:\s|=|$)))'
+    - pattern: '^\s*git(?:\s+(?:-[Cc](?:\s+\S+|\S+)|-p|--paginate|--no-pager|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-replace-objects|--no-lazy-fetch|--bare|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--namespace(?:=|\s+)\S+|--config-env(?:=|\s+)\S+|--exec-path(?:=|\s+)\S+))*\s+branch(?![\w-])(?![^;&|]*(?:^|\s)(?:-d|-D|-m|-M|-c|-C|-f|-u|-t|--delete|--move|--copy|--force|--unset-upstream|--set-upstream-to|--edit-description|--track|--no-track|--create-reflog)(?:\s|=|$))(?:(?=[^;&|]*\s(?:--list|-l|--all|-a|--remotes|-r|--contains|--no-contains|--merged|--no-merged|--points-at|--show-current|--sort|--format)(?:\s|=|$))[^;&|]*|(?:\s+(?:-[arvl]+|--verbose|--no-color|--color(?:=\S+)?|--column(?:=\S+)?|--no-column|--no-abbrev|--abbrev(?:=\S+)?))*\s*$)'
       tool: read
-      message: "Use read git://branch/<name> for read-only branch inspection; mutating git branch (-d/-D/-m/-c/create) stays in the embedded bash shell."
-    - pattern: '^\s*git\s+tag(?:\s*(?:$|-(?:l|n\d*)(?:\s|$)|--(?:list|contains|merged|no-merged|points-at|sort|format|column|verify)(?:\s|=|$)))'
+      message: "Use read git://branch/<name> for read-only branch inspection; mutating git branch (-d/-D/-m/-c/create, including combined flags) stays in the embedded bash shell."
+    - pattern: '^\s*git(?:\s+(?:-[Cc](?:\s+\S+|\S+)|-p|--paginate|--no-pager|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-replace-objects|--no-lazy-fetch|--bare|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--namespace(?:=|\s+)\S+|--config-env(?:=|\s+)\S+|--exec-path(?:=|\s+)\S+))*\s+tag(?![\w-])(?![^;&|]*(?:^|\s)(?:-d|-a|-s|-u|-f|-m|-F|-e|--delete|--annotate|--sign|--local-user|--force|--message|--file|--edit|--create-reflog)(?:\s|=|$))(?:\s*$|\s+(?:-l|-n\d*|-v|-i|--(?:list|contains|no-contains|merged|no-merged|points-at|sort|format|column|no-column|color|no-color|verify|ignore-case|omit-empty|trailer|beautify))(?:\s|=|$))'
       tool: read
       message: "Use read git://tag/<name> for read-only tag inspection; tag creation/deletion stays in the embedded bash shell."
-    - pattern: '^\s*gh\s+(?:pr\s+(?:view|diff|list)|repo\s+view)(?:\s|$)'
+    - pattern: '^\s*gh(?:\s+(?:-R(?:\s+\S+|\S+)|--repo(?:=|\s+)\S+|--hostname(?:=|\s+)\S+))*\s+(?:pr\s+(?:view|diff|list)|repo\s+view)(?:\s|$)'
       tool: read
       message: "Use the read tool's pr://<N> routes or the github tool for read-only GitHub inspection; keep gh for merge, check watch, and event listen."
