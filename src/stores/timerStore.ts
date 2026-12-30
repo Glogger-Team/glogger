@@ -62,6 +62,29 @@ function readFailedTokens(key: string): Set<string> {
   }
 }
 
+/** Durable temp-id -> backend-id alias map per identity, so a post-insert
+ * local failure can retry with an UPDATE instead of re-inserting a duplicate. */
+function aliasesStorageKey(key: string): string {
+  return `${key}:aliases`;
+}
+
+function readAliases(key: string): Map<string, string> {
+  try {
+    const raw = localStorage.getItem(aliasesStorageKey(key));
+    const parsed = raw ? JSON.parse(raw) : null;
+    const aliases = new Map<string, string>();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return aliases;
+    }
+    for (const [oldId, newId] of Object.entries(parsed)) {
+      if (typeof newId === "string") aliases.set(oldId, newId);
+    }
+    return aliases;
+  } catch {
+    return new Map();
+  }
+}
+
 function loadTimers(key: string | null): UserTimer[] {
   if (!key) return [];
   try {
@@ -194,7 +217,51 @@ export const useTimerStore = defineStore("user-timers", () => {
   let persistenceChain: Promise<void> = Promise.resolve();
   const removedTimerIds = new Set<string>();
   const removedTimerIndex = new Map<string, number>();
-  const tempIdAliases = new Map<string, string>();
+  const tempIdAliasesByKey = new Map<string, Map<string, string>>();
+
+  function aliasesFor(key: string): Map<string, string> {
+    let aliases = tempIdAliasesByKey.get(key);
+    if (!aliases) {
+      aliases = new Map();
+      tempIdAliasesByKey.set(key, aliases);
+    }
+    return aliases;
+  }
+
+  function resolveAlias(key: string, id: string): string {
+    return tempIdAliasesByKey.get(key)?.get(id) ?? id;
+  }
+
+  function writeAliases(key: string, aliases: Map<string, string>) {
+    try {
+      if (aliases.size === 0) localStorage.removeItem(aliasesStorageKey(key));
+      else
+        localStorage.setItem(
+          aliasesStorageKey(key),
+          JSON.stringify(Object.fromEntries(aliases)),
+        );
+    } catch (err) {
+      error.value = String(err);
+      console.warn("Failed to persist timer id aliases:", err);
+    }
+  }
+
+  function recordAlias(key: string, oldId: string, newId: string) {
+    if (oldId === newId || numericId(oldId) != null) return;
+    const aliases = aliasesFor(key);
+    if (aliases.get(oldId) === newId) return;
+    aliases.set(oldId, newId);
+    writeAliases(key, aliases);
+  }
+
+  function mergePersistedAliases(key: string) {
+    const persisted = readAliases(key);
+    if (persisted.size === 0) return;
+    const aliases = aliasesFor(key);
+    for (const [oldId, newId] of persisted) {
+      if (!aliases.has(oldId)) aliases.set(oldId, newId);
+    }
+  }
 
   function writeFailedTokens(key: string, set: Set<string>) {
     try {
@@ -218,6 +285,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     const set = failedTimersByKey.get(key);
     if (!set) return;
     set.delete(token);
+    set.delete(resolveAlias(key, token));
     if (set.size === 0) failedTimersByKey.delete(key);
     writeFailedTokens(key, set);
   }
@@ -231,6 +299,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     if (persistedFailures.size > 0) {
       failedTimersByKey.set(ownerKey, persistedFailures);
     }
+    mergePersistedAliases(ownerKey);
   }
 
   function startTicking() {
@@ -332,7 +401,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       }
     } else if (
       !removedTimerIds.has(oldId) &&
-      !removedTimerIds.has(tempIdAliases.get(oldId) ?? oldId) &&
+      !removedTimerIds.has(resolveAlias(key, oldId)) &&
       !removedTimerIds.has(mapped.id) &&
       !cached.some((t) => t.id === mapped.id)
     ) {
@@ -380,6 +449,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       } else {
         failedTimersByKey.delete(key);
       }
+      mergePersistedAliases(key);
       timers.value = loadTimers(key);
       if (!hasFailed(key)) error.value = null;
       syncTicking();
@@ -443,7 +513,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       pausedRemaining: target.pausedRemaining,
     };
     enqueuePersistence(async () => {
-      const resolveId = (id: string) => tempIdAliases.get(id) ?? id;
+      const resolveId = (id: string) => resolveAlias(key, id);
       const attemptToken = resolveId(originalId);
       const resolvedOriginalId = attemptToken;
       const resolvedTargetId = resolveId(rawTarget.id);
@@ -503,12 +573,8 @@ export const useTimerStore = defineStore("user-timers", () => {
               markFailed(key, attemptToken);
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
-              if (numericId(originalId) == null) {
-                tempIdAliases.set(originalId, mapped.id);
-              }
-              if (numericId(rawTarget.id) == null) {
-                tempIdAliases.set(rawTarget.id, mapped.id);
-              }
+              recordAlias(key, originalId, mapped.id);
+              recordAlias(key, rawTarget.id, mapped.id);
               rawTarget.id = mapped.id;
               const restoreIndex =
                 removedTimerIndex.get(originalId) ?? timers.value.length;
@@ -525,12 +591,8 @@ export const useTimerStore = defineStore("user-timers", () => {
           existing?.presetId ?? rawTarget.presetId,
         );
         if (idAtSave == null || hadTempId) {
-          if (numericId(originalId) == null) {
-            tempIdAliases.set(originalId, mapped.id);
-          }
-          if (numericId(rawTarget.id) == null) {
-            tempIdAliases.set(rawTarget.id, mapped.id);
-          }
+          recordAlias(key, originalId, mapped.id);
+          recordAlias(key, rawTarget.id, mapped.id);
           rawTarget.id = mapped.id;
         }
         if (isCurrentIdentity(key)) {
@@ -559,7 +621,11 @@ export const useTimerStore = defineStore("user-timers", () => {
         }
         clearFailed(key, attemptToken);
       } catch (err) {
-        markFailed(key, attemptToken);
+        const resolvedAttemptToken = resolveId(attemptToken);
+        if (resolvedAttemptToken !== attemptToken) {
+          clearFailed(key, attemptToken);
+        }
+        markFailed(key, resolvedAttemptToken);
         if (isCurrentIdentity(key)) error.value = String(err);
         console.warn("Failed to save user timer:", err);
       }

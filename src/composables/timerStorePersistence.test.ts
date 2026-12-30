@@ -1564,4 +1564,79 @@ describe("timerStore SQLite persistence", () => {
       console.warn = originalWarn;
     }
   });
+
+  it("keeps durable alias and migrates the failure token when post-insert cache write throws", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    installBackend({
+      get_user_timers: () => [...rows.values()],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    const originalSetItem = localStorage.setItem;
+    let failCacheWrite = false;
+    localStorage.setItem = (key: string, value: string) => {
+      if (failCacheWrite && key === cacheKeyFor()) {
+        failCacheWrite = false;
+        throw new Error("quota exceeded");
+      }
+      originalSetItem(key, value);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("Post throw", 60, "pudding");
+      failCacheWrite = true;
+      await flush();
+      assert.match(store.error ?? "", /quota exceeded/);
+      assert.equal(store.timers[0].id, "1");
+      const cached = cachedTimers() as Array<{ id: string }>;
+      assert.equal(cached.length, 1);
+      const tempId = cached[0].id;
+      assert.match(tempId, /[a-z]/);
+      assert.ok(storage.get(`${cacheKeyFor()}:aliases`)?.includes('"1"'));
+      assert.ok(storage.get(`${cacheKeyFor()}:failed`)?.includes('"1"'));
+      assert.equal(warnings.length, 1);
+
+      settingsWith("Alice", "Dreva");
+      const store2 = remember(useTimerStore());
+      await flush();
+      assert.equal(store2.timers.length, 1);
+      assert.equal(store2.timers[0].id, tempId);
+
+      store2.restartTimer(tempId);
+      await flush();
+      assert.equal(rows.size, 1, "retry updates instead of duplicating");
+      assert.equal(store2.timers[0].id, "1");
+      assert.equal(storage.get(`${cacheKeyFor()}:failed`), undefined);
+      await store2.loadUserTimers();
+      await flush();
+      assert.equal(store2.timers.length, 1);
+      assert.equal(store2.timers[0].id, "1");
+    } finally {
+      localStorage.setItem = originalSetItem;
+      console.warn = originalWarn;
+    }
+  });
 });
