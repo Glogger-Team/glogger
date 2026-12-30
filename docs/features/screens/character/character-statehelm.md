@@ -69,7 +69,7 @@ Each card displays:
 
 | Data | Source |
 |------|--------|
-| Gift events | `game_state_gift_log` (DB), populated from `FavorDelta` chat-status events where the game's signals say a gift was actually spent |
+| Gift events | `game_state_gift_log` (DB), populated from positive `DeltaFavor` JSON chat deltas on giftable CDN NPCs (`E::FavorDelta` arm; unknown CDN NPCs default giftable) |
 | NPC list & preferences | CDN via `gameDataStore.npcsByKey` |
 | NPC services | CDN `services` array, parsed via `parseServices()` |
 | Favor tiers | `game_state_favor` (DB) via `gameStateStore.favorByNpc` |
