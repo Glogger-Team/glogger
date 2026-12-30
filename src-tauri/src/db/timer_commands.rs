@@ -235,3 +235,100 @@ mod specta_bindings_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::run_migrations;
+    use rusqlite::Connection;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn, None).unwrap();
+        conn
+    }
+
+    fn input(id: Option<i64>, label: &str) -> SaveTimerInput {
+        SaveTimerInput {
+            id,
+            label: label.to_string(),
+            duration_seconds: 60,
+            started_at: "2026-12-30 10:00:00".to_string(),
+            paused_at: None,
+            area_key: None,
+            source: Some("manual".to_string()),
+        }
+    }
+
+    #[test]
+    fn insert_and_list_are_identity_scoped() {
+        let conn = setup();
+        let alice =
+            save_user_timer_db(&conn, "Alice", "Dreva", &input(None, "Alice timer")).unwrap();
+        let bob = save_user_timer_db(&conn, "Bob", "Dreva", &input(None, "Bob timer")).unwrap();
+        assert_ne!(alice.id, bob.id);
+        assert_eq!(alice.character_name, "Alice");
+        assert_eq!(alice.label, "Alice timer");
+        assert_eq!(alice.source, "manual");
+
+        let alice_rows = list_user_timers(&conn, "Alice", "Dreva").unwrap();
+        assert_eq!(alice_rows.len(), 1);
+        assert_eq!(alice_rows[0].id, alice.id);
+        let bob_rows = list_user_timers(&conn, "Bob", "Dreva").unwrap();
+        assert_eq!(bob_rows.len(), 1);
+        assert_eq!(bob_rows[0].id, bob.id);
+        assert!(
+            list_user_timers(&conn, "Alice", "Other")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn update_rejects_zero_rows_for_other_identity() {
+        let conn = setup();
+        let alice = save_user_timer_db(&conn, "Alice", "Dreva", &input(None, "Before")).unwrap();
+
+        let mut cross = input(Some(alice.id), "Hijacked");
+        cross.paused_at = Some("2026-12-30 10:00:30".to_string());
+        let err = save_user_timer_db(&conn, "Bob", "Dreva", &cross).unwrap_err();
+        assert!(err.contains("not found"), "unexpected error: {err}");
+        let rows = list_user_timers(&conn, "Alice", "Dreva").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].label, "Before");
+        assert_eq!(rows[0].paused_at, None);
+
+        let updated =
+            save_user_timer_db(&conn, "Alice", "Dreva", &input(Some(alice.id), "After")).unwrap();
+        assert_eq!(updated.id, alice.id);
+        assert_eq!(updated.label, "After");
+        assert_eq!(
+            list_user_timers(&conn, "Alice", "Dreva").unwrap()[0].label,
+            "After"
+        );
+    }
+
+    #[test]
+    fn delete_is_identity_scoped_and_idempotent() {
+        let conn = setup();
+        let alice =
+            save_user_timer_db(&conn, "Alice", "Dreva", &input(None, "Alice timer")).unwrap();
+        let bob = save_user_timer_db(&conn, "Bob", "Dreva", &input(None, "Bob timer")).unwrap();
+
+        delete_user_timer_db(&conn, "Bob", "Dreva", alice.id).unwrap();
+        assert_eq!(list_user_timers(&conn, "Alice", "Dreva").unwrap().len(), 1);
+
+        delete_user_timer_db(&conn, "Alice", "Dreva", alice.id).unwrap();
+        assert!(
+            list_user_timers(&conn, "Alice", "Dreva")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(list_user_timers(&conn, "Bob", "Dreva").unwrap().len(), 1);
+        assert_eq!(
+            list_user_timers(&conn, "Bob", "Dreva").unwrap()[0].id,
+            bob.id
+        );
+        delete_user_timer_db(&conn, "Alice", "Dreva", alice.id).unwrap();
+    }
+}
