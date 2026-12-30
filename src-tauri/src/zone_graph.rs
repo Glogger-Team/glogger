@@ -488,10 +488,11 @@ mod tests {
     /// Pins the graph to the live CDN `areas.json` `AdjacentAreas` snapshot
     /// (`docs/CDN-full-examples/areas.json` refreshed 2026-12-30):
     /// - every non-event/staging live area resolves to an overworld parent;
-    /// - every direct overworld↔overworld `AdjacentAreas` pair is an edge;
-    /// - graph edges are exactly live overworld adjacency plus the two
-    ///   portal-only Winter Nexus links (`AreaPlanes` is "Existential Planes"
-    ///   in live areas.json; see trip-routing docs known gaps);
+    /// - every direct overworld↔overworld `AdjacentAreas` pair except the
+    ///   documented AreaPlanes↔Statehelm gap is an edge;
+    /// - graph edges are exactly live overworld adjacency (minus that gap)
+    ///   plus the two portal-only Winter Nexus links (`AreaPlanes` is
+    ///   "Existential Planes" in live areas.json; see trip-routing docs known gaps);
     /// - every subzone parent matches a live-adjacent overworld (except the
     ///   instanced apartment, whose live landmark exit says Statehelm).
     #[test]

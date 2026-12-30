@@ -65,6 +65,10 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 - [ ] `lint-scoped.py` parse_ci_filters checks backslash before stripping inline comments, so a valid pattern line whose comment contains a backslash (`- 'scripts/**' # C:\foo`) fails closed; move the backslash rejection after strip_inline_comment so only pattern backslashes reject. **Effort: Low | Impact: Low** — Suspects: `scripts/lint-scoped.py` (parse_ci_filters ~lines 146-152).
 - [ ] `lint-scoped.py` `strip_inline_comment` enters quote state on any quote char mid-scalar, so a valid YAML plain scalar with an apostrophe plus inline comment (`- docs/it's/** # note`) fails closed (comment not stripped, `#` rejected); treat quotes as delimiters only when the scalar starts with a quote (and handle YAML `''` escapes), with a positive self-test pin. **Effort: Low | Impact: Low** — Suspects: `scripts/lint-scoped.py` (`strip_inline_comment`, self-test inline-comment cases).
 
+## Inbox fold 2026-12-30
+
+- [ ] Refresh remaining `docs/CDN-full-examples` fixtures from CDN v465 to current (v494): only `areas.json` was refreshed for trip-routing/01; `version.txt` still says 465, and pinned npcs/strings_all names lag the new `areas.json` names (`AreaTomb1` "Underneath Serbule", `AreaMyconianCave`). **Effort: Medium | Impact: Low** — Suspects: `docs/CDN-full-examples/`, `docs/plans/interactive-maps.md`.
+
 ## Dormant triggers (revisit only when the trigger fires)
 
 One-to-two lines each by design; full history is in git/PRs. All P3/Low unless noted.
