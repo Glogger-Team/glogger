@@ -1117,4 +1117,287 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(rows.size, 2);
     assert.equal(rows.get(2)?.paused_at, savedInputs[2].paused_at);
   });
+
+  it("adopts inserted id into owning cache while another identity is active", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    const saveGate = Promise.withResolvers<void>();
+    const savedInputs: Record<string, unknown>[] = [];
+    installBackend({
+      get_user_timers: (args) =>
+        [...rows.values()].filter(
+          (row) =>
+            row.character_name === args.characterName &&
+            row.server_name === args.serverName,
+        ),
+      save_user_timer: async (args) => {
+        const input = args.timer as Record<string, unknown>;
+        savedInputs.push({ ...input });
+        if (savedInputs.length === 1) await saveGate.promise;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+
+    store.addTimer("Alice away", 60, "pudding");
+    await flush();
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    saveGate.resolve();
+    await flush();
+
+    assert.deepEqual(store.timers, [], "Bob stays clean");
+    const aliceCache = cachedTimers("Alice", "Dreva") as Array<{
+      id: string;
+      presetId?: string;
+    }>;
+    assert.equal(aliceCache.length, 1);
+    assert.equal(aliceCache[0].id, "1");
+    assert.equal(aliceCache[0].presetId, "pudding");
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 2,
+        active_character_name: "Alice",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "1");
+    assert.equal(store.timers[0].presetId, "pudding");
+    store.pauseTimer("1");
+    await flush();
+    assert.equal(savedInputs.at(-1)?.id, 1, "pause updates adopted row");
+    assert.equal(rows.size, 1);
+  });
+
+  it("restores an in-flight removed timer when cleanup delete fails", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    const saveGate = Promise.withResolvers<void>();
+    const savedInputs: Record<string, unknown>[] = [];
+    installBackend({
+      get_user_timers: () => [...rows.values()],
+      save_user_timer: async (args) => {
+        const input = args.timer as Record<string, unknown>;
+        savedInputs.push({ ...input });
+        if (savedInputs.length === 1) await saveGate.promise;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+      delete_user_timer: () => {
+        throw new Error("cleanup failed");
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("Removed", 60, "pudding");
+      await flush();
+      const tempId = store.timers[0].id;
+      store.removeTimer(tempId);
+      await flush();
+      saveGate.resolve();
+      await flush();
+
+      assert.equal(rows.size, 1, "row remains after failed cleanup delete");
+      assert.equal(store.timers.length, 1, "timer restored");
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(store.timers[0].presetId, "pudding");
+      assert.match(store.error ?? "", /cleanup failed/);
+      assert.match(String(warnings[0][0]), /Failed to clean up user timer/);
+      const aliceCache = cachedTimers("Alice", "Dreva") as Array<{
+        id: string;
+      }>;
+      assert.equal(aliceCache.length, 1);
+      assert.equal(aliceCache[0].id, "1");
+
+      store.pauseTimer("1");
+      await flush();
+      assert.equal(savedInputs.at(-1)?.id, 1, "follow-up updates the row");
+      assert.equal(rows.size, 1);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it("keeps optimistic timer when a save fails during a load started after the mutation", async () => {
+    const loadGate = Promise.withResolvers<never[]>();
+    const saveGate = Promise.withResolvers<Record<string, unknown>>();
+    let loadCalls = 0;
+    installBackend({
+      get_user_timers: () => {
+        loadCalls++;
+        return loadCalls === 1 ? [] : loadGate.promise;
+      },
+      save_user_timer: () => saveGate.promise,
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("Late fail", 60);
+      await flush();
+
+      const pendingLoad = store.loadUserTimers();
+      await flush();
+      saveGate.reject(new Error("late save fail"));
+      await flush();
+      loadGate.resolve([]);
+      await pendingLoad;
+      await flush();
+
+      assert.equal(loadCalls, 2, "no recursive load after failure");
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].label, "Late fail");
+      assert.equal(cachedTimers().length, 1);
+      assert.match(store.error ?? "", /late save fail/);
+      assert.equal(warnings.length, 1);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it("updates with adopted id when a queued action spans an identity roundtrip", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    const saveGate = Promise.withResolvers<void>();
+    const savedInputs: Record<string, unknown>[] = [];
+    installBackend({
+      get_user_timers: (args) =>
+        [...rows.values()].filter(
+          (row) =>
+            row.character_name === args.characterName &&
+            row.server_name === args.serverName,
+        ),
+      save_user_timer: async (args) => {
+        const input = args.timer as Record<string, unknown>;
+        savedInputs.push({ ...input });
+        if (savedInputs.length === 1) await saveGate.promise;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+
+    store.addTimer("Roundtrip queue", 60, "pudding");
+    await flush();
+    const tempId = store.timers[0].id;
+    assert.match(tempId, /[a-z]/);
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    settings.installFromBackend(
+      makeBackend({
+        revision: 2,
+        active_character_name: "Alice",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, tempId);
+
+    store.pauseTimer(tempId);
+    await flush();
+    settings.installFromBackend(
+      makeBackend({
+        revision: 3,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    saveGate.resolve();
+    await flush();
+
+    assert.equal(savedInputs.length, 2);
+    assert.equal(savedInputs[0].id, null);
+    assert.equal(savedInputs[1].id, 1, "queued pause updates adopted row");
+    assert.equal(rows.size, 1);
+    const aliceCache = cachedTimers("Alice", "Dreva") as Array<{
+      id: string;
+      presetId?: string;
+    }>;
+    assert.equal(aliceCache.length, 1, "no duplicate cache entry");
+    assert.equal(aliceCache[0].id, "1");
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 4,
+        active_character_name: "Alice",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "1");
+    assert.equal(store.timers[0].presetId, "pudding");
+    assert.notEqual(store.timers[0].pausedRemaining, null);
+  });
 });

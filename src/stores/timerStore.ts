@@ -177,6 +177,7 @@ export const useTimerStore = defineStore("user-timers", () => {
   let persistenceChain: Promise<void> = Promise.resolve();
   const removedTimerIds = new Set<string>();
   const removedTimerIndex = new Map<string, number>();
+  const tempIdAliases = new Map<string, string>();
 
   function startTicking() {
     if (tickInterval) return;
@@ -275,7 +276,10 @@ export const useTimerStore = defineStore("user-timers", () => {
       if (entry.presetId === undefined && presetId !== undefined) {
         entry.presetId = presetId;
       }
-    } else if (!removedTimerIds.has(oldId)) {
+    } else if (
+      !removedTimerIds.has(oldId) &&
+      !cached.some((t) => t.id === mapped.id)
+    ) {
       cached.push(presetId !== undefined ? { ...mapped, presetId } : mapped);
     }
     saveTimers(key, cached);
@@ -327,9 +331,14 @@ export const useTimerStore = defineStore("user-timers", () => {
         serverName: identity.serverName,
       });
       if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
-      if (mutationVersion !== versionAtStart || pendingOps > 0) {
+      if (
+        mutationVersion !== versionAtStart ||
+        pendingOps > 0 ||
+        persistenceFailedKeys.has(key)
+      ) {
         // A local action raced the fetch: keep optimistic state and reload
-        // once queued persistence settles instead of clobbering it.
+        // once queued persistence settles instead of clobbering it. A failure
+        // recorded during this load also blocks applying stale rows.
         if (pendingOps > 0) {
           reloadAfterOps = true;
         } else if (!persistenceFailedKeys.has(key)) {
@@ -365,6 +374,8 @@ export const useTimerStore = defineStore("user-timers", () => {
     const key = storageKeyFor(identity);
     const rawTarget = toRaw(target);
     const originalId = target.id;
+    const hadTempId =
+      numericId(originalId) == null || numericId(rawTarget.id) == null;
     const snapshot = {
       label: target.label,
       durationSecs: target.durationSecs,
@@ -372,22 +383,29 @@ export const useTimerStore = defineStore("user-timers", () => {
       pausedRemaining: target.pausedRemaining,
     };
     enqueuePersistence(async () => {
+      const resolveId = (id: string) => tempIdAliases.get(id) ?? id;
+      const resolvedOriginalId = resolveId(originalId);
+      const resolvedTargetId = resolveId(rawTarget.id);
       const findTimer = () =>
         timers.value.find(
           (t) =>
             toRaw(t) === rawTarget ||
             t.id === originalId ||
-            t.id === rawTarget.id,
+            t.id === resolvedOriginalId ||
+            t.id === rawTarget.id ||
+            t.id === resolvedTargetId,
         );
       if (
         removedTimerIds.has(originalId) ||
-        removedTimerIds.has(rawTarget.id)
+        removedTimerIds.has(rawTarget.id) ||
+        removedTimerIds.has(resolvedOriginalId) ||
+        removedTimerIds.has(resolvedTargetId)
       ) {
         return;
       }
       const existing = findTimer();
       const timerState = existing ?? rawTarget;
-      const idAtSave = numericId(timerState.id);
+      const idAtSave = numericId(resolveId(timerState.id));
       const input: SaveTimerInput = {
         id: idAtSave,
         label: snapshot.label,
@@ -422,6 +440,12 @@ export const useTimerStore = defineStore("user-timers", () => {
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
               const mapped = fromBackendTimer(row, rawTarget.presetId);
+              if (numericId(originalId) == null) {
+                tempIdAliases.set(originalId, mapped.id);
+              }
+              if (numericId(rawTarget.id) == null) {
+                tempIdAliases.set(rawTarget.id, mapped.id);
+              }
               rawTarget.id = mapped.id;
               const restoreIndex =
                 removedTimerIndex.get(originalId) ?? timers.value.length;
@@ -437,7 +461,13 @@ export const useTimerStore = defineStore("user-timers", () => {
           row,
           existing?.presetId ?? rawTarget.presetId,
         );
-        if (idAtSave == null && row.id != null) {
+        if (idAtSave == null || hadTempId) {
+          if (numericId(originalId) == null) {
+            tempIdAliases.set(originalId, mapped.id);
+          }
+          if (numericId(rawTarget.id) == null) {
+            tempIdAliases.set(rawTarget.id, mapped.id);
+          }
           rawTarget.id = mapped.id;
         }
         if (isCurrentIdentity(key)) {
@@ -450,16 +480,16 @@ export const useTimerStore = defineStore("user-timers", () => {
               current.pausedRemaining === snapshot.pausedRemaining;
             if (unchanged) {
               Object.assign(current, mapped);
-            } else if (idAtSave == null) {
-              // A newer local action raced this insert; keep its optimistic
+            } else if (numericId(current.id) == null) {
+              // A newer local action raced this save; keep its optimistic
               // state but adopt the backend id so follow-ups update it.
               current.id = mapped.id;
             }
             saveTimers(key, timers.value);
-          } else if (idAtSave == null) {
+          } else if (idAtSave == null || hadTempId) {
             adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
           }
-        } else if (idAtSave == null) {
+        } else if (idAtSave == null || hadTempId) {
           // Adopt the id on the owning identity's cache even if the user has
           // switched to another character while the insert was in flight.
           adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
