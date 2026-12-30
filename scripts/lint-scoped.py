@@ -85,8 +85,23 @@ EXPECTED_SCOPES = frozenset(
 FILTERS_BLOCK_RE = re.compile(r"^(\s*)filters:\s*\|\s*$")
 SCOPE_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_]+):\s*(?:#.*)?$")
 # Glob features glob_to_regex does not implement: fail closed instead of
-# silently mismatching a future CI filter pattern.
-UNSUPPORTED_GLOB_CHARS = frozenset("!{}[]()+@")
+# silently mismatching a future CI filter pattern. `#` catches a literal hash
+# left after comment stripping; `\` catches YAML/glob backslash escapes.
+UNSUPPORTED_GLOB_CHARS = frozenset("!{}[]()+@#\\")
+
+
+def strip_inline_comment(raw: str) -> str:
+    """Strip an unquoted YAML inline comment (` #...`) from a pattern line."""
+    quote: str | None = None
+    for idx, ch in enumerate(raw):
+        if quote is not None:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (idx == 0 or raw[idx - 1].isspace()):
+            return raw[:idx].rstrip()
+    return raw.strip()
 
 
 @dataclass
@@ -134,6 +149,12 @@ def parse_ci_filters(workflow_text: str) -> dict[str, list[str]]:
             if current is None:
                 raise ValueError(f"filter pattern before scope name: {stripped}")
             raw = stripped[2:].strip()
+            if "\\" in raw:
+                raise ValueError(
+                    f"unsupported backslash escape in CI filter pattern {raw!r} "
+                    "(update lint-scoped.py)"
+                )
+            raw = strip_inline_comment(raw)
             if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
                 raw = raw[1:-1]
             if not raw:
@@ -319,8 +340,13 @@ def parse_nul_paths(raw: bytes) -> list[str]:
     ]
 
 
-def changed_files(base_ref: str) -> tuple[str, list[str]]:
-    status = git_output(["status", "--porcelain", "--untracked-files=no"])
+def changed_files(
+    base_ref: str,
+    *,
+    git_text=git_output,
+    git_bytes=git_output_bytes,
+) -> tuple[str, list[str]]:
+    status = git_text(["status", "--porcelain", "--untracked-files=no"])
     if status.returncode != 0:
         raise RuntimeError(f"git status failed: {status.stderr.strip()}")
     if status.stdout.strip():
@@ -328,15 +354,13 @@ def changed_files(base_ref: str) -> tuple[str, list[str]]:
             "tracked worktree changes present; commit or stash first "
             "(CI parity needs the committed diff)"
         )
-    merge_base = git_output(["merge-base", base_ref, "HEAD"])
+    merge_base = git_text(["merge-base", base_ref, "HEAD"])
     if merge_base.returncode != 0:
         raise RuntimeError(
             f"cannot resolve merge-base with {base_ref}: {merge_base.stderr.strip()}"
         )
     base_sha = merge_base.stdout.strip()
-    diff = git_output_bytes(
-        ["diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD"]
-    )
+    diff = git_bytes(["diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD"])
     if diff.returncode != 0:
         detail = diff.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"git diff failed: {detail}")
@@ -400,6 +424,66 @@ def self_test() -> int:
         "non-ASCII docs path activates markdown scope",
         "markdown" in build_plan(filters, non_ascii, "BASE").active_scopes,
     )
+    raw_non_utf8 = b"docs/caf\xe9.md\0scripts/ok.py\0"
+    surrogate_paths = parse_nul_paths(raw_non_utf8)
+    check(
+        "non-UTF-8 path bytes decode via surrogateescape and round-trip",
+        surrogate_paths == ["docs/caf\udce9.md", "scripts/ok.py"]
+        and [path.encode("utf-8", "surrogateescape") for path in surrogate_paths]
+        == [b"docs/caf\xe9.md", b"scripts/ok.py"],
+        surrogate_paths,
+    )
+    check(
+        "surrogateescaped docs path activates markdown scope",
+        "markdown" in build_plan(filters, surrogate_paths, "BASE").active_scopes,
+    )
+
+    git_calls: list[list[str]] = []
+
+    def fake_git_text(args: list[str]) -> subprocess.CompletedProcess[str]:
+        git_calls.append(args)
+        if args[0] == "status":
+            return subprocess.CompletedProcess(args, 0, "", "")
+        if args[0] == "merge-base":
+            return subprocess.CompletedProcess(args, 0, "BASE_SHA\n", "")
+        raise AssertionError(args)
+
+    def fake_git_bytes(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+        git_calls.append(args)
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            b"docs/caf\xe9.md\0docs/foo.rs\0src-tauri/src/foo.rs\0",
+            b"",
+        )
+
+    base_sha, diff_paths = changed_files(
+        "main", git_text=fake_git_text, git_bytes=fake_git_bytes
+    )
+    check(
+        "changed_files pins git diff --name-only --no-renames -z invocation",
+        base_sha == "BASE_SHA"
+        and git_calls
+        == [
+            ["status", "--porcelain", "--untracked-files=no"],
+            ["merge-base", "main", "HEAD"],
+            ["diff", "--name-only", "--no-renames", "-z", "BASE_SHA", "HEAD"],
+        ]
+        and diff_paths == ["docs/caf\udce9.md", "docs/foo.rs", "src-tauri/src/foo.rs"]
+        and "rust" in build_plan(filters, diff_paths, "BASE").active_scopes
+        and "markdown" in build_plan(filters, diff_paths, "BASE").active_scopes,
+        f"sha={base_sha} calls={git_calls} paths={diff_paths}",
+    )
+
+    def dirty_git_text(args: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, " M TODO.md\n", "")
+
+    try:
+        changed_files("main", git_text=dirty_git_text, git_bytes=fake_git_bytes)
+        dirty_failed = False
+    except RuntimeError as exc:
+        dirty_failed = "tracked worktree changes present" in str(exc)
+    check("changed_files fails closed on tracked worktree changes", dirty_failed)
 
     # Synthetic script/docs-only diff: scoped mode, executes the relevant
     # script/doc checks, skips Rust/frontend heavy slices.
@@ -532,12 +616,21 @@ def self_test() -> int:
         missing_failed = True
     check("missing filter block fails closed", missing_failed)
 
+    commented = parse_ci_filters("filters: |\n  docs:\n    - 'docs/**' # inline note\n")
+    check(
+        "inline YAML comment suffix is stripped from filter patterns",
+        commented == {"docs": ["docs/**"]}
+        and glob_to_regex(commented["docs"][0]).match("docs/x.md") is not None,
+        commented,
+    )
     malformed = (
         ("duplicate scope", "filters: |\n  a:\n    - 'x'\n  a:\n    - 'y'\n"),
         ("empty scope", "filters: |\n  a:\n  b:\n    - 'x'\n"),
         ("pattern before scope", "filters: |\n  - 'x'\n"),
         ("brace expansion", "filters: |\n  a:\n    - 'src/*.{ts,vue}'\n"),
         ("negation", "filters: |\n  a:\n    - '!docs/**'\n"),
+        ("backslash escape", "filters: |\n  a:\n    - 'scripts/\\*.py'\n"),
+        ("literal hash in pattern", "filters: |\n  a:\n    - 'docs/#x'\n"),
     )
     for label, text in malformed:
         try:
