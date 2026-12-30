@@ -173,7 +173,7 @@ export const useTimerStore = defineStore("user-timers", () => {
   let mutationVersion = 0;
   let pendingOps = 0;
   let reloadAfterOps = false;
-  let persistenceFailed = false;
+  const persistenceFailedKeys = new Set<string>();
   let persistenceChain: Promise<void> = Promise.resolve();
   const removedTimerIds = new Set<string>();
   const removedTimerIndex = new Map<string, number>();
@@ -286,7 +286,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     persistenceChain = persistenceChain
       .then(task, task)
       .catch((err) => {
-        persistenceFailed = true;
+        persistenceFailedKeys.add(ownerKey ?? "");
         error.value = String(err);
         console.warn("Failed to persist user timer:", err);
       })
@@ -294,7 +294,10 @@ export const useTimerStore = defineStore("user-timers", () => {
         pendingOps--;
         if (pendingOps === 0 && reloadAfterOps) {
           reloadAfterOps = false;
-          if (!persistenceFailed) void loadUserTimers();
+          const reloadKey = ownerKey;
+          if (reloadKey === null || !persistenceFailedKeys.has(reloadKey)) {
+            void loadUserTimers();
+          }
         }
       });
   }
@@ -302,7 +305,6 @@ export const useTimerStore = defineStore("user-timers", () => {
   async function loadUserTimers(): Promise<void> {
     const identity = activeIdentity();
     const generation = ++loadGeneration;
-    persistenceFailed = false;
     if (!identity) {
       ownerKey = null;
       timers.value = [];
@@ -311,6 +313,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       return;
     }
     const key = storageKeyFor(identity);
+    persistenceFailedKeys.delete(key);
     if (ownerKey !== key) {
       ownerKey = key;
       timers.value = loadTimers(key);
@@ -327,8 +330,11 @@ export const useTimerStore = defineStore("user-timers", () => {
       if (mutationVersion !== versionAtStart || pendingOps > 0) {
         // A local action raced the fetch: keep optimistic state and reload
         // once queued persistence settles instead of clobbering it.
-        if (pendingOps === 0) void loadUserTimers();
-        else reloadAfterOps = true;
+        if (pendingOps > 0) {
+          reloadAfterOps = true;
+        } else if (!persistenceFailedKeys.has(key)) {
+          void loadUserTimers();
+        }
         return;
       }
       const presetIds = new Map<string, string>();
@@ -359,6 +365,12 @@ export const useTimerStore = defineStore("user-timers", () => {
     const key = storageKeyFor(identity);
     const rawTarget = toRaw(target);
     const originalId = target.id;
+    const snapshot = {
+      label: target.label,
+      durationSecs: target.durationSecs,
+      endsAt: target.endsAt,
+      pausedRemaining: target.pausedRemaining,
+    };
     enqueuePersistence(async () => {
       const findTimer = () =>
         timers.value.find(
@@ -378,18 +390,12 @@ export const useTimerStore = defineStore("user-timers", () => {
       const idAtSave = numericId(timerState.id);
       const input: SaveTimerInput = {
         id: idAtSave,
-        label: timerState.label,
-        duration_seconds: timerState.durationSecs,
+        label: snapshot.label,
+        duration_seconds: snapshot.durationSecs,
         started_at: startedAt,
         paused_at: pausedAt,
         area_key: null,
         source: "manual",
-      };
-      const snapshot = {
-        label: timerState.label,
-        durationSecs: timerState.durationSecs,
-        endsAt: timerState.endsAt,
-        pausedRemaining: timerState.pausedRemaining,
       };
       try {
         const row = await invoke<BackendUserTimer>("save_user_timer", {
@@ -402,31 +408,29 @@ export const useTimerStore = defineStore("user-timers", () => {
         if (wasRemoved) {
           if (idAtSave == null && row.id != null) {
             // The timer was removed while its insert was in flight — clean up
-            // the row inside the serialized queue.
+            // the row inside the serialized queue. The removal tombstone stays
+            // until removeTimer's terminal queue task clears it so queued
+            // saves behind this insert still abort.
             try {
               await invoke("delete_user_timer", {
                 characterName: identity.characterName,
                 serverName: identity.serverName,
                 id: row.id,
               });
-              persistenceFailed = false;
             } catch (err) {
-              persistenceFailed = true;
+              persistenceFailedKeys.add(key);
               if (isCurrentIdentity(key)) error.value = String(err);
               console.warn("Failed to clean up user timer:", err);
               const mapped = fromBackendTimer(row, rawTarget.presetId);
               rawTarget.id = mapped.id;
-              restoreTimerToOwner(
-                key,
-                rawTarget,
-                removedTimerIndex.get(originalId) ?? timers.value.length,
-              );
+              const restoreIndex =
+                removedTimerIndex.get(originalId) ?? timers.value.length;
+              removedTimerIds.delete(originalId);
+              removedTimerIds.delete(rawTarget.id);
+              removedTimerIndex.delete(originalId);
+              restoreTimerToOwner(key, rawTarget, restoreIndex);
             }
           }
-          removedTimerIds.delete(originalId);
-          removedTimerIds.delete(rawTarget.id);
-          removedTimerIndex.delete(originalId);
-          if (isCurrentIdentity(key) && !persistenceFailed) error.value = null;
           return;
         }
         const mapped = fromBackendTimer(
@@ -455,15 +459,13 @@ export const useTimerStore = defineStore("user-timers", () => {
           } else if (idAtSave == null) {
             adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
           }
-          error.value = null;
         } else if (idAtSave == null) {
           // Adopt the id on the owning identity's cache even if the user has
           // switched to another character while the insert was in flight.
           adoptIdInCache(key, originalId, mapped, rawTarget.presetId);
         }
-        persistenceFailed = false;
       } catch (err) {
-        persistenceFailed = true;
+        persistenceFailedKeys.add(key);
         if (isCurrentIdentity(key)) error.value = String(err);
         console.warn("Failed to save user timer:", err);
       }
@@ -553,7 +555,15 @@ export const useTimerStore = defineStore("user-timers", () => {
     saveTimers(key, timers.value);
     syncTicking();
     const numeric = numericId(id);
-    if (numeric == null) return;
+    if (numeric == null) {
+      // No backend row exists yet; a terminal queue task after any pending
+      // inserts clears the tombstone once queued saves have drained.
+      enqueuePersistence(async () => {
+        removedTimerIds.delete(id);
+        removedTimerIndex.delete(id);
+      });
+      return;
+    }
     enqueuePersistence(async () => {
       try {
         await invoke("delete_user_timer", {
@@ -563,10 +573,8 @@ export const useTimerStore = defineStore("user-timers", () => {
         });
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
-        persistenceFailed = false;
-        if (isCurrentIdentity(key)) error.value = null;
       } catch (err) {
-        persistenceFailed = true;
+        persistenceFailedKeys.add(key);
         console.warn("Failed to delete user timer:", err);
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);

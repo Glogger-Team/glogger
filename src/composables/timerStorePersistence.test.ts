@@ -334,27 +334,35 @@ describe("timerStore SQLite persistence", () => {
 
     const beforePause = store.timers[0];
     if (beforePause.endsAt == null) throw new Error("timer should be running");
-    const expectedRemaining = Math.max(
-      0,
-      Math.ceil((beforePause.endsAt - Date.now()) / 1000),
-    );
-    store.pauseTimer("1");
-    assert.equal(store.timers[0].endsAt, null);
-    assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
-    await flush();
-    const pauseInput = backend.calls.at(-1)?.args.timer as Record<
-      string,
-      unknown
-    >;
-    assert.equal(pauseInput.paused_at != null, true);
-    const elapsedSecs = Math.round(
-      (parseLocalForTest(String(pauseInput.paused_at)) -
-        parseLocalForTest(String(pauseInput.started_at))) /
-        1000,
-    );
-    assert.equal(60 - elapsedSecs, expectedRemaining);
-    assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
-    assert.equal(store.timers[0].presetId, "pudding");
+    const realDateNow = Date.now;
+    const fixedNow = realDateNow();
+    Date.now = () => fixedNow;
+    let expectedRemaining = 0;
+    try {
+      expectedRemaining = Math.max(
+        0,
+        Math.ceil((beforePause.endsAt - fixedNow) / 1000),
+      );
+      store.pauseTimer("1");
+      assert.equal(store.timers[0].endsAt, null);
+      assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
+      await flush();
+      const pauseInput = backend.calls.at(-1)?.args.timer as Record<
+        string,
+        unknown
+      >;
+      assert.equal(pauseInput.paused_at != null, true);
+      const elapsedSecs = Math.round(
+        (parseLocalForTest(String(pauseInput.paused_at)) -
+          parseLocalForTest(String(pauseInput.started_at))) /
+          1000,
+      );
+      assert.equal(60 - elapsedSecs, expectedRemaining);
+      assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
+      assert.equal(store.timers[0].presetId, "pudding");
+    } finally {
+      Date.now = realDateNow;
+    }
 
     store.resumeTimer("1");
     assert.ok(store.timers[0].endsAt != null);
@@ -800,10 +808,12 @@ describe("timerStore SQLite persistence", () => {
     const rows = new Map<number, Record<string, unknown>>();
     const saveGate = Promise.withResolvers<void>();
     const deleteCalls: Record<string, unknown>[] = [];
+    const savedInputs: Record<string, unknown>[] = [];
     installBackend({
       get_user_timers: () => [...rows.values()],
       save_user_timer: async (args) => {
         const input = args.timer as Record<string, unknown>;
+        savedInputs.push({ ...input });
         await saveGate.promise;
         const id = (input.id as number | null) ?? nextId++;
         const row = backendRow({
@@ -833,6 +843,7 @@ describe("timerStore SQLite persistence", () => {
     store.addTimer("Gone", 60);
     await flush();
     const tempId = store.timers[0].id;
+    store.pauseTimer(tempId);
     store.removeTimer(tempId);
     assert.equal(store.timers.length, 0);
     await flush();
@@ -840,6 +851,7 @@ describe("timerStore SQLite persistence", () => {
 
     saveGate.resolve();
     await flush();
+    assert.equal(savedInputs.length, 1, "queued pause aborts after remove");
     assert.equal(deleteCalls.length, 1, "inserted row cleaned up in queue");
     assert.deepEqual(deleteCalls[0], {
       characterName: "Alice",
@@ -907,5 +919,202 @@ describe("timerStore SQLite persistence", () => {
     } finally {
       console.warn = originalWarn;
     }
+  });
+
+  it("discards a stale get_user_timers response after identity switch", async () => {
+    const aliceGate = Promise.withResolvers<Record<string, unknown>[]>();
+    let aliceCalls = 0;
+    installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Alice") {
+          aliceCalls++;
+          return aliceGate.promise;
+        }
+        return [
+          backendRow({
+            id: 7,
+            label: "Bob timer",
+            character_name: "Bob",
+            duration_seconds: 45,
+            started_at: "2026-12-30 10:00:00",
+            paused_at: "2026-12-30 10:00:10",
+          }),
+        ];
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    assert.equal(aliceCalls, 1);
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "7");
+
+    aliceGate.resolve([
+      backendRow({
+        id: 1,
+        label: "Alice timer",
+        character_name: "Alice",
+        duration_seconds: 60,
+        started_at: "2026-12-30 10:00:00",
+        paused_at: null,
+      }),
+    ]);
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "7");
+    assert.equal(store.timers[0].label, "Bob timer");
+    assert.equal(store.error, null);
+  });
+
+  it("ignores a stale get_user_timers rejection after identity switch", async () => {
+    const aliceGate = Promise.withResolvers<Record<string, unknown>[]>();
+    installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Alice") return aliceGate.promise;
+        return [
+          backendRow({
+            id: 8,
+            label: "Bob timer",
+            character_name: "Bob",
+            duration_seconds: 45,
+            started_at: "2026-12-30 10:00:00",
+            paused_at: null,
+          }),
+        ];
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers.length, 1);
+
+    aliceGate.reject(new Error("alice offline"));
+    await flush();
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "8");
+    assert.equal(store.error, null);
+  });
+
+  it("keeps optimistic timers and error when failed saves precede a raced load", async () => {
+    const loadGate = Promise.withResolvers<never[]>();
+    let loadCalls = 0;
+    let saveCalls = 0;
+    installBackend({
+      get_user_timers: () => {
+        loadCalls++;
+        return loadGate.promise;
+      },
+      save_user_timer: () => {
+        saveCalls++;
+        if (saveCalls === 1) throw new Error("first save failed");
+        return backendRow({
+          id: 2,
+          label: "Second",
+          duration_seconds: 60,
+          started_at: "2026-12-30 10:00:00",
+          paused_at: null,
+        });
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("First", 60);
+      await flush();
+      store.addTimer("Second", 60);
+      await flush();
+
+      loadGate.resolve([]);
+      await flush();
+      assert.equal(loadCalls, 1, "failed batch suppresses recursive reload");
+      assert.equal(store.timers.length, 2);
+      assert.deepEqual(
+        store.timers.map((t) => t.label),
+        ["First", "Second"],
+      );
+      assert.match(store.error ?? "", /first save failed/);
+      assert.equal(warnings.length, 1);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it("keeps newer optimistic state when a queued insert resolves after a pause", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    const firstGate = Promise.withResolvers<void>();
+    const savedInputs: Record<string, unknown>[] = [];
+    installBackend({
+      get_user_timers: () => [],
+      save_user_timer: async (args) => {
+        const input = args.timer as Record<string, unknown>;
+        savedInputs.push({ ...input });
+        if (savedInputs.length === 1) await firstGate.promise;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+
+    store.addTimer("Slow", 60);
+    await flush();
+    store.addTimer("Fast", 60);
+    await flush();
+    const fastId = store.timers[1].id;
+    assert.match(fastId, /[a-z]/);
+    store.pauseTimer(fastId);
+    await flush();
+    assert.equal(savedInputs.length, 1);
+    assert.notEqual(store.timers[1].pausedRemaining, null);
+
+    firstGate.resolve();
+    await flush();
+    assert.equal(savedInputs.length, 3);
+    assert.equal(savedInputs[1].id, null);
+    assert.equal(savedInputs[1].paused_at, null);
+    assert.equal(savedInputs[2].id, 2);
+    assert.notEqual(savedInputs[2].paused_at, null);
+    assert.equal(store.timers[1].id, "2");
+    assert.notEqual(store.timers[1].pausedRemaining, null);
+    assert.equal(store.timers[1].endsAt, null);
+    assert.equal(rows.size, 2);
+    assert.equal(rows.get(2)?.paused_at, savedInputs[2].paused_at);
   });
 });
