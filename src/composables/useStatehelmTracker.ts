@@ -632,20 +632,7 @@ export function useStatehelmTracker() {
     await loadGiftLog();
   }
 
-  // Watch for real-time gift events via the favor activity feed
-  watch(
-    () => gameState.favorChanges,
-    (changes) => {
-      if (changes.length === 0) return;
-      const latest = changes[0];
-      if (latest.detail === "gift") {
-        loadGiftLog();
-      }
-    },
-    { deep: true },
-  );
-
-  // Also watch the DB-backed favor data — this is always refreshed by
+  // Watch the DB-backed favor data — this is always refreshed by
   // game-state-updated events regardless of which page is active, so
   // the gift log stays current even when the statehelm page isn't open.
   watch(

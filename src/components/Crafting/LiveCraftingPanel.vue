@@ -102,29 +102,6 @@
       </div>
     </div>
 
-    <!-- Recent detections log -->
-    <div
-      v-if="store.craftLog.length > 0"
-      class="flex flex-col gap-0.5 max-h-24 overflow-y-auto"
-    >
-      <div class="text-text-muted text-[0.6rem] uppercase tracking-wide">
-        Recent
-      </div>
-      <div
-        v-for="(evt, idx) in store.craftLog.slice(0, 10)"
-        :key="idx"
-        class="flex items-center gap-2 text-[0.65rem] text-text-dim"
-      >
-        <span class="text-text-muted shrink-0">{{
-          formatTime(evt.timestamp)
-        }}</span>
-        <ItemInline :reference="evt.item_name" />
-        <span v-if="evt.quantity > 0" class="text-accent-gold"
-          >+{{ evt.quantity }}</span
-        >
-      </div>
-    </div>
-
     <!-- All complete notification -->
     <div
       v-if="allComplete"
@@ -138,10 +115,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useCraftingStore } from "../../stores/craftingStore";
-import { formatAnyTimestamp } from "../../composables/useTimestamp";
 import type { TrackedRecipeEntry } from "../../types/crafting";
 import RecipeInline from "../Shared/Recipe/RecipeInline.vue";
-import ItemInline from "../Shared/Item/ItemInline.vue";
 
 const store = useCraftingStore();
 
@@ -169,11 +144,5 @@ function progressColor(entry: TrackedRecipeEntry): string {
   if (pct >= 100) return "bg-green-500";
   if (pct >= 50) return "bg-accent-gold";
   return "bg-blue-500";
-}
-
-function formatTime(timestamp: string): string {
-  // Strip brackets from player event timestamps like "[16:17:48]"
-  const bare = timestamp.startsWith("[") ? timestamp.slice(1, -1) : timestamp;
-  return formatAnyTimestamp(bare);
 }
 </script>

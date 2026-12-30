@@ -8,7 +8,7 @@ Gift events are detected from `FavorDelta` favor deltas (JSON and Status chat li
 
 1. The favor delta is applied to `game_state_favor` (existing behavior)
 2. A separate row is inserted into `game_state_gift_log` with the NPC key, timestamp, and favor delta — but only for a *spent* gift. The arm skips the row when the game's own signals say the favor was not a gift the player gave: `npc_id == 0` (scripted payout), no CDN gift data for an NPC the CDN *knows* (gifting cannot move that reputation — an NPC the CDN does not know keeps the old behavior and is logged), or a gift-capped area (the cap note owns the count)
-3. The frontend composable watches the favor activity feed for real-time updates
+3. The frontend composable watches the DB-backed favor data (`gameState.favor`, refreshed by `game-state-updated`) and reloads the gift log
 
 ## NPC Selection
 

@@ -69,10 +69,8 @@ Per-screen documentation organized by view.
   - [widget-status.md](features/screens/dashboard/widget-status.md) — Status widget: weather, combat/mount, effects, currencies.
   - [widget-skill-tracking.md](features/screens/dashboard/widget-skill-tracking.md) — Live Skill Tracking widget: session XP gains.
   - [widget-items-incoming.md](features/screens/dashboard/widget-items-incoming.md) — Items Incoming widget: loot, crafts, summoned.
-  - [widget-items-outgoing.md](features/screens/dashboard/widget-items-outgoing.md) — Items Outgoing widget: sold, stored, consumed.
   - [widget-councils.md](features/screens/dashboard/widget-councils.md) — Councils widget: gold currency changes.
   - [widget-current-zone.md](features/screens/dashboard/widget-current-zone.md) — Current Zone widget: area + NPCs with favor.
-  - [widget-favor-changes.md](features/screens/dashboard/widget-favor-changes.md) — Favor Changes widget: NPC favor deltas.
   - [widget-notes.md](features/screens/dashboard/widget-notes.md) — Notes widget: personal checklist.
 
   - [widget-critical-resources.md](features/screens/dashboard/widget-critical-resources.md) — Critical Resources widget: tracked item quantities.

@@ -39,7 +39,7 @@ New widgets (added in code updates) automatically append to the end of the card 
 
 **Shared components used by widgets:**
 
-- `src/components/Dashboard/ActivityFeed.vue` — reusable activity feed (used by 4 feed widgets)
+- `src/components/Dashboard/ActivityFeed.vue` — reusable activity feed (used by the Items Incoming and Councils widgets)
 - `src/components/Dashboard/ContextBar.vue` — time, moon phase, weather, currencies
 - `src/components/Dashboard/ContextBarConfig.vue` — config panel for Status widget section toggles
 - `src/components/Dashboard/widgets/ZoneNpcsWidget.vue` — current area with friendly NPCs, services, and configurable filters
@@ -77,10 +77,8 @@ Each widget is documented in its own file under `dashboard/`:
 | [Status](dashboard/widget-status.md) | Small | Server/game time, moon phase, weather, currencies |
 | [Live Skill Tracking](dashboard/widget-skill-tracking.md) | Large | Session XP gains per skill |
 | [Items Incoming](dashboard/widget-items-incoming.md) | Medium | Loot, crafts, summoned items |
-| [Items Outgoing](dashboard/widget-items-outgoing.md) | Medium | Sold, stored, consumed items |
 | [Councils](dashboard/widget-councils.md) | Medium | Gold/council currency changes |
 | [Current Zone](dashboard/widget-current-zone.md) | Medium | Area + NPCs with favor ranks |
-| [Favor Changes](dashboard/widget-favor-changes.md) | Medium | NPC favor deltas |
 | [Notes](dashboard/widget-notes.md) | Medium | Personal checklist (localStorage) |
 
 | [Critical Resources](dashboard/widget-critical-resources.md) | Medium | Tracked item quantities |
@@ -118,9 +116,8 @@ Each widget is documented in its own file under `dashboard/`:
 | Weather, combat, mount | `gameStateStore.world` | Session (in-memory) |
 | Currencies | `gameStateStore.currencies` | Session (in-memory) |
 | Skill tracking | `gameStateStore.sessionSkillList` | Session (in-memory) |
-| Items incoming/outgoing | `gameStateStore.itemsIncoming` / `itemsOutgoing` | Session (last 30, in-memory) |
+| Items incoming | `gameStateStore.itemsIncoming` | Session (last 30, in-memory) |
 | Council changes | `gameStateStore.councilChanges` | Session (last 30, in-memory) |
-| Favor changes | `gameStateStore.favorChanges` | Session (last 30, in-memory) |
 | Current area | `gameStateStore.world.area` | Persistent (database) |
 | Area NPCs | `gameDataStore.getNpcsInArea()` | CDN cache |
 | NPC favor ranks | `gameStateStore.favorByNpc` | Persistent (database) |
@@ -138,7 +135,7 @@ Each widget is documented in its own file under `dashboard/`:
 - **Widget registry** — data-driven rendering instead of hardcoded template. Adding a widget is just a component + a registry entry.
 - **Self-contained widgets** — each widget component owns its store bindings. No props threading from the parent. This makes widgets independently testable and easy to add/remove.
 - **Responsive grid** — `repeat(auto-fill, minmax(280px, 1fr))` adapts column count to available width. No fixed column count prevents stretched/ugly cards on ultrawide monitors.
-- **Split activity feeds** — five focused feed cards instead of one mixed transaction log, making it easy to scan specific categories at a glance.
+- **Split activity feeds** — focused feed cards rather than one mixed transaction log, making it easy to scan specific categories at a glance; only chat-status-backed feeds remain after the PlayerEvent pipeline removal.
 - **Single source per feed** — each feed uses exactly one event source to avoid double-counting.
 - **Conditional gear icon** — the config popover gear only renders when a widget provides a `config` slot, keeping the title bar clean for widgets without options.
 - **Drag-to-reorder** — vuedraggable with `v-model` on a writable computed. Title bar as handle. Order persisted via useViewPrefs.

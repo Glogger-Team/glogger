@@ -35,10 +35,12 @@ The grid uses `grid-template-columns: repeat(auto-fill, minmax(280px, 1fr))` as 
 **File:** [src/components/Dashboard/DashboardCard.vue](../../src/components/Dashboard/DashboardCard.vue)
 
 DashboardCard provides:
+
 - A title bar (drag handle)
 - A content area with `class="p-4 flex-1 min-h-0 overflow-visible"`
 
 Key observations:
+
 - **`overflow-visible`** on the content area means child content can visually escape the card boundaries. No clipping or scrolling is enforced at the card level.
 - **No max-height** is set on DashboardCard itself. Cards grow unbounded unless the widget component sets its own constraints.
 - **`min-h-0`** is correct for flex children but without a max-height constraint, it only prevents the card from being forced taller than its content.
@@ -51,9 +53,7 @@ Key observations:
 | Live Skill Tracking | `skill-tracking` | large | None | No | `flex-wrap` layout of SkillCards. Grows unbounded with more skills. |
 | Zone NPCs | `zone-npcs` | medium | `max-h-80` (320px) on NPC list | Yes | Scrollable NPC list, capped at 320px. |
 | Items Incoming | `items-incoming` | medium | `max-h-52` (208px) via ActivityFeed | Yes | ActivityFeed sets max-h-52 on entry list. |
-| Items Outgoing | `items-outgoing` | medium | `max-h-52` (208px) via ActivityFeed | Yes | ActivityFeed sets max-h-52 on entry list. |
 | Councils | `councils` | medium | `max-h-52` (208px) via ActivityFeed | Yes | ActivityFeed sets max-h-52 on entry list. |
-| Favor Changes | `favor-changes` | medium | `max-h-52` (208px) via ActivityFeed | Yes | ActivityFeed sets max-h-52 on entry list. |
 | Notes | `player-notes` | medium | `max-h-64` (256px) on notes list | Yes | Input + scrollable list. Capped at 256px. |
 | Critical Resources | `critical-resources` | small | None | No | Static list of 6 items. Small, fixed content. |
 | Statehelm Gifting | `statehelm-summary` | medium | None | No | Progress bar + up to 5 NPCs. Grows with NPC count (capped at 5 in code). |
@@ -77,14 +77,16 @@ There is no relationship between a widget's registered size (small/medium/large)
 ### 2. Inconsistent max-height values across widgets
 
 Widgets that do cap height use at least five different values:
+
 - `max-h-40` (160px) -- RecipeItems sections
-- `max-h-52` (208px) -- ActivityFeed (Items Incoming/Outgoing, Councils, Favor Changes, Watchword Alerts)
+- `max-h-52` (208px) -- ActivityFeed (Items Incoming, Councils) and Watchword Alerts
 - `max-h-64` (256px) -- PlayerNotes, TripPlanner route
 - `max-h-80` (320px) -- ZoneNpcs, TeleportCodes, MushroomFarming
 
 ### 3. Several widgets grow unbounded
 
 These widgets have no height cap at all and grow with content:
+
 - **Skill Tracking** (large) -- wrapping flex of SkillCards, can get very tall with many skills
 - **Death Tracker** (medium) -- up to ~15 items across 3 sections + summary
 - **Gift Watcher** (medium) -- match list for N watched NPCs with no limit
@@ -119,6 +121,7 @@ The exact height value needs to be determined empirically — try `max-h-80` (32
 ### DashboardCard should enforce the uniform height
 
 Rather than relying on each widget to set its own max-height, DashboardCard should:
+
 1. Apply the single uniform max-height (and a matching fixed height) to the card wrapper
 2. Change the content area from `overflow-visible` to `overflow-hidden` or `overflow-auto`
 
@@ -127,10 +130,12 @@ Tooltips and popovers should use portals (teleport to body) rather than relying 
 ### Widget internal scrolling pattern
 
 Widgets with variable-length content should use the flex-1 scroll pattern:
-```
+
+```text
 root: flex flex-col h-full min-h-0
 scrollable area: flex-1 overflow-y-auto min-h-0
 ```
+
 This pattern works correctly when the parent (DashboardCard) provides the uniform height constraint.
 
 Widgets should remove their own `max-h-*` classes once DashboardCard enforces height, since the card-level constraint makes per-widget caps redundant.

@@ -178,7 +178,7 @@ These are not persisted to DB — they reset on login/session restart.
 | Feature | State | Description |
 |---|---|---|
 | Session skills | `sessionSkills` | XP deltas, levels gained, XP/hour per skill since session start |
-| Live inventory | `liveItemMap`, `liveEventLog` | Real-time inventory tracking from chat status events |
+| Live inventory | `liveItemMap`, `liveEventLog` | DARK — retained for re-enable; `player-events-batch` listener removed after the PlayerEvent pipeline removal (no backend emitter) |
 
 ### Event Listeners
 

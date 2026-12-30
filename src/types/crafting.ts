@@ -268,13 +268,6 @@ export interface TrackedRecipeEntry {
   manual_adjustment: number;
 }
 
-export interface CraftDetectionEvent {
-  timestamp: string;
-  recipe_name: string;
-  item_name: string;
-  quantity: number;
-}
-
 // ── Price Helper types ─────────────────────────────────────────────────────
 
 export type MaterialPctBasis = "yours" | "theirs" | "total";

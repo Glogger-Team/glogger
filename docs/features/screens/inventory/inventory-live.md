@@ -1,7 +1,8 @@
 # Inventory — Live Inventory (removed, batch-1 2026-10-30)
 
 > The `LiveInventoryTab.vue` component was deleted. The tab wiring is gone;
-> the `LiveInventoryItem` game-state map is retained for re-enable.
+> the `LiveInventoryItem` game-state map is retained for re-enable, with no
+> active `player-events-batch` listener after the PlayerEvent pipeline removal.
 
 ## Overview (historical)
 

@@ -1,14 +1,12 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useGameDataStore } from "./gameDataStore";
 import { useSettingsStore } from "./settingsStore";
 import { useGameStateStore } from "./gameStateStore";
 import { useMarketStore } from "./marketStore";
 import type {
-  CraftDetectionEvent,
   CraftingHistoryRecipe,
   CraftingProject,
   CraftingProjectEntry,
@@ -36,7 +34,6 @@ import {
 } from "../utils/questDisplay";
 import type { RecipeInfo } from "../types/gameData/recipes";
 import type { ItemInfo } from "../types/gameData/items";
-import type { PlayerEvent } from "../types/playerEvents";
 import { type GameStateSkill } from "../types/gameState";
 
 export const useCraftingStore = defineStore("crafting", () => {
@@ -1422,24 +1419,6 @@ export const useCraftingStore = defineStore("crafting", () => {
   // ── Live Crafting Detection ────────────────────────────────────────────
 
   const tracker = ref<CraftingTracker | null>(null);
-  const craftLog = ref<CraftDetectionEvent[]>([]);
-  const CRAFT_LOG_MAX = 100;
-
-  /**
-   * Build an output-name → entry index lookup from the tracker.
-   * Multiple recipes can produce the same item, so we map to the first match.
-   */
-  function buildOutputLookup(): Map<string, number> {
-    const lookup = new Map<string, number>();
-    if (!tracker.value) return lookup;
-    for (let i = 0; i < tracker.value.entries.length; i++) {
-      const entry = tracker.value.entries[i];
-      if (!lookup.has(entry.output_item_name)) {
-        lookup.set(entry.output_item_name, i);
-      }
-    }
-    return lookup;
-  }
 
   /**
    * Start tracking crafting progress for a project.
@@ -1478,7 +1457,6 @@ export const useCraftingStore = defineStore("crafting", () => {
       started_at: new Date().toISOString(),
       active: true,
     };
-    craftLog.value = [];
   }
 
   /**
@@ -1515,19 +1493,6 @@ export const useCraftingStore = defineStore("crafting", () => {
 
   function clearTracking() {
     tracker.value = null;
-    craftLog.value = [];
-  }
-
-  /**
-   * Build recipe_id → entry index lookup for RecipeUpdated matching.
-   */
-  function buildRecipeIdLookup(): Map<number, number> {
-    const lookup = new Map<number, number>();
-    if (!tracker.value) return lookup;
-    for (let i = 0; i < tracker.value.entries.length; i++) {
-      lookup.set(tracker.value.entries[i].recipe_id, i);
-    }
-    return lookup;
   }
 
   /**
@@ -1545,117 +1510,6 @@ export const useCraftingStore = defineStore("crafting", () => {
     );
     tracker.value = { ...tracker.value };
   }
-
-  /**
-   * Handle a player event to detect crafted items.
-   * Uses RecipeUpdated (authoritative) as the primary signal, with
-   * ItemAdded/ItemStackChanged as a fallback for non-tracked recipes.
-   */
-  function handleCraftDetection(event: PlayerEvent) {
-    if (!tracker.value?.active) return;
-
-    // Primary detection: RecipeUpdated provides authoritative completion count
-    if (event.kind === "RecipeUpdated") {
-      const recipeLookup = buildRecipeIdLookup();
-      const idx = recipeLookup.get(event.recipe_id);
-      if (idx !== undefined) {
-        const entry = tracker.value.entries[idx];
-
-        if (entry.baseline_completion_count === null) {
-          // First RecipeUpdated for this entry — set baseline
-          entry.baseline_completion_count = event.completion_count;
-        }
-
-        // Calculate crafts since tracking started
-        const craftsSinceStart =
-          event.completion_count - entry.baseline_completion_count;
-        const newOutput = craftsSinceStart * entry.output_per_craft;
-
-        if (newOutput > entry.detected_output) {
-          const delta = newOutput - entry.detected_output;
-          entry.detected_output = newOutput;
-          entry.crafts_completed = Math.floor(
-            Math.max(0, entry.detected_output + entry.manual_adjustment) /
-              entry.output_per_craft,
-          );
-
-          craftLog.value.unshift({
-            timestamp: event.timestamp,
-            recipe_name: entry.recipe_name,
-            item_name: entry.output_item_name,
-            quantity: delta,
-          });
-          if (craftLog.value.length > CRAFT_LOG_MAX) {
-            craftLog.value.length = CRAFT_LOG_MAX;
-          }
-
-          tracker.value = { ...tracker.value };
-        }
-      }
-      return;
-    }
-
-    // Fallback detection: ItemAdded/ItemStackChanged for items matching tracked outputs
-    if (event.kind === "ItemAdded" && event.is_new) {
-      const lookup = buildOutputLookup();
-      const idx = lookup.get(event.item_name);
-      if (idx !== undefined) {
-        const entry = tracker.value.entries[idx];
-        // Defer quantity counting to ItemStackChanged
-        craftLog.value.unshift({
-          timestamp: event.timestamp,
-          recipe_name: entry.recipe_name,
-          item_name: event.item_name,
-          quantity: 0, // Updated by stack change
-        });
-        if (craftLog.value.length > CRAFT_LOG_MAX) {
-          craftLog.value.length = CRAFT_LOG_MAX;
-        }
-      }
-    } else if (event.kind === "ItemStackChanged" && event.delta > 0) {
-      const itemName = event.item_name ?? "";
-      const lookup = buildOutputLookup();
-      const idx = lookup.get(itemName);
-      if (idx !== undefined) {
-        const entry = tracker.value.entries[idx];
-        // Only use item-based detection if we haven't received RecipeUpdated for this entry
-        // (RecipeUpdated is authoritative and already counts output)
-        if (entry.baseline_completion_count !== null) return;
-
-        entry.detected_output += event.delta;
-        entry.crafts_completed = Math.floor(
-          Math.max(0, entry.detected_output + entry.manual_adjustment) /
-            entry.output_per_craft,
-        );
-
-        const recentLog = craftLog.value.find(
-          (l) => l.item_name === itemName && l.quantity === 0,
-        );
-        if (recentLog) {
-          recentLog.quantity = event.delta;
-        } else {
-          craftLog.value.unshift({
-            timestamp: event.timestamp,
-            recipe_name: entry.recipe_name,
-            item_name: itemName,
-            quantity: event.delta,
-          });
-          if (craftLog.value.length > CRAFT_LOG_MAX) {
-            craftLog.value.length = CRAFT_LOG_MAX;
-          }
-        }
-
-        tracker.value = { ...tracker.value };
-      }
-    }
-  }
-
-  // Listen for player events (batched from backend)
-  listen<PlayerEvent[]>("player-events-batch", (event) => {
-    for (const pe of event.payload) {
-      handleCraftDetection(pe);
-    }
-  });
 
   // ── Work Orders ──────────────────────────────────────────────────────────
 
@@ -2003,9 +1857,8 @@ export const useCraftingStore = defineStore("crafting", () => {
     // Crafting history
     getCraftingHistory,
     getSkillCraftingStats,
-    // Live crafting detection
+    // Live crafting tracking (manual adjustments; no event-driven detection)
     tracker,
-    craftLog,
     startProjectTracking,
     startQuickCalcTracking,
     stopTracking,
