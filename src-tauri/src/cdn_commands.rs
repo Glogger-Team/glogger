@@ -4892,7 +4892,7 @@ fn aggregate_recipe_item_locations(
     for (item_name, type_id, stack_size, vault_key) in storage_items {
         if let Some(type_id) = type_id {
             let location = if vault_key.is_empty() {
-                "Storage"
+                "Unknown"
             } else {
                 vault_key.as_str()
             };
@@ -7172,6 +7172,12 @@ mod recipe_item_location_tests {
             (
                 "Scroll of Foo".to_string(),
                 Some(7),
+                3,
+                "NPC_Bravo".to_string(),
+            ),
+            (
+                "Scroll of Foo".to_string(),
+                Some(7),
                 1,
                 "*AccountStorage_Serbule".to_string(),
             ),
@@ -7182,7 +7188,7 @@ mod recipe_item_location_tests {
 
         let (name, total, locations) = &grouped[&7];
         assert_eq!(name, "Scroll of Foo");
-        assert_eq!(*total, 10);
+        assert_eq!(*total, 13);
         let pairs: Vec<(&str, i32)> = locations
             .iter()
             .map(|l| (l.location.as_str(), l.count))
@@ -7192,14 +7198,14 @@ mod recipe_item_location_tests {
             vec![
                 ("Inventory", 5),
                 ("*AccountStorage_Serbule", 1),
-                ("NPC_Bravo", 4),
+                ("NPC_Bravo", 7),
             ]
         );
 
         let (_, total, locations) = &grouped[&8];
         assert_eq!(*total, 2);
         assert_eq!(locations.len(), 1);
-        assert_eq!(locations[0].location, "Storage");
+        assert_eq!(locations[0].location, "Unknown");
         assert_eq!(locations[0].count, 2);
         assert!(!grouped.contains_key(&9));
     }

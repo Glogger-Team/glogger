@@ -23,6 +23,6 @@ Location granularity is limited to what the game's Storage reports provide: back
 5. Checks item `SkillReqs` against `game_state_skills` for unmet requirements
 6. Results sorted: known first, then learnable, then missing requirements; within the learnable and missing-requirements groups alphabetical by item name, within Already Known by meets-requirements first, then item name
 
-Reloads automatically on a debounced fingerprint change: sorted inventory `item:count` pairs, and sorted storage `item_name:stack_size` pairs — not on every individual item event.
+Reloads automatically on a debounced fingerprint change: sorted inventory `item:count` pairs, and sorted storage `vault_key:item_name:stack_size` triples — not on every individual item event.
 
 **Data source:** `find_recipe_items_in_inventory` Tauri command returns the classified items and the character's hidden ids together in one snapshot. It combines CDN item/recipe data with persisted inventory, storage, recipe, skill state and `recipe_items_hidden` from SQLite.

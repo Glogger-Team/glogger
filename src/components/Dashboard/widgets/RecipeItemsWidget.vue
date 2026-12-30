@@ -657,7 +657,7 @@ const inventoryFingerprint = computed(() =>
 );
 const storageFingerprint = computed(() =>
   gameState.storage
-    .map((s) => `${s.item_name}:${s.stack_size}`)
+    .map((s) => `${s.vault_key}:${s.item_name}:${s.stack_size}`)
     .sort()
     .join("\0"),
 );
