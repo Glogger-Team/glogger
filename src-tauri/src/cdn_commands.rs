@@ -4835,6 +4835,8 @@ pub struct RecipeItemMatch {
     pub icon_id: Option<u32>,
     /// How many copies are in inventory
     pub stack_size: i32,
+    /// Where copies are located: "Inventory" or a storage vault key
+    pub locations: Vec<RecipeItemLocation>,
     /// Recipe keys this item bestows (e.g., "recipe_1234")
     pub bestow_recipe_keys: Vec<String>,
     /// Display names of the recipes this item bestows
@@ -4845,6 +4847,15 @@ pub struct RecipeItemMatch {
     pub meets_requirements: bool,
     /// Skill requirements that are NOT met (skill_name -> (required, current))
     pub unmet_requirements: Vec<UnmetRequirement>,
+}
+
+/// One location where a recipe item is held: the backpack inventory or a storage vault key.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct RecipeItemLocation {
+    /// "Inventory" or a storage vault key (e.g. "NPC_Elune", "*AccountStorage_...")
+    pub location: String,
+    /// Copies of the item held at this location
+    pub count: i32,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -4859,6 +4870,55 @@ pub struct UnmetRequirement {
 pub struct RecipeItemsPayload {
     pub items: Vec<RecipeItemMatch>,
     pub hidden_item_ids: Vec<u32>,
+}
+
+/// Aggregate inventory + storage rows by item type id, summing stack sizes and
+/// grouping copies by location ("Inventory" for backpack rows, `vault_key` for
+/// storage rows). Locations are ordered Inventory first, then vault key ASCII.
+fn aggregate_recipe_item_locations(
+    inv_items: &[(String, Option<i64>, i32)],
+    storage_items: &[(String, Option<i64>, i32, String)],
+) -> std::collections::HashMap<u32, (String, i32, Vec<RecipeItemLocation>)> {
+    let mut by_type =
+        std::collections::HashMap::<u32, (String, std::collections::BTreeMap<String, i32>)>::new();
+    for (item_name, type_id, stack_size) in inv_items {
+        if let Some(type_id) = type_id {
+            let entry = by_type
+                .entry(*type_id as u32)
+                .or_insert_with(|| (item_name.clone(), std::collections::BTreeMap::new()));
+            *entry.1.entry("Inventory".to_string()).or_insert(0) += *stack_size;
+        }
+    }
+    for (item_name, type_id, stack_size, vault_key) in storage_items {
+        if let Some(type_id) = type_id {
+            let location = if vault_key.is_empty() {
+                "Storage"
+            } else {
+                vault_key.as_str()
+            };
+            let entry = by_type
+                .entry(*type_id as u32)
+                .or_insert_with(|| (item_name.clone(), std::collections::BTreeMap::new()));
+            *entry.1.entry(location.to_string()).or_insert(0) += *stack_size;
+        }
+    }
+    by_type
+        .into_iter()
+        .map(|(type_id, (item_name, locations))| {
+            let mut ordered: Vec<RecipeItemLocation> = locations
+                .into_iter()
+                .map(|(location, count)| RecipeItemLocation { location, count })
+                .collect();
+            ordered.sort_by(|a, b| {
+                let rank = |loc: &str| if loc == "Inventory" { 0 } else { 1 };
+                rank(&a.location)
+                    .cmp(&rank(&b.location))
+                    .then(a.location.cmp(&b.location))
+            });
+            let total: i32 = ordered.iter().map(|l| l.count).sum();
+            (type_id, (item_name, total, ordered))
+        })
+        .collect()
 }
 
 /// Find recipe items in the player's inventory and classify them, together
@@ -4906,13 +4966,13 @@ pub async fn find_recipe_items_in_inventory(
     // Get all storage items
     let mut storage_stmt = tx
         .prepare(
-            "SELECT item_name, item_type_id, stack_size
+            "SELECT item_name, item_type_id, stack_size, vault_key
          FROM game_state_storage
          WHERE character_name = ?1 AND server_name = ?2",
         )
         .map_err(|e| format!("Query error: {e}"))?;
 
-    let storage_items: Vec<(String, Option<i64>, i32)> = storage_stmt
+    let storage_items: Vec<(String, Option<i64>, i32, String)> = storage_stmt
         .query_map(
             rusqlite::params![character_name, server_name],
             |row: &rusqlite::Row| {
@@ -4920,6 +4980,7 @@ pub async fn find_recipe_items_in_inventory(
                     row.get::<_, String>(0)?,
                     row.get::<_, Option<i64>>(1)?,
                     row.get::<_, i32>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
@@ -4965,21 +5026,13 @@ pub async fn find_recipe_items_in_inventory(
         .filter_map(|r: Result<_, rusqlite::Error>| r.ok())
         .collect();
 
-    // Aggregate by item type — sum stack sizes across inventory and storage
-    let mut type_stacks = std::collections::HashMap::<u32, (String, i32)>::new();
-    for entry in inv_items.iter().chain(storage_items.iter()) {
-        if let Some(type_id) = entry.1 {
-            let id = type_id as u32;
-            let ts = type_stacks
-                .entry(id)
-                .or_insert_with(|| (entry.0.clone(), 0));
-            ts.1 += entry.2;
-        }
-    }
+    // Aggregate by item type — sum stack sizes and group copies by location
+    // ("Inventory" for backpack items, vault_key for storage rows).
+    let type_stacks = aggregate_recipe_item_locations(&inv_items, &storage_items);
 
     let mut results: Vec<RecipeItemMatch> = Vec::new();
 
-    for (type_id, (_item_name, total_stack)) in &type_stacks {
+    for (type_id, (_item_name, total_stack, locations)) in &type_stacks {
         let item = match data.items.get(type_id) {
             Some(item) => item,
             None => continue,
@@ -5042,6 +5095,7 @@ pub async fn find_recipe_items_in_inventory(
             item_name: item.name.clone(),
             icon_id: item.icon_id,
             stack_size: *total_stack,
+            locations: locations.clone(),
             bestow_recipe_keys: recipe_keys,
             bestow_recipe_names: recipe_names,
             all_known,
@@ -7097,6 +7151,60 @@ mod plan_statehelm_gifts_tests {
     }
 }
 
+#[cfg(test)]
+mod recipe_item_location_tests {
+    use super::*;
+
+    #[test]
+    fn groups_inventory_and_storage_copies_by_location() {
+        let inv = vec![
+            ("Scroll of Foo".to_string(), Some(7), 2),
+            ("Scroll of Foo".to_string(), Some(7), 3),
+            ("No Type".to_string(), None, 9),
+        ];
+        let storage = vec![
+            (
+                "Scroll of Foo".to_string(),
+                Some(7),
+                4,
+                "NPC_Bravo".to_string(),
+            ),
+            (
+                "Scroll of Foo".to_string(),
+                Some(7),
+                1,
+                "*AccountStorage_Serbule".to_string(),
+            ),
+            ("Other Scroll".to_string(), Some(8), 2, String::new()),
+        ];
+
+        let grouped = aggregate_recipe_item_locations(&inv, &storage);
+
+        let (name, total, locations) = &grouped[&7];
+        assert_eq!(name, "Scroll of Foo");
+        assert_eq!(*total, 10);
+        let pairs: Vec<(&str, i32)> = locations
+            .iter()
+            .map(|l| (l.location.as_str(), l.count))
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("Inventory", 5),
+                ("*AccountStorage_Serbule", 1),
+                ("NPC_Bravo", 4),
+            ]
+        );
+
+        let (_, total, locations) = &grouped[&8];
+        assert_eq!(*total, 2);
+        assert_eq!(locations.len(), 1);
+        assert_eq!(locations[0].location, "Storage");
+        assert_eq!(locations[0].count, 2);
+        assert!(!grouped.contains_key(&9));
+    }
+}
+
 // ── Specta schema export (shared schema contract) ───────────────
 // `cdn` IPC payload shapes derive `specta::Type` so
 // `src/types/cdn.specta.ts` can be generated from them. Test-only plumbing:
@@ -7131,6 +7239,7 @@ pub fn export_bindings() -> Result<String, Box<dyn std::error::Error>> {
         .register::<TsysAbilityXref>()
         .register::<AbilityTsysXref>()
         .register::<RecipeItemMatch>()
+        .register::<RecipeItemLocation>()
         .register::<UnmetRequirement>()
         .register::<RecipeItemsPayload>()
         .register::<MonsterEntry>()

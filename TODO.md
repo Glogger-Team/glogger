@@ -47,7 +47,6 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 
 ## Inbox fold 2026-12-28
 
-- [ ] Recipe Items should say where the item is in your inventory
 - [ ] Character -> Quest -> Needs: ability to filter to a single area
 - [ ] Character -> Quest -> Needs: free-text filter should keep its value even when data is refreshed (currently blanks out whenever a new report or something is parsed)
 - [ ] Character -> Quest -> Needs: ability to select quests and add them to the turn-in planner

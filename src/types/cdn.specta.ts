@@ -570,6 +570,14 @@ export type RecipeIngredient = {
 	chance_to_consume?: number | null,
 };
 
+/**  One location where a recipe item is held: the backpack inventory or a storage vault key. */
+export type RecipeItemLocation = {
+	/**  "Inventory" or a storage vault key (e.g. "NPC_Elune", "*AccountStorage_...") */
+	location: string,
+	/**  Copies of the item held at this location */
+	count: number,
+};
+
 /**
  *  A recipe item found in the player's inventory, with context about whether
  *  the recipes it teaches are already known or if the player meets the skill
@@ -584,6 +592,8 @@ export type RecipeItemMatch = {
 	icon_id?: number | null,
 	/**  How many copies are in inventory */
 	stack_size: number,
+	/**  Where copies are located: "Inventory" or a storage vault key */
+	locations: RecipeItemLocation[],
 	/**  Recipe keys this item bestows (e.g., "recipe_1234") */
 	bestow_recipe_keys: string[],
 	/**  Display names of the recipes this item bestows */

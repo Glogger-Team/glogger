@@ -23,6 +23,10 @@
       </button>
     </div>
 
+    <div v-if="vaultLabelError" class="text-[10px] text-amber-400" role="alert">
+      {{ vaultLabelError }}
+    </div>
+
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
 
     <div
@@ -61,6 +65,13 @@
             class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
           >
             <ItemInline :reference="item.item_name" />
+            <span
+              v-if="item.locations.length > 0"
+              class="text-[10px] text-text-dim truncate min-w-0"
+              :title="formatLocations(item)"
+            >
+              {{ formatLocations(item) }}
+            </span>
             <span
               v-if="item.stack_size > 1"
               class="text-text-muted font-mono shrink-0"
@@ -104,6 +115,13 @@
             class="flex items-center gap-2 py-1 px-2 rounded text-xs hover:bg-surface-elevated/50"
           >
             <ItemInline :reference="item.item_name" />
+            <span
+              v-if="item.locations.length > 0"
+              class="text-[10px] text-text-dim truncate min-w-0"
+              :title="formatLocations(item)"
+            >
+              {{ formatLocations(item) }}
+            </span>
             <span class="ml-auto text-accent-blue text-xs shrink-0"
               >can learn</span
             >
@@ -127,6 +145,13 @@
               <span class="ml-auto text-text-muted text-xs shrink-0"
                 >needs skills</span
               >
+            </div>
+            <div
+              v-if="item.locations.length > 0"
+              class="text-[10px] text-text-dim pl-4 truncate"
+              :title="formatLocations(item)"
+            >
+              {{ formatLocations(item) }}
             </div>
             <div class="text-text-dim pl-4">
               <span v-for="(req, i) in item.unmet_requirements" :key="i">
@@ -154,6 +179,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useGameStateStore } from "../../../stores/gameStateStore";
+import { useGameDataStore } from "../../../stores/gameDataStore";
 import { useViewPrefs } from "../../../composables/useViewPrefs";
 import {
   RECIPE_ITEM_SECTION_DEFAULTS,
@@ -181,11 +207,17 @@ interface UnmetRequirement {
   current: number;
 }
 
+interface RecipeItemLocation {
+  location: string;
+  count: number;
+}
+
 interface RecipeItemMatch {
   item_id: number;
   item_name: string;
   icon_id: number | null;
   stack_size: number;
+  locations: RecipeItemLocation[];
   bestow_recipe_keys: string[];
   bestow_recipe_names: string[];
   all_known: boolean;
@@ -217,8 +249,28 @@ function normalizeHiddenIds(value: unknown): number[] {
   );
 }
 
+function locationLabel(location: string): string {
+  if (location === "Inventory") return "Inventory";
+  const friendly = vaultLabels.value.get(location);
+  if (friendly) return friendly;
+  if (location.startsWith("*AccountStorage_")) {
+    return `Account Storage (${location.replace("*AccountStorage_", "")})`;
+  }
+  return location;
+}
+
+function formatLocations(item: RecipeItemMatch): string {
+  if (item.locations.length === 0) return "";
+  return item.locations
+    .map((loc) => `${locationLabel(loc.location)} ×${loc.count}`)
+    .join(", ");
+}
+
 const settings = useSettingsStore();
 const gameState = useGameStateStore();
+const gameData = useGameDataStore();
+const vaultLabels = ref(new Map<string, string>());
+const vaultLabelError = ref("");
 const recipeItems = ref<RecipeItemMatch[]>([]);
 const hiddenItemIds = ref<number[]>([]);
 const loading = ref(false);
@@ -576,7 +628,23 @@ async function load(showLoading = true) {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load(true);
+  gameData
+    .getStorageVaultZones()
+    .then((zones) => {
+      const labels = new Map<string, string>();
+      for (const zone of zones) {
+        labels.set(zone.vault_key, zone.npc_friendly_name ?? zone.vault_key);
+      }
+      vaultLabels.value = labels;
+      vaultLabelError.value = "";
+    })
+    .catch((e) => {
+      vaultLabelError.value = `Could not load storage vault names; showing raw vault keys: ${e instanceof Error ? e.message : String(e)}`;
+      console.warn("[RecipeItemsWidget] Failed to load vault names:", e);
+    });
+});
 
 // Debounced reload when inventory contents change — avoids flashing on every
 // single item event. The fingerprint includes stack counts so a stack-only
