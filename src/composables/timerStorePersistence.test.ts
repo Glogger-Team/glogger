@@ -98,12 +98,6 @@ function installBackend(handlers: Record<string, BackendHandler>) {
   return { calls };
 }
 
-function formatLocalForTest(ms: number): string {
-  const date = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
 function parseLocalForTest(value: string): number {
   const [datePart, timePart] = value.split(" ");
   const [year, month, day] = datePart.split("-").map(Number);
@@ -267,8 +261,7 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(store.timers.length, 2);
     const running = store.timers.find((t) => t.id === "1");
     const paused = store.timers.find((t) => t.id === "2");
-    assert.ok(running);
-    assert.ok(paused);
+    if (!running || !paused) throw new Error("missing mapped timers");
     assert.equal(running.label, "Running");
     assert.equal(running.durationSecs, 60);
     assert.equal(running.endsAt, parseLocalForTest(runningStart) + 60 * 1000);
@@ -338,7 +331,7 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(store.timers[0].presetId, "pudding");
 
     const beforePause = store.timers[0];
-    assert.ok(beforePause.endsAt != null);
+    if (beforePause.endsAt == null) throw new Error("timer should be running");
     const expectedRemaining = Math.max(
       0,
       Math.ceil((beforePause.endsAt - Date.now()) / 1000),
