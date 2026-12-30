@@ -32,9 +32,9 @@ Named candidates (current line counts):
 
 | File | Lines | Role |
 | --- | ---: | --- |
-| `src/stores/craftingStore.ts` | 2026 | Crafting projects, recursive ingredient resolution, material/stock checks, project-needs index |
+| `src/stores/craftingStore.ts` | 1871 | Crafting projects, recursive ingredient resolution, material/stock checks, project-needs index |
 | `src/stores/buildPlannerStore.ts` | 2580 | Build preset session state, identity resolution, write sequencing, validation/computed derivations |
-| `src/stores/gameStateStore.ts` | 1904 | Live game-state cache, event routing/accumulation, thin fetch wrappers |
+| `src/stores/gameStateStore.ts` | 1825 | Live game-state cache, event routing/accumulation, thin fetch wrappers |
 | `src/composables/useStorageConsolidation.ts` | 1103 | Storage consolidation planning algorithm over loaded vault data |
 
 Rust commands/data already used by these areas (non-exhaustive): crafting project CRUD +

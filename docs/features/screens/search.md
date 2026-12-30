@@ -143,7 +143,7 @@ The "Search" nav item in the menu bar. For broader, more detailed exploration.
 
 Items are deduplicated across three sources with this priority:
 
-1. **Backpack / inventory** — from `ownedItemCounts` (database inventory + storage; live session-event source is dark)
+1. **Backpack / inventory** — from `inventoryItemCounts` (database inventory; live session-event source is dark)
 2. **Vault storage** — from `storageByVault`, with stacks aggregated per item and vault keys resolved to NPC friendly names
 3. **Other characters** — from `aggregateStore.inventory`, showing which characters hold the item
 
