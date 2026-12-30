@@ -1,5 +1,5 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
-import { ref, computed, watch } from "vue";
+import { ref, computed, toRaw, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   SaveTimerInput,
@@ -27,7 +27,12 @@ export interface TimerPreset {
   durationSecs: number;
 }
 
-const STORAGE_KEY = "glogger-user-timers";
+interface TimerIdentity {
+  characterName: string;
+  serverName: string;
+}
+
+const STORAGE_KEY_PREFIX = "glogger-user-timers:";
 const PRESETS_KEY = "glogger-timer-presets";
 const LOCAL_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
 
@@ -35,9 +40,15 @@ const DEFAULT_PRESETS: TimerPreset[] = [
   { id: "pudding", label: "Pudding", durationSecs: 3 * 60 * 60 },
 ];
 
-function loadTimers(): UserTimer[] {
+/** Per-character/server cache key so timers never leak across identities. */
+function storageKeyFor(identity: TimerIdentity): string {
+  return `${STORAGE_KEY_PREFIX}${encodeURIComponent(identity.characterName)}@${encodeURIComponent(identity.serverName)}`;
+}
+
+function loadTimers(key: string | null): UserTimer[] {
+  if (!key) return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -53,8 +64,9 @@ function loadPresets(): TimerPreset[] {
   }
 }
 
-function saveTimers(timers: UserTimer[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(timers));
+function saveTimers(key: string | null, timers: UserTimer[]) {
+  if (!key) return;
+  localStorage.setItem(key, JSON.stringify(timers));
 }
 
 function savePresets(presets: TimerPreset[]) {
@@ -137,28 +149,31 @@ function fromBackendTimer(row: BackendUserTimer, presetId?: string): UserTimer {
   return timer;
 }
 
-function activeIdentity(): {
-  characterName: string;
-  serverName: string;
-} | null {
+function activeIdentity(): TimerIdentity | null {
   const settingsStore = useSettingsStore();
   const characterName = settingsStore.settings.activeCharacterName;
-  if (!characterName) return null;
-  return {
-    characterName,
-    serverName: settingsStore.settings.activeServerName ?? "",
-  };
+  const serverName = settingsStore.settings.activeServerName;
+  if (!characterName || !serverName) return null;
+  return { characterName, serverName };
 }
 
 export const useTimerStore = defineStore("user-timers", () => {
-  const timers = ref<UserTimer[]>(loadTimers());
+  const settingsStore = useSettingsStore();
+  const initialIdentity = activeIdentity();
+  let ownerKey: string | null = initialIdentity
+    ? storageKeyFor(initialIdentity)
+    : null;
+  const timers = ref<UserTimer[]>(loadTimers(ownerKey));
   const presets = ref<TimerPreset[]>(loadPresets());
   const now = ref(Date.now());
   const error = ref<string | null>(null);
-  const settingsStore = useSettingsStore();
 
   let tickInterval: ReturnType<typeof setInterval> | null = null;
   let loadGeneration = 0;
+  let mutationVersion = 0;
+  let pendingOps = 0;
+  let reloadAfterOps = false;
+  let persistenceChain: Promise<void> = Promise.resolve();
 
   function startTicking() {
     if (tickInterval) return;
@@ -206,23 +221,76 @@ export const useTimerStore = defineStore("user-timers", () => {
     timers.value.some((t) => t.endsAt != null && t.pausedRemaining == null),
   );
 
+  function syncTicking() {
+    if (hasActiveTimers.value) startTicking();
+    else stopTicking();
+  }
+
+  function currentKey(): string | null {
+    const identity = activeIdentity();
+    return identity ? storageKeyFor(identity) : null;
+  }
+
+  function isCurrentIdentity(key: string): boolean {
+    return ownerKey === key && currentKey() === key;
+  }
+
+  /** Active identity that owns the visible timers, or null. */
+  function ownerIdentity(): TimerIdentity | null {
+    const identity = activeIdentity();
+    if (!identity) return null;
+    return storageKeyFor(identity) === ownerKey ? identity : null;
+  }
+
+  function persistCache(key: string) {
+    if (ownerKey === key) saveTimers(key, timers.value);
+  }
+
+  function enqueuePersistence(task: () => Promise<void>): void {
+    pendingOps++;
+    persistenceChain = persistenceChain
+      .then(task, task)
+      .catch((err) => {
+        error.value = String(err);
+        console.warn("Failed to persist user timer:", err);
+      })
+      .finally(() => {
+        pendingOps--;
+        if (pendingOps === 0 && reloadAfterOps) {
+          reloadAfterOps = false;
+          void loadUserTimers();
+        }
+      });
+  }
+
   async function loadUserTimers(): Promise<void> {
     const identity = activeIdentity();
-    if (!identity) return;
     const generation = ++loadGeneration;
-    error.value = null;
+    if (!identity) {
+      ownerKey = null;
+      timers.value = [];
+      stopTicking();
+      error.value = null;
+      return;
+    }
+    const key = storageKeyFor(identity);
+    if (ownerKey !== key) {
+      ownerKey = key;
+      timers.value = loadTimers(key);
+      syncTicking();
+    }
+    const versionAtStart = mutationVersion;
     try {
       const rows = await invoke<BackendUserTimer[]>("get_user_timers", {
         characterName: identity.characterName,
         serverName: identity.serverName,
       });
-      if (generation !== loadGeneration) return;
-      const current = activeIdentity();
-      if (
-        !current ||
-        current.characterName !== identity.characterName ||
-        current.serverName !== identity.serverName
-      ) {
+      if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
+      if (mutationVersion !== versionAtStart || pendingOps > 0) {
+        // A local action raced the fetch: keep optimistic state and reload
+        // once queued persistence settles instead of clobbering it.
+        if (pendingOps === 0) void loadUserTimers();
+        else reloadAfterOps = true;
         return;
       }
       const presetIds = new Map<string, string>();
@@ -234,90 +302,95 @@ export const useTimerStore = defineStore("user-timers", () => {
       timers.value = rows.map((row) =>
         fromBackendTimer(row, presetIds.get(String(row.id))),
       );
-      saveTimers(timers.value);
+      saveTimers(key, timers.value);
       error.value = null;
-      if (hasActiveTimers.value) startTicking();
-      else stopTicking();
+      syncTicking();
     } catch (err) {
+      if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
       error.value = String(err);
       console.warn("Failed to load user timers:", err);
     }
   }
 
-  async function persistTimer(
-    timer: UserTimer,
+  function persistTimer(
+    target: UserTimer,
+    identity: TimerIdentity,
     startedAt: string,
     pausedAt: string | null,
-    tempId?: string,
-  ): Promise<void> {
-    const identity = activeIdentity();
-    if (!identity) return;
-    const input: SaveTimerInput = {
-      id: tempId ? null : numericId(timer.id),
-      label: timer.label,
-      duration_seconds: timer.durationSecs,
-      started_at: startedAt,
-      paused_at: pausedAt,
-      area_key: null,
-      source: "manual",
-    };
-    const lookupId = tempId ?? timer.id;
-    const snapshot = {
-      label: timer.label,
-      durationSecs: timer.durationSecs,
-      endsAt: timer.endsAt,
-      pausedRemaining: timer.pausedRemaining,
-    };
-    try {
-      const row = await invoke<BackendUserTimer>("save_user_timer", {
-        characterName: identity.characterName,
-        serverName: identity.serverName,
-        timer: input,
-      });
-      const current = activeIdentity();
-      if (
-        !current ||
-        current.characterName !== identity.characterName ||
-        current.serverName !== identity.serverName
-      ) {
-        return;
-      }
-      const existing = timers.value.find((t) => t.id === lookupId);
-      if (!existing) {
-        // The timer was removed while its insert was in flight — drop the
-        // newly created backend row instead of resurrecting it on next load.
-        if (tempId && row.id != null) {
-          void invoke("delete_user_timer", { id: row.id }).catch((err) => {
-            error.value = String(err);
-            console.warn("Failed to clean up user timer:", err);
-          });
+  ): void {
+    const key = storageKeyFor(identity);
+    const rawTarget = toRaw(target);
+    enqueuePersistence(async () => {
+      const existing = timers.value.find((t) => toRaw(t) === rawTarget);
+      const timerState = existing ?? target;
+      const idAtSave = numericId(timerState.id);
+      const input: SaveTimerInput = {
+        id: idAtSave,
+        label: timerState.label,
+        duration_seconds: timerState.durationSecs,
+        started_at: startedAt,
+        paused_at: pausedAt,
+        area_key: null,
+        source: "manual",
+      };
+      const snapshot = {
+        label: timerState.label,
+        durationSecs: timerState.durationSecs,
+        endsAt: timerState.endsAt,
+        pausedRemaining: timerState.pausedRemaining,
+      };
+      try {
+        const row = await invoke<BackendUserTimer>("save_user_timer", {
+          characterName: identity.characterName,
+          serverName: identity.serverName,
+          timer: input,
+        });
+        if (!isCurrentIdentity(key)) return;
+        const current = timers.value.find((t) => toRaw(t) === rawTarget);
+        if (!current) {
+          // The timer was removed while its insert was in flight — drop the
+          // newly created backend row instead of resurrecting it on load.
+          if (idAtSave == null && row.id != null) {
+            void invoke("delete_user_timer", {
+              characterName: identity.characterName,
+              serverName: identity.serverName,
+              id: row.id,
+            }).catch((err) => {
+              if (isCurrentIdentity(key)) error.value = String(err);
+              console.warn("Failed to clean up user timer:", err);
+            });
+          }
+          return;
         }
-        return;
+        const mapped = fromBackendTimer(row, current.presetId);
+        const unchanged =
+          current.label === snapshot.label &&
+          current.durationSecs === snapshot.durationSecs &&
+          current.endsAt === snapshot.endsAt &&
+          current.pausedRemaining === snapshot.pausedRemaining;
+        if (unchanged) {
+          Object.assign(current, mapped);
+        } else if (idAtSave == null) {
+          // A newer local action raced this insert; keep its optimistic state
+          // but adopt the backend id so the queued follow-up updates it.
+          current.id = mapped.id;
+        }
+        persistCache(key);
+        error.value = null;
+      } catch (err) {
+        if (isCurrentIdentity(key)) error.value = String(err);
+        console.warn("Failed to save user timer:", err);
       }
-      const mapped = fromBackendTimer(row, existing.presetId);
-      const unchanged =
-        existing.label === snapshot.label &&
-        existing.durationSecs === snapshot.durationSecs &&
-        existing.endsAt === snapshot.endsAt &&
-        existing.pausedRemaining === snapshot.pausedRemaining;
-      if (unchanged) {
-        Object.assign(existing, mapped);
-      } else if (tempId) {
-        existing.id = mapped.id;
-      }
-      saveTimers(timers.value);
-      error.value = null;
-    } catch (err) {
-      error.value = String(err);
-      console.warn("Failed to save user timer:", err);
-    }
+    });
   }
 
   function addTimer(label: string, durationSecs: number, presetId?: string) {
+    const identity = ownerIdentity();
+    if (!identity) return;
+    const key = storageKeyFor(identity);
     const nowMs = Date.now();
-    const tempId = generateId();
     const timer: UserTimer = {
-      id: tempId,
+      id: generateId(),
       label,
       durationSecs,
       endsAt: nowMs + durationSecs * 1000,
@@ -325,69 +398,93 @@ export const useTimerStore = defineStore("user-timers", () => {
       presetId,
     };
     timers.value.push(timer);
-    saveTimers(timers.value);
-    startTicking();
-    void persistTimer(timer, formatLocal(nowMs), null, tempId);
+    mutationVersion++;
+    saveTimers(key, timers.value);
+    syncTicking();
+    persistTimer(timer, identity, formatLocal(nowMs), null);
   }
 
   function pauseTimer(id: string) {
+    const identity = ownerIdentity();
+    if (!identity) return;
     const timer = timers.value.find((t) => t.id === id);
     if (!timer || timer.endsAt == null || timer.pausedRemaining != null) return;
     const nowMs = Date.now();
-    timer.pausedRemaining = Math.max(
-      0,
-      Math.ceil((timer.endsAt - nowMs) / 1000),
-    );
+    const remaining = Math.max(0, Math.ceil((timer.endsAt - nowMs) / 1000));
+    timer.pausedRemaining = remaining;
     timer.endsAt = null;
-    saveTimers(timers.value);
-    const elapsedMs = (timer.durationSecs - timer.pausedRemaining) * 1000;
-    void persistTimer(
+    mutationVersion++;
+    saveTimers(storageKeyFor(identity), timers.value);
+    const elapsedMs = (timer.durationSecs - remaining) * 1000;
+    persistTimer(
       timer,
+      identity,
       formatLocal(nowMs - elapsedMs),
       formatLocal(nowMs),
     );
   }
 
   function resumeTimer(id: string) {
+    const identity = ownerIdentity();
+    if (!identity) return;
     const timer = timers.value.find((t) => t.id === id);
     if (!timer || timer.pausedRemaining == null) return;
     const nowMs = Date.now();
     const remaining = timer.pausedRemaining;
     timer.endsAt = nowMs + remaining * 1000;
     timer.pausedRemaining = null;
-    saveTimers(timers.value);
-    startTicking();
+    mutationVersion++;
+    saveTimers(storageKeyFor(identity), timers.value);
+    syncTicking();
     const elapsedMs = (timer.durationSecs - remaining) * 1000;
-    void persistTimer(timer, formatLocal(nowMs - elapsedMs), null);
+    persistTimer(timer, identity, formatLocal(nowMs - elapsedMs), null);
   }
 
   function restartTimer(id: string) {
+    const identity = ownerIdentity();
+    if (!identity) return;
     const timer = timers.value.find((t) => t.id === id);
     if (!timer) return;
     const nowMs = Date.now();
     timer.endsAt = nowMs + timer.durationSecs * 1000;
     timer.pausedRemaining = null;
-    saveTimers(timers.value);
-    startTicking();
-    void persistTimer(timer, formatLocal(nowMs), null);
+    mutationVersion++;
+    saveTimers(storageKeyFor(identity), timers.value);
+    syncTicking();
+    persistTimer(timer, identity, formatLocal(nowMs), null);
   }
 
   function removeTimer(id: string) {
+    const identity = ownerIdentity();
+    if (!identity) return;
+    const key = storageKeyFor(identity);
     const index = timers.value.findIndex((t) => t.id === id);
     if (index < 0) return;
     const removed = timers.value.splice(index, 1)[0];
-    saveTimers(timers.value);
-    if (!hasActiveTimers.value) stopTicking();
+    mutationVersion++;
+    saveTimers(key, timers.value);
+    syncTicking();
     const numeric = numericId(id);
     if (numeric == null) return;
-    void invoke("delete_user_timer", { id: numeric }).catch((err) => {
-      error.value = String(err);
-      console.warn("Failed to delete user timer:", err);
-      // Keep the last-known timer when the backend delete fails.
-      if (!timers.value.some((t) => t.id === removed.id)) {
-        timers.value.splice(Math.min(index, timers.value.length), 0, removed);
-        saveTimers(timers.value);
-        if (hasActiveTimers.value) startTicking();
+    enqueuePersistence(async () => {
+      try {
+        await invoke("delete_user_timer", {
+          characterName: identity.characterName,
+          serverName: identity.serverName,
+          id: numeric,
+        });
+        if (isCurrentIdentity(key)) error.value = null;
+      } catch (err) {
+        console.warn("Failed to delete user timer:", err);
+        if (!isCurrentIdentity(key)) return;
+        error.value = String(err);
+        // Keep the last-known timer when the backend delete fails.
+        if (!timers.value.some((t) => t.id === removed.id)) {
+          timers.value.splice(Math.min(index, timers.value.length), 0, removed);
+          mutationVersion++;
+          saveTimers(key, timers.value);
+          syncTicking();
+        }
       }
     });
   }
