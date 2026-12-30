@@ -3946,7 +3946,28 @@ mod retryable_switch_tests {
         ))
     }
 
-    fn tmpdir(tag: &str) -> PathBuf {
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds. Bind it before the pool/app/coordinator
+    /// so it drops last, after SQLite and watchers have closed their handles.
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn tmpdir(tag: &str) -> TempDirGuard {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
             "retryable_switch_{}_{}_{n}",
@@ -3954,7 +3975,7 @@ mod retryable_switch_tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        dir
+        TempDirGuard { path: dir }
     }
 
     /// Login marker plus caller-supplied plain chat lines. Plain lines
@@ -4526,7 +4547,28 @@ mod retryable_player_drain_tests {
         ))
     }
 
-    fn tmpdir(tag: &str) -> PathBuf {
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds. Bind it before the pool/app/coordinator
+    /// so it drops last, after SQLite and watchers have closed their handles.
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn tmpdir(tag: &str) -> TempDirGuard {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
             "retryable_player_drain_{}_{}_{n}",
@@ -4534,7 +4576,7 @@ mod retryable_player_drain_tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        dir
+        TempDirGuard { path: dir }
     }
 
     /// Login marker plus caller-supplied plain chat lines (same surface as
