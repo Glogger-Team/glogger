@@ -38,17 +38,25 @@ The zone adjacency graph is **hardcoded** in `zone_graph.rs` as a static edge li
 
 ```text
 Anagoge Island ─── Serbule ─── Serbule Hills
-                      │  └── Phantom Ilmari Desert (Wake Up portal)
                       │
-                   Eltibule ─── Red Wing Casino ─┬─ Rahu (major moons)
-                      │                          └─ Statehelm (crescent/gibbous moons)
-                 Kur Mountains ─── Ilmari ─── Rahu
-                   │   │
-                Gazluk  └── Sun Vale ─── Winter Nexus (AreaPlanes) ─── Fae Realm
-                 │  │                          │
-                 │  └── Vidaria ───────────────┴── Statehelm
-                 └────── Povus ─── Rahu
+                      ├── Phantom Ilmari Desert (Wake Up portal)
+                      ├── Sun Vale ─── Winter Nexus (AreaPlanes) ─── Fae Realm
+                      │                │
+                      │                └── Statehelm
+                      │
+                      Eltibule ─── Red Wing Casino ─┬─ Rahu
+                      │                             └─ Statehelm
+                      │
+                      Kur Mountains ─── Ilmari ─── Rahu
+                      │
+                      Gazluk ─── Vidaria ─── Statehelm
+                      │          │
+                      └── Povus ─┘
+                            │
+                           Rahu
 ```
+
+`Red Wing Casino` connects to Rahu only during major moon phases and to Statehelm during crescent/gibbous phases (as in `OVERWORLD_EDGES`); the `Winter Nexus (AreaPlanes)` links to Sun Vale and Fae Realm are portal-derived, and its Statehelm link comes from live `AdjacentAreas` (see Known edge gaps).
 
 The graph is defined in `OVERWORLD_EDGES` — each entry is a bidirectional `(zone_a, zone_b)` tuple using CDN area key constants (e.g., `AREA_SERBULE = "AreaSerbule"`). The live `AdjacentAreas` audit added the direct Gazluk↔Vidaria and AreaPlanes↔Statehelm edges and corrected Phantom Ilmari to connect to Serbule (not Ilmari); the Sun Vale/AreaPlanes/Fae Realm links remain portal-derived because live `AdjacentAreas` instead lists `AreaCave2` for Fae Realm (see Known edge gaps below).
 
@@ -63,7 +71,7 @@ This means routing doesn't care about dungeon-to-dungeon paths — it only route
 ### Known Edge Gaps (live-data discrepancies)
 
 - **Winter Nexus internal-area mismatch** — live `areas.json` names `AreaPlanes` "Existential Planes" and `AreaCave2` "Caves Beneath Kur Mountains", but Winter Nexus NPCs/quests (Corey the Croaker, Fazzi) load from `AreaCave2`, the Fae Realm "Nexus Portal" landmark targets Winter Nexus, and `AreaCave2` landmarks list exits to Kur, Eltibule, Sun Vale, Serbule, and a fairy/one-way connection. The graph keeps the historical `AREA_WINTER_NEXUS = "AreaPlanes"` proxy with wiki/teleport-code Sun Vale↔AreaPlanes↔Fae Realm edges and adds the live `AdjacentAreas` AreaPlanes↔Statehelm edge. Resolving whether Winter Nexus should be `AreaCave2` (and whether its hub exits are bidirectional overworld edges) is a follow-up.
-- **Dungeon-hub portal shortcuts** — live `AreaCave2` lands list exits to Eltibule, Sun Vale, Serbule, and Kur, and `AreaFaeRealm1` adjacency includes `AreaCave2`; the routing model collapses dungeons to one parent zone and does not model these dungeon shortcuts as overworld edges.
+- **Dungeon-hub portal shortcuts** — live `AreaCave2` landmarks list exits to Eltibule, Sun Vale, Serbule, and Kur, and `AreaFaeRealm1` adjacency includes `AreaCave2`; the routing model collapses dungeons to one parent zone and does not model these dungeon shortcuts as overworld edges.
 - **Unstable/return portals on `AreaPlanes`** — landmarks include "Return to Serbule", "Unstable Serbule Portal", "Unstable Rahu Portal", and "Unstable Random Portal"; only the live `AdjacentAreas` Statehelm link is modeled.
 - **`AreaApartment1`** — live `AdjacentAreas` is empty; its Statehelm parent is inferred from the "Return to Statehelm" landmark exit.
 

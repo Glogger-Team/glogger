@@ -72,7 +72,7 @@ const OVERWORLD_EDGES: &[(&str, &str)] = &[
     (AREA_GAZLUK, AREA_VIDARIA), // live areas.json AreaGazluk adjacent AreaVidaria + "Travel to Vidaria" landmark
     (AREA_SUN_VALE, AREA_WINTER_NEXUS), // wiki Winter Nexus / teleport codes; live areas.json uses AreaCave2 portals (known gap)
     (AREA_WINTER_NEXUS, AREA_FAE_REALM), // Fae Realm "Nexus Portal | Leads to Winter Nexus"; live areas.json lists AreaCave2 (known gap)
-    (AREA_WINTER_NEXUS, AREA_STATEHELM), // live areas.json AreaPlanes adjacent AreaStatehelm + "To Statehelm Sewers" landmark
+    (AREA_WINTER_NEXUS, AREA_STATEHELM), // live areas.json: AreaPlanes adjacent AreaStatehelm
     (AREA_GAZLUK, AREA_POVUS),
     (AREA_POVUS, AREA_RAHU),
     (AREA_POVUS, AREA_VIDARIA),
@@ -499,6 +499,13 @@ mod tests {
         let areas = raw.as_object().unwrap();
         let overworld: std::collections::HashSet<&str> =
             g.overworld_zones().iter().copied().collect();
+        let normalize = |a: &str, b: &str| -> (String, String) {
+            if a < b {
+                (a.to_string(), b.to_string())
+            } else {
+                (b.to_string(), a.to_string())
+            }
+        };
 
         for &zone in g.overworld_zones() {
             assert!(
@@ -530,12 +537,7 @@ mod tests {
             for other in data["AdjacentAreas"].as_array().unwrap() {
                 let other = other.as_str().unwrap();
                 if overworld.contains(other) {
-                    let pair = if name.as_str() < other {
-                        (name.clone(), other.to_string())
-                    } else {
-                        (other.to_string(), name.clone())
-                    };
-                    expected.push(pair);
+                    expected.push(normalize(name, other));
                 }
             }
         }
@@ -549,17 +551,12 @@ mod tests {
 
         let mut actual: Vec<(String, String)> = OVERWORLD_EDGES
             .iter()
-            .map(|&(a, b)| {
-                if a < b {
-                    (a.to_string(), b.to_string())
-                } else {
-                    (b.to_string(), a.to_string())
-                }
-            })
+            .map(|&(a, b)| normalize(a, b))
             .collect();
-        // Portal-only Winter Nexus edges (AreaPlanes sorts before AreaSunVale).
-        expected.push((AREA_WINTER_NEXUS.to_string(), AREA_SUN_VALE.to_string()));
-        expected.push((AREA_FAE_REALM.to_string(), AREA_WINTER_NEXUS.to_string()));
+        // Portal-only Winter Nexus edges; normalize so renaming the proxy area
+        // (see the AreaCave2/AreaPlanes known gap) cannot order-break the set.
+        expected.push(normalize(AREA_WINTER_NEXUS, AREA_SUN_VALE));
+        expected.push(normalize(AREA_FAE_REALM, AREA_WINTER_NEXUS));
         expected.sort();
         expected.dedup();
         actual.sort();
