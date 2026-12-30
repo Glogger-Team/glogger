@@ -144,8 +144,9 @@ DB rather than deleting it if you care about the data).
   use `input` or `.input`.
 - **Automation mode** sets `navigator.webdriver = true` and may keep web
   storage ephemeral. glogger's durable state is SQLite + `settings.json`, so
-  app behavior is unaffected; `localStorage` (pinned NPCs, timers) is the only
-  casualty.
+  app behavior is unaffected; `localStorage` (pinned NPCs, timer presets) is
+  the only casualty — user timers persist in SQLite once a character/server
+  identity is active.
 - **One app instance per profile**: the single-instance guard binds a loopback
   port derived from the identifier + app-data dir. Two sessions on the same
   profile refuse to start the second app; use a different `GLOGGER_DATA_HOME`
