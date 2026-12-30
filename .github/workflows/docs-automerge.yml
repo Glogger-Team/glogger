@@ -11,6 +11,11 @@ name: Docs auto-merge
 # the PR is open, not a draft, targets main, and its head commit is exactly
 # the Lint run's head commit, and every changed file ends in `.md`. No
 # repository code is checked out or executed.
+#
+# Merge token: the merge uses `GITHUB_TOKEN`, and a GITHUB_TOKEN merge does
+# not trigger the push-to-main `Lint` run (GitHub suppresses recursive
+# workflow runs). The PR's `pull_request` Lint run is the green gate; merge
+# with a PAT if the post-merge full push gate is wanted.
 
 on:
   # zizmor: ignore[dangerous-triggers] workflow_run is the green-CI gate; no repo code is checked out or executed (gh API metadata-only, same-repo + docs-only + head-sha guards)
