@@ -47,8 +47,6 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 
 ## Inbox fold 2026-12-28
 
-- [ ] scripts/new_worktree.py docstring says "slice work" after GLOSSARY reserves Slice for lint and work unit is Ticket — Effort: Low | Impact: Low — Suspects: scripts/new_worktree.py.
-- [ ] setup-hooks drill 6 hardcodes .git/hooks in the temp repo while POST_REWRITE_SH resolves git-path hooks; pin core.hooksPath .git/hooks in the drill temp repo — Effort: Low | Impact: Low — Suspects: scripts/setup-hooks.py self-test.
 - [ ] Recipe Items should say where the item is in your inventory
 - [ ] Character -> Quest -> Needs: ability to filter to a single area
 - [ ] Character -> Quest -> Needs: free-text filter should keep its value even when data is refreshed (currently blanks out whenever a new report or something is parsed)
