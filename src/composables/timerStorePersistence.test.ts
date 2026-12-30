@@ -1639,4 +1639,91 @@ describe("timerStore SQLite persistence", () => {
       console.warn = originalWarn;
     }
   });
+
+  it("keeps in-memory failure state across identity switches when token persistence fails", async () => {
+    let nextId = 1;
+    let failSaves = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    installBackend({
+      get_user_timers: (args) =>
+        args.characterName === "Alice" ? [...rows.values()] : [],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        if (failSaves > 0) {
+          failSaves--;
+          throw new Error("save offline");
+        }
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    const originalSetItem = localStorage.setItem;
+    const failedKey = `${cacheKeyFor()}:failed`;
+    localStorage.setItem = (key: string, value: string) => {
+      if (key === failedKey) throw new Error("quota failed");
+      originalSetItem(key, value);
+    };
+    try {
+      const settings = settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      store.addTimer("Memory only", 60, "pudding");
+      await flush();
+      assert.match(store.error ?? "", /save offline/);
+      assert.equal(storage.get(failedKey), undefined);
+      const tempId = store.timers[0].id;
+      assert.match(tempId, /[a-z]/);
+
+      settings.installFromBackend(
+        makeBackend({
+          revision: 1,
+          active_character_name: "Bob",
+          active_server_name: "Dreva",
+        }),
+      );
+      await flush();
+      settings.installFromBackend(
+        makeBackend({
+          revision: 2,
+          active_character_name: "Alice",
+          active_server_name: "Dreva",
+        }),
+      );
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].label, "Memory only");
+      assert.equal(store.timers[0].presetId, "pudding");
+
+      localStorage.setItem = originalSetItem;
+      store.restartTimer(tempId);
+      await flush();
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(rows.size, 1);
+      await store.loadUserTimers();
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "1");
+      assert.ok(warnings.length >= 1);
+    } finally {
+      localStorage.setItem = originalSetItem;
+      console.warn = originalWarn;
+    }
+  });
 });

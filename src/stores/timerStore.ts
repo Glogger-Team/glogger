@@ -274,6 +274,17 @@ export const useTimerStore = defineStore("user-timers", () => {
     }
   }
 
+  function mergePersistedFailures(key: string) {
+    const persisted = readFailedTokens(key);
+    if (persisted.size === 0) return;
+    const existing = failedTimersByKey.get(key);
+    if (existing) {
+      for (const token of persisted) existing.add(token);
+    } else {
+      failedTimersByKey.set(key, persisted);
+    }
+  }
+
   function markFailed(key: string, token: string) {
     const set = failedTimersByKey.get(key) ?? new Set<string>();
     set.add(token);
@@ -295,10 +306,7 @@ export const useTimerStore = defineStore("user-timers", () => {
   }
 
   if (ownerKey) {
-    const persistedFailures = readFailedTokens(ownerKey);
-    if (persistedFailures.size > 0) {
-      failedTimersByKey.set(ownerKey, persistedFailures);
-    }
+    mergePersistedFailures(ownerKey);
     mergePersistedAliases(ownerKey);
   }
 
@@ -443,12 +451,7 @@ export const useTimerStore = defineStore("user-timers", () => {
     const key = storageKeyFor(identity);
     if (ownerKey !== key) {
       ownerKey = key;
-      const persistedFailures = readFailedTokens(key);
-      if (persistedFailures.size > 0) {
-        failedTimersByKey.set(key, persistedFailures);
-      } else {
-        failedTimersByKey.delete(key);
-      }
+      mergePersistedFailures(key);
       mergePersistedAliases(key);
       timers.value = loadTimers(key);
       if (!hasFailed(key)) error.value = null;
