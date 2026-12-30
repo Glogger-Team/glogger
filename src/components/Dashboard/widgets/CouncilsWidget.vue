@@ -24,7 +24,7 @@
       :entries="store.councilChanges"
       dot-color="bg-status-warning"
       empty-text="No council changes."
-      empty-hint="Vendor sales, loot, and council transactions appear here."
+      empty-hint="Loot and council transactions appear here."
       unit="councils"
       signed-total
       :warning-tooltip="ACCURACY_WARNING"

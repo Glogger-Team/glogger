@@ -60,7 +60,7 @@ The core resolver (`resolveRecipeIngredients` in the store) handles:
 ## Per-Tab Documentation
 
 - [crafting-quickcalc.md](crafting/crafting-quickcalc.md) — Quick Calculator
-- [crafting-projects.md](crafting/crafting-projects.md) — Crafting Projects (includes Live Crafting Detection)
+- [crafting-projects.md](crafting/crafting-projects.md) — Crafting Projects (includes Live Crafting Tracking)
 - [crafting-leveling.md](crafting/crafting-leveling.md) — XP Leveling Optimizer
 - [crafting-history.md](crafting/crafting-history.md) — Crafting History
 - [crafting-cookshelper.md](crafting/crafting-cookshelper.md) — Cook's Helper

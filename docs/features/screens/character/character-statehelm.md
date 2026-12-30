@@ -4,10 +4,10 @@ Tracks weekly gift progress for Statehelm NPCs. Each NPC accepts up to 5 gifts p
 
 ## How It Works
 
-Gift events are detected from `FavorDelta` favor deltas (JSON and Status chat lines) in `chat_status_dispatch`, which resolves the NPC via CDN data and applies the gift-cap/gift-taste rules. When a gift is detected:
+Gift events are detected from `FavorDelta` JSON chat events in `chat_status_dispatch`, which resolves the NPC via CDN data and applies the gift-cap/gift-taste rules. When a gift is detected:
 
 1. The favor delta is applied to `game_state_favor` (existing behavior)
-2. A separate row is inserted into `game_state_gift_log` with the NPC key, timestamp, and favor delta — but only for a *spent* gift. The arm skips the row when the game's own signals say the favor was not a gift the player gave: `npc_id == 0` (scripted payout), no CDN gift data for an NPC the CDN *knows* (gifting cannot move that reputation — an NPC the CDN does not know keeps the old behavior and is logged), or a gift-capped area (the cap note owns the count)
+2. A separate row is inserted into `game_state_gift_log` with the NPC key, timestamp, and favor delta for positive deltas on giftable NPCs (CDN gift tastes present and not in a gift-capped area; unknown CDN NPCs default to giftable). Drops and gift-capped-area events are skipped; scripted positive payouts on uncapped NPCs can still be logged because `FavorDelta` carries no `is_gift` flag
 3. The frontend composable watches the DB-backed favor data (`gameState.favor`, refreshed by `game-state-updated`) and reloads the gift log
 
 ## NPC Selection
@@ -82,7 +82,7 @@ Each card displays:
 
 - Gift log persistence: `src-tauri/src/chat_status_dispatch.rs` (`FavorDelta` arm)
 - Database migration: `src-tauri/src/db/migrations.rs` (v17)
-- Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`, shared `reconcile_gift_count`) and `src-tauri/src/db/statehelm_commands.rs` (`backfill_statehelm_gifts`)
+- Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`) and `src-tauri/src/db/statehelm_commands.rs` (`backfill_statehelm_gifts`)
 - Frontend composable: `src/composables/useStatehelmTracker.ts`
 - UI: `src/components/Character/StatehelmView.vue`
 - Feature doc: [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md)

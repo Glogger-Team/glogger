@@ -64,7 +64,7 @@ Customizable widget grid with drag-to-reorder. Widgets include live skill tracki
 
 ### Crafting
 
-- **Projects** — Multi-recipe material breakdowns with pickup lists, shopping lists, and live crafting detection
+- **Projects** — Multi-recipe material breakdowns with pickup lists, shopping lists, and manual live crafting tracking
 - **Price Helper** — Pricing mode with customer-provides and fee configuration
 - **XP Leveling Optimizer** — Find the best recipes to level a crafting skill
 - **Crafting History** — Log of everything you've crafted
