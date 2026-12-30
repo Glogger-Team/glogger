@@ -66,7 +66,9 @@ scope.document ??= {
 const { useTimerStore } = await import("../stores/timerStore.ts");
 const { useSettingsStore } = await import("../stores/settingsStore.ts");
 
-const STORAGE_KEY = "glogger-user-timers";
+function cacheKeyFor(character = "Alice", server = "Dreva"): string {
+  return `glogger-user-timers:${encodeURIComponent(character)}@${encodeURIComponent(server)}`;
+}
 
 interface StoppableStore {
   stopTicking: () => void;
@@ -105,8 +107,8 @@ function parseLocalForTest(value: string): number {
   return new Date(year, month - 1, day, hour, minute, second).getTime();
 }
 
-function cachedTimers(): unknown[] {
-  const raw = storage.get(STORAGE_KEY);
+function cachedTimers(character = "Alice", server = "Dreva"): unknown[] {
+  const raw = storage.get(cacheKeyFor(character, server));
   return raw ? JSON.parse(raw) : [];
 }
 
@@ -217,7 +219,7 @@ afterEach(() => {
 describe("timerStore SQLite persistence", () => {
   it("loads identity-keyed rows, maps running/paused timestamps, carries presetId, and writes the cache", async () => {
     storage.set(
-      STORAGE_KEY,
+      cacheKeyFor(),
       JSON.stringify([
         {
           id: "1",
@@ -378,13 +380,17 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(store.timers.length, 0);
     await flush();
     assert.equal(backend.calls.at(-1)?.cmd, "delete_user_timer");
-    assert.deepEqual(backend.calls.at(-1)?.args, { id: 1 });
+    assert.deepEqual(backend.calls.at(-1)?.args, {
+      characterName: "Alice",
+      serverName: "Dreva",
+      id: 1,
+    });
     assert.deepEqual(cachedTimers(), []);
   });
 
   it("keeps last-known state on failed load/save and restores a timer on failed remove", async () => {
     storage.set(
-      STORAGE_KEY,
+      cacheKeyFor(),
       JSON.stringify([
         {
           id: "9",
@@ -447,28 +453,105 @@ describe("timerStore SQLite persistence", () => {
     }
   });
 
-  it("skips backend calls without an identity and reloads when identity appears", async () => {
+  it("skips backend calls without a full identity and loads that identity's cache when it appears", async () => {
     storage.set(
-      STORAGE_KEY,
+      cacheKeyFor("Bob", "Dreva"),
       JSON.stringify([
         {
           id: "3",
-          label: "Local fallback",
+          label: "Bob cached",
           durationSecs: 30,
           endsAt: null,
           pausedRemaining: 30,
         },
       ]),
     );
+    const loadGate = Promise.withResolvers<never[]>();
     const backend = installBackend({
-      get_user_timers: () => [],
+      get_user_timers: () => loadGate.promise,
     });
     const settings = settingsWith(null, null);
     const store = remember(useTimerStore());
     await flush();
     assert.equal(backend.calls.length, 0);
+    assert.deepEqual(store.timers, []);
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: null,
+      }),
+    );
+    await flush();
+    assert.equal(backend.calls.length, 0, "serverless identity skips IPC");
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 2,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    // Cache swap happens synchronously before the backend response.
+    await nextTick();
     assert.equal(store.timers.length, 1);
-    assert.equal(store.timers[0].id, "3");
+    assert.equal(store.timers[0].label, "Bob cached");
+    loadGate.resolve([]);
+    await flush();
+    assert.equal(backend.calls.length, 1);
+    assert.deepEqual(backend.calls[0].args, {
+      characterName: "Bob",
+      serverName: "Dreva",
+    });
+    assert.deepEqual(store.timers, []);
+    assert.deepEqual(cachedTimers("Bob", "Dreva"), []);
+  });
+
+  it("isolates identities on switch: no cross-character timers, actions, or delete", async () => {
+    storage.set(
+      cacheKeyFor("Alice", "Dreva"),
+      JSON.stringify([
+        {
+          id: "1",
+          label: "Alice timer",
+          durationSecs: 60,
+          endsAt: null,
+          pausedRemaining: 30,
+        },
+      ]),
+    );
+    storage.set(
+      cacheKeyFor("Bob", "Dreva"),
+      JSON.stringify([
+        {
+          id: "2",
+          label: "Bob timer",
+          durationSecs: 45,
+          endsAt: null,
+          pausedRemaining: 20,
+        },
+      ]),
+    );
+    const backend = installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Bob") throw new Error("bob offline");
+        return [
+          backendRow({
+            id: 1,
+            label: "Alice timer",
+            duration_seconds: 60,
+            started_at: "2026-12-30 10:00:00",
+            paused_at: "2026-12-30 10:00:30",
+          }),
+        ];
+      },
+      delete_user_timer: () => null,
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    assert.equal(store.timers[0].id, "1");
 
     settings.installFromBackend(
       makeBackend({
@@ -477,13 +560,113 @@ describe("timerStore SQLite persistence", () => {
         active_server_name: "Dreva",
       }),
     );
+    await nextTick();
+    // Alice's timers vanish immediately; Bob's cache is shown while load fails.
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "2");
+    assert.equal(store.timers[0].label, "Bob timer");
     await flush();
-    assert.equal(backend.calls.length, 1);
-    assert.deepEqual(backend.calls[0].args, {
-      characterName: "Bob",
-      serverName: "Dreva",
+    assert.match(store.error ?? "", /bob offline/);
+
+    store.removeTimer("1");
+    store.pauseTimer("1");
+    store.restartTimer("1");
+    await flush();
+    assert.equal(
+      backend.calls.filter((c) => c.cmd === "delete_user_timer").length,
+      0,
+      "stale Alice timer cannot be deleted under Bob",
+    );
+    assert.equal(
+      backend.calls.filter((c) => c.cmd === "save_user_timer").length,
+      0,
+      "stale Alice timer cannot be mutated under Bob",
+    );
+    assert.deepEqual(
+      store.timers.map((t) => t.id),
+      ["2"],
+    );
+  });
+
+  it("serializes inserts and adopts the numeric id on retry after a failed insert", async () => {
+    let nextId = 1;
+    let failSaves = 0;
+    const rows = new Map<number, Record<string, unknown>>();
+    const saveCalls: Record<string, unknown>[] = [];
+    const backend = installBackend({
+      get_user_timers: () => [],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        saveCalls.push({ ...input });
+        if (failSaves > 0) {
+          failSaves--;
+          throw new Error("write failed");
+        }
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+      delete_user_timer: () => null,
     });
-    assert.deepEqual(store.timers, []);
-    assert.deepEqual(cachedTimers(), []);
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      settingsWith("Alice");
+      const store = remember(useTimerStore());
+      await flush();
+      backend.calls.length = 0;
+
+      failSaves = 1;
+      store.addTimer("Retry", 60);
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(saveCalls.length, 1);
+      assert.equal(saveCalls[0].id, null);
+      assert.equal(rows.size, 0);
+      const tempId = store.timers[0].id;
+      assert.match(tempId, /[a-z]/);
+
+      // Retry through restart: must send id:null once, adopt the row id, and
+      // leave exactly one persisted row.
+      store.restartTimer(tempId);
+      await flush();
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(rows.size, 1);
+      const afterRetry = saveCalls.at(-1) as Record<string, unknown>;
+      assert.equal(afterRetry.id, null);
+      assert.equal(warnings.length, 1, "only the first insert failed");
+      assert.match(String(warnings[0][0]), /Failed to save user timer/);
+
+      // Two quick actions serialize: insert first, then update with id 1.
+      store.addTimer("Quick", 60);
+      await nextTick();
+      const quickId = store.timers[1].id;
+      store.pauseTimer(quickId);
+      await flush();
+      const quickCalls = saveCalls.slice(-2);
+      assert.equal(quickCalls[0].id, null);
+      assert.equal(quickCalls[0].paused_at, null);
+      assert.equal(quickCalls[1].id, 2);
+      assert.notEqual(quickCalls[1].paused_at, null);
+      assert.equal(store.timers[1].id, "2");
+      assert.equal(rows.size, 2);
+      assert.equal(rows.get(2)?.paused_at, quickCalls[1].paused_at);
+    } finally {
+      console.warn = originalWarn;
+    }
   });
 });

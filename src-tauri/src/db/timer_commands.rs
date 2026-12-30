@@ -1,4 +1,4 @@
-use super::DbPool;
+use super::{DbPool, DbRead};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -34,15 +34,13 @@ pub struct SaveTimerInput {
     pub source: Option<String>,
 }
 
-// ── Commands ────────────────────────────────────────────────────────────────
+// ── DB helpers ──────────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn get_user_timers(
-    db: State<'_, DbPool>,
-    character_name: String,
-    server_name: String,
+fn list_user_timers(
+    conn: &impl DbRead,
+    character_name: &str,
+    server_name: &str,
 ) -> Result<Vec<UserTimer>, String> {
-    let conn = db.get().map_err(|e| e.to_string())?;
     let mut stmt = conn
         .prepare(
             "SELECT id, character_name, server_name, label, duration_seconds, started_at, paused_at, area_key, source
@@ -53,7 +51,7 @@ pub fn get_user_timers(
         .map_err(|e| e.to_string())?;
 
     let rows = stmt
-        .query_map([&character_name, &server_name], |row| {
+        .query_map([character_name, server_name], |row| {
             Ok(UserTimer {
                 id: row.get(0)?,
                 character_name: row.get(1)?,
@@ -75,54 +73,56 @@ pub fn get_user_timers(
     Ok(timers)
 }
 
-#[tauri::command]
-pub fn save_user_timer(
-    db: State<'_, DbPool>,
-    character_name: String,
-    server_name: String,
-    timer: SaveTimerInput,
+fn save_user_timer_db(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timer: &SaveTimerInput,
 ) -> Result<UserTimer, String> {
-    let conn = db.get_write().map_err(|e| e.to_string())?;
     let source = timer.source.as_deref().unwrap_or("manual");
 
     if let Some(id) = timer.id {
-        // Update existing timer
-        conn.execute(
-            "UPDATE user_timers SET label = ?1, duration_seconds = ?2, started_at = ?3, paused_at = ?4, area_key = ?5, source = ?6
-             WHERE id = ?7 AND character_name = ?8 AND server_name = ?9",
-            rusqlite::params![
-                &timer.label,
-                timer.duration_seconds,
-                &timer.started_at,
-                &timer.paused_at,
-                &timer.area_key,
-                source,
-                id,
-                &character_name,
-                &server_name,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE user_timers SET label = ?1, duration_seconds = ?2, started_at = ?3, paused_at = ?4, area_key = ?5, source = ?6
+                 WHERE id = ?7 AND character_name = ?8 AND server_name = ?9",
+                rusqlite::params![
+                    &timer.label,
+                    timer.duration_seconds,
+                    &timer.started_at,
+                    &timer.paused_at,
+                    &timer.area_key,
+                    source,
+                    id,
+                    character_name,
+                    server_name,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err(format!(
+                "user timer {id} not found for {character_name}@{server_name}"
+            ));
+        }
 
         Ok(UserTimer {
             id,
-            character_name,
-            server_name,
-            label: timer.label,
+            character_name: character_name.to_string(),
+            server_name: server_name.to_string(),
+            label: timer.label.clone(),
             duration_seconds: timer.duration_seconds,
-            started_at: timer.started_at,
-            paused_at: timer.paused_at,
-            area_key: timer.area_key,
+            started_at: timer.started_at.clone(),
+            paused_at: timer.paused_at.clone(),
+            area_key: timer.area_key.clone(),
             source: source.to_string(),
         })
     } else {
-        // Insert new timer
         conn.execute(
             "INSERT INTO user_timers (character_name, server_name, label, duration_seconds, started_at, paused_at, area_key, source)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             rusqlite::params![
-                &character_name,
-                &server_name,
+                character_name,
+                server_name,
                 &timer.label,
                 timer.duration_seconds,
                 &timer.started_at,
@@ -136,24 +136,64 @@ pub fn save_user_timer(
         let id = conn.last_insert_rowid();
         Ok(UserTimer {
             id,
-            character_name,
-            server_name,
-            label: timer.label,
+            character_name: character_name.to_string(),
+            server_name: server_name.to_string(),
+            label: timer.label.clone(),
             duration_seconds: timer.duration_seconds,
-            started_at: timer.started_at,
-            paused_at: timer.paused_at,
-            area_key: timer.area_key,
+            started_at: timer.started_at.clone(),
+            paused_at: timer.paused_at.clone(),
+            area_key: timer.area_key.clone(),
             source: source.to_string(),
         })
     }
 }
 
-#[tauri::command]
-pub fn delete_user_timer(db: State<'_, DbPool>, id: i64) -> Result<(), String> {
-    let conn = db.get_write().map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM user_timers WHERE id = ?1", [id])
-        .map_err(|e| e.to_string())?;
+fn delete_user_timer_db(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    id: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM user_timers WHERE id = ?1 AND character_name = ?2 AND server_name = ?3",
+        rusqlite::params![id, character_name, server_name],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+// ── Commands ────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn get_user_timers(
+    db: State<'_, DbPool>,
+    character_name: String,
+    server_name: String,
+) -> Result<Vec<UserTimer>, String> {
+    let conn = db.get().map_err(|e| e.to_string())?;
+    list_user_timers(&conn, &character_name, &server_name)
+}
+
+#[tauri::command]
+pub fn save_user_timer(
+    db: State<'_, DbPool>,
+    character_name: String,
+    server_name: String,
+    timer: SaveTimerInput,
+) -> Result<UserTimer, String> {
+    let conn = db.get_write().map_err(|e| e.to_string())?;
+    save_user_timer_db(&conn, &character_name, &server_name, &timer)
+}
+
+#[tauri::command]
+pub fn delete_user_timer(
+    db: State<'_, DbPool>,
+    character_name: String,
+    server_name: String,
+    id: i64,
+) -> Result<(), String> {
+    let conn = db.get_write().map_err(|e| e.to_string())?;
+    delete_user_timer_db(&conn, &character_name, &server_name, id)
 }
 
 // ── Specta schema export (shared schema contract) ───────────────
