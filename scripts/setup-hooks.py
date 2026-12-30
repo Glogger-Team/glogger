@@ -397,6 +397,15 @@ def self_test() -> int:
     subprocess.run(
         ["git", "init", "-q", "-b", "main"], cwd=pm_repo, check=True, env=pm_env
     )
+    # POST_REWRITE_SH resolves hooks via `git rev-parse --git-path hooks`,
+    # which honors core.hooksPath (global or local). Pin the temp repo's
+    # hooks path so the drill is independent of the host git configuration.
+    subprocess.run(
+        ["git", "config", "core.hooksPath", ".git/hooks"],
+        cwd=pm_repo,
+        check=True,
+        env=pm_env,
+    )
     subprocess.run(
         ["git", "config", "user.email", "t@t"], cwd=pm_repo, check=True, env=pm_env
     )

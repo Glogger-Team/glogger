@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut a git worktree for slice work and install its node_modules.
+"""Cut a git worktree for a Ticket and install its node_modules.
 
 Usage: mise run worktree <branch> [base] [--path <dir>]
    or: python scripts/new_worktree.py <branch> [base] [--path <dir>]
