@@ -1,0 +1,496 @@
+/**
+ * Pins for the SQLite-backed timer store: identity-keyed load/save/delete,
+ * backend timestamp mapping (running endsAt, paused remaining), presetId
+ * carry-over across loads and saves, localStorage write-through cache,
+ * failed-invoke state preservation, and identity-change reloads.
+ * Run: `node --test src/composables/timerStorePersistence.test.ts`
+ */
+// @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
+import { afterEach, describe, it } from "node:test";
+// @ts-ignore: no @types/node on purpose
+import assert from "node:assert/strict";
+// @ts-ignore: no @types/node on purpose
+import { registerHooks } from "node:module";
+// @ts-ignore: no @types/node on purpose
+import { existsSync } from "node:fs";
+// @ts-ignore: no @types/node on purpose
+import { fileURLToPath } from "node:url";
+import { createPinia, setActivePinia } from "pinia";
+import { nextTick } from "vue";
+import type { BackendSettings } from "../stores/settingsStore.ts";
+
+registerHooks({
+  resolve(
+    specifier: string,
+    context: { parentURL?: string },
+    nextResolve: (specifier: string, context: unknown) => unknown,
+  ) {
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      context.parentURL?.startsWith("file:")
+    ) {
+      const candidate = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(candidate))) {
+        return nextResolve(candidate.href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const storage = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, value);
+    },
+    removeItem: (key: string) => {
+      storage.delete(key);
+    },
+    clear: () => {
+      storage.clear();
+    },
+  },
+});
+
+// Dynamic imports are required because registerHooks must run before the store
+// graph's extensionless specifiers are resolved by the node loader.
+const scope = globalThis as unknown as Record<string, unknown>;
+scope.document ??= {
+  documentElement: { style: { setProperty() {}, zoom: "" } },
+};
+
+const { useTimerStore } = await import("../stores/timerStore.ts");
+const { useSettingsStore } = await import("../stores/settingsStore.ts");
+
+const STORAGE_KEY = "glogger-user-timers";
+
+interface StoppableStore {
+  stopTicking: () => void;
+}
+
+interface BackendCall {
+  cmd: string;
+  args: Record<string, unknown>;
+}
+
+type BackendHandler = (args: Record<string, unknown>) => unknown;
+
+function installBackend(handlers: Record<string, BackendHandler>) {
+  const calls: BackendCall[] = [];
+  const invoke = async (cmd: string, args?: Record<string, unknown>) => {
+    const handler = handlers[cmd];
+    if (!handler) throw new Error(`unexpected command: ${cmd}`);
+    const resolved = args ?? {};
+    calls.push({ cmd, args: resolved });
+    return handler(resolved);
+  };
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const existingWindow =
+    (scope.window as Record<string, unknown> | undefined) ?? {};
+  scope.window = {
+    ...existingWindow,
+    __TAURI_INTERNALS__: { invoke },
+  };
+  return { calls };
+}
+
+function formatLocalForTest(ms: number): string {
+  const date = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function parseLocalForTest(value: string): number {
+  const [datePart, timePart] = value.split(" ");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const [hour, minute, second] = timePart.split(":").map(Number);
+  return new Date(year, month - 1, day, hour, minute, second).getTime();
+}
+
+function cachedTimers(): unknown[] {
+  const raw = storage.get(STORAGE_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+
+const stores: StoppableStore[] = [];
+
+function remember<T extends StoppableStore>(store: T): T {
+  stores.push(store);
+  return store;
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await nextTick();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await nextTick();
+}
+
+function makeBackend(
+  overrides: Partial<BackendSettings> = {},
+): BackendSettings {
+  return {
+    revision: 0,
+    log_file_path: "/game/Player.log",
+    game_data_path: "/game",
+    auto_purge_enabled: false,
+    auto_purge_days: 90,
+    auto_tail_chat: false,
+    auto_tail_player_log: false,
+    db_path: null,
+    excluded_chat_channels: [],
+    dev_mode_enabled: false,
+    auto_check_game_data: true,
+    auto_update_game_data: true,
+    watch_rules: [],
+    auto_skillbook_watch_enabled: true,
+    auto_skillbook_sound_enabled: false,
+    auto_skillbook_blocked_skills: [],
+    auto_skillbook_dismissals: [],
+    setup_completed: true,
+    active_character_name: null,
+    active_server_name: null,
+    auto_load_last_character: true,
+    auto_watch_reports: true,
+    report_watch_interval_seconds: 60,
+    exclude_max_enchanted_recipes: true,
+    market_price_mode: "universal",
+    item_valuation_mode: "highest_market_vendor",
+    show_raw_json_in_data_browser: false,
+    show_unobtainable_items: false,
+    timestamp_display_mode: "local",
+    timezone_offset_seconds: null,
+    manual_timezone_override: null,
+    use_24_hour_time: true,
+    ui_font_family: "monospace",
+    ui_font_size: 16,
+    dashboard_widget_opacity: 100,
+    ui_scale: 100,
+    auto_detect_paths_on_startup: false,
+    auto_ingest_player_prev: true,
+    player_log_archive_retention_days: 14,
+    player_log_archive_max_files: 20,
+    player_log_archive_max_mb: 512,
+    farming_autosave_minutes: 5,
+    auto_start_farming_sessions: false,
+    farming_session_cap_minutes: 120,
+    view_preferences: {},
+    ...overrides,
+  };
+}
+
+function settingsWith(
+  character: string | null,
+  server: string | null = "Dreva",
+) {
+  setActivePinia(createPinia());
+  const settings = useSettingsStore();
+  settings.installFromBackend(
+    makeBackend({
+      active_character_name: character,
+      active_server_name: server,
+    }),
+  );
+  return settings;
+}
+
+function backendRow(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id: 1,
+    character_name: "Alice",
+    server_name: "Dreva",
+    label: "Timer",
+    duration_seconds: 60,
+    started_at: "2026-12-30 10:00:00",
+    paused_at: null,
+    area_key: null,
+    source: "manual",
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.stopTicking();
+  storage.clear();
+});
+
+describe("timerStore SQLite persistence", () => {
+  it("loads identity-keyed rows, maps running/paused timestamps, carries presetId, and writes the cache", async () => {
+    storage.set(
+      STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "1",
+          label: "Old cached",
+          durationSecs: 60,
+          endsAt: 1,
+          pausedRemaining: null,
+          presetId: "pudding",
+        },
+      ]),
+    );
+    const runningStart = "2026-12-30 10:00:00";
+    const backend = installBackend({
+      get_user_timers: () => [
+        backendRow({
+          id: 1,
+          label: "Running",
+          duration_seconds: 60,
+          started_at: runningStart,
+          paused_at: null,
+        }),
+        backendRow({
+          id: 2,
+          label: "Paused",
+          duration_seconds: 60,
+          started_at: "2026-12-30 10:00:00",
+          paused_at: "2026-12-30 10:00:20",
+        }),
+      ],
+    });
+    settingsWith("Alice");
+    const store = remember(useTimerStore());
+    await flush();
+
+    assert.equal(backend.calls.length, 1);
+    assert.equal(backend.calls[0].cmd, "get_user_timers");
+    assert.deepEqual(backend.calls[0].args, {
+      characterName: "Alice",
+      serverName: "Dreva",
+    });
+    assert.equal(store.timers.length, 2);
+    const running = store.timers.find((t) => t.id === "1");
+    const paused = store.timers.find((t) => t.id === "2");
+    assert.ok(running);
+    assert.ok(paused);
+    assert.equal(running.label, "Running");
+    assert.equal(running.durationSecs, 60);
+    assert.equal(running.endsAt, parseLocalForTest(runningStart) + 60 * 1000);
+    assert.equal(running.pausedRemaining, null);
+    assert.equal(running.presetId, "pudding", "presetId carries over by id");
+    assert.equal(paused.endsAt, null);
+    assert.equal(paused.pausedRemaining, 40, "remaining = duration - elapsed");
+    assert.equal(paused.presetId, undefined);
+    assert.deepEqual(cachedTimers(), store.timers);
+  });
+
+  it("persists add/pause/resume/restart/remove via IPC and adopts returned rows", async () => {
+    let nextId = 1;
+    const rows = new Map<number, Record<string, unknown>>();
+    const backend = installBackend({
+      get_user_timers: () => [],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        const id = (input.id as number | null) ?? nextId++;
+        const row = backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+        rows.set(id, row);
+        return row;
+      },
+      delete_user_timer: (args) => {
+        rows.delete(args.id as number);
+        return null;
+      },
+    });
+    settingsWith("Alice");
+    const store = remember(useTimerStore());
+    await flush();
+    backend.calls.length = 0;
+
+    store.addTimer("Break", 60, "pudding");
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].presetId, "pudding");
+    await flush();
+
+    assert.equal(backend.calls.length, 1);
+    assert.equal(backend.calls[0].cmd, "save_user_timer");
+    const addArgs = backend.calls[0].args;
+    assert.equal(addArgs.characterName, "Alice");
+    assert.equal(addArgs.serverName, "Dreva");
+    const addInput = addArgs.timer as Record<string, unknown>;
+    assert.equal(addInput.id, null);
+    assert.equal(addInput.label, "Break");
+    assert.equal(addInput.duration_seconds, 60);
+    assert.match(
+      String(addInput.started_at),
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+    assert.equal(addInput.paused_at, null);
+    assert.equal(addInput.area_key, null);
+    assert.equal(addInput.source, "manual");
+    assert.equal("presetId" in addInput, false, "presetId stays local-only");
+    assert.equal(store.timers[0].id, "1");
+    assert.equal(store.timers[0].presetId, "pudding");
+
+    const beforePause = store.timers[0];
+    assert.ok(beforePause.endsAt != null);
+    const expectedRemaining = Math.max(
+      0,
+      Math.ceil((beforePause.endsAt - Date.now()) / 1000),
+    );
+    store.pauseTimer("1");
+    assert.equal(store.timers[0].endsAt, null);
+    assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
+    await flush();
+    const pauseInput = backend.calls.at(-1)?.args.timer as Record<
+      string,
+      unknown
+    >;
+    assert.equal(pauseInput.paused_at != null, true);
+    const elapsedSecs = Math.round(
+      (parseLocalForTest(String(pauseInput.paused_at)) -
+        parseLocalForTest(String(pauseInput.started_at))) /
+        1000,
+    );
+    assert.equal(60 - elapsedSecs, expectedRemaining);
+    assert.equal(store.timers[0].pausedRemaining, expectedRemaining);
+    assert.equal(store.timers[0].presetId, "pudding");
+
+    store.resumeTimer("1");
+    assert.ok(store.timers[0].endsAt != null);
+    assert.equal(store.timers[0].pausedRemaining, null);
+    await flush();
+    const resumeInput = backend.calls.at(-1)?.args.timer as Record<
+      string,
+      unknown
+    >;
+    assert.equal(resumeInput.paused_at, null);
+    assert.equal(store.timers[0].presetId, "pudding");
+
+    store.restartTimer("1");
+    await flush();
+    const restartInput = backend.calls.at(-1)?.args.timer as Record<
+      string,
+      unknown
+    >;
+    assert.equal(restartInput.paused_at, null);
+    assert.ok(store.timers[0].endsAt != null);
+
+    store.removeTimer("1");
+    assert.equal(store.timers.length, 0);
+    await flush();
+    assert.equal(backend.calls.at(-1)?.cmd, "delete_user_timer");
+    assert.deepEqual(backend.calls.at(-1)?.args, { id: 1 });
+    assert.deepEqual(cachedTimers(), []);
+  });
+
+  it("keeps last-known state on failed load/save and restores a timer on failed remove", async () => {
+    storage.set(
+      STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "9",
+          label: "Cached",
+          durationSecs: 30,
+          endsAt: null,
+          pausedRemaining: 12,
+        },
+      ]),
+    );
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      installBackend({
+        get_user_timers: () => {
+          throw new Error("db down");
+        },
+      });
+      settingsWith("Alice");
+      const store = remember(useTimerStore());
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "9");
+      assert.equal(warnings.length, 1);
+      assert.match(String(warnings[0][0]), /Failed to load user timers/);
+      assert.match(store.error ?? "", /db down/);
+
+      installBackend({
+        save_user_timer: () => {
+          throw new Error("write failed");
+        },
+      });
+      store.addTimer("Offline", 30);
+      await flush();
+      assert.equal(store.timers.length, 2);
+      assert.equal(cachedTimers().length, 2);
+      assert.equal(warnings.length, 2);
+      assert.match(String(warnings[1][0]), /Failed to save user timer/);
+      assert.match(store.error ?? "", /write failed/);
+
+      installBackend({
+        delete_user_timer: () => {
+          throw new Error("delete failed");
+        },
+      });
+      store.removeTimer("9");
+      assert.equal(store.timers.length, 1);
+      await flush();
+      assert.equal(store.timers.length, 2);
+      assert.equal(store.timers[0].id, "9");
+      assert.equal(cachedTimers().length, 2);
+      assert.equal(warnings.length, 3);
+      assert.match(String(warnings[2][0]), /Failed to delete user timer/);
+      assert.match(store.error ?? "", /delete failed/);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it("skips backend calls without an identity and reloads when identity appears", async () => {
+    storage.set(
+      STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "3",
+          label: "Local fallback",
+          durationSecs: 30,
+          endsAt: null,
+          pausedRemaining: 30,
+        },
+      ]),
+    );
+    const backend = installBackend({
+      get_user_timers: () => [],
+    });
+    const settings = settingsWith(null, null);
+    const store = remember(useTimerStore());
+    await flush();
+    assert.equal(backend.calls.length, 0);
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].id, "3");
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(backend.calls.length, 1);
+    assert.deepEqual(backend.calls[0].args, {
+      characterName: "Bob",
+      serverName: "Dreva",
+    });
+    assert.deepEqual(store.timers, []);
+    assert.deepEqual(cachedTimers(), []);
+  });
+});
