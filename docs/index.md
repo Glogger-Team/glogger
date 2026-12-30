@@ -55,7 +55,7 @@ Cross-cutting feature documentation not tied to a single screen.
 - [dev-mode.md](features/dev-mode.md) — Dev Mode: toggle, dev panel window (game state, component showcase, testing helpers), hidden settings.
 - [update-notifications.md](features/update-notifications.md) — Update notifications: GitHub release check, bottom bar indicator, toast alert.
 - [trip-routing.md](features/trip-routing.md) — Trip routing: multi-zone route planner with zone graph, teleport-aware solver, bind location parsing.
-- [statehelm-gift-backfill.md](features/statehelm-gift-backfill.md) — Statehelm weekly gift-status backfill from the game's own logs: reconcile rule, bounded rotated-log archive, session dating.
+- [statehelm-gift-backfill.md](features/statehelm-gift-backfill.md) — Historical design record (retired with the Player.log pipeline): Statehelm weekly gift-status backfill from the game's own logs.
 
 *Feature docs that were specific to a single screen have been merged into the corresponding screen docs below (character import → [character-stats](features/screens/character/character-stats.md), inventory import → [inventory-snapshots](features/screens/inventory/inventory-snapshots.md), farming → [economics-farming](features/screens/economics/economics-farming.md), surveying → [economics-surveying](features/screens/economics/economics-surveying.md), storage vaults → [inventory-vaults](features/screens/inventory/inventory-vaults.md), data browser → [data-browser](features/screens/data-browser.md), dashboard → [dashboard](features/screens/dashboard.md), gourmand → [character-gourmand](features/screens/character/character-gourmand.md)).*
 
@@ -69,10 +69,8 @@ Per-screen documentation organized by view.
   - [widget-status.md](features/screens/dashboard/widget-status.md) — Status widget: weather, combat/mount, effects, currencies.
   - [widget-skill-tracking.md](features/screens/dashboard/widget-skill-tracking.md) — Live Skill Tracking widget: session XP gains.
   - [widget-items-incoming.md](features/screens/dashboard/widget-items-incoming.md) — Items Incoming widget: loot, crafts, summoned.
-  - [widget-items-outgoing.md](features/screens/dashboard/widget-items-outgoing.md) — Items Outgoing widget: sold, stored, consumed.
   - [widget-councils.md](features/screens/dashboard/widget-councils.md) — Councils widget: gold currency changes.
   - [widget-current-zone.md](features/screens/dashboard/widget-current-zone.md) — Current Zone widget: area + NPCs with favor.
-  - [widget-favor-changes.md](features/screens/dashboard/widget-favor-changes.md) — Favor Changes widget: NPC favor deltas.
   - [widget-notes.md](features/screens/dashboard/widget-notes.md) — Notes widget: personal checklist.
 
   - [widget-critical-resources.md](features/screens/dashboard/widget-critical-resources.md) — Critical Resources widget: tracked item quantities.
@@ -106,7 +104,7 @@ Per-screen documentation organized by view.
 
 - [crafting.md](features/screens/crafting.md) — Crafting screen: architecture, component hierarchy, shared commands, design decisions.
   - [crafting-quickcalc.md](features/screens/crafting/crafting-quickcalc.md) — Quick Calculator tab.
-  - [crafting-projects.md](features/screens/crafting/crafting-projects.md) — Projects tab: material breakdown, pickup list, shopping list, live crafting detection.
+  - [crafting-projects.md](features/screens/crafting/crafting-projects.md) — Projects tab: material breakdown, pickup list, shopping list, manual live crafting tracking.
   - [crafting-price-helper.md](features/screens/crafting/crafting-price-helper.md) — Price Helper: integrated into Projects tab as a pricing mode with customer-provides and fee configuration.
   - [crafting-leveling.md](features/screens/crafting/crafting-leveling.md) — XP Leveling Optimizer tab.
   - [crafting-history.md](features/screens/crafting/crafting-history.md) — Crafting History tab.

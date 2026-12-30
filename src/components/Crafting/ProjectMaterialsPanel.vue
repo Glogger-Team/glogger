@@ -397,9 +397,7 @@
           Export
         </button>
         <button
-          v-if="
-            activeProject && !activeGroupName && !craftingStore.tracker?.active
-          "
+          v-if="activeProject && !activeGroupName && !craftingStore.tracker"
           class="btn-secondary text-xs py-1.5 flex-1"
           @click="craftingStore.startProjectTracking()"
         >

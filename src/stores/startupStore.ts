@@ -504,6 +504,7 @@ export const useStartupStore = defineStore("startup", () => {
   function resetRenameSessionForActive(): void {
     const gameStateStore = useGameStateStore();
     gameStateStore.resetSessionSkills();
+    gameStateStore.clearActivityFeeds();
     gameStateStore.clearLiveInventory();
   }
 

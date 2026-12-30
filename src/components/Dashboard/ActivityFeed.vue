@@ -21,9 +21,8 @@
           formatTs(entry.timestamp)
         }}</span>
 
-        <!-- Label (item name, NPC name, etc.) -->
+        <!-- Label (item name, etc.) -->
         <ItemInline v-if="showItemLinks" :reference="entry.label" />
-        <NpcInline v-else-if="showNpcLinks" :reference="entry.label" />
         <span v-else class="text-text-primary truncate">{{ entry.label }}</span>
 
         <!-- Amount -->
@@ -85,7 +84,6 @@ import type { ActivityEntry } from "../../stores/gameStateStore";
 import { formatAnyTimestamp } from "../../composables/useTimestamp";
 import EmptyState from "../Shared/EmptyState.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
-import NpcInline from "../Shared/NPC/NpcInline.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -94,11 +92,8 @@ const props = withDefaults(
     emptyText?: string;
     emptyHint?: string;
     showItemLinks?: boolean;
-    showNpcLinks?: boolean;
     unit?: string;
     signedTotal?: boolean;
-    /** Use '×' prefix instead of '+' for amounts (e.g. outgoing items) */
-    quantityPrefix?: boolean;
     /** Optional warning text shown as a hoverable icon next to the title */
     warningTooltip?: string;
   }>(),
@@ -107,10 +102,8 @@ const props = withDefaults(
     emptyText: "No activity yet.",
     emptyHint: "Events will appear here as they happen.",
     showItemLinks: false,
-    showNpcLinks: false,
     unit: "",
     signedTotal: false,
-    quantityPrefix: false,
     warningTooltip: undefined,
   },
 );
@@ -124,7 +117,6 @@ function formatTs(ts: string): string {
 }
 
 function formatAmount(amount: number): string {
-  if (props.quantityPrefix) return `×${amount.toLocaleString()}`;
   if (amount >= 0) return `+${amount.toLocaleString()}`;
   return amount.toLocaleString();
 }
@@ -135,7 +127,6 @@ function formatSigned(amount: number): string {
 }
 
 function amountClass(amount: number): string {
-  if (props.quantityPrefix) return "text-text-secondary";
   if (amount > 0) return "text-value-positive";
   if (amount < 0) return "text-value-negative";
   return "text-text-muted";

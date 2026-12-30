@@ -21,7 +21,7 @@ A standalone Tauri window (`src/dev-panel/`) that opens independently of the mai
 
 **Tabs:**
 
-- **Game State** — The game state inspector (moved from Settings > Game State). Shows all persisted game state domains (skills, inventory, equipment, recipes, favor, currencies, effects, storage) plus live in-memory data (inventory, event log, session skills). Includes an auto-refresh toggle.
+- **Game State** — The game state inspector (moved from Settings > Game State). Shows all persisted game state domains (skills, inventory, equipment, recipes, favor, currencies, effects, storage) plus session skills and retained-for-re-enable live inventory/event-log state (DARK — no `player-events-batch` emitter). Includes an auto-refresh toggle.
 - **Debug Capture** — Record raw Player.log and Chat.log lines with game state snapshots for debugging and analysis. See [Debug Capture](#debug-capture) below.
 - **Component Showcase** — Interactive preview of shared UI components: AccordionSection, StyledSelect, TabBar, EmptyState, ModalDialog (prompt, confirm, danger variants).
 - **Testing Helpers** — Toast notification triggers. Can fire toasts in the main app window (via Tauri events) or preview them locally in the dev panel.
@@ -29,6 +29,7 @@ A standalone Tauri window (`src/dev-panel/`) that opens independently of the mai
 ### Hidden Sections in Advanced Settings
 
 When dev mode is **off**, the following sections in Settings > Advanced are hidden:
+
 - Player.log Upload (manual log file parsing)
 - Dual-Log Replay (interleaved Player.log + Chat.log replay)
 
@@ -45,6 +46,7 @@ When dev mode is **on**, the Game State tab is hidden from Settings (since it's 
 The dev panel is a second Vite entry point (`dev-panel.html`) with its own Vue app instance (`src/dev-panel/main.ts`). It shares component and store source files with the main app but runs in a separate Tauri webview window.
 
 **Key files:**
+
 - `dev-panel.html` — HTML entry point
 - `src/dev-panel/main.ts` — Vue app bootstrap
 - `src/dev-panel/DevPanel.vue` — Root component with tab navigation
@@ -52,6 +54,7 @@ The dev panel is a second Vite entry point (`dev-panel.html`) with its own Vue a
 - `src/composables/useDevPanel.ts` — Window creation/focus composable
 
 **Tauri config:**
+
 - `src-tauri/capabilities/default.json` — Window creation permissions (`core:window:allow-create`, `core:webview:allow-create-webview-window`), dev-panel window included in capability scope
 - `vite.config.ts` — Multi-page build with `rolldownOptions.input`
 
@@ -70,6 +73,7 @@ The Debug Capture tab records raw log lines and game state snapshots for debuggi
 The capture can be discarded at any point (during recording or before saving).
 
 **Output format:** A single JSON file (format_version 2) containing:
+
 - `lines` — Array of `{ captured_at, source, line }` entries
 - `state_at_start` / `state_at_stop` — Full game state snapshots (skills, inventory, equipment, effects, favor, currencies, world state)
 - `filter_mode` — "normal" or "full"
@@ -79,7 +83,8 @@ The capture can be discarded at any point (during recording or before saving).
 **Analyzing captures:**
 
 Use `scripts/analyze_capture.py` to summarize a capture file:
-```
+
+```text
 python scripts/analyze_capture.py capture.json           # quick summary
 python scripts/analyze_capture.py capture.json --full     # everything (examples, chat, diff)
 python scripts/analyze_capture.py capture.json --chat     # include chat lines
@@ -88,6 +93,7 @@ python scripts/analyze_capture.py capture.json --process-only  # just ProcessXxx
 ```
 
 **Key files:**
+
 - `src/dev-panel/tabs/DebugCaptureTab.vue` — Frontend UI
 - `src-tauri/src/debug_capture.rs` — Core capture state machine, noise filtering, JSON output
 - `src-tauri/src/coordinator.rs` — Integration: watcher line draining, Tauri command handlers
@@ -96,5 +102,6 @@ python scripts/analyze_capture.py capture.json --process-only  # just ProcessXxx
 ### Cross-Window Communication
 
 The dev panel's Testing Helpers tab can trigger toasts in the main window using Tauri's event system:
+
 - Dev panel emits `dev-toast` events via `@tauri-apps/api/event`
 - Main app (`App.vue`) listens for `dev-toast` and routes to the toast store

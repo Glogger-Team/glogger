@@ -400,6 +400,10 @@ export const useGameStateStore = defineStore("gameState", () => {
   const trackedSkillNames = ref<string[]>([]);
 
   // ── Live Inventory State (in-memory, not persisted) ─────────────────
+  // DARK (retained for re-enable): the player-events-batch listener that fed
+  // this state was removed after the PlayerEvent pipeline removal; no
+  // backend emitter remains, so liveItemMap/liveEventLog stay empty until a
+  // replacement producer is wired.
   const liveItemMap = ref<Map<number, LiveInventoryItem>>(new Map());
   const liveEventLog = ref<InventoryEventLog[]>([]);
 
@@ -448,10 +452,7 @@ export const useGameStateStore = defineStore("gameState", () => {
 
   // ── Activity Feeds (in-memory, session-only) ────────────────────────
   const itemsIncoming = ref<ActivityEntry[]>([]);
-  const itemsOutgoing = ref<ActivityEntry[]>([]);
   const councilChanges = ref<ActivityEntry[]>([]);
-  const currencyChanges = ref<ActivityEntry[]>([]);
-  const favorChanges = ref<ActivityEntry[]>([]);
 
   function pushActivity(feed: typeof itemsIncoming, entry: ActivityEntry) {
     feed.value.unshift(entry);
@@ -1082,10 +1083,10 @@ export const useGameStateStore = defineStore("gameState", () => {
   function clearLiveInventory() {
     liveItemMap.value = new Map();
     liveEventLog.value = [];
-    clearActivityFeeds();
   }
 
-  /** Handle a player-event for inventory tracking */
+  /** DARK (retained for re-enable): no backend `player-events-batch` emitter
+   * exists after the PlayerEvent pipeline removal; its listener was removed. */
   function handleInventoryEvent(event: PlayerEvent) {
     // Skip live inventory accumulation during startup catch-up — historical
     // replay may include events from other characters or stale sessions.
@@ -1178,75 +1179,6 @@ export const useGameStateStore = defineStore("gameState", () => {
         }
         break;
       }
-    }
-  }
-
-  // ── Activity Feed: Player Events ─────────────────────────────────────
-
-  /** Route player events into the appropriate activity feed */
-  function handlePlayerActivityEvent(event: PlayerEvent) {
-    // Skip session feed accumulation during startup catch-up — historical
-    // replay may include events from other characters or stale sessions.
-    if (!startupComplete.value) return;
-
-    switch (event.kind) {
-      // Items incoming is handled exclusively by chat status events
-      // (ItemGained/Summoned) to avoid double-counting — Player.log fires
-      // both ItemAdded and ItemStackChanged for the same pickup.
-
-      case "ItemStackChanged":
-        // Only track negative deltas (outgoing) from Player.log.
-        // Positive deltas are covered by chat status ItemGained events.
-        if (event.delta < 0) {
-          pushActivity(itemsOutgoing, {
-            timestamp: event.timestamp,
-            label: event.item_name ?? `item#${event.item_type_id}`,
-            amount: Math.abs(event.delta),
-            detail: "stack reduced",
-          });
-        }
-        break;
-
-      case "ItemDeleted": {
-        // Look up real stack size from live inventory (still present because
-        // activity handler now runs before inventory handler)
-        const tracked = liveItemMap.value.get(event.instance_id);
-        const name = tracked?.item_name ?? event.item_name ?? "Unknown Item";
-        const amount = tracked?.stack_size ?? 1;
-        const contextLabel =
-          event.context === "StorageTransfer"
-            ? "stored"
-            : event.context === "VendorSale"
-              ? "sold"
-              : event.context === "Consumed"
-                ? "consumed"
-                : "removed";
-        pushActivity(itemsOutgoing, {
-          timestamp: event.timestamp,
-          label: name,
-          amount,
-          detail: contextLabel,
-        });
-        break;
-      }
-
-      case "FavorChanged":
-        pushActivity(favorChanges, {
-          timestamp: event.timestamp,
-          label: event.npc_name,
-          amount: event.delta,
-          detail: event.is_gift ? "gift" : undefined,
-        });
-        break;
-
-      case "VendorSold":
-        pushActivity(councilChanges, {
-          timestamp: event.timestamp,
-          label: `Sold ${event.item_name}`,
-          amount: event.price,
-          detail: "vendor",
-        });
-        break;
     }
   }
 
@@ -1357,10 +1289,7 @@ export const useGameStateStore = defineStore("gameState", () => {
 
   function clearActivityFeeds() {
     itemsIncoming.value = [];
-    itemsOutgoing.value = [];
     councilChanges.value = [];
-    currencyChanges.value = [];
-    favorChanges.value = [];
   }
 
   // ── DB Actions ────────────────────────────────────────────────────────
@@ -1654,8 +1583,8 @@ export const useGameStateStore = defineStore("gameState", () => {
   }
   // ── Character-switch session reset ────────────────────────────────────
   // Session + per-character live state clears synchronously on identity
-  // change (switch, add, delete-active, login): session skills and live
-  // inventory are keyed to whoever was active, combat is live-only, deaths
+  // change (switch, add, delete-active, login): session skills, activity
+  // feeds, and live inventory are keyed to whoever was active, combat is live-only, deaths
   // and their damage-source cache are per-character. Runs before any await so
   // stale rows never render while the reloads run. The generation bump makes
   // an in-flight loadDeaths/loadDamageSources for the previous character drop
@@ -1667,6 +1596,7 @@ export const useGameStateStore = defineStore("gameState", () => {
     const farmingStore = useFarmingStore();
     const rezStore = useResuscitateStore();
     resetSessionSkills();
+    clearActivityFeeds();
     clearLiveInventory();
     combatStore.resetForCharacter();
     farmingStore.resetForCharacter();
@@ -1707,13 +1637,6 @@ export const useGameStateStore = defineStore("gameState", () => {
         continue;
       }
       refreshDomain(domain);
-    }
-  });
-
-  listen<PlayerEvent[]>("player-events-batch", (event) => {
-    for (const pe of event.payload) {
-      handlePlayerActivityEvent(pe); // activity feed reads liveItemMap before inventory handler modifies it
-      handleInventoryEvent(pe);
     }
   });
 
@@ -1881,10 +1804,8 @@ export const useGameStateStore = defineStore("gameState", () => {
 
     // Activity feeds
     itemsIncoming,
-    itemsOutgoing,
     councilChanges,
-    currencyChanges,
-    favorChanges,
+    clearActivityFeeds,
 
     // DB actions
     loadAll,

@@ -175,7 +175,7 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 
 During the startup catch-up, `character-login` events are emitted by the backend as it replays historical log content. The `gameStateStore` listener installs the backend settings snapshot the coordinator wrote before emitting (revision-monotonic; never a local field mutation) but **skips** the heavy reload work (resetting session state, calling `loadAll()`, calling `initForActiveCharacter()`) until `startupComplete` is true. This prevents redundant reloads during catch-up — the startup sequence handles loading character and game state explicitly after catch-up finishes.
 
-Once the app is `ready`, `character-login` events from live log tailing trigger the full reload flow: reset session skills, clear live inventory, reload all game state, and reinitialize character data.
+Once the app is `ready`, `character-login` events from live log tailing trigger the full reload flow: reset session skills, clear session activity feeds and retained live inventory, reload all game state, and reinitialize character data.
 
 ### Ongoing: Post-Ready Background Work
 

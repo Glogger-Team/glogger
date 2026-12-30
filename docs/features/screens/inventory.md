@@ -9,10 +9,12 @@ The inventory screen provides views into what the player owns: point-in-time Sto
 ### Files
 
 **Backend (Rust):**
+
 - `src-tauri/src/db/inventory_commands.rs` — Storage report import, item queries, summary stats
 - `src-tauri/src/game_data/storage_vaults.rs` — CDN vault metadata parsing
 
 **Frontend (Vue/TS):**
+
 - `src/components/Inventory/InventoryWrapper.vue` — 3-tab container
 - `src/components/Character/InventoryView.vue` — report-based inventory browser
 - `src/components/Inventory/VaultDatabaseTab.vue` — storage vault browser
@@ -21,12 +23,13 @@ The inventory screen provides views into what the player owns: point-in-time Sto
 - `src/components/Inventory/VaultRow.vue` — individual vault with items
 
 **Stores:**
-- `gameStateStore` — live inventory events, storage items, vault metadata, favor, attributes
+
+- `gameStateStore` — storage items, vault metadata, favor, attributes (retained live inventory event state is dark after the PlayerEvent pipeline removal)
 - `characterStore` — Storage report management, import, report items
 
 ### Component Hierarchy
 
-```
+```text
 InventoryWrapper.vue                — 3-tab container
 ├── InventoryView.vue               — report-based browsing (from Storage exports)
 │   ├── InventoryTable.vue          — detail list view
@@ -49,12 +52,14 @@ InventoryWrapper.vue                — 3-tab container
 ## Tauri Commands
 
 ### Storage Report Management
+
 - `import_inventory_report(file_path) → InventoryImportResult` — import Storage export JSON, seeds game_state_storage and game_state_inventory
 - `get_inventory_snapshots(character_name, server_name?) → Vec<InventorySnapshotSummary>`
 - `get_snapshot_items(snapshot_id) → Vec<SnapshotItem>` — full item details (rarity, level, durability, etc.)
 - `get_inventory_summary(snapshot_id) → InventorySummary` — aggregate stats
 
 ### Vault Data
+
 - `get_storage_vault_metadata() → Vec<StorageVaultDetail>` — CDN vault definitions with capacity info
 
 ## Database Tables

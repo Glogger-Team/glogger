@@ -1,5 +1,14 @@
 # Statehelm gift-status backfill from the game's logs
 
+> **Historical / retired feature.** The Player.log gift-note backfill
+> (`backfill_statehelm_gifts`, `statehelm_commands.rs`, the Character → Statehelm
+> "Rescan logs" button, startup reconcile, and the backend week helper) was
+> removed with the Player.log item pipeline. Current behavior: uncapped gifts
+> are inferred from chat `DeltaFavor` positive deltas on giftable CDN NPCs; and
+> Statehelm capped counts have no automatic backfill/reconcile (`add_manual_gift`
+> / `remove_last_gift` exist but have no current UI caller). The rest of this
+> document is the historical design record, not current behavior.
+
 Gifts given while glogger was closed used to be lost: the weekly gift tracker
 (`game_state_gift_log` → `useStatehelmTracker` → Character → Statehelm +
 the `statehelm-summary` dashboard widget) only reflected gifts glogger was
@@ -36,7 +45,7 @@ count to the game's number.
 
 ## Contract / invariants
 
-- **One reconcile implementation (retired with the Player.log item pipeline).** `db::game_state_commands::reconcile_gift_count`, once shared by the live gift-count arm and this backfill, is gone. Uncapped gifts are now detected from chat favor deltas at write time and capped (Statehelm) counts are manual-only (`add_manual_gift` / `remove_last_gift`); there is no count-reconcile path left to keep in sync.
+- **One reconcile implementation (retired with the Player.log item pipeline).** `db::game_state_commands::reconcile_gift_count`, once shared by the live gift-count arm and this backfill, is gone. Uncapped gifts are now detected from chat favor deltas at write time and capped (Statehelm) counts have no automatic reconcile (`add_manual_gift` / `remove_last_gift` exist but are unwired in the current UI); there is no count-reconcile path left to keep in sync.
 - **One parser (retired with the pipeline).** The shared gift-note line parser, called by both the live dispatch and the backfill and gated on the game's `"gifts per calendar week and has received"` note, is gone with both its callers.
 - **Dating rule.** `Player.log` lines carry `[HH:MM:SS]` only, and PG writes
   those in UTC (verified: the bracket time equals the login line's

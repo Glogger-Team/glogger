@@ -184,7 +184,7 @@ const limitations: KnownIssue[] = [
     severity: "limitation",
     title: "Activity feeds are session-only",
     description:
-      "Items incoming/outgoing, favor changes, and council changes are tracked per-session and reset when you restart Glogger. Historical data is preserved in the database but not shown in the live feeds.",
+      "Items incoming and council changes are tracked per-session and reset when you restart Glogger. Historical data is preserved in the database but not shown in the live feeds.",
   },
   {
     id: "stall-inventory-truncation",

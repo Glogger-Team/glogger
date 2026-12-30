@@ -38,7 +38,7 @@ CraftingView.vue                    — 7-tab container (Projects tab includes i
 │   ├── MaterialSummary.vue         — aggregated needs vs available
 │   ├── PickupList.vue              — vault-organized pickup list
 │   ├── ShoppingList.vue            — vendor shopping with cost estimates
-│   └── LiveCraftingPanel.vue       — real-time craft detection overlay
+│   └── LiveCraftingPanel.vue       — manual crafting-progress tracking overlay
 ├── LevelingTab.vue                 — XP leveling optimizer
 ├── HistoryTab.vue                  — crafting stats from character exports
 │   └── SkillCraftingProgress.vue   — per-skill completion bars
@@ -60,7 +60,7 @@ The core resolver (`resolveRecipeIngredients` in the store) handles:
 ## Per-Tab Documentation
 
 - [crafting-quickcalc.md](crafting/crafting-quickcalc.md) — Quick Calculator
-- [crafting-projects.md](crafting/crafting-projects.md) — Crafting Projects (includes Live Crafting Detection)
+- [crafting-projects.md](crafting/crafting-projects.md) — Crafting Projects (includes Live Crafting Tracking)
 - [crafting-leveling.md](crafting/crafting-leveling.md) — XP Leveling Optimizer
 - [crafting-history.md](crafting/crafting-history.md) — Crafting History
 - [crafting-cookshelper.md](crafting/crafting-cookshelper.md) — Cook's Helper
