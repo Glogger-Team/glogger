@@ -34,7 +34,7 @@ The release config is a thin overlay (identifier + window title) on the base
 ```bash
 # Build the Release installer (from main):
 npm run tauri:build
-# → $CARGO_TARGET_DIR/release/bundle/nsis/*.exe (default: ~/.cache/glogger/cargo-target)
+# → src-tauri/target/release/bundle/nsis/*.exe
 
 # Quick dev-run (debug build):
 npm run tauri dev            # glogger.Dev DB — testing only
@@ -55,7 +55,7 @@ npm run build
    (vue-tsc) if frontend changed.
 3. **Build:** `npm run tauri:build` (~3–10 min; first build ~20 min).
 4. **Install:** run the produced NSIS setup from
-   `$CARGO_TARGET_DIR/release/bundle/nsis/` (default `~/.cache/glogger/cargo-target`; see `mise.toml`). Installing over the previous
+   `src-tauri/target/release/bundle/nsis/`. Installing over the previous
    build preserves `%APPDATA%\glogger.Release` untouched.
 5. **Smoke:** launch, check window title `glogger v<version>`, confirm live
    data (new events since the last session appear).
@@ -130,7 +130,7 @@ Whichever you pick, dry-run the matrix first (command above).
 | Windows ARM64 / other arches | — | not built |
 
 Local `npm run tauri:build` still produces only the Windows NSIS bundle
-(`$CARGO_TARGET_DIR/release/bundle/nsis/`, default `~/.cache/glogger/cargo-target`); this machine has no macOS/Linux
+(`src-tauri/target/release/bundle/nsis/`); this machine has no macOS/Linux
 cross toolchain, so the other installers exist only as CI artifacts.
 
 ## Auto-update & signing

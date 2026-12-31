@@ -78,7 +78,9 @@ def main() -> int:
             else str(root / "src-tauri" / "target")
         )
     print(
-        f"Cargo target: {shared_target} (shared; override CARGO_TARGET_DIR to isolate)"
+        "Cargo target (lint/test guarded shared): "
+        f"{shared_target} (owner-stamp cleans glogger on worktree switch; "
+        "explicit CARGO_TARGET_DIR passthrough; raw cargo/tauri dev use src-tauri/target)"
     )
     print(f"Ready: {path} on {args.branch} (node_modules installed).")
     return 0

@@ -46,18 +46,20 @@ VITE_PORT = int(os.environ.get("GLOGGER_VITE_PORT", "1420"))
 REPO = Path(os.environ.get("GLOGGER_REPO", str(Path(__file__).resolve().parent.parent)))
 
 
-def _default_cargo_target_dir() -> Path:
+def _cargo_target_dir() -> Path:
     explicit = os.environ.get("CARGO_TARGET_DIR")
     if explicit:
-        return Path(explicit)
-    # Mirror mise.toml [env] default (shared per-user cache, ticket 15).
-    home = os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
-    if home:
-        return Path(home) / ".cache" / "glogger" / "cargo-target"
+        p = Path(explicit)
+        if not p.is_absolute():
+            # build_app() runs cargo from REPO/src-tauri.
+            p = (REPO / "src-tauri" / p).resolve()
+        return p
+    # Per-worktree default: raw dev builds stay isolated (shared cache is only
+    # for lint/test via scripts/cargo-shared-target.py).
     return REPO / "src-tauri" / "target"
 
 
-CARGO_TARGET_DIR = _default_cargo_target_dir()
+CARGO_TARGET_DIR = _cargo_target_dir()
 BINARY = CARGO_TARGET_DIR / "debug" / "glogger"
 
 VITE_LOG = STATE_DIR / "vite.log"

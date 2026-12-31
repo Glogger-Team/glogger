@@ -18,14 +18,6 @@ shellcheck = "latest"
 prettier = "latest"
 arbitre = "latest"
 
-[env.CARGO_TARGET_DIR]
-# Shared cargo build cache across worktrees (ticket 15). Reuses compiled Rust
-# deps so fresh-worktree lint:full / clippy does not rebuild src-tauri from
-# scratch. Respects an explicit CARGO_TARGET_DIR (benchmarks export per-worktree
-# target-bench for isolation — see docs/benchmarks/HARNESS.md).
-# Treat empty HOME as unset (Windows/misconfigured shells) and fall back to
-# config_root/src-tauri/target when no home dir is available, matching scripts.
-default = "{% set h = get_env(name='HOME', default='') %}{% if not h %}{% set h = get_env(name='USERPROFILE', default='') %}{% endif %}{% if h %}{{ h }}/.cache/glogger/cargo-target{% else %}{{ config_root }}/src-tauri/target{% endif %}"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
@@ -136,12 +128,12 @@ run = ["test -f node_modules/.bin/vue-tsc || (echo 'node_modules missing in this
 [tasks."lint:clippy"]
 description = "Clippy deny-warnings on all targets (push slice)"
 dir = "src-tauri"
-run = ["cargo clippy --all-targets -- -D warnings"]
+run = ["python ../scripts/cargo-shared-target.py clippy --all-targets -- -D warnings"]
 
 [tasks."lint:test"]
 description = "Rust unit tests (full slice; mirrors lint.yml rust-tests job)"
 dir = "src-tauri"
-run = ["cargo test --lib"]
+run = ["python ../scripts/cargo-shared-target.py test --lib"]
 
 [tasks."lint:audit"]
 description = "Fail-closed cargo-audit gate (full slice; logic in scripts/cargo-audit-gate.py)"
