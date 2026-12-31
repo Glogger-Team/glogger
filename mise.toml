@@ -184,7 +184,7 @@ description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml dri
 run = ["python scripts/lint-scoped.py"]
 
 [tasks."lint:push"]
-description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; comment-only rust/frontend diffs skip typecheck + clippy (same classifier/fail-closed rules as lint:scoped); any remaining rust/frontend/runall scope, empty diff, --files synthetic mode, or base/classifier failure runs the full push set; docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
+description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; comment-only rust/frontend diffs skip typecheck + clippy (same classifier/fail-closed rules as lint:scoped); any remaining rust/frontend/runall scope, unknown scope, empty diff, or base/classifier failure runs the full push set, and --files synthetic mode disables comment-only classification (any active heavy scope runs the full push set); docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
 run = ["python scripts/lint-push.py"]
 
 [tasks.review-local]

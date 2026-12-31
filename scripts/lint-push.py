@@ -16,8 +16,9 @@ comment-only (diff only comments/doc comments; no executable tokens,
 attributes, item signatures, or user-facing string literal changes), that
 scope's heavy push slice is exempted (`rust` -> `lint:clippy`, `frontend` ->
 `lint:typecheck`); any remaining heavy scope, `runall`, unknown scope,
-empty diff, unresolvable base/refs, `--files` synthetic mode (no diff
-content), or classifier error fails closed to the full push set.
+empty diff, unresolvable base/refs, or classifier error fails closed to the
+full push set. `--files` synthetic mode disables comment-only
+classification, so any active heavy scope runs the full push set.
 
 In pre-push hook runs the range comes from pre-commit's
 `PRE_COMMIT_FROM_REF`/`PRE_COMMIT_TO_REF` (new-branch zero base falls back
@@ -46,6 +47,7 @@ parse_ci_filters = lint_scoped.parse_ci_filters
 compute_active_scopes = lint_scoped.compute_active_scopes
 exempted_heavy_scopes = lint_scoped.exempted_heavy_scopes
 comment_only_files = lint_scoped.comment_only_files
+glob_to_regex = lint_scoped.glob_to_regex
 WORKFLOW = lint_scoped.WORKFLOW
 EXPECTED_SCOPES = lint_scoped.EXPECTED_SCOPES
 parse_nul_paths = lint_scoped.parse_nul_paths
@@ -189,6 +191,19 @@ def push_slices(
     return False, False
 
 
+def applied_exemptions(
+    clippy: bool, typecheck: bool, exempted: frozenset[str]
+) -> frozenset[str]:
+    """Exempted scopes actually skipped by the push gate.
+
+    An exemption only applies when the full push set is not forced: if any
+    heavy slice still runs, no scope is reported as skipped.
+    """
+    if clippy or typecheck:
+        return frozenset()
+    return exempted
+
+
 def _plan_details(
     files: list[str], comment_only: frozenset[str]
 ) -> tuple[set[str], set[str]] | None:
@@ -235,9 +250,29 @@ def classify_with_comment_only(
     comment_only: frozenset[str] = frozenset()
     if base_ok and files and base_sha and head_rev:
         try:
-            comment_only = comment_only_for_range(
-                files, base_sha, head_rev, git_bytes=git_bytes
-            )
+            filters = parse_ci_filters(WORKFLOW.read_text(encoding="utf-8"))
+            active = compute_active_scopes(filters, files)
+            heavy_scopes = active & {"rust", "frontend"}
+            # Only files matching an exemptable heavy scope can affect the
+            # exemption; skip blob classification when nothing is exemptable
+            # (no heavy scope, runall, or unknown scope already forces full).
+            if (
+                heavy_scopes
+                and "runall" not in active
+                and active.issubset(EXPECTED_SCOPES)
+            ):
+                heavy_res = [
+                    glob_to_regex(pattern)
+                    for scope in heavy_scopes
+                    for pattern in filters.get(scope, [])
+                ]
+                candidates = [
+                    path for path in files if any(r.match(path) for r in heavy_res)
+                ]
+                if candidates:
+                    comment_only = comment_only_for_range(
+                        candidates, base_sha, head_rev, git_bytes=git_bytes
+                    )
         except Exception:  # noqa: BLE001 — classifier failure must fail closed
             return True, True, True, frozenset()
     clippy, typecheck, fail_closed = classify(
@@ -487,8 +522,55 @@ def self_test() -> int:
         build_commands(clippy, typecheck) == heavy_cmds,
     )
 
+    # Mixed heavy scopes: a comment-only rust scope plus a code-changed
+    # frontend scope still runs the full push set, and no exemption is
+    # reported as skipped.
+    clippy, typecheck, fc, comment_only = classify_with_comment_only(
+        [rust_risk, vue_path],
+        "BASE",
+        "TARGET",
+        git_bytes=_blob_map(
+            {
+                f"BASE:{rust_risk}": rust_base,
+                f"TARGET:{rust_risk}": rust_comment,
+                f"BASE:{vue_path}": vue_base,
+                f"TARGET:{vue_path}": vue_copy,
+            }
+        ),
+    )
+    check(
+        "mixed comment-only rust + code frontend runs full push set",
+        (clippy, typecheck, fc) == (True, True, False)
+        and comment_only == frozenset([rust_risk]),
+    )
+    check(
+        "mixed heavy scopes report no applied exemption",
+        applied_exemptions(clippy, typecheck, comment_only) == frozenset(),
+    )
+    skipped_clippy, skipped_typecheck = push_slices({"rust"}, exempted={"rust"})
+    check(
+        "all-heavy-exempted reports applied exemption",
+        applied_exemptions(skipped_clippy, skipped_typecheck, {"rust"})
+        == frozenset({"rust"}),
+    )
+
     def _failing_git_bytes(args: list[str]) -> subprocess.CompletedProcess[bytes]:
         raise OSError("git unavailable")
+
+    clippy, typecheck, fc, comment_only = classify_with_comment_only(
+        ["docs/README.md"], "BASE", "TARGET", git_bytes=_failing_git_bytes
+    )
+    check(
+        "non-heavy diff skips classifier (no blob reads)",
+        (clippy, typecheck, fc, comment_only) == (False, False, False, frozenset()),
+    )
+    clippy, typecheck, fc, comment_only = classify_with_comment_only(
+        ["mise.toml"], "BASE", "TARGET", git_bytes=_failing_git_bytes
+    )
+    check(
+        "runall diff skips classifier and runs full push set",
+        (clippy, typecheck, fc, comment_only) == (True, True, False, frozenset()),
+    )
 
     clippy, typecheck, fc, comment_only = classify_with_comment_only(
         [rust_risk], "BASE", "TARGET", git_bytes=_failing_git_bytes
@@ -588,8 +670,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"base: {base_label}")
         print(f"files: {len(files)}")
         print(f"active scopes: {', '.join(sorted(active)) or '(none)'}")
-        exempted_text = ", ".join(sorted(exempted)) or "(none)"
-        if exempted:
+        exempted_applied = applied_exemptions(clippy, typecheck, frozenset(exempted))
+        exempted_text = ", ".join(sorted(exempted_applied)) or "(none)"
+        if exempted_applied:
             exempted_text += " (comment-only heavy push slices skipped)"
         print(f"exempted scopes: {exempted_text}")
         if opts.files is not None:
