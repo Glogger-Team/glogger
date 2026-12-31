@@ -2070,17 +2070,21 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                 }
             }
             Some(ReportKind::Items) => {
-                match crate::db::inventory_commands::import_inventory_report_internal(
+                match crate::db::inventory_commands::import_inventory_report_internal_with_history(
                     &self.db_pool,
                     file_path,
                 ) {
-                    Ok(r) => {
-                        let domains = if r.was_duplicate {
+                    Ok((r, history_written)) => {
+                        let domains: Vec<&str> = if !r.was_duplicate {
+                            vec!["storage", "inventory", "item_quantity_history"]
+                        } else if history_written {
                             vec!["item_quantity_history"]
                         } else {
-                            vec!["storage", "inventory", "item_quantity_history"]
+                            Vec::new()
                         };
-                        self.app_handle.emit("game-state-updated", domains).ok();
+                        if !domains.is_empty() {
+                            self.app_handle.emit("game-state-updated", domains).ok();
+                        }
                     }
                     Err(e) => eprintln!(
                         "[coordinator] ReportSaved auto-import failed for {file_path}: {e}"
@@ -4173,7 +4177,8 @@ mod retryable_switch_tests {
             let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
             tx.send(("game-state-updated".to_string(), payload)).ok();
         });
-        let coord = coordinator(pool(), &dir, &app);
+        let pool = pool();
+        let coord = coordinator(pool.clone(), &dir, &app);
         std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
         let report = dir
             .join("Reports")
@@ -4195,11 +4200,34 @@ mod retryable_switch_tests {
             domains,
             vec!["storage", "inventory", "item_quantity_history"]
         );
+        // Complete duplicate: no repair, no invalidation.
+        coord.import_report_saved(path);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "complete duplicate poll must stay quiet"
+        );
+        // Simulate a missing marker/history row: duplicate repairs and emits.
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "DELETE FROM item_quantity_history_snapshots;
+                 DELETE FROM item_quantity_history;",
+            )
+            .expect("clear history");
+        }
         coord.import_report_saved(path);
         let (_, domains) = rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("duplicate items import emits history repair invalidation");
         assert_eq!(domains, vec!["item_quantity_history"]);
+        // Once repaired, the next duplicate poll is quiet again.
+        coord.import_report_saved(path);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "repaired duplicate poll must stay quiet"
+        );
     }
 
     /// End-to-end through the production chat drain: catch-up never emits

@@ -196,7 +196,11 @@ absolute series across all currencies and aggregated item totals.
   `item_type_id`, `inventory_count`, `storage_count`, `total_count`,
   `snapshot_type` (`periodic` / `import`; `session_start` / `session_end` were
   planned values, deferred in ticket 04).
-- Index: `(character_name, server_name, item_name, timestamp)`.
+- Index: `(character_name, server_name, item_name, timestamp)` plus
+  `(character_name, server_name, timestamp)` for chronological scans.
+- Marker table `item_quantity_history_snapshots` (PK `(timestamp,
+  character_name, server_name)`) records every snapshot including empty
+  snapshots so out-of-order zero-fill sees them.
 - PK: `(timestamp, character_name, server_name, item_name)`.
 - Writers: Storage report import (`import`), periodic `game_state_inventory` +
   `game_state_storage` snapshots every 30 minutes while live and tailing
@@ -207,9 +211,13 @@ absolute series across all currencies and aggregated item totals.
   `get_item_quantity_at`, `get_item_quantity_items`. Lifecycle: `SCOPED_TABLES`,
   never `PURGE_TABLES`.
 
-Storage is cheap at expected volumes (~1,078 items/report, ~8 reports/day at
-30-minute cadence ≈ 8,600 rows/day ≈ ~300 MB/year for a flat table), so the flat
-single-table shape is preferred over a split report/entries model.
+Storage is cheap at expected volumes: the fixture has 1,194 item rows / 920
+unique item names. At the 30-minute live cadence, 4 active hours/day gives 8
+snapshots/day (≈7.4k rows/day); 24-hour coverage gives 48 snapshots/day (≈44k
+rows/day). Assuming roughly 100–250 bytes per row plus index overhead, that is
+≈0.7–1.9 MB/day for 4 active hours (≈250–700 MB/year) — acceptable for a local
+flat table, though the multi-hour assumption should be revisited if always-on
+tailing becomes common. A split report/entries model is still not justified.
 
 ### Recording strategy (hybrid)
 

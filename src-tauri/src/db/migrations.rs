@@ -6234,7 +6234,18 @@ fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
             PRIMARY KEY (timestamp, character_name, server_name, item_name)
         );
         CREATE INDEX IF NOT EXISTS idx_item_quantity_history_lookup
-            ON item_quantity_history(character_name, server_name, item_name, timestamp);",
+            ON item_quantity_history(character_name, server_name, item_name, timestamp);
+        CREATE INDEX IF NOT EXISTS idx_item_quantity_history_chrono
+            ON item_quantity_history(character_name, server_name, timestamp);
+        CREATE TABLE IF NOT EXISTS item_quantity_history_snapshots (
+            timestamp TEXT NOT NULL,
+            character_name TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            snapshot_type TEXT NOT NULL,
+            PRIMARY KEY (timestamp, character_name, server_name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_item_quantity_history_snapshots_lookup
+            ON item_quantity_history_snapshots(character_name, server_name, timestamp);",
     )?;
 
     let has_backfill_source: bool = conn.query_row(
@@ -6282,25 +6293,28 @@ fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
         if !seen_snapshots.insert((character.to_string(), server.to_string(), timestamp.clone())) {
             continue;
         }
+        conn.execute(
+            "INSERT OR IGNORE INTO item_quantity_history_snapshots
+                (timestamp, character_name, server_name, snapshot_type)
+             VALUES (?1, ?2, ?3, 'import')",
+            rusqlite::params![timestamp, character, server],
+        )?;
         let grouped: Vec<(String, Option<i64>, i64, i64)> = {
             let mut stmt = conn.prepare(
-                "SELECT item_name, MIN(type_id),
-                        SUM(CASE WHEN is_in_inventory != 0 THEN stack_size ELSE 0 END),
-                        SUM(CASE WHEN is_in_inventory = 0 THEN stack_size ELSE 0 END)
+                "SELECT item_name, type_id, stack_size, is_in_inventory
                  FROM character_snapshot_items
-                 WHERE item_snapshot_id = ?1
-                 GROUP BY item_name
-                 ORDER BY item_name",
+                 WHERE item_snapshot_id = ?1",
             )?;
             let rows = stmt.query_map([snapshot_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    row.get::<_, Option<i64>>(1)?,
+                    Some(row.get::<_, i64>(1)?),
                     row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(3)? != 0,
                 ))
             })?;
-            rows.collect::<Result<Vec<_>, _>>()?
+            let raw: Vec<(String, Option<i64>, i64, bool)> = rows.collect::<Result<Vec<_>, _>>()?;
+            super::item_quantity_history_commands::aggregate_item_report_items(&raw)
         };
         let mut current_names: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut current_positive: Vec<(String, Option<i64>)> = Vec::new();
@@ -7126,6 +7140,62 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn migration_v114_marks_empty_snapshot_and_zero_fills_history() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (113);
+             CREATE TABLE character_item_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TIMESTAMP NOT NULL,
+                import_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                raw_json TEXT NOT NULL
+             );
+             CREATE TABLE character_snapshot_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_snapshot_id INTEGER NOT NULL,
+                type_id INTEGER NOT NULL,
+                storage_vault TEXT NOT NULL DEFAULT '',
+                is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                stack_size INTEGER NOT NULL,
+                item_name TEXT NOT NULL
+             );
+             INSERT INTO character_item_snapshots (id, character_name, server_name, snapshot_timestamp, raw_json) VALUES
+                (1, 'Zen', 'Dreva', '2026-10-26T12:00:00Z', '{}'),
+                (2, 'Zen', 'Dreva', '2026-10-26 13:00:00', '{}'),
+                (3, 'Zen', 'Dreva', '2026-10-26 14:00:00', '{}');
+             INSERT INTO character_snapshot_items (item_snapshot_id, type_id, is_in_inventory, stack_size, item_name) VALUES
+                (1, 9, 1, 5, 'Sword'),
+                (3, 9, 1, 2, 'Sword');",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        let markers: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM item_quantity_history_snapshots WHERE character_name = 'Zen'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(markers, 3, "empty snapshot has a marker row");
+        let at_empty: i64 = c
+            .query_row(
+                "SELECT COALESCE((SELECT total_count FROM item_quantity_history
+                                  WHERE character_name='Zen' AND server_name='Dreva'
+                                    AND item_name='Sword' AND timestamp='2026-10-26 13:00:00'), -1)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(at_empty, 0, "empty snapshot zero-fills previous positive");
     }
 
     #[test]

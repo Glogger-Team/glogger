@@ -452,6 +452,7 @@ const SCOPED_TABLES: &[&str] = &[
     "hoplology_studies",
     "item_transactions",
     "item_quantity_history",
+    "item_quantity_history_snapshots",
     "milking_timers",
     "player_messages",
     "player_milking_log",
@@ -1388,11 +1389,15 @@ where
     };
 
     let file_path_str = file_path.to_string_lossy().to_string();
-    let result =
-        crate::db::inventory_commands::import_inventory_report_internal(&db, &file_path_str)?;
-    // Emit even on duplicates: re-import can repair missing history rows.
-    app.emit("game-state-updated", vec!["item_quantity_history"])
-        .ok();
+    let (result, history_written) =
+        crate::db::inventory_commands::import_inventory_report_internal_with_history(
+            &db,
+            &file_path_str,
+        )?;
+    if history_written {
+        app.emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
+    }
 
     if result.was_duplicate {
         return Ok(None);
@@ -1487,19 +1492,20 @@ where
     let mut history_touched = false;
     for (character, (_, file_path)) in &best_per_character {
         let file_path_str = file_path.to_string_lossy().to_string();
-        match crate::db::inventory_commands::import_inventory_report_internal(&db, &file_path_str) {
-            Ok(result) if !result.was_duplicate => {
-                startup_log!(
-                    "Imported account inventory report: {} on {}",
-                    character,
-                    server_name
-                );
-                imported += 1;
-                history_touched = true;
-            }
-            Ok(_) => {
-                // Duplicate re-import can repair missing history rows.
-                history_touched = true;
+        match crate::db::inventory_commands::import_inventory_report_internal_with_history(
+            &db,
+            &file_path_str,
+        ) {
+            Ok((result, history_written)) => {
+                history_touched |= history_written;
+                if !result.was_duplicate {
+                    startup_log!(
+                        "Imported account inventory report: {} on {}",
+                        character,
+                        server_name
+                    );
+                    imported += 1;
+                }
             }
             Err(e) => {
                 startup_log!(
@@ -1797,6 +1803,11 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO item_quantity_history_snapshots (timestamp,character_name,server_name,snapshot_type) VALUES ('2026-01-01',?1,?2,'import')",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO enemy_kills (enemy_name,enemy_entity_id,killing_ability,killed_at,character_name,server_name) VALUES ('Rat','e1','Sword','2026-01-01',?1,?2)",
             rusqlite::params![who, SERVER],
         )
@@ -1976,6 +1987,7 @@ mod tests {
         "hoplology_studies",
         "item_transactions",
         "item_quantity_history",
+        "item_quantity_history_snapshots",
         "milking_timers",
         "open_multihit_nodes",
         "player_messages",

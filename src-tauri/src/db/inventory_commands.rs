@@ -168,19 +168,30 @@ pub fn import_inventory_report<R: Runtime>(
 where
     AppHandle<R>: Emitter<R>,
 {
-    let result = import_inventory_report_internal(&db, &file_path)?;
-    // Fresh imports and duplicate-history repairs both touch item history;
-    // refresh item trend consumers.
-    app.emit("game-state-updated", vec!["item_quantity_history"])
-        .ok();
+    let (result, history_written) = import_inventory_report_internal_with_history(&db, &file_path)?;
+    if history_written {
+        app.emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
+    }
     Ok(result)
 }
 
-/// Internal import logic, callable without Tauri State wrapper
+/// Internal import logic, callable without Tauri State wrapper (test helper).
+#[cfg(test)]
 pub fn import_inventory_report_internal(
     db: &DbPool,
     file_path: &str,
 ) -> Result<InventoryImportResult, String> {
+    import_inventory_report_internal_with_history(db, file_path).map(|(result, _)| result)
+}
+
+/// Internal import logic plus whether this call wrote/repaired item history
+/// (fresh imports and duplicate repairs emit invalidation; complete duplicate
+/// polls do neither).
+pub(crate) fn import_inventory_report_internal_with_history(
+    db: &DbPool,
+    file_path: &str,
+) -> Result<(InventoryImportResult, bool), String> {
     // 1. Read file
     let raw_json =
         std::fs::read_to_string(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
@@ -218,7 +229,7 @@ pub fn import_inventory_report_internal(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
-    let result = (|| -> Result<InventoryImportResult, String> {
+    let result = (|| -> Result<(InventoryImportResult, bool), String> {
         // 5. Insert snapshot (skip duplicates)
         // Identity keys store trimmed (TODO 55): report values are
         // game-generated but the unique key and every resolver compare
@@ -380,22 +391,40 @@ pub fn import_inventory_report_internal(
             )
             .map_err(|e| format!("Failed to backfill storage rarity: {e}"))?;
 
-            crate::db::item_quantity_history_commands::record_item_history_from_snapshot(
-                &conn,
-                character_name,
-                server_name,
-                &report.timestamp,
-                snapshot_id,
-            )
-            .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
+            let history_written =
+                if crate::db::item_quantity_history_commands::item_history_snapshot_exists(
+                    &conn,
+                    character_name,
+                    server_name,
+                    &report.timestamp,
+                )
+                .map_err(|e| format!("Failed to check item quantity history: {e}"))?
+                {
+                    // Complete history already recorded (the 10s report poll
+                    // re-imports the same snapshot): skip the full repair scan.
+                    false
+                } else {
+                    crate::db::item_quantity_history_commands::record_item_history_from_snapshot(
+                        &conn,
+                        character_name,
+                        server_name,
+                        &report.timestamp,
+                        snapshot_id,
+                    )
+                    .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
+                    true
+                };
 
-            return Ok(InventoryImportResult {
-                character_name: report.character.clone(),
-                server_name: report.server_name.clone(),
-                snapshot_timestamp: report.timestamp.clone(),
-                items_imported,
-                was_duplicate: true,
-            });
+            return Ok((
+                InventoryImportResult {
+                    character_name: report.character.clone(),
+                    server_name: report.server_name.clone(),
+                    snapshot_timestamp: report.timestamp.clone(),
+                    items_imported,
+                    was_duplicate: true,
+                },
+                history_written,
+            ));
         }
 
         let snapshot_id = inserted_snapshot_id;
@@ -592,21 +621,24 @@ pub fn import_inventory_report_internal(
                 .map_err(|e| format!("Failed to insert inventory item: {e}"))?;
         }
 
-        Ok(InventoryImportResult {
-            character_name: report.character.clone(),
-            server_name: report.server_name.clone(),
-            snapshot_timestamp: report.timestamp.clone(),
-            items_imported,
-            was_duplicate: false,
-        })
+        Ok((
+            InventoryImportResult {
+                character_name: report.character.clone(),
+                server_name: report.server_name.clone(),
+                snapshot_timestamp: report.timestamp.clone(),
+                items_imported,
+                was_duplicate: false,
+            },
+            true,
+        ))
     })();
 
     // 8. Commit (a dropped `Transaction` rolls back on any earlier `?`)
-    let value = result?;
+    let (value, history_written) = result?;
     conn.commit()
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
 
-    Ok(value)
+    Ok((value, history_written))
 }
 
 #[tauri::command]
@@ -919,8 +951,10 @@ mod tests {
     #[test]
     fn import_records_item_quantity_history_and_reimport_is_idempotent() {
         let db = pool();
-        let first = import_inventory_report_internal(&db, FIXTURE).expect("import fixture");
+        let (first, first_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE).expect("import fixture");
         assert!(!first.was_duplicate);
+        assert!(first_history, "fresh import writes item history");
         {
             let conn = db.get().expect("read conn");
             let (names, snapshot_total, inventory_total, storage_total): (i64, i64, i64, i64) =
@@ -948,25 +982,57 @@ mod tests {
             assert_eq!(hist_inventory, inventory_total);
             assert_eq!(hist_storage, storage_total);
         }
-        let duplicate = import_inventory_report_internal(&db, FIXTURE).expect("duplicate import");
+        let (duplicate, duplicate_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE).expect("duplicate import");
         assert!(duplicate.was_duplicate);
+        assert!(
+            !duplicate_history,
+            "complete duplicate poll does not rewrite/emit history"
+        );
+        {
+            let conn = db.get().expect("read conn");
+            let rows_after: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM item_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("history count after duplicate");
+            let names: i64 = conn
+                .query_row(
+                    "SELECT COUNT(DISTINCT item_name) FROM character_snapshot_items",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("distinct names");
+            assert_eq!(rows_after, names, "re-import is idempotent");
+        }
+        // Remove the marker and history rows to simulate a partial pre-history
+        // snapshot: duplicate import must repair and report history_written.
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute_batch(
+                "DELETE FROM item_quantity_history_snapshots;
+                 DELETE FROM item_quantity_history;",
+            )
+            .expect("clear history");
+        }
+        let (repaired, repaired_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE)
+                .expect("repair duplicate import");
+        assert!(repaired.was_duplicate);
+        assert!(repaired_history, "missing marker triggers history repair");
         let conn = db.get().expect("read conn");
-        let rows_after: i64 = conn
+        let repaired_rows: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM item_quantity_history
                  WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
                 [],
                 |row| row.get(0),
             )
-            .expect("history count after duplicate");
-        let names: i64 = conn
-            .query_row(
-                "SELECT COUNT(DISTINCT item_name) FROM character_snapshot_items",
-                [],
-                |row| row.get(0),
-            )
-            .expect("distinct names");
-        assert_eq!(rows_after, names, "re-import is idempotent");
+            .expect("history count after repair");
+        assert!(repaired_rows > 0);
     }
 
     #[test]

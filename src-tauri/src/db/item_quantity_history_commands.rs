@@ -122,28 +122,85 @@ pub fn insert_item_quantity_history_row(
     .map_err(|e| format!("Failed to insert item quantity history: {e}"))
 }
 
+fn insert_item_history_marker(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timestamp: &str,
+    snapshot_type: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO item_quantity_history_snapshots
+            (timestamp, character_name, server_name, snapshot_type)
+         VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            timestamp,
+            character_name.trim(),
+            server_name.trim(),
+            snapshot_type.trim()
+        ],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("Failed to insert item history snapshot marker: {e}"))
+}
+
+/// Whether a complete item-history snapshot (including an empty one) has
+/// already been recorded at `timestamp`.
+pub fn item_history_snapshot_exists(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timestamp: &str,
+) -> Result<bool, String> {
+    require_non_empty("character_name", character_name)?;
+    require_non_empty("server_name", server_name)?;
+    require_non_empty("timestamp", timestamp)?;
+    let timestamp = normalize_contract_ts(timestamp);
+    conn.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM item_quantity_history_snapshots
+             WHERE character_name = ?1 AND server_name = ?2 AND timestamp = ?3
+         )",
+        rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("Failed to check item history snapshot marker: {e}"))
+}
+
 fn positive_items_before(
     conn: &rusqlite::Connection,
     character_name: &str,
     server_name: &str,
     timestamp: &str,
 ) -> Result<Vec<(String, Option<i64>)>, String> {
+    let previous_timestamp: Option<String> = conn
+        .query_row(
+            "SELECT timestamp FROM item_quantity_history_snapshots
+             WHERE character_name = ?1 AND server_name = ?2 AND timestamp < ?3
+             ORDER BY timestamp DESC LIMIT 1",
+            rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read previous snapshot marker: {e}"))?;
+    let Some(previous_timestamp) = previous_timestamp else {
+        return Ok(Vec::new());
+    };
     let mut stmt = conn
         .prepare(
             "SELECT item_name, item_type_id
              FROM item_quantity_history
              WHERE character_name = ?1 AND server_name = ?2
-               AND total_count > 0
-               AND timestamp = (
-                   SELECT MAX(timestamp) FROM item_quantity_history
-                   WHERE character_name = ?1 AND server_name = ?2
-                     AND timestamp < ?3
-               )",
+               AND timestamp = ?3 AND total_count > 0",
         )
         .map_err(|e| format!("Failed to prepare disappearing-item read: {e}"))?;
     let rows = stmt
         .query_map(
-            rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
+            rusqlite::params![
+                character_name.trim(),
+                server_name.trim(),
+                previous_timestamp
+            ],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
         )
         .map_err(|e| format!("Failed to read previous snapshot items: {e}"))?;
@@ -172,17 +229,18 @@ pub fn record_item_report_slice(
     require_non_empty("timestamp", timestamp)?;
     require_non_empty("snapshot_type", snapshot_type)?;
     let timestamp = normalize_contract_ts(timestamp);
-    let current_names: std::collections::HashSet<&str> = grouped
+    insert_item_history_marker(conn, character_name, server_name, &timestamp, snapshot_type)?;
+    let current_names: std::collections::HashSet<String> = grouped
         .iter()
-        .map(|(name, _, _, _)| name.trim())
+        .map(|(name, _, _, _)| name.trim().to_string())
         .filter(|name| !name.is_empty())
         .collect();
     let previous_positive = positive_items_before(conn, character_name, server_name, &timestamp)?;
     let next_snapshot: Option<(String, String)> = conn
         .query_row(
-            "SELECT timestamp, snapshot_type FROM item_quantity_history
+            "SELECT timestamp, snapshot_type FROM item_quantity_history_snapshots
              WHERE character_name = ?1 AND server_name = ?2 AND timestamp > ?3
-             ORDER BY timestamp, rowid LIMIT 1",
+             ORDER BY timestamp LIMIT 1",
             rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -193,7 +251,10 @@ pub fn record_item_report_slice(
     let mut current_positive: Vec<(String, Option<i64>)> = Vec::new();
     for (item_name, item_type_id, inventory_count, storage_count) in grouped {
         let trimmed = item_name.trim();
-        if !trimmed.is_empty() && *inventory_count + *storage_count > 0 {
+        if trimmed.is_empty() {
+            continue;
+        }
+        if *inventory_count + *storage_count > 0 {
             current_positive.push((trimmed.to_string(), *item_type_id));
         }
         if insert_item_quantity_history_row(
@@ -201,7 +262,7 @@ pub fn record_item_report_slice(
             character_name,
             server_name,
             &timestamp,
-            item_name,
+            trimmed,
             *item_type_id,
             *inventory_count,
             *storage_count,
@@ -296,37 +357,33 @@ pub fn record_item_history_from_snapshot(
     timestamp: &str,
     snapshot_id: i64,
 ) -> Result<usize, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT item_name, MIN(type_id),
-                    SUM(CASE WHEN is_in_inventory != 0 THEN stack_size ELSE 0 END),
-                    SUM(CASE WHEN is_in_inventory = 0 THEN stack_size ELSE 0 END)
-             FROM character_snapshot_items
-             WHERE item_snapshot_id = ?1
-             GROUP BY item_name
-             ORDER BY item_name",
-        )
-        .map_err(|e| format!("Failed to prepare snapshot item aggregation: {e}"))?;
-    let rows = stmt
-        .query_map(rusqlite::params![snapshot_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<i64>>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        })
-        .map_err(|e| format!("Failed to aggregate snapshot items: {e}"))?;
-    let grouped = rows
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("Failed to read snapshot item aggregation: {e}"))?;
-    drop(stmt);
-    record_item_report_slice(
+    let raw: Vec<(String, Option<i64>, i64, bool)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT item_name, type_id, stack_size, is_in_inventory
+                 FROM character_snapshot_items
+                 WHERE item_snapshot_id = ?1",
+            )
+            .map_err(|e| format!("Failed to prepare snapshot item read: {e}"))?;
+        let rows = stmt
+            .query_map(rusqlite::params![snapshot_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    Some(row.get::<_, i64>(1)?),
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)? != 0,
+                ))
+            })
+            .map_err(|e| format!("Failed to read snapshot items: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to collect snapshot items: {e}"))?
+    };
+    record_item_report_items(
         conn,
         character_name,
         server_name,
         timestamp,
-        &grouped,
+        &raw,
         SNAPSHOT_IMPORT,
     )
 }
@@ -779,14 +836,15 @@ pub fn get_item_quantity_items_for<C: DbRead + ?Sized>(
         .prepare(
             "SELECT h.item_name, h.item_type_id, h.total_count, h.timestamp
              FROM item_quantity_history h
+             JOIN (
+                 SELECT item_name, MAX(timestamp) AS max_ts
+                 FROM item_quantity_history
+                 WHERE character_name = ?1 AND server_name = ?2
+                 GROUP BY item_name
+             ) latest
+               ON latest.item_name = h.item_name
+              AND latest.max_ts = h.timestamp
              WHERE h.character_name = ?1 AND h.server_name = ?2
-               AND h.rowid = (
-                   SELECT h2.rowid FROM item_quantity_history h2
-                   WHERE h2.character_name = h.character_name
-                     AND h2.server_name = h.server_name
-                     AND h2.item_name = h.item_name
-                   ORDER BY h2.timestamp DESC, h2.rowid DESC LIMIT 1
-               )
              ORDER BY h.item_name COLLATE NOCASE, h.item_name",
         )
         .map_err(|e| format!("Query error: {e}"))?;
@@ -1063,6 +1121,101 @@ mod tests {
             0,
             "stale positive tail is repaired"
         );
+    }
+
+    #[test]
+    fn empty_snapshot_marker_zero_fills_out_of_order_positive_snapshots() {
+        let conn = setup();
+        // T2 is an empty snapshot recorded first: marker exists, no item rows.
+        assert_eq!(
+            record_item_report_items(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:00:00",
+                &[],
+                SNAPSHOT_IMPORT
+            )
+            .unwrap(),
+            0
+        );
+        assert!(
+            item_history_snapshot_exists(&conn, "Zen", "Dreva", "2026-10-26 12:00:00").unwrap()
+        );
+        // Older positive snapshot T1 must zero-fill the next marker T2.
+        assert_eq!(
+            record_item_report_items(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 11:00:00",
+                &[
+                    ("Sword".to_string(), Some(9), 5, true),
+                    ("Potion".to_string(), Some(4), 2, false),
+                ],
+                SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            4,
+            "A/B positives at T1 plus zero rows at empty T2"
+        );
+        let at_t2 = get_item_quantity_at_for(&conn, "Zen", "Dreva", "Sword", "2026-10-26 12:00:00")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (at_t2.timestamp.as_str(), at_t2.total_count),
+            ("2026-10-26 12:00:00", 0)
+        );
+        // T3 A: previous marker T2 has no positive rows, so B stays 0 at T3.
+        assert_eq!(
+            record_item_report_items(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 13:00:00",
+                &[("Sword".to_string(), Some(9), 3, true)],
+                SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        let potion_at_t3 =
+            get_item_quantity_at_for(&conn, "Zen", "Dreva", "Potion", "2026-10-26 13:00:00")
+                .unwrap()
+                .unwrap();
+        assert_eq!(potion_at_t3.total_count, 0);
+        assert_eq!(potion_at_t3.timestamp, "2026-10-26 12:00:00");
+    }
+
+    #[test]
+    fn snapshot_repair_trims_and_skips_blank_names() {
+        let conn = setup();
+        conn.execute_batch(
+            "INSERT INTO character_item_snapshots (id, character_name, server_name, snapshot_timestamp, raw_json)
+             VALUES (1,'Zen','Dreva','2026-10-26T12:00:00Z','{}');
+             INSERT INTO character_snapshot_items
+                (item_snapshot_id, type_id, storage_vault, is_in_inventory, stack_size, item_name)
+             VALUES (1, 9, '', 1, 2, '  Sword  '),
+                    (1, 9, '', 1, 3, 'Sword'),
+                    (1, 4, '', 0, 5, '   '),
+                    (1, 4, '', 0, 6, '');",
+        )
+        .unwrap();
+        assert_eq!(
+            record_item_history_from_snapshot(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", 1)
+                .unwrap(),
+            1
+        );
+        let sword = get_item_quantity_at_for(&conn, "Zen", "Dreva", "Sword", "2026-10-26 12:00:00")
+            .unwrap()
+            .unwrap();
+        assert_eq!((sword.inventory_count, sword.total_count), (5, 5));
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM item_quantity_history", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 1, "blank names skipped and trimmed names merged");
     }
 
     #[test]

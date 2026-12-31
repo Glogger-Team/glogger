@@ -1556,6 +1556,7 @@ export const useGameStateStore = defineStore("gameState", () => {
               "milking",
               "report_stats",
               "deaths",
+              "item_quantity_history",
             ].includes(domain)
           ) {
             console.warn(
