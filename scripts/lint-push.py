@@ -3,12 +3,12 @@
 
 Reads the CI path-filter scopes from `.github/workflows/lint.yml` (via
 `scripts/lint-scoped.py`) so the push gate and Stage A agree on scope
-mapping. Any pushed diff touching the heavy scopes (`rust`, `frontend`, or
-`runall`), an empty diff, an unresolvable base, an unknown scope, or a
-classifier error fails closed to the full push set (`lint:typecheck` +
-`lint:clippy` alongside `lint:fast`, `lint:markdown-push`, and
-`lint:parity-push`); docs-only, `.omp/config.yml`, and script-only diffs
-skip the two heavy slices.
+mapping. Except for comment-only diffs (below), any pushed diff touching
+the heavy scopes (`rust`, `frontend`, or `runall`), an empty diff, an
+unresolvable base, an unknown scope, or a classifier error fails closed to
+the full push set (`lint:typecheck` + `lint:clippy` alongside `lint:fast`,
+`lint:markdown-push`, and `lint:parity-push`); docs-only,
+`.omp/config.yml`, and script-only diffs skip the two heavy slices.
 
 Comment-only diffs reuse `scripts/lint-scoped.py`'s classifier: when every
 changed file matching an active `rust`/`frontend` heavy scope is
