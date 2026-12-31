@@ -82,6 +82,12 @@ def main() -> int:
         f"{shared_target} (owner-stamp cleans glogger on worktree switch; "
         "explicit CARGO_TARGET_DIR passthrough; raw cargo/tauri dev use src-tauri/target)"
     )
+    print(
+        "TODO closeout guard: before adding a TODO.md hunk run "
+        "`python scripts/todo-fold.py --check-closeout`; if another open PR "
+        "touches TODO.md, defer the hunk (single-owner rule in "
+        "docs/agents/workflow-contract.md § Fold)."
+    )
     print(f"Ready: {path} on {args.branch} (node_modules installed).")
     return 0
 
