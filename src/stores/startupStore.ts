@@ -21,6 +21,7 @@ import { useResuscitateStore } from "./resuscitateStore";
 import { useWatchwordAlertStore } from "./watchwordAlertStore";
 import { useAutoSkillbookWatch } from "../composables/useAutoSkillbookWatch";
 import type { WatchRuleTriggered } from "../types/database";
+import { useTimerStore } from "./timerStore";
 import type { DamageOnPlayerPayload } from "../types/combat";
 
 export type StartupPhase =
@@ -926,6 +927,7 @@ export const useStartupStore = defineStore("startup", () => {
             `Delete committed in the database, but settings re-read failed: ${message} Re-run the operation to retry.`,
             retry,
           );
+          useTimerStore().forgetIdentity(request.character, request.server);
           return finalizeTransition(generation, {
             ok: false,
             committed: true,
@@ -958,6 +960,7 @@ export const useStartupStore = defineStore("startup", () => {
               retry,
               false,
             );
+            useTimerStore().forgetIdentity(request.character, request.server);
             return finalizeTransition(generation, {
               ok: false,
               committed: true,
@@ -999,6 +1002,7 @@ export const useStartupStore = defineStore("startup", () => {
         if (!isTransitionCurrent(generation))
           return supersededTransitionResult();
       }
+      useTimerStore().forgetIdentity(request.character, request.server);
       tailStarted = true;
       invalidateAllCharacterCaches();
       try {
@@ -1244,8 +1248,10 @@ export const useStartupStore = defineStore("startup", () => {
             message: identityTransition.value.warning.message,
           });
         }
+        useTimerStore().forgetIdentity(request.character, request.server);
       }
       tailStarted = true;
+      useTimerStore().forgetIdentity(request.character, request.server);
       invalidateAllCharacterCaches();
       const renamedIsActive =
         settingsStore.settings.activeCharacterName === newCharacter &&

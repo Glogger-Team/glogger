@@ -611,6 +611,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 113)?;
     }
 
+    if current_version < 114 {
+        migration_v114_user_timer_client_id(conn)?;
+        super::record_migration(conn, 114)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -2239,6 +2244,23 @@ fn migration_v113_quest_completion_ledger(conn: &Connection) -> Result<()> {
             COALESCE(source_line_id, ''));
         CREATE INDEX IF NOT EXISTS idx_quest_completions_char_ts
             ON quest_completions(character_name, server_name, completed_at);",
+    )?;
+    Ok(())
+}
+
+/// Migration V114: stable client id for idempotent user timer inserts.
+///
+/// A lost IPC response after a committed `save_user_timer` insert used to
+/// leave the frontend with no adopted row id; the next retry sent `id = null`
+/// again and inserted a duplicate. `client_id` is a frontend-generated stable
+/// key (persisted in the identity-scoped cache) so inserts upsert by
+/// (character, server, client_id) instead of blindly inserting.
+fn migration_v114_user_timer_client_id(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE user_timers ADD COLUMN client_id TEXT;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_user_timers_client_id
+            ON user_timers(character_name, server_name, client_id)
+            WHERE client_id IS NOT NULL;",
     )?;
     Ok(())
 }
