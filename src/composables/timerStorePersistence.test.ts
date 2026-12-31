@@ -2074,8 +2074,9 @@ describe("timerStore SQLite persistence", () => {
         ["1", tempId].sort(),
       );
 
-      // Make cache/backend differ so a resurrected failed-token block is observable.
-      storage.delete(key);
+      // Cache still holds the adopted timer (id "1", clientId tempId, label "Sticky").
+      // Backend differs. If stale failed tokens were resurrected, prune would keep them
+      // (cached timer is live) and hasFailed would block apply, leaving "Sticky".
       rows.set(
         1,
         backendRow({
@@ -2109,6 +2110,107 @@ describe("timerStore SQLite persistence", () => {
       // Reconciles (not blocked by resurrected stale token) and applies backend row.
       assert.equal(store.timers.length, 1);
       assert.equal(store.timers[0].label, "From backend");
+    } finally {
+      localStorage.setItem = originalSetItem;
+      localStorage.removeItem = originalRemoveItem;
+      console.warn = originalWarn;
+    }
+  });
+
+  it("clearFailed sweeps alias and numeric failed tokens and keeps empty set authoritative", async () => {
+    const key = cacheKeyFor("Alice", "Dreva");
+    const tempId = "temp1";
+    // Restarted-store state: adopted timer in cache, alias temp->numeric, both failed tokens on disk.
+    storage.set(
+      key,
+      JSON.stringify([
+        {
+          id: "1",
+          label: "Sticky",
+          durationSecs: 60,
+          endsAt: null,
+          pausedRemaining: 30,
+          clientId: tempId,
+        },
+      ]),
+    );
+    storage.set(key + ":aliases", JSON.stringify({ [tempId]: "1" }));
+    storage.set(key + ":failed", JSON.stringify([tempId, "1"]));
+
+    const originalSetItem = localStorage.setItem.bind(localStorage);
+    const originalRemoveItem = localStorage.removeItem.bind(localStorage);
+    let failFailedWrite = false;
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      localStorage.setItem = (k: string, v: string) => {
+        if (failFailedWrite && k.includes(":failed")) throw new Error("quota");
+        return originalSetItem(k, v);
+      };
+      localStorage.removeItem = (k: string) => {
+        if (failFailedWrite && k.includes(":failed")) throw new Error("quota");
+        return originalRemoveItem(k);
+      };
+
+      const rows = new Map<number, Record<string, unknown>>();
+      installBackend({
+        get_user_timers: () => [...rows.values()],
+        save_user_timer: (args) => {
+          const input = args.timer as Record<string, unknown>;
+          const row = backendRow({
+            id: 1,
+            label: input.label,
+            duration_seconds: input.duration_seconds,
+            started_at: input.started_at,
+            paused_at: input.paused_at ?? null,
+            character_name: args.characterName,
+            server_name: args.serverName,
+          });
+          rows.set(1, row);
+          return row;
+        },
+      });
+
+      const settings = settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      assert.equal(store.timers[0].id, "1");
+
+      // Successful save clears failed token; write/remove failure leaves stale disk tokens.
+      failFailedWrite = true;
+      store.restartTimer("1");
+      await flush();
+      failFailedWrite = false;
+      assert.deepEqual(
+        JSON.parse(storage.get(key + ":failed") ?? "[]").sort(),
+        ["1", tempId].sort(),
+      );
+
+      // Switch away/back: in-memory empty set must stay authoritative (no union resurrection).
+      settings.installFromBackend(
+        makeBackend({
+          revision: 1,
+          active_character_name: "Bob",
+          active_server_name: "Dreva",
+        }),
+      );
+      await flush();
+      settings.installFromBackend(
+        makeBackend({
+          revision: 2,
+          active_character_name: "Alice",
+          active_server_name: "Dreva",
+        }),
+      );
+      await flush();
+
+      // Reconciles and applies backend row (not blocked by resurrected stale tokens).
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(rows.size, 1);
     } finally {
       localStorage.setItem = originalSetItem;
       localStorage.removeItem = originalRemoveItem;
