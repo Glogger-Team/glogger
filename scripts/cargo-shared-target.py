@@ -102,8 +102,21 @@ def exclusive_lock(target_dir: Path):
     try:
         if os.name == "nt":
             import msvcrt
+            import time
 
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            # LK_LOCK only retries ~10x1s then raises OSError; cargo can run for
+            # minutes, so acquire with LK_NBLCK in a retry loop (indefinite).
+            acquired = False
+            while not acquired:
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    acquired = True
+                except OSError:
+                    print(
+                        "cargo-shared-target: waiting for cargo target lock",
+                        file=sys.stderr,
+                    )
+                    time.sleep(0.2)
         else:
             import fcntl
 
@@ -173,7 +186,9 @@ def main(argv: list[str], *, env: dict[str, str] | None = None) -> int:
             clean_glogger(cwd=Path.cwd(), env=env_with_target)
         write_owner(shared_target, owner)
 
-    return run_cargo(cargo_args, cwd=Path.cwd(), env=env_with_target)
+        # Hold the lock for the entire cargo invocation so concurrent worktrees
+        # serialize (no cross-worktree clean/rebuild race).
+        return run_cargo(cargo_args, cwd=Path.cwd(), env=env_with_target)
 
 
 def self_test() -> int:

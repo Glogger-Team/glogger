@@ -859,10 +859,12 @@ jobs:
     needs: [changes]
     env:
       # Keep rust-cache (workspaces: src-tauri -> src-tauri/target) aligned with
-      # cargo. mise.toml [env] defaults CARGO_TARGET_DIR to a shared per-user
-      # cache (ticket 15) for local worktrees; an explicit env wins, so pin CI
-      # to the workspace target to preserve restore/save. release.yml is
-      # unaffected (no mise cargo tasks).
+      # cargo. mise.toml no longer sets a global CARGO_TARGET_DIR (ticket 15
+      # redesign); the shared cache now comes from scripts/cargo-shared-target.py
+      # (invoked by lint:clippy/lint:test), which defaults to a per-user target
+      # when CARGO_TARGET_DIR is unset. An explicit env wins, so pin CI to the
+      # workspace target to preserve restore/save. release.yml is unaffected
+      # (no mise cargo tasks).
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - name: Checkout
