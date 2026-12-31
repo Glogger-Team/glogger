@@ -2157,7 +2157,12 @@ describe("timerStore SQLite persistence", () => {
 
       const rows = new Map<number, Record<string, unknown>>();
       installBackend({
-        get_user_timers: () => [...rows.values()],
+        get_user_timers: (args) => {
+          if (args.characterName !== "Alice" || args.serverName !== "Dreva") {
+            return [];
+          }
+          return [...rows.values()];
+        },
         save_user_timer: (args) => {
           const input = args.timer as Record<string, unknown>;
           const row = backendRow({
@@ -2189,6 +2194,25 @@ describe("timerStore SQLite persistence", () => {
         ["1", tempId].sort(),
       );
 
+      // When writes succeed, clearFailed removes the failed-token key.
+      store.restartTimer("1");
+      await flush();
+      assert.equal(storage.get(key + ":failed"), undefined);
+
+      // Make backend differ so resurrected-token block is observable (cached "Sticky" would remain).
+      rows.set(
+        1,
+        backendRow({
+          id: 1,
+          label: "From backend",
+          duration_seconds: 60,
+          started_at: "2026-12-30 10:00:00",
+          paused_at: null,
+          character_name: "Alice",
+          server_name: "Dreva",
+        }),
+      );
+
       // Switch away/back: in-memory empty set must stay authoritative (no union resurrection).
       settings.installFromBackend(
         makeBackend({
@@ -2210,7 +2234,7 @@ describe("timerStore SQLite persistence", () => {
       // Reconciles and applies backend row (not blocked by resurrected stale tokens).
       assert.equal(store.timers.length, 1);
       assert.equal(store.timers[0].id, "1");
-      assert.equal(rows.size, 1);
+      assert.equal(store.timers[0].label, "From backend");
     } finally {
       localStorage.setItem = originalSetItem;
       localStorage.removeItem = originalRemoveItem;
