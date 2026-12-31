@@ -129,7 +129,7 @@ def self_test() -> int:
         else:
             print(f"self-test FAIL: {name} {detail}")
 
-    # Scope -> heavy push slices mapping (per-slice).
+    # Scope-group mapping: docs/.omp/scripts skip both; heavy scopes run both.
     cases: list[tuple[list[str], tuple[bool, bool]]] = [
         (["docs/README.md"], (False, False)),
         ([".omp/config.yml"], (False, False)),
@@ -150,8 +150,9 @@ def self_test() -> int:
             f"got={(clippy, typecheck)} expected={expected}",
         )
 
-    # Scope-level: any heavy scope (or runall) runs the full push set; only
-    # non-heavy scopes skip both heavy slices; empty scope set fails closed.
+    # Scope-level: any heavy scope (or runall) runs the full push set;
+    # non-heavy/unmatched scopes skip both; empty diff/base failure/unknown
+    # fail closed.
     for scopes in ({"rust"}, {"frontend"}, {"rust", "actions"}, {"runall"}):
         check(
             f"heavy scope set {sorted(scopes)}",
