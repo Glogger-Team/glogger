@@ -3,11 +3,11 @@
 
 Reads the CI path-filter scopes from `.github/workflows/lint.yml` (via
 `scripts/lint-scoped.py`) so the push gate and Stage A agree on scope
-mapping. `lint:clippy` runs iff the `rust` scope (or `runall`) is active;
-`lint:typecheck` runs iff the `frontend` scope (or `runall`) is active.
-Base-resolution failure, an empty diff, or `runall` fail closed to the
-full push set (both heavy slices). Always runs `lint:fast`,
-`lint:markdown-push`, and `lint:parity-push`.
+mapping. Any pushed diff touching the heavy scopes (`rust`, `frontend`, or
+`runall`), an empty diff, an unresolvable base, or an unknown scope fails
+closed to the full push set (`lint:typecheck` + `lint:clippy` alongside
+`lint:fast`, `lint:markdown-push`, and `lint:parity-push`); docs-only,
+`.omp/config.yml`, and script-only diffs skip the two heavy slices.
 """
 
 from __future__ import annotations
@@ -96,13 +96,11 @@ def push_slices(
     """Return (run_clippy, run_typecheck)."""
     if fail_closed:
         return True, True
-    if "runall" in active_scopes:
-        return True, True
     if not active_scopes.issubset(EXPECTED_SCOPES):
         return True, True
-    run_clippy = "rust" in active_scopes
-    run_typecheck = "frontend" in active_scopes
-    return run_clippy, run_typecheck
+    if active_scopes & {"rust", "frontend", "runall"}:
+        return True, True
+    return False, False
 
 
 def classify(files: list[str], *, base_ok: bool = True) -> tuple[bool, bool, bool]:
@@ -136,9 +134,9 @@ def self_test() -> int:
         (["docs/README.md"], (False, False)),
         ([".omp/config.yml"], (False, False)),
         (["scripts/lint-push.py"], (False, False)),
-        (["src/foo.ts"], (False, True)),
-        (["src/foo.vue"], (False, True)),
-        (["src-tauri/src/lib.rs"], (True, False)),
+        (["src/foo.ts"], (True, True)),
+        (["src/foo.vue"], (True, True)),
+        (["src-tauri/src/lib.rs"], (True, True)),
         (["mise.toml"], (True, True)),
         ([".pre-commit-config.yaml"], (True, True)),
         ([".github/workflows/lint.yml"], (True, True)),
@@ -151,6 +149,16 @@ def self_test() -> int:
             (clippy, typecheck) == expected,
             f"got={(clippy, typecheck)} expected={expected}",
         )
+
+    # Scope-level: any heavy scope (or runall) runs the full push set; only
+    # non-heavy scopes skip both heavy slices; empty scope set fails closed.
+    for scopes in ({"rust"}, {"frontend"}, {"rust", "actions"}, {"runall"}):
+        check(
+            f"heavy scope set {sorted(scopes)}",
+            push_slices(scopes) == (True, True),
+        )
+    check("docs/actions scopes skip both", push_slices({"actions"}) == (False, False))
+    check("unmatched paths skip both", push_slices(set()) == (False, False))
 
     # Empty diff and base-resolution failure fail closed.
     clippy, typecheck, fc = classify([], base_ok=True)
