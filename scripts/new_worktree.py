@@ -13,6 +13,7 @@ pre-push lint:typecheck fail on missing vue-tsc.
 
 import argparse
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,19 @@ def main() -> int:
         f"base: {args.base} {base_sha}\nstatus-at-cut:\n{status}\npackage-lock-sha256: {lock_hash}\n"
     )
     print(f"Baseline: {manifest}")
+    shared_target = os.environ.get("CARGO_TARGET_DIR")
+    if not shared_target:
+        home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
+        shared_target = (
+            str(Path(home) / ".cache" / "glogger" / "cargo-target")
+            if home
+            else str(root / "src-tauri" / "target")
+        )
+    print(
+        "Cargo target (lint/test guarded shared): "
+        f"{shared_target} (owner-stamp cleans glogger on worktree switch; "
+        "explicit CARGO_TARGET_DIR passthrough; raw cargo/tauri dev use src-tauri/target)"
+    )
     print(f"Ready: {path} on {args.branch} (node_modules installed).")
     return 0
 

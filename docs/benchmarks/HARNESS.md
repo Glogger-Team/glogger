@@ -45,6 +45,12 @@ where paths are stable; opt in there with `RUSTC_WRAPPER=sccache`.)
   rate limits; queue the rest and start each as one exits.
 - Per-worktree `CARGO_TARGET_DIR=<wt>/src-tauri/target-bench` isolates
   builds; `target-bench/` is untracked harness scratch, never scored.
+  This explicit export is required: ticket lint/test cargo entry points
+  (`mise run lint:clippy` / `lint:test`) route through
+  `scripts/cargo-shared-target.py`, which uses a guarded shared per-user target
+  (`~/.cache/glogger/cargo-target` default) for warm deps. The wrapper
+  passthroughs when `CARGO_TARGET_DIR` is already set, so the benchmark export
+  keeps benchmark builds/runs isolated from ticket worktrees.
 - Same frozen prompt file for every run; record its sha256 per round.
 - `--max-time 30m` bounds unattended runs; record wall time + exit per run.
 
@@ -83,3 +89,13 @@ warm) instead of deleting `target-bench/`, then `cargo test` in the same
   install` once per checkout, or the pre-push `lint` set fails at
   `lint:typecheck` (`vue-tsc` not recognized) and the push looks broken.
   (Root cause of the 2026-11-15 hook failure on this branch.)
+- Ticket lint/test cargo (`mise run lint:clippy` / `lint:test`) uses a guarded
+  shared per-user target dir (`~/.cache/glogger/cargo-target` by default,
+  `scripts/cargo-shared-target.py`). The wrapper holds an OS lock across the
+  cargo invocation and, on owner-worktree change (or missing owner stamp with
+  existing artifacts), runs `cargo clean -p glogger` (dev+release) so stale
+  workspace-root crate artifacts are not reused across worktrees; deps stay
+  warm. Same-worktree repeats skip the clean. Raw `cargo` / tauri dev / release
+  builds default to each worktree's own `src-tauri/target` (no global mise
+  `CARGO_TARGET_DIR`). Benchmarks keep isolation by exporting
+  `CARGO_TARGET_DIR=<wt>/src-tauri/target-bench` (wrapper passthrough).

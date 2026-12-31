@@ -44,7 +44,23 @@ NATIVE_PORT = int(os.environ.get("GLOGGER_NATIVE_PORT", "4445"))
 VITE_PORT = int(os.environ.get("GLOGGER_VITE_PORT", "1420"))
 
 REPO = Path(os.environ.get("GLOGGER_REPO", str(Path(__file__).resolve().parent.parent)))
-BINARY = REPO / "src-tauri" / "target" / "debug" / "glogger"
+
+
+def _cargo_target_dir() -> Path:
+    explicit = os.environ.get("CARGO_TARGET_DIR")
+    if explicit:
+        p = Path(explicit)
+        if not p.is_absolute():
+            # build_app() runs cargo from REPO/src-tauri.
+            p = (REPO / "src-tauri" / p).resolve()
+        return p
+    # Per-worktree default: raw dev builds stay isolated (shared cache is only
+    # for lint/test via scripts/cargo-shared-target.py).
+    return REPO / "src-tauri" / "target"
+
+
+CARGO_TARGET_DIR = _cargo_target_dir()
+BINARY = CARGO_TARGET_DIR / "debug" / "glogger"
 
 VITE_LOG = STATE_DIR / "vite.log"
 DRIVER_LOG = STATE_DIR / "driver.log"
@@ -62,7 +78,7 @@ PORT_OWNER_MARKERS = (
     "vite",
     "tauri-driver",
     "WebKitWebDriver",
-    "target/debug/glogger",
+    "/debug/glogger",
 )
 
 SPECIAL_KEYS = {
@@ -344,9 +360,13 @@ def ensure_driver() -> dict:
 
 
 def build_app() -> None:
-    target_dir = REPO / "src-tauri"
-    print(f"[glogger-headless] cargo build ({target_dir})", file=sys.stderr)
-    result = subprocess.run(["cargo", "build"], cwd=target_dir, check=False)
+    src_tauri = REPO / "src-tauri"
+    print(
+        f"[glogger-headless] cargo build ({src_tauri}, CARGO_TARGET_DIR={CARGO_TARGET_DIR})",
+        file=sys.stderr,
+    )
+    env = {**os.environ, "CARGO_TARGET_DIR": str(CARGO_TARGET_DIR)}
+    result = subprocess.run(["cargo", "build"], cwd=src_tauri, env=env, check=False)
     if result.returncode != 0:
         raise HeadlessError(f"cargo build failed (exit {result.returncode})")
 
