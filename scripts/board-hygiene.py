@@ -27,6 +27,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -41,6 +42,7 @@ REF_RE = re.compile(r"#(\d+)\b")
 MERGED_CLAIM_RE = re.compile(r"^\s*merged\b", re.IGNORECASE)
 DONE_CLAIM_RE = re.compile(r"^\s*done\b", re.IGNORECASE)
 READY_GROUP_RE = re.compile(r"\b(?:unblocked|ready)\b", re.IGNORECASE)
+BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 SNAPSHOT_TS_RE = re.compile(
     r"Live snapshot \(generated (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\)"
 )
@@ -55,6 +57,21 @@ class TitleFix(NamedTuple):
 
 def _strip(text: str) -> str:
     return text.replace("**", "").replace("`", "").strip()
+
+
+def _lead_of(cell: str) -> str:
+    """Mirror parse.js leadOf: bold group, else the text before ';' or '('."""
+    bold = BOLD_RE.search(cell or "")
+    if bold:
+        raw = _strip(bold.group(1))
+    else:
+        raw = re.split(r"[;(]", _strip(cell), maxsplit=1)[0].strip()
+    return re.sub(r"^[\s:—–-]+", "", raw).strip()
+
+
+def read_board(path: Path) -> str:
+    """Read the board without newline translation (keeps CRLF)."""
+    return path.read_bytes().decode("utf-8")
 
 
 def _split_cells(line: str) -> list[str]:
@@ -383,8 +400,7 @@ def inspect(
     title_seen = False
     for row in rows:
         cell = row.get(state_col, "")
-        clean = _strip(cell)
-        claims_merged = "merged" in clean.casefold()
+        claims_merged = bool(re.search(r"\bmerged\b", _lead_of(cell).casefold()))
         prs = sorted({int(n) for n in PR_RE.findall(cell)})
         for number in prs:
             if pr_lookup is None:
@@ -480,6 +496,37 @@ def self_test() -> int:
     )
     errors, _ = inspect(bad_track, pr_lookup=lookup)
     check("merged claim vs OPEN PR errors", any("merged" in e.lower() for e in errors))
+
+    detail_mentions_merged = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | **PR #11 PR-ready**; rebased on merged main |",
+    )
+    errors, _ = inspect(detail_mentions_merged, pr_lookup=lookup)
+    check(
+        "merged word in detail after lead is not a merged claim",
+        not any("track row says merged" in e for e in errors),
+    )
+    unmerged_lead = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | PR #11 unmerged |",
+    )
+    errors, _ = inspect(unmerged_lead, pr_lookup=lookup)
+    check(
+        "unmerged lead is not a merged claim",
+        not any("track row says merged" in e for e in errors),
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        crlf_path = Path(tmp) / "crlf.md"
+        crlf_path.write_bytes(b"# B (updated 2026-01-01)\r\n\r\n## 2026-01-02 work\r\n")
+        crlf_text = read_board(crlf_path)
+        check("read_board preserves CRLF", "\r\n" in crlf_text)
+        fixed = with_title_date(crlf_text, "2026-01-02")
+        check(
+            "fix-date style rewrite keeps CRLF",
+            fixed.text is not None
+            and fixed.text == crlf_text.replace("2026-01-01", "2026-01-02"),
+        )
 
     bad_frontier = clean_board.replace("merged (#10)", "merged (#11)")
     errors, _ = inspect(bad_frontier, pr_lookup=lookup)
@@ -672,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     path = Path(args.board)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_board(path)
     except OSError as exc:
         print(f"board-hygiene: cannot read {path}: {exc}")
         return 1

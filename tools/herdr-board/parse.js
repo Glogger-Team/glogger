@@ -25,7 +25,7 @@ export function withTitleDate(text, date) {
 
 export function classify(state) {
   const s = strip(state).toLowerCase();
-  if (s.includes("merged")) return "done";
+  if (/\bmerged\b/.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
     /\bblocked\b/.test(s) ||
@@ -141,15 +141,14 @@ function normTicket(v) {
 const TITLE_STOP = new Set(["parent", "worker", "review", "merged"]);
 
 function frontierGroups(section) {
-  const groups = [];
-  let cur = null;
+  let cur = { label: "Frontier", lines: [] };
+  const groups = [cur];
   for (const l of section.lines) {
     if (l.startsWith("### ")) {
       cur = { label: l.slice(4).trim(), lines: [] };
       groups.push(cur);
-    } else if (cur) cur.lines.push(l);
+    } else cur.lines.push(l);
   }
-  if (!groups.length) groups.push({ label: "Frontier", lines: section.lines });
   const out = [];
   for (const g of groups) {
     for (const tb of tablesInLines(g.lines)) {

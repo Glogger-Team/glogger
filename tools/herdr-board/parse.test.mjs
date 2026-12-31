@@ -100,6 +100,7 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("PR #2 PR-ready, awaiting merge"), "blocked");
   assert.equal(classify("worker in flight"), "working");
   assert.equal(classify("queued after 12"), "idle");
+  assert.equal(classify("queued after PR #42 unmerged"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -218,6 +219,25 @@ test("parseBoard fixes frontier fallback columns, duplicate labels and no-### gr
   assert.deepEqual(noGroups.frontier, [
     { label: "Frontier", rows: [{ ticket: "c", backlog: "z", blockedBy: "none" }] },
   ]);
+
+  const leadAndGrouped = parseBoard(`# B
+
+## Refreshed ticket frontier
+
+| Ticket | Backlog | Blocked by |
+|---|---|---|
+| lead.md | leading | none |
+
+### Grouped
+| Ticket | Backlog | Blocked by |
+|---|---|---|
+| g.md | grouped | none |
+`);
+  assert.deepEqual(
+    leadAndGrouped.frontier.map((g) => g.label),
+    ["Frontier", "Grouped"],
+  );
+  assert.equal(leadAndGrouped.frontier[0].rows[0].ticket, "lead.md");
 });
 
 test("parseBoard picks the last State section and ignores HTML comments in next action", () => {

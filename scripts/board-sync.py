@@ -63,19 +63,8 @@ def upsert_block(text: str, block: str) -> str:
     if start_at != -1 and end_at != -1 and end_at > start_at:
         after_end = end_at + len(END)
         tail = text[after_end:]
-        if tail.startswith("\r\n"):
-            tail = tail[2:]
-        elif tail.startswith("\n"):
-            tail = tail[1:]
-        head = text[:start_at]
-        merged = f"{head}{block}"
-        if tail:
-            merged = (
-                f"{merged}\n\n{tail.lstrip()}"
-                if not tail.startswith("\n")
-                else f"{merged}{tail}"
-            )
-        return merged.rstrip("\n") + "\n"
+        merged = f"{text[:start_at]}{block}{tail}"
+        return merged if merged.endswith("\n") else merged + "\n"
     if start_at != -1 or end_at != -1:
         raise ValueError("board-sync markers are unbalanced; fix them by hand")
     base = text.rstrip("\n")
@@ -146,7 +135,13 @@ def _run_json(cmd: list[str], timeout: int = 30) -> tuple[object | None, str | N
         msg = (proc.stderr or proc.stdout or "").strip()
         first = msg.splitlines()[0][:160] if msg else f"exit {proc.returncode}"
         return None, first
-    return json.loads(proc.stdout or "null"), None
+    raw = proc.stdout or ""
+    if not raw.strip():
+        return None, "empty output"
+    try:
+        return json.loads(raw), None
+    except ValueError as exc:
+        return None, f"bad JSON: {exc}"
 
 
 def collect(
@@ -156,17 +151,22 @@ def collect(
 ]:
     notes: list[str] = []
     worktrees: list[dict[str, str]] = []
-    proc = subprocess.run(
-        ["git", "worktree", "list", "--porcelain"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    if proc.returncode == 0:
-        worktrees = parse_worktrees(proc.stdout)
-    else:
-        notes.append(f"git worktree list failed: {proc.stderr.strip()[:160]}")
+    try:
+        proc = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        proc = None
+        notes.append(f"git worktree list failed: {exc}")
+    if proc is not None:
+        if proc.returncode == 0:
+            worktrees = parse_worktrees(proc.stdout)
+        else:
+            notes.append(f"git worktree list failed: {proc.stderr.strip()[:160]}")
     prs_raw, pr_error = _run_json(
         [
             "gh",
@@ -254,11 +254,37 @@ def self_test() -> int:
     )
     check("replacement keeps curated text", replaced.startswith(base))
     check("replacement is idempotent", upsert_block(replaced, second) == replaced)
+    with_tail = f"{base}\n{START}\nold\n{END}\n\n## Notes\nkeep me\n"
+    updated = upsert_block(with_tail, block)
+    check(
+        "tail after end marker preserved verbatim",
+        updated.endswith(f"{END}\n\n## Notes\nkeep me\n"),
+    )
+    check("tail update is idempotent", upsert_block(updated, block) == updated)
+    crlf = f"# B\r\n\r\n{START}\r\nold\r\n{END}\r\n\r\n## Notes\r\nkeep\r\n"
+    crlf_out = upsert_block(crlf, block)
+    check(
+        "CRLF tail after end marker preserved",
+        crlf_out.endswith(f"{END}\r\n\r\n## Notes\r\nkeep\r\n"),
+    )
     try:
         upsert_block(f"{base}\n{START}\nbroken\n", block)
         check("unbalanced markers raise", False)
     except ValueError:
         check("unbalanced markers raise", True)
+
+    raw_bad, bad_error = _run_json([sys.executable, "-c", "print('not json')"])
+    check(
+        "non-JSON output returns error instead of raising",
+        raw_bad is None and bool(bad_error) and "bad JSON" in bad_error,
+    )
+    raw_empty, empty_error = _run_json([sys.executable, "-c", "print('')"])
+    check(
+        "empty JSON output returns error instead of raising",
+        raw_empty is None and bool(empty_error),
+    )
+    raw_ok, ok_error = _run_json([sys.executable, "-c", "print('{\"a\": 1}')"])
+    check("valid JSON output parses", raw_ok == {"a": 1} and ok_error is None)
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
@@ -282,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     path = Path(args.board)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
     except OSError as exc:
         print(f"board-sync: cannot read {path}: {exc}")
         return 1
