@@ -44,7 +44,7 @@ Start with currencies, then expand to item quantities.
   overwrite old inventory reports in the reports folder, so they are a historical
   backfill source.
 
-### Existing time-series family (no new tables needed)
+### Existing time-series family
 
 `item_transactions`, `favor_events` (v91/v97), `chat_xp_awards` +
 `xp_snapshot_at` anchor (v101), per-import snapshot children
@@ -53,17 +53,13 @@ Start with currencies, then expand to item quantities.
 
 ## Gaps
 
-- No point-in-time absolute quantity history for all currencies (14 keys) or for
-  aggregated item totals. `character_currencies` answers per-export balances only;
-  councils have a delta ledger (`council_events`, v103) and an implemented wealth
-  history view (`CouncilWealthView.vue` via `get_council_history`), but there is no
-  multi-currency absolute series or trend view beyond councils.
-- No periodic report of current owned item totals (`inventory_count`,
-  `storage_count`, `total_count`) over time.
-- No backend range/point-in-time query commands for non-council currency or item
-  quantity trends.
-- No trend UI for multi-currency or item quantities (currency/item picker, date
-  range, chart) beyond the council wealth view.
+- Aggregated item-total point-in-time history is still missing: no
+  `item_quantity_history` table or periodic report of current owned item totals
+  (`inventory_count`, `storage_count`, `total_count`) over time. Currency
+  absolute history now ships via `currency_quantity_history` (v114) with
+  import/live/periodic/boundary writers and range/point-in-time commands; no
+  trend UI exists yet for multi-currency or item quantities beyond the council
+  wealth view (`CouncilWealthView.vue` via `get_council_history`).
 
 ## Governing rule: the time-question test
 
@@ -322,4 +318,3 @@ see `LootDonutChart.vue`). Lives in Economics.
   answer per-export balances; the wealth view pins level via the anchor).
 - History tables for the post-v1 `game_state_*` domains without a named
   consumer.
-- Schema, backend, or UI implementation in this docs ticket.
