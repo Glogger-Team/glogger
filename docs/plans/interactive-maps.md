@@ -32,7 +32,7 @@ Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, ver
 
 Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). [INFERENCE] `y` is the vertical axis (NPC `Pos` y: -126.00042 to 923.119995; landmark `Loc` y: -126.488998 to 973.969971), so a 2D top-down map uses world `x` and `z` for horizontal position and depth. No CDN field, loader, or cited source establishes this axis convention — only the field names and ranges are evidenced. Treat it as an assumption and verify it per map through the coordinate reprojection validation in §3 (per-image affine calibration with ≥3 control points and max/median pixel-error check).
 
-NPCs without `Pos` (29/337) are mostly non-placed/system objects (work-order signs, altars/pedestals, guild roster, dye/placeholder NPCs, trainer spheres, etc.); placed NPC coverage is still high, but missing-`Pos` cases need a fallback (hide marker or anchor to area).
+NPCs without `Pos` (29/337) are a mixed set, not only non-placed/system records: alongside work-order signs, altars/pedestals, guild roster, dye/placeholder NPCs, and trainer spheres, the CDN examples include named NPCs/services without `Pos` — `NPC_AuShin` (Au Shin), `NPC_AkhisasRepresentative` (Akhisa's Messenger), and `NPC_Xilloh` (Xill Oh). Placed NPC coverage is still high (308/337), but every missing-`Pos` case needs an explicit fallback (hide marker, list-only entry, or area anchor); do not assume a no-`Pos` NPC is non-placed.
 
 ### Map images
 
@@ -90,7 +90,7 @@ Implications:
 - NPC markers and landmark markers (portals, meditation pillars, teleportation platforms) can be positioned from CDN data after a world->image transform.
 - Area-level map selection can use `AreaName`/area keys, but area bounds/center must come from calibration or derived point extents.
 - Storage vault markers have no direct coords; place them by resolving the vault's NPC/area linkage (and accept "area only" when no NPC coord resolves).
-- The 29 NPCs without `Pos` need an explicit fallback (omit marker, or list-only entry). They are mostly non-placed/system records (examples from CDN: work-order signs, altars/pedestals, guild roster, placeholder/dye NPCs, trainer spheres).
+- The 29/337 NPCs without `Pos` are a mixed set — work-order signs, altars/pedestals, guild roster, placeholder/dye NPCs, trainer spheres, and named NPCs/services such as `NPC_AuShin`/Au Shin, `NPC_AkhisasRepresentative`/Akhisa's Messenger, and `NPC_Xilloh`/Xill Oh. They need an explicit fallback (omit marker, list-only entry, or area anchor); do not assume they are all non-placed/system objects.
 
 ### 2. PG wiki map-image licensing / attribution
 
