@@ -261,7 +261,11 @@ let unlisten: UnlistenFn | null = null;
 
 onMounted(async () => {
   unlisten = await listen<string[]>("game-state-updated", (e) => {
-    if (e.payload.includes("inventory") || e.payload.includes("storage")) {
+    if (
+      e.payload.includes("inventory") ||
+      e.payload.includes("storage") ||
+      e.payload.includes("item_quantity_history")
+    ) {
       void reload();
     }
   });

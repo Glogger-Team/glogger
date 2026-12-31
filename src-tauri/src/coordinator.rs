@@ -428,6 +428,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                             character,
                             server
                         );
+                        self.app_handle
+                            .emit("game-state-updated", vec!["item_quantity_history"])
+                            .ok();
                     }
                     inserted > 0
                 }

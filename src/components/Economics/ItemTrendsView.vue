@@ -374,6 +374,7 @@ async function reload() {
   if (!id || !range || !range.start || !range.end || !item) {
     history.value = null;
     loading.value = false;
+    error.value = null;
     return;
   }
   loading.value = true;
@@ -399,6 +400,11 @@ async function reload() {
     history.value = rows;
   } catch (e: unknown) {
     if (seq !== reloadSeq) return;
+    const now = identityOf();
+    if (loadedRange.value !== range) return;
+    if (selectedItem.value !== item) return;
+    if (!now || now.character !== id.character || now.server !== id.server)
+      return;
     error.value = String(e);
   } finally {
     if (seq === reloadSeq) loading.value = false;
@@ -444,6 +450,9 @@ async function backfillFromReports() {
 
 watch(selectedItem, () => {
   history.value = null;
+  error.value = null;
+  reloadSeq++;
+  loading.value = false;
   if (!selectedItem.value) return;
   requestReload();
 });
@@ -458,6 +467,11 @@ watch(
     selectedItem.value = null;
     history.value = null;
     itemsError.value = null;
+    error.value = null;
+    backfillMessage.value = "";
+    backfillError.value = null;
+    reloadSeq++;
+    loading.value = false;
     void loadItems();
     requestReload();
   },
@@ -474,7 +488,11 @@ let unlisten: UnlistenFn | null = null;
 
 onMounted(async () => {
   unlisten = await listen<string[]>("game-state-updated", (e) => {
-    if (e.payload.includes("inventory") || e.payload.includes("storage")) {
+    if (
+      e.payload.includes("inventory") ||
+      e.payload.includes("storage") ||
+      e.payload.includes("item_quantity_history")
+    ) {
       void loadItems();
       requestReload();
     }

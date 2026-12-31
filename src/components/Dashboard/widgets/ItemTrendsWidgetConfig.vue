@@ -22,7 +22,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import SearchableSelect from "../../Shared/SearchableSelect.vue";
@@ -58,31 +58,59 @@ function identityOf() {
   return { character, server };
 }
 
+let itemsSeq = 0;
+
 async function loadItems() {
   const id = identityOf();
+  const seq = ++itemsSeq;
   if (!id) {
     items.value = [];
     return;
   }
   loading.value = true;
   try {
-    items.value = await invoke<ItemQuantityItemSummary[]>(
+    const rows = await invoke<ItemQuantityItemSummary[]>(
       "get_item_quantity_items",
       { characterName: id.character, serverName: id.server },
     );
+    if (seq !== itemsSeq) return;
+    const now = identityOf();
+    if (!now || now.character !== id.character || now.server !== id.server)
+      return;
+    items.value = rows;
     itemsError.value = null;
   } catch (e: unknown) {
+    if (seq !== itemsSeq) return;
+    const now = identityOf();
+    if (!now || now.character !== id.character || now.server !== id.server)
+      return;
     itemsError.value = String(e);
   } finally {
-    loading.value = false;
+    if (seq === itemsSeq) loading.value = false;
   }
 }
+
+watch(
+  () => {
+    const id = identityOf();
+    return id ? `${id.character}@${id.server}` : "";
+  },
+  () => {
+    items.value = [];
+    itemsError.value = null;
+    void loadItems();
+  },
+);
 
 let unlisten: UnlistenFn | null = null;
 
 onMounted(async () => {
   unlisten = await listen<string[]>("game-state-updated", (e) => {
-    if (e.payload.includes("inventory") || e.payload.includes("storage")) {
+    if (
+      e.payload.includes("inventory") ||
+      e.payload.includes("storage") ||
+      e.payload.includes("item_quantity_history")
+    ) {
       void loadItems();
     }
   });

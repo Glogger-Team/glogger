@@ -6212,12 +6212,13 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
 /// Creates the point-in-time item ownership series (plan
 /// `docs/plans/owned-quantity-tracking.md`, Phases 4–5) and backfills
 /// existing `character_item_snapshots` / `character_snapshot_items` rows in
-/// import order. Each snapshot aggregates stack sizes per item name into
-/// inventory vs storage counts; timestamps normalize to space-format naive UTC;
-/// `snapshot_type = 'import'`. Future writes come from inventory report import,
-/// periodic game-state snapshots, and historical report-file backfill (see
-/// `db::item_quantity_history_commands`). Lifecycle: `SCOPED_TABLES`, never
-/// `PURGE_TABLES`.
+/// normalized timestamp order (`id` tiebreak), collapsing snapshots that
+/// normalize to the same timestamp. Each snapshot aggregates stack sizes per
+/// item name into inventory vs storage counts; timestamps normalize to
+/// space-format naive UTC; `snapshot_type = 'import'`. Future writes come from
+/// inventory report import, periodic game-state snapshots, and historical
+/// report-file backfill (see `db::item_quantity_history_commands`).
+/// Lifecycle: `SCOPED_TABLES`, never `PURGE_TABLES`.
 fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS item_quantity_history (
@@ -6268,6 +6269,8 @@ fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
     type PositiveItems = Vec<(String, Option<i64>)>;
     let mut previous_positive: std::collections::HashMap<(String, String), PositiveItems> =
         std::collections::HashMap::new();
+    let mut seen_snapshots: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
 
     for (snapshot_id, character, server, raw_ts) in snapshots {
         let character = character.trim();
@@ -6276,6 +6279,9 @@ fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
             continue;
         }
         let timestamp = super::game_state_commands::normalize_contract_ts(&raw_ts);
+        if !seen_snapshots.insert((character.to_string(), server.to_string(), timestamp.clone())) {
+            continue;
+        }
         let grouped: Vec<(String, Option<i64>, i64, i64)> = {
             let mut stmt = conn.prepare(
                 "SELECT item_name, MIN(type_id),

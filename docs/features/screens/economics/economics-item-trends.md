@@ -23,8 +23,10 @@ Item quantity trends over time, backed by `item_quantity_history` (v114).
 1. `get_item_quantity_items` returns the latest row per item for the picker.
 2. Selecting an item queries `get_item_quantity_history` with the current
    range; `get_item_quantity_at` supports point-in-time lookups.
-3. The view reloads when identity or range changes, when an inventory/storage
-   `game-state-updated` domain fires, and after a manual backfill.
+3. The view reloads when identity or range changes, when an
+   `item_quantity_history` `game-state-updated` domain fires (backfill and
+   periodic snapshot writes; inventory/storage events also reload), and after a
+   manual backfill.
 4. Writers feeding the table:
    - Storage report import (`import`) aggregates `IsInInventory` rows as
      inventory stack totals and other rows as storage totals per item name.

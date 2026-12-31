@@ -53,17 +53,16 @@ Start with currencies, then expand to item quantities.
 
 ## Gaps
 
-- No point-in-time absolute quantity history for all currencies (14 keys) or for
-  aggregated item totals. `character_currencies` answers per-export balances only;
-  councils have a delta ledger (`council_events`, v103) and an implemented wealth
-  history view (`CouncilWealthView.vue` via `get_council_history`), but there is no
-  multi-currency absolute series or trend view beyond councils.
-- No periodic report of current owned item totals (`inventory_count`,
-  `storage_count`, `total_count`) over time.
-- No backend range/point-in-time query commands for non-council currency or item
-  quantity trends.
-- No trend UI for multi-currency or item quantities (currency/item picker, date
-  range, chart) beyond the council wealth view.
+- Item quantity history, periodic item snapshots, and the item trend UI/widget are
+  implemented (v114: `item_quantity_history`, `get_item_quantity_history` /
+  `get_item_quantity_at` / `get_item_quantity_items`,
+  `backfill_item_quantity_history`, `ItemTrendsView`, `ItemTrendsWidget`).
+- No point-in-time absolute quantity history for non-council currencies (14 keys)
+  in the live tree yet (`character_currencies` answers per-export balances only;
+  councils have a delta ledger `council_events`, v103, and `CouncilWealthView.vue`
+  via `get_council_history`). The currency history branch is tracked separately.
+- No backend range/point-in-time query commands or trend UI for non-council
+  currencies (multi-currency picker, date range, chart).
 
 ## Governing rule: the time-question test
 
@@ -115,7 +114,7 @@ Named consumer (implemented): council wealth history view
 (`CouncilWealthView.vue` via `get_council_history`, mounted in Economics;
 timeboxed window query / line graph of council amount over time). The ledger
 breaks out the council side of the quantity-history goal; broader
-multi-currency and item quantity trend views remain planned.
+multi-currency trend views remain planned (item trends shipped in v114).
 
 ### Schema
 
@@ -195,7 +194,8 @@ absolute series across all currencies and aggregated item totals.
 
 - Columns: `timestamp`, `character_name`, `server_name`, `item_name`,
   `item_type_id`, `inventory_count`, `storage_count`, `total_count`,
-  `snapshot_type` (`periodic` / `session_start` / `session_end` / `import`).
+  `snapshot_type` (`periodic` / `import`; `session_start` / `session_end` were
+  planned values, deferred in ticket 04).
 - Index: `(character_name, server_name, item_name, timestamp)`.
 - PK: `(timestamp, character_name, server_name, item_name)`.
 - Writers: Storage report import (`import`), periodic `game_state_inventory` +
@@ -236,7 +236,8 @@ point-in-time totals.
 ### Backfill
 
 - **Items (implemented, v114):** v114 backfills existing
-  `character_item_snapshots` / `character_snapshot_items` in import order;
+  `character_item_snapshots` / `character_snapshot_items` in normalized
+  timestamp order (`id` tiebreak, collapsing duplicate normalized timestamps);
   `backfill_item_quantity_history` scans historical `*_items_*.json` Storage
   reports in the configured Reports directory for the active character/server
   and inserts history-only `import` rows (does not touch snapshots or
@@ -277,7 +278,9 @@ see `LootDonutChart.vue`). Lives in Economics.
   `item-trends`) with `ItemTrendsWidgetConfig.vue` pinned-item picker under the
   `widget.item-trends` view preference; shows latest counts, 30-day net, and a
   compact total-quantity chart.
-- Time range presets: 24h, 7d, 30d, all time, plus custom.
+- Time range presets (shared `TimeRangeSelector`): Today, All time, 1D, 7D, 1M,
+  3M, 6M, 1Y, custom, and saved windows; the dashboard widget uses a fixed
+  rolling 30-day window.
 
 ## Phases
 

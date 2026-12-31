@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{Emitter, State};
 
 /// Source labels for `item_quantity_history.snapshot_type`.
 pub const SNAPSHOT_IMPORT: &str = "import";
@@ -123,11 +123,43 @@ pub fn insert_item_quantity_history_row(
     .map_err(|e| format!("Failed to insert item quantity history: {e}"))
 }
 
+fn positive_items_before(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timestamp: &str,
+) -> Result<Vec<(String, Option<i64>)>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT item_name, item_type_id
+             FROM item_quantity_history
+             WHERE character_name = ?1 AND server_name = ?2
+               AND total_count > 0
+               AND timestamp = (
+                   SELECT MAX(timestamp) FROM item_quantity_history
+                   WHERE character_name = ?1 AND server_name = ?2
+                     AND timestamp < ?3
+               )",
+        )
+        .map_err(|e| format!("Failed to prepare disappearing-item read: {e}"))?;
+    let rows = stmt
+        .query_map(
+            rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
+        )
+        .map_err(|e| format!("Failed to read previous snapshot items: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to collect previous snapshot items: {e}"))
+}
+
 /// Record a pre-grouped absolute item snapshot slice. Duplicate
 /// `(timestamp, identity, item_name)` rows are ignored. Items that were
 /// positive in the immediately preceding snapshot but are absent here receive
 /// a zero row at this timestamp so sold-out items drop to 0 instead of
-/// flat-lining at their last observed count.
+/// flat-lining at their last observed count. When inserting an older snapshot
+/// between existing points, positive items absent from the next existing
+/// snapshot are zero-filled there too so out-of-order imports cannot leave a
+/// stale positive tail.
 pub fn record_item_report_slice(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -146,32 +178,25 @@ pub fn record_item_report_slice(
         .map(|(name, _, _, _)| name.trim())
         .filter(|name| !name.is_empty())
         .collect();
-    let previous_positive: Vec<(String, Option<i64>)> = {
-        let mut stmt = conn
-            .prepare(
-                "SELECT item_name, item_type_id
-                 FROM item_quantity_history
-                 WHERE character_name = ?1 AND server_name = ?2
-                   AND total_count > 0
-                   AND timestamp = (
-                       SELECT MAX(timestamp) FROM item_quantity_history
-                       WHERE character_name = ?1 AND server_name = ?2
-                         AND timestamp < ?3
-                   )",
-            )
-            .map_err(|e| format!("Failed to prepare disappearing-item read: {e}"))?;
-        let rows = stmt
-            .query_map(
-                rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
-            )
-            .map_err(|e| format!("Failed to read previous snapshot items: {e}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to collect previous snapshot items: {e}"))?
-    };
+    let previous_positive = positive_items_before(conn, character_name, server_name, &timestamp)?;
+    let next_snapshot: Option<(String, String)> = conn
+        .query_row(
+            "SELECT timestamp, snapshot_type FROM item_quantity_history
+             WHERE character_name = ?1 AND server_name = ?2 AND timestamp > ?3
+             ORDER BY timestamp, rowid LIMIT 1",
+            rusqlite::params![character_name.trim(), server_name.trim(), timestamp],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read next snapshot: {e}"))?;
 
     let mut inserted = 0usize;
+    let mut current_positive: Vec<(String, Option<i64>)> = Vec::new();
     for (item_name, item_type_id, inventory_count, storage_count) in grouped {
+        let trimmed = item_name.trim();
+        if !trimmed.is_empty() && *inventory_count + *storage_count > 0 {
+            current_positive.push((trimmed.to_string(), *item_type_id));
+        }
         if insert_item_quantity_history_row(
             conn,
             character_name,
@@ -202,6 +227,42 @@ pub fn record_item_report_slice(
             snapshot_type,
         )? {
             inserted += 1;
+        }
+    }
+    if let Some((next_ts, next_type)) = next_snapshot {
+        let existing_at_next: std::collections::HashSet<String> = {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT item_name FROM item_quantity_history
+                     WHERE character_name = ?1 AND server_name = ?2 AND timestamp = ?3",
+                )
+                .map_err(|e| format!("Failed to prepare next snapshot items: {e}"))?;
+            let rows = stmt
+                .query_map(
+                    rusqlite::params![character_name.trim(), server_name.trim(), next_ts],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|e| format!("Failed to read next snapshot items: {e}"))?;
+            rows.collect::<Result<std::collections::HashSet<_>, _>>()
+                .map_err(|e| format!("Failed to collect next snapshot items: {e}"))?
+        };
+        for (item_name, item_type_id) in current_positive {
+            if existing_at_next.contains(&item_name) {
+                continue;
+            }
+            if insert_item_quantity_history_row(
+                conn,
+                character_name,
+                server_name,
+                &next_ts,
+                &item_name,
+                item_type_id,
+                0,
+                0,
+                &next_type,
+            )? {
+                inserted += 1;
+            }
         }
     }
     Ok(inserted)
@@ -426,6 +487,8 @@ pub fn backfill_item_quantity_history_from_reports_dir(
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to start item history backfill transaction: {e}"))?;
     let mut inserted = 0u32;
+    let mut seen_timestamps: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
     for path in files {
         let contents = match std::fs::read_to_string(&path) {
             Ok(c) => c,
@@ -446,6 +509,14 @@ pub fn backfill_item_quantity_history_from_reports_dir(
             || report_character != character_name.trim()
             || report_server != server_name.trim()
         {
+            continue;
+        }
+        let normalized_timestamp = normalize_contract_ts(&report.timestamp);
+        if !seen_timestamps.insert((
+            report_character.to_string(),
+            report_server.to_string(),
+            normalized_timestamp,
+        )) {
             continue;
         }
         let raw: Vec<(String, Option<i64>, i64, bool)> = report
@@ -480,6 +551,7 @@ pub fn backfill_item_quantity_history_from_reports_dir(
 pub fn backfill_item_quantity_history(
     db: State<'_, DbPool>,
     settings_manager: State<'_, Arc<crate::settings::SettingsManager>>,
+    app_handle: tauri::AppHandle,
     character_name: String,
     server_name: String,
 ) -> Result<u32, String> {
@@ -489,12 +561,18 @@ pub fn backfill_item_quantity_history(
     }
     let reports_dir = Path::new(&settings.game_data_path).join("Reports");
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
-    backfill_item_quantity_history_from_reports_dir(
+    let inserted = backfill_item_quantity_history_from_reports_dir(
         &conn,
         &reports_dir,
         &character_name,
         &server_name,
-    )
+    )?;
+    if inserted > 0 {
+        app_handle
+            .emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
+    }
+    Ok(inserted)
 }
 
 #[tauri::command]
@@ -874,6 +952,62 @@ mod tests {
             get_item_quantity_items_for(&conn, "Other", "Dreva")
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn out_of_order_snapshot_zero_fills_next_snapshot_for_disappeared_items() {
+        let conn = setup();
+        record_item_report_items(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 13:00:00",
+            &[("Sword".to_string(), Some(9), 1, true)],
+            SNAPSHOT_PERIODIC,
+        )
+        .unwrap();
+        // Insert an older snapshot containing Potion; Potion is absent from the
+        // existing 13:00 snapshot so that next snapshot must gain a zero row.
+        record_item_report_items(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 11:00:00",
+            &[
+                ("Sword".to_string(), Some(9), 1, true),
+                ("Potion".to_string(), Some(4), 3, false),
+            ],
+            SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        let potion = get_item_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "Potion",
+            "2026-10-26 00:00:00",
+            "2026-10-26 23:59:59",
+        )
+        .unwrap();
+        assert_eq!(potion.len(), 2);
+        assert_eq!(potion[0].total_count, 3);
+        assert_eq!(
+            (
+                potion[1].timestamp.as_str(),
+                potion[1].total_count,
+                potion[1].snapshot_type.as_str()
+            ),
+            ("2026-10-26 13:00:00", 0, SNAPSHOT_PERIODIC),
+            "next existing snapshot gains zero row for item absent in it"
+        );
+        assert_eq!(
+            get_item_quantity_at_for(&conn, "Zen", "Dreva", "Potion", "2026-10-26 14:00:00")
+                .unwrap()
+                .unwrap()
+                .total_count,
+            0,
+            "stale positive tail is repaired"
         );
     }
 
