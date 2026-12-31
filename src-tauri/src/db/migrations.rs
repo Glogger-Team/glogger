@@ -611,6 +611,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 113)?;
     }
 
+    if current_version < 114 {
+        migration_v114_item_quantity_history(conn)?;
+        super::record_migration(conn, 114)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -6202,6 +6207,144 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
     super::character_identity::canonicalize_planner_identities(conn)
 }
 
+/// Migration V114: absolute item quantity history (`item_quantity_history`).
+///
+/// Creates the point-in-time item ownership series (plan
+/// `docs/plans/owned-quantity-tracking.md`, Phases 4–5) and backfills
+/// existing `character_item_snapshots` / `character_snapshot_items` rows in
+/// import order. Each snapshot aggregates stack sizes per item name into
+/// inventory vs storage counts; timestamps normalize to space-format naive UTC;
+/// `snapshot_type = 'import'`. Future writes come from inventory report import,
+/// periodic game-state snapshots, and historical report-file backfill (see
+/// `db::item_quantity_history_commands`). Lifecycle: `SCOPED_TABLES`, never
+/// `PURGE_TABLES`.
+fn migration_v114_item_quantity_history(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS item_quantity_history (
+            timestamp TEXT NOT NULL,
+            character_name TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            item_name TEXT NOT NULL,
+            item_type_id INTEGER,
+            inventory_count INTEGER NOT NULL DEFAULT 0,
+            storage_count INTEGER NOT NULL DEFAULT 0,
+            total_count INTEGER NOT NULL DEFAULT 0,
+            snapshot_type TEXT NOT NULL,
+            PRIMARY KEY (timestamp, character_name, server_name, item_name)
+        );
+        CREATE INDEX IF NOT EXISTS idx_item_quantity_history_lookup
+            ON item_quantity_history(character_name, server_name, item_name, timestamp);",
+    )?;
+
+    let has_backfill_source: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_item_snapshots')
+            AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshot_items')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_backfill_source {
+        return Ok(());
+    }
+
+    let mut snapshots: Vec<(i64, String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, character_name, server_name, snapshot_timestamp
+             FROM character_item_snapshots
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    snapshots.sort_by(|a, b| {
+        let ta = super::game_state_commands::normalize_contract_ts(&a.3);
+        let tb = super::game_state_commands::normalize_contract_ts(&b.3);
+        (ta, a.0).cmp(&(tb, b.0))
+    });
+
+    // Last positive item set per identity so a sold-out item gets a zero row
+    // at the next snapshot instead of flat-lining at its last observed count.
+    type PositiveItems = Vec<(String, Option<i64>)>;
+    let mut previous_positive: std::collections::HashMap<(String, String), PositiveItems> =
+        std::collections::HashMap::new();
+
+    for (snapshot_id, character, server, raw_ts) in snapshots {
+        let character = character.trim();
+        let server = server.trim();
+        if character.is_empty() || server.is_empty() {
+            continue;
+        }
+        let timestamp = super::game_state_commands::normalize_contract_ts(&raw_ts);
+        let grouped: Vec<(String, Option<i64>, i64, i64)> = {
+            let mut stmt = conn.prepare(
+                "SELECT item_name, MIN(type_id),
+                        SUM(CASE WHEN is_in_inventory != 0 THEN stack_size ELSE 0 END),
+                        SUM(CASE WHEN is_in_inventory = 0 THEN stack_size ELSE 0 END)
+                 FROM character_snapshot_items
+                 WHERE item_snapshot_id = ?1
+                 GROUP BY item_name
+                 ORDER BY item_name",
+            )?;
+            let rows = stmt.query_map([snapshot_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<i64>>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut current_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut current_positive: Vec<(String, Option<i64>)> = Vec::new();
+        for (item_name, type_id, inventory_count, storage_count) in &grouped {
+            let item_name = item_name.trim();
+            if item_name.is_empty() {
+                continue;
+            }
+            current_names.insert(item_name.to_string());
+            let total = inventory_count + storage_count;
+            if total > 0 {
+                current_positive.push((item_name.to_string(), *type_id));
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO item_quantity_history
+                    (timestamp, character_name, server_name, item_name, item_type_id,
+                     inventory_count, storage_count, total_count, snapshot_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'import')",
+                rusqlite::params![
+                    timestamp,
+                    character,
+                    server,
+                    item_name,
+                    type_id,
+                    inventory_count,
+                    storage_count,
+                    total
+                ],
+            )?;
+        }
+        let identity = (character.to_string(), server.to_string());
+        if let Some(previous) = previous_positive.remove(&identity) {
+            for (prev_name, prev_type) in previous {
+                if current_names.contains(&prev_name) {
+                    continue;
+                }
+                conn.execute(
+                    "INSERT OR IGNORE INTO item_quantity_history
+                        (timestamp, character_name, server_name, item_name, item_type_id,
+                         inventory_count, storage_count, total_count, snapshot_type)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 'import')",
+                    rusqlite::params![timestamp, character, server, prev_name, prev_type],
+                )?;
+            }
+        }
+        previous_positive.insert(identity, current_positive);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6726,13 +6869,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            113,
+            114,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 114);
     }
 
     #[test]
@@ -6864,9 +7007,125 @@ mod tests {
     }
 
     #[test]
+    fn migration_v114_backfills_item_quantity_history_from_snapshots() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (113);
+             CREATE TABLE character_item_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TIMESTAMP NOT NULL,
+                import_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                raw_json TEXT NOT NULL
+             );
+             CREATE TABLE character_snapshot_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_snapshot_id INTEGER NOT NULL,
+                type_id INTEGER NOT NULL,
+                storage_vault TEXT NOT NULL DEFAULT '',
+                is_in_inventory BOOLEAN NOT NULL DEFAULT 0,
+                stack_size INTEGER NOT NULL,
+                item_name TEXT NOT NULL
+             );
+             INSERT INTO character_item_snapshots (id, character_name, server_name, snapshot_timestamp, raw_json) VALUES
+                (1, 'Zen', 'Dreva', '2026-10-26T12:00:00Z', '{}'),
+                (2, 'Zen', 'Dreva', '2026-10-26 13:00:00', '{}');
+             INSERT INTO character_snapshot_items (item_snapshot_id, type_id, is_in_inventory, stack_size, item_name) VALUES
+                (1, 9, 1, 2, 'Sword'),
+                (1, 9, 0, 3, 'Sword'),
+                (1, 4, 0, 5, 'Potion'),
+                (1, 7, 1, 1, 'Apple'),
+                (2, 9, 1, 1, 'Sword'),
+                (2, 4, 0, 4, 'Potion');",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        let rows: Vec<(String, String, i64, i64, i64, String)> = c
+            .prepare(
+                "SELECT timestamp, item_name, inventory_count, storage_count, total_count, snapshot_type
+                 FROM item_quantity_history
+                 WHERE character_name = 'Zen' AND server_name = 'Dreva'
+                 ORDER BY timestamp, item_name",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    "Apple".to_string(),
+                    1,
+                    0,
+                    1,
+                    "import".to_string()
+                ),
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    "Potion".to_string(),
+                    0,
+                    5,
+                    5,
+                    "import".to_string()
+                ),
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    "Sword".to_string(),
+                    2,
+                    3,
+                    5,
+                    "import".to_string()
+                ),
+                (
+                    "2026-10-26 13:00:00".to_string(),
+                    "Apple".to_string(),
+                    0,
+                    0,
+                    0,
+                    "import".to_string()
+                ),
+                (
+                    "2026-10-26 13:00:00".to_string(),
+                    "Potion".to_string(),
+                    0,
+                    4,
+                    4,
+                    "import".to_string()
+                ),
+                (
+                    "2026-10-26 13:00:00".to_string(),
+                    "Sword".to_string(),
+                    1,
+                    0,
+                    1,
+                    "import".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 113) plus the purge itself on the three aggregate source tables.
+        // 114) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6874,7 +7133,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6926,7 +7185,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 113. The dispatch
+        // Chain wiring: full run_migrations head must be 114. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6937,7 +7196,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8990,7 +9249,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -9055,7 +9314,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()

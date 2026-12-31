@@ -371,6 +371,15 @@ pub fn import_inventory_report_internal(
             )
             .map_err(|e| format!("Failed to backfill storage rarity: {e}"))?;
 
+            crate::db::item_quantity_history_commands::record_item_history_from_snapshot(
+                &conn,
+                character_name,
+                server_name,
+                &report.timestamp,
+                snapshot_id,
+            )
+            .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
+
             return Ok(InventoryImportResult {
                 character_name: report.character.clone(),
                 server_name: report.server_name.clone(),
@@ -435,6 +444,29 @@ pub fn import_inventory_report_internal(
                 ])
                 .map_err(|e| format!("Failed to insert item {}: {e}", item.name))?;
         }
+
+        // 7b. Record absolute item quantity history for this report snapshot
+        let raw_history_items: Vec<(String, Option<i64>, i64, bool)> = report
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.name.clone(),
+                    Some(item.type_id),
+                    item.stack_size,
+                    item.is_in_inventory.unwrap_or(false),
+                )
+            })
+            .collect();
+        crate::db::item_quantity_history_commands::record_item_report_items(
+            &conn,
+            character_name,
+            server_name,
+            &report.timestamp,
+            &raw_history_items,
+            crate::db::item_quantity_history_commands::SNAPSHOT_IMPORT,
+        )
+        .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
 
         // 8. Seed game_state_storage from this snapshot
         conn.execute(
@@ -874,6 +906,59 @@ mod tests {
 
     const FIXTURE: &str =
         "../test_data/inventory/completeState/TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json";
+
+    #[test]
+    fn import_records_item_quantity_history_and_reimport_is_idempotent() {
+        let db = pool();
+        let first = import_inventory_report_internal(&db, FIXTURE).expect("import fixture");
+        assert!(!first.was_duplicate);
+        {
+            let conn = db.get().expect("read conn");
+            let (names, snapshot_total, inventory_total, storage_total): (i64, i64, i64, i64) =
+                conn.query_row(
+                    "SELECT COUNT(DISTINCT item_name), SUM(stack_size),
+                            SUM(CASE WHEN is_in_inventory != 0 THEN stack_size ELSE 0 END),
+                            SUM(CASE WHEN is_in_inventory = 0 THEN stack_size ELSE 0 END)
+                     FROM character_snapshot_items",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .expect("snapshot aggregates");
+            let (hist_rows, hist_total, hist_inventory, hist_storage): (i64, i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*), SUM(total_count), SUM(inventory_count), SUM(storage_count)
+                     FROM item_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                       AND snapshot_type = 'import'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .expect("item history aggregates");
+            assert_eq!(hist_rows, names);
+            assert_eq!(hist_total, snapshot_total);
+            assert_eq!(hist_inventory, inventory_total);
+            assert_eq!(hist_storage, storage_total);
+        }
+        let duplicate = import_inventory_report_internal(&db, FIXTURE).expect("duplicate import");
+        assert!(duplicate.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let rows_after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM item_quantity_history
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("history count after duplicate");
+        let names: i64 = conn
+            .query_row(
+                "SELECT COUNT(DISTINCT item_name) FROM character_snapshot_items",
+                [],
+                |row| row.get(0),
+            )
+            .expect("distinct names");
+        assert_eq!(rows_after, names, "re-import is idempotent");
+    }
 
     #[test]
     fn import_persists_dropped_storage_fields_from_fixture() {

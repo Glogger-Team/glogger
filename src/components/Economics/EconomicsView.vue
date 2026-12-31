@@ -28,6 +28,13 @@
         v-if="visited.has('stall-tracker')"
         v-show="activeTab === 'stall-tracker'"
       />
+
+      <!-- Item Trends -->
+      <ItemTrendsView
+        v-if="visited.has('item-trends')"
+        v-show="activeTab === 'item-trends'"
+        :active="isActive && activeTab === 'item-trends'"
+      />
     </div>
   </PaneLayout>
 </template>
@@ -39,6 +46,7 @@ import MarketView from "../Market/MarketView.vue";
 import FarmingView from "./EconomicsFarmingView.vue";
 import SurveyView from "./EconomicsSurveyView.vue";
 import StallTrackerView from "../StallTracker/StallTrackerView.vue";
+import ItemTrendsView from "./ItemTrendsView.vue";
 
 const props = withDefaults(
   defineProps<{

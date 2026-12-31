@@ -170,6 +170,10 @@ const CHAT_BATCH_RETRY_CAP: u32 = 3;
 /// offset) resets the count.
 const PLAYER_BATCH_RETRY_CAP: u32 = 3;
 
+/// Cadence for periodic `item_quantity_history` snapshots while live (plan
+/// `docs/plans/owned-quantity-tracking.md` Phases 4–5).
+const ITEM_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(30 * 60);
+
 /// Stage a rolled-back survey gain for the batch-end retry, bounded by
 /// [`MAX_SURVEY_TAG_RETRIES`]. Overflow gains stay untagged with no qty
 /// behind them (the unit rolled back): a later in-window use may still
@@ -301,6 +305,8 @@ pub struct DataIngestCoordinator<R: Runtime = Wry> {
     /// old file's offsets is dropped (P2). The watcher's own flag is
     /// still owned by the save path — this only selects the key epoch.
     player_reset_seen: bool,
+    /// Last successful periodic `item_quantity_history` snapshot run.
+    last_item_snapshot_at: Option<std::time::Instant>,
 }
 
 impl<R: Runtime> DataIngestCoordinator<R> {
@@ -351,6 +357,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             player_batch_retries: 0,
             player_retry_batch_start: None,
             player_reset_seen: false,
+            last_item_snapshot_at: None,
         })
     }
 
@@ -376,6 +383,66 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         let c = self.game_state.get_active_character()?;
         let s = self.game_state.get_active_server()?;
         Some((c.to_string(), s.to_string()))
+    }
+
+    /// Whether at least one log watcher is actively tailing. Periodic item
+    /// snapshots are gated on this so a stopped background poll writes nothing.
+    fn has_active_tail_watcher(&self) -> bool {
+        self.player_watcher.as_ref().is_some_and(|w| w.is_active())
+            || self.chat_watcher.as_ref().is_some_and(|w| w.is_active())
+    }
+
+    /// Record a periodic `game_state_inventory` + `game_state_storage` item
+    /// quantity snapshot every 30 minutes while live and tailing. Returns
+    /// whether rows were inserted. Errors leave `last_item_snapshot_at`
+    /// unchanged so the next poll retries.
+    fn maybe_record_periodic_item_snapshot(&mut self, now: std::time::Instant) -> bool {
+        if !self.game_state.is_live() || !self.has_active_tail_watcher() {
+            return false;
+        }
+        if let Some(last) = self.last_item_snapshot_at
+            && now.saturating_duration_since(last) < ITEM_SNAPSHOT_INTERVAL
+        {
+            return false;
+        }
+        let Some((character, server)) = self.active_character_server() else {
+            return false;
+        };
+        let timestamp = jiff::Timestamp::now()
+            .strftime("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        match self.db_pool.get_write() {
+            Ok(conn) => match crate::db::item_quantity_history_commands::snapshot_current_item_quantities_atomic(
+                &conn,
+                &character,
+                &server,
+                &timestamp,
+                crate::db::item_quantity_history_commands::SNAPSHOT_PERIODIC,
+            ) {
+                Ok(inserted) => {
+                    self.last_item_snapshot_at = Some(now);
+                    if inserted > 0 {
+                        startup_log!(
+                            "Item quantity periodic snapshot: {} row(s) for {} on {}",
+                            inserted,
+                            character,
+                            server
+                        );
+                    }
+                    inserted > 0
+                }
+                Err(e) => {
+                    eprintln!("[coordinator] item quantity periodic snapshot failed: {e}");
+                    false
+                }
+            },
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] item quantity periodic snapshot skipped, pool checkout failed: {e}"
+                );
+                false
+            }
+        }
     }
 
     /// Adopt a Player.log session's own character as the ingest identity.
@@ -1005,7 +1072,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             self.game_state.set_live_mode();
             self.catch_up_chat_servers.clear();
             self.catch_up_servers_scanned = false;
+            self.last_item_snapshot_at = Some(std::time::Instant::now());
         }
+        self.maybe_record_periodic_item_snapshot(std::time::Instant::now());
 
         // Drain raw lines from watchers into the debug capture temp file
         if self.debug_capture.is_active() {
@@ -5021,6 +5090,81 @@ mod retryable_player_drain_tests {
             0,
             "new batch rewinds instead of skipping ahead"
         );
+    }
+
+    #[test]
+    fn periodic_item_snapshot_records_every_30_minutes_while_live() {
+        let dir = tmpdir("item-periodic");
+        let log = write_chat_log(&dir, "Chat.log", &[]);
+        let pool = pool();
+        let app = tauri::test::mock_app();
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        attach_chat(&mut coord, log);
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_inventory
+                    (character_name, server_name, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva',-1,'Sword',9,2,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO game_state_storage
+                    (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','NPC_A',-1,'Sword',9,3,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        coord.game_state.set_active_character_name("Switcher");
+        coord.game_state.set_active_server_name("Dreva");
+        coord.game_state.set_live_mode();
+        let t0 = std::time::Instant::now();
+        coord.last_item_snapshot_at = Some(t0);
+        let count_periodic = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM item_quantity_history WHERE snapshot_type = 'periodic'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(29 * 60)),
+            "not due before 30 minutes"
+        );
+        assert_eq!(count_periodic(), 0);
+        assert!(
+            coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(30 * 60)),
+            "due at 30 minutes"
+        );
+        {
+            let conn = pool.get().expect("read conn");
+            let (inv, stor, total): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT inventory_count, storage_count, total_count
+                     FROM item_quantity_history
+                     WHERE snapshot_type = 'periodic' AND item_name = 'Sword'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .expect("periodic item history row");
+            assert_eq!((inv, stor, total), (2, 3, 5));
+        }
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(31 * 60)),
+            "cadence resets after a snapshot"
+        );
+        assert_eq!(count_periodic(), 1);
+        coord.chat_watcher = None;
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(120 * 60)),
+            "no periodic snapshot without an active watcher"
+        );
+        assert_eq!(count_periodic(), 1);
     }
 }
 

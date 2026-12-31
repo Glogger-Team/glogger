@@ -34,6 +34,8 @@ import RouletteWidget from "./widgets/RouletteWidget.vue";
 import ArenaWidget from "./widgets/ArenaWidget.vue";
 import StatehelmSummaryWidget from "./widgets/StatehelmSummaryWidget.vue";
 import StatehelmPlannerWidget from "./widgets/StatehelmPlannerWidget.vue";
+import ItemTrendsWidget from "./widgets/ItemTrendsWidget.vue";
+import ItemTrendsWidgetConfig from "./widgets/ItemTrendsWidgetConfig.vue";
 export type WidgetSize = "small" | "medium" | "large";
 
 export interface DashboardWidget {
@@ -153,6 +155,13 @@ export const DASHBOARD_WIDGETS: DashboardWidget[] = [
     name: "Recipe Items",
     component: RecipeItemsWidget,
     configComponent: RecipeItemsWidgetConfig,
+    defaultSize: "medium",
+  },
+  {
+    id: "item-trends",
+    name: "Item Trends",
+    component: ItemTrendsWidget,
+    configComponent: ItemTrendsWidgetConfig,
     defaultSize: "medium",
   },
   {

@@ -19,6 +19,7 @@ pub mod farming_commands;
 pub mod game_state_commands;
 pub mod gourmand_commands;
 pub mod inventory_commands;
+pub mod item_quantity_history_commands;
 pub mod kill_tracking_commands;
 pub mod market_commands;
 pub mod message_commands;

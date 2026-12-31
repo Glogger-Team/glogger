@@ -176,7 +176,7 @@ Lifecycle: `council_events` is in `SCOPED_TABLES` (`setup_commands.rs`, delete +
 rename coverage) and the test seed; it is NOT in `PURGE_TABLES` (time-series are
 not age-purged, same as `favor_events` / `chat_xp_awards`).
 
-## Planned: currency & item quantity history
+## Currency & item quantity history
 
 `council_events` covers council deltas. The remaining gap is a point-in-time
 absolute series across all currencies and aggregated item totals.
@@ -191,13 +191,21 @@ absolute series across all currencies and aggregated item totals.
 - Index: `(character_name, server_name, currency_key, timestamp)`.
 - PK: `(timestamp, character_name, server_name, currency_key)`.
 
-**`item_quantity_history`** (planned)
+**`item_quantity_history`** (implemented, v114)
 
 - Columns: `timestamp`, `character_name`, `server_name`, `item_name`,
   `item_type_id`, `inventory_count`, `storage_count`, `total_count`,
   `snapshot_type` (`periodic` / `session_start` / `session_end` / `import`).
 - Index: `(character_name, server_name, item_name, timestamp)`.
 - PK: `(timestamp, character_name, server_name, item_name)`.
+- Writers: Storage report import (`import`), periodic `game_state_inventory` +
+  `game_state_storage` snapshots every 30 minutes while live and tailing
+  (`periodic`), and historical `*_items_*.json` Reports-directory backfill
+  (`backfill_item_quantity_history`, `import`, history-only so old files never
+  clobber current state). v114 backfills existing `character_item_snapshots` /
+  `character_snapshot_items`. Commands: `get_item_quantity_history`,
+  `get_item_quantity_at`, `get_item_quantity_items`. Lifecycle: `SCOPED_TABLES`,
+  never `PURGE_TABLES`.
 
 Storage is cheap at expected volumes (~1,078 items/report, ~8 reports/day at
 30-minute cadence ≈ 8,600 rows/day ≈ ~300 MB/year for a flat table), so the flat
@@ -216,18 +224,23 @@ single-table shape is preferred over a split report/entries model.
 Event-driven alone is insufficient because only council changes are detected
 from chat today; other currencies have no chat events.
 
-#### Items
+#### Items (implemented, v114)
 
 Periodic reports of `game_state_inventory` + `game_state_storage` aggregated by
-`item_name`, plus report-based writes on inventory/storage import.
+`item_name` every 30 minutes while live (`periodic`), plus report-based writes
+on inventory/storage import (`import`) and historical `*_items_*.json`
+Reports-directory backfill (`import`, direct history write).
 `item_transactions` remains the event-level detail source; quantity history adds
 point-in-time totals.
 
 ### Backfill
 
-- **Items:** scan historical `*_items_*.json` files (PG does not overwrite them)
-  and mine existing `character_snapshots` / `character_snapshot_items` already in
-  the DB.
+- **Items (implemented, v114):** v114 backfills existing
+  `character_item_snapshots` / `character_snapshot_items` in import order;
+  `backfill_item_quantity_history` scans historical `*_items_*.json` Storage
+  reports in the configured Reports directory for the active character/server
+  and inserts history-only `import` rows (does not touch snapshots or
+  `game_state_inventory`/`storage`).
 - **Currencies:** mine `character_snapshots` / `character_currencies` already in
   the DB. Historical file backfill is limited because character exports are
   overwritten on each export (enable "Automatically Export on Logout" in
@@ -236,27 +249,35 @@ point-in-time totals.
 ### Query patterns
 
 - "How much X on date Y?" — latest row at or before Y
-  (`ORDER BY timestamp DESC LIMIT 1`) using the compound index.
+  (`ORDER BY timestamp DESC LIMIT 1`) using the compound index
+  (`get_item_quantity_at`; `get_currency_quantity_at` when currency history is
+  merged).
 - "Graph value over time" — range query returning a time series for direct chart
-  rendering.
+  rendering (`get_item_quantity_history`; `get_currency_quantity_history` when
+  merged).
 - "Net change this week" — two point-in-time queries with subtraction (or
   delta-sum over the window where a delta series exists).
 
-## Trend UI (planned)
+## Trend UI
 
-Council wealth history is already implemented (`CouncilWealthView.vue` via
-`get_council_history`). The remaining trend UI covers non-council currencies and
-item quantities.
+Council wealth history is implemented (`CouncilWealthView.vue` via
+`get_council_history`). Item trends are implemented; multi-currency trends
+remain planned (currency history work is on a separate tabled branch).
 
 Charts follow the existing `vue-data-ui` pattern (`VueUiXy` line/area charts,
 see `LootDonutChart.vue`). Lives in Economics.
 
-- **Multi-currency trends view:** currency picker using `CURRENCY_DISPLAY_ORDER`,
-  date range selector, line chart.
-- **Item trends view:** searchable item picker, date range selector, line chart.
+- **Multi-currency trends view (planned):** currency picker using
+  `CURRENCY_DISPLAY_ORDER`, date range selector, line chart.
+- **Item trends view (implemented, v114):** `ItemTrendsView.vue` in Economics —
+  searchable item picker (`get_item_quantity_items`), `TimeRangeSelector` date
+  range, three-series line chart (total / inventory / storage), summary stats,
+  and "Backfill reports" action (`backfill_item_quantity_history`).
+- **Dashboard widget (implemented):** `ItemTrendsWidget.vue` (registered as
+  `item-trends`) with `ItemTrendsWidgetConfig.vue` pinned-item picker under the
+  `widget.item-trends` view preference; shows latest counts, 30-day net, and a
+  compact total-quantity chart.
 - Time range presets: 24h, 7d, 30d, all time, plus custom.
-- Dashboard widget for pinned item/currency trends (named consumer for the item
-  history series).
 
 ## Phases
 
@@ -268,10 +289,13 @@ see `LootDonutChart.vue`). Lives in Economics.
    snapshots (e.g. every 30 minutes while active) + session boundaries.
 3. **Multi-currency trends UI** — `CurrencyTrendsView` with chart, currency picker,
    date range.
-4. **Item quantity history** — `item_quantity_history` migration, periodic
-   inventory+storage reports, backfill from historical inventory reports.
-5. **Item trends UI** — `ItemTrendsView` with item picker + chart, and a
-   dashboard widget for pinned trends.
+4. **Item quantity history** — **implemented (v114)**: `item_quantity_history`
+   migration + snapshot backfill, periodic inventory+storage snapshots while
+   live, report-import writes, and historical `*_items_*.json` Reports-directory
+   backfill command.
+5. **Item trends UI** — **implemented**: `ItemTrendsView` in Economics (searchable
+   item picker, date range, total/inventory/storage chart, summary, backfill
+   action) and the pinned-item `ItemTrendsWidget` dashboard widget.
 
 ## Open questions
 

@@ -85,6 +85,7 @@ Each widget is documented in its own file under `dashboard/`:
 | [Statehelm Gifting](dashboard/widget-statehelm-summary.md) *(DARK — unregistered)* | Medium | Weekly gift progress summary |
 | [Watchword Alerts](dashboard/widget-watchword-alerts.md) | Medium | Recent watchword match feed |
 | [Recipe Items](dashboard/widget-recipe-items.md) | Medium | Recipe scrolls/skill books in inventory, classified by learnability |
+| [Item Trends](dashboard/widget-item-trends.md) | Medium | Pinned item quantity history: latest totals, 30-day net, compact chart |
 | Gift Watcher | Medium | Monitors inventory for items matching watched NPCs' gift preferences |
 | Teleport Machine Codes | Medium | Searchable lookup for ~190 teleportation machine codes across 14 zones, grouped by zone/destination |
 | [Milking Timers](dashboard/widget-milking-timers.md) | Small | Player-to-player milking leaderboards ("Players Milked", "Milked By") + "Self Milked" counter from Chat.log. The NPC-cow cooldown Timers tab was removed 2026-11-21 (only the self row had a live writer). |

@@ -451,6 +451,7 @@ const SCOPED_TABLES: &[&str] = &[
     "harvest_almanac",
     "hoplology_studies",
     "item_transactions",
+    "item_quantity_history",
     "milking_timers",
     "player_messages",
     "player_milking_log",
@@ -1769,6 +1770,11 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO item_quantity_history (timestamp,character_name,server_name,item_name,item_type_id,inventory_count,storage_count,total_count,snapshot_type) VALUES ('2026-01-01',?1,?2,'Sword',1,1,0,1,'import')",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO enemy_kills (enemy_name,enemy_entity_id,killing_ability,killed_at,character_name,server_name) VALUES ('Rat','e1','Sword','2026-01-01',?1,?2)",
             rusqlite::params![who, SERVER],
         )
@@ -1947,6 +1953,7 @@ mod tests {
         "harvest_almanac",
         "hoplology_studies",
         "item_transactions",
+        "item_quantity_history",
         "milking_timers",
         "open_multihit_nodes",
         "player_messages",

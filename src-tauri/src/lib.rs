@@ -216,6 +216,10 @@ use db::inventory_commands::{
     get_all_character_items, get_inventory_snapshots, get_inventory_summary, get_snapshot_items,
     import_inventory_report,
 };
+use db::item_quantity_history_commands::{
+    backfill_item_quantity_history, get_item_quantity_at, get_item_quantity_history,
+    get_item_quantity_items,
+};
 use db::kill_tracking_commands::{
     delete_imported_source, export_kill_loot_database, get_boss_kill_times,
     get_combat_session_summary, get_corpse_extract_details, get_enemy_harvest_stats,
@@ -1159,6 +1163,10 @@ pub fn run() {
             get_game_state_currencies,
             get_currency_estimate,
             get_council_history,
+            get_item_quantity_history,
+            get_item_quantity_at,
+            get_item_quantity_items,
+            backfill_item_quantity_history,
             get_game_state_effects,
             get_game_state_storage,
             get_game_state_vendor,
