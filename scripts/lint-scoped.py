@@ -9,6 +9,19 @@ scope (including Rust/frontend manifests and repo config) falls back to
 `mise run lint:full`, so Rust tests, clippy, frontend helper tests, and the
 rest of the full/CI-parity set still run for those diffs.
 
+Comment-only diff classification: when every changed file that activates a
+`rust` or `frontend` heavy scope is comment-only (diff changes only
+comments/doc comments; no executable tokens, attributes, or item signatures
+changed), the heavy scope is exempted and the plan stays scoped (matching
+slices + always-run). Detection compares base/HEAD blob content with
+comment markers stripped (Rust `//`, `/* */` incl. nested, `///`/`//!`;
+TS/JS `//`, `/* */`; Vue SFC HTML `<!-- -->` plus script/style section
+comments). Fail closed to full on: added/deleted/binary files, unknown
+extension, ambiguous/unterminated string or comment constructs, stripped
+text mismatch, or `--files` synthetic mode (no diff content). `runall`
+scopes never exempt. Other path-matched non-heavy scopes (review/sql/
+parity_ipc/watchers/grids) still activate normally.
+
 Usage:
   python scripts/lint-scoped.py [--base REF] [--plan] [--files PATH ...]
   python scripts/lint-scoped.py --self-test
@@ -23,7 +36,7 @@ import argparse
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -141,6 +154,7 @@ class Plan:
     all_scopes: set[str]
     commands: list[list[str]]
     reason: str
+    exempted_scopes: set[str] = field(default_factory=set)
 
 
 def parse_ci_filters(workflow_text: str) -> dict[str, list[str]]:
@@ -268,10 +282,34 @@ def _scope_commands(scope: str, base: str) -> list[list[str]]:
     return [list(cmd) for cmd in SCOPE_COMMANDS[scope]]
 
 
-def build_plan(filters: dict[str, list[str]], files: list[str], base: str) -> Plan:
+def build_plan(
+    filters: dict[str, list[str]],
+    files: list[str],
+    base: str,
+    *,
+    comment_only: frozenset[str] = frozenset(),
+) -> Plan:
     all_scopes = set(filters)
     active = compute_active_scopes(filters, files)
     heavy = sorted(active & set(FULL_FALLBACK_SCOPES))
+    exempted: set[str] = set()
+    if heavy and comment_only:
+        compiled = {
+            scope: [glob_to_regex(pattern) for pattern in patterns]
+            for scope, patterns in filters.items()
+            if scope in set(heavy)
+        }
+        for scope in heavy:
+            if scope == "runall":
+                continue
+            matching = [
+                path
+                for path in files
+                if any(r.match(path) for r in compiled.get(scope, []))
+            ]
+            if matching and all(path in comment_only for path in matching):
+                exempted.add(scope)
+        heavy = [s for s in heavy if s not in exempted]
     if heavy:
         return Plan(
             mode="full",
@@ -282,7 +320,8 @@ def build_plan(filters: dict[str, list[str]], files: list[str], base: str) -> Pl
             commands=[["mise", "run", "lint:full"]],
             reason=", ".join(heavy),
         )
-    unknown = active - set(SCOPE_COMMANDS) - {"markdown"}
+    effective_active = active - exempted
+    unknown = effective_active - set(SCOPE_COMMANDS) - {"markdown"}
     if unknown:
         raise ValueError(f"unmapped CI scope(s): {', '.join(sorted(unknown))}")
     commands: list[list[str]] = []
@@ -292,26 +331,33 @@ def build_plan(filters: dict[str, list[str]], files: list[str], base: str) -> Pl
         if key not in seen:
             seen.add(key)
             commands.append(list(cmd))
-    for scope in sorted(active):
+    for scope in sorted(effective_active):
         for cmd in _scope_commands(scope, base):
             key = tuple(cmd)
             if key not in seen:
                 seen.add(key)
                 commands.append(cmd)
+    reason = "script/docs-only scopes"
+    if exempted:
+        reason = f"comment-only diff (exempted {', '.join(sorted(exempted))})"
     return Plan(
         mode="scoped",
         base=base,
         files=list(files),
-        active_scopes=active,
+        active_scopes=effective_active,
         all_scopes=all_scopes,
         commands=commands,
-        reason="script/docs-only scopes",
+        reason=reason,
+        exempted_scopes=exempted,
     )
 
 
 def format_report(plan: Plan) -> str:
     ran = ", ".join(sorted(plan.active_scopes)) or "(none)"
-    skipped = ", ".join(sorted(plan.all_scopes - plan.active_scopes)) or "(none)"
+    skipped = (
+        ", ".join(sorted(plan.all_scopes - plan.active_scopes - plan.exempted_scopes))
+        or "(none)"
+    )
     lines = [
         (
             f"lint-scoped: mode: {plan.mode} (base {plan.base}; "
@@ -320,6 +366,11 @@ def format_report(plan: Plan) -> str:
         f"lint-scoped: scopes ran: {ran}",
         f"lint-scoped: scopes skipped: {skipped}",
     ]
+    if plan.exempted_scopes:
+        lines.append(
+            "lint-scoped: comment-only exempted heavy scopes: "
+            + ", ".join(sorted(plan.exempted_scopes))
+        )
     if plan.mode == "full":
         lines.append(f"lint-scoped: full fallback triggered by: {plan.reason}")
         lines.append("lint-scoped: skipped heavy slices: (none; full gate)")
@@ -373,6 +424,813 @@ def parse_nul_paths(raw: bytes) -> list[str]:
     return [
         part.decode("utf-8", "surrogateescape") for part in raw.split(b"\0") if part
     ]
+
+
+# --- comment-only diff classification ---------------------------------------
+# Compares base/HEAD blobs with comment tokens stripped. Conservative: any
+# ambiguity, unknown extension, binary, add/delete, or parse failure means
+# "not comment-only" (full fallback). runall is never exempted by callers.
+
+_COMMENT_STRIP_LANG: dict[str, str] = {
+    ".rs": "rust",
+    ".ts": "js",
+    ".tsx": "js",
+    ".js": "js",
+    ".jsx": "js",
+    ".mjs": "js",
+    ".cjs": "js",
+    ".mts": "js",
+    ".cts": "js",
+    ".vue": "vue",
+}
+
+
+def git_blob_bytes(
+    rev: str,
+    path: str,
+    *,
+    git_bytes=git_output_bytes,
+) -> bytes | None:
+    """Raw blob bytes for `rev:path`, or None if missing/unreadable."""
+    proc = git_bytes(["show", f"{rev}:{path}"])
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _is_binary_blob(data: bytes) -> bool:
+    return b"\x00" in data
+
+
+def _scan_rust_raw_string(text: str, i: int) -> tuple[int, str] | None:
+    """Scan r"..." / r#"..."# / br"..." / cr"..." starting at prefix or r."""
+    j = i
+    if j < len(text) and text[j] in ("b", "c"):
+        j += 1
+    if j >= len(text) or text[j] != "r":
+        return None
+    j += 1  # past 'r'
+    hashes = 0
+    while j < len(text) and text[j] == "#":
+        hashes += 1
+        j += 1
+    if j >= len(text) or text[j] != '"':
+        return None
+    j += 1  # past opening quote
+    close = '"' + ("#" * hashes)
+    end = text.find(close, j)
+    if end == -1:
+        return None
+    end += len(close)
+    return end, text[i:end]
+
+
+def _scan_rust_quoted_string(text: str, i: int) -> tuple[int, str] | None:
+    """Scan normal/byte/C string (not raw) starting at quote or b/c prefix."""
+    j = i
+    if j < len(text) and text[j] in ("b", "c"):
+        j += 1
+    if j >= len(text) or text[j] != '"':
+        return None
+    j += 1  # past opening quote
+    n = len(text)
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 >= n:
+                return None
+            j += 2
+            continue
+        if ch == '"':
+            return j + 1, text[i : j + 1]
+        j += 1
+    return None
+
+
+def _scan_rust_char_literal(text: str, i: int) -> tuple[int, str] | None:
+    """Scan a Rust char literal starting at `'` (no lifetime path)."""
+    n = len(text)
+    j = i + 1
+    if j >= n:
+        return None
+    if text[j] == "\\":
+        j += 1
+        if j >= n:
+            return None
+        esc = text[j]
+        if esc in ("n", "r", "t", "\\", "'", '"', "0"):
+            j += 1
+        elif esc == "x":
+            j += 1
+            hex_count = 0
+            while j < n and hex_count < 2 and text[j] in "0123456789abcdefABCDEF":
+                j += 1
+                hex_count += 1
+            if hex_count != 2:
+                return None
+        elif esc == "u":
+            j += 1
+            if j >= n or text[j] != "{":
+                return None
+            j += 1
+            hex_count = 0
+            while j < n and text[j] in "0123456789abcdefABCDEF":
+                j += 1
+                hex_count += 1
+            if hex_count < 1 or hex_count > 6 or j >= n or text[j] != "}":
+                return None
+            j += 1
+        else:
+            return None
+        if j >= n or text[j] != "'":
+            return None
+        return j + 1, text[i : j + 1]
+    # single non-escaped scalar char
+    if text[j] in ("'", "\n", "\r"):
+        return None
+    if j + 1 >= n or text[j + 1] != "'":
+        return None
+    return j + 2, text[i : j + 2]
+
+
+def _scan_rust_char_or_lifetime(
+    text: str, i: int, *, allow_lifetime: bool = True
+) -> tuple[int, str] | None:
+    """Scan char literal or lifetime/label starting at `'`."""
+    n = len(text)
+    j = i + 1
+    if j >= n:
+        return None
+    # escape char literal
+    if text[j] == "\\":
+        return _scan_rust_char_literal(text, i)
+    # single-char literal: 'x'
+    if text[j] not in ("'", "\n", "\r") and j + 1 < n and text[j + 1] == "'":
+        return j + 2, text[i : j + 2]
+    # lifetime/label
+    if allow_lifetime and (text[j].isalpha() or text[j] == "_"):
+        k = j
+        while k < n and (text[k].isalnum() or text[k] == "_"):
+            k += 1
+        # raw lifetime 'r#ident is not handled here; fail closed
+        if text[j] == "r" and k == j + 1 and k < n and text[k] == "#":
+            return None
+        # lifetime followed by quote means we misparsed a multi-char '...'
+        if k < n and text[k] == "'":
+            return None
+        return k, text[i:k]
+    return None
+
+
+def _scan_rust_block_comment(text: str, i: int) -> int | None:
+    """Return index after a nested Rust /* ... */ comment, or None."""
+    n = len(text)
+    depth = 0
+    j = i
+    while j + 1 < n:
+        if text[j] == "/" and text[j + 1] == "*":
+            depth += 1
+            j += 2
+            continue
+        if text[j] == "*" and text[j + 1] == "/":
+            depth -= 1
+            j += 2
+            if depth == 0:
+                return j
+            continue
+        j += 1
+    return None
+
+
+def strip_rust_comments(text: str) -> str | None:
+    """Strip Rust comments/doc comments. None on ambiguous/unterminated input."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        # raw strings: r" / r#" / br" / br#" / cr" / cr#"
+        if ch in ("r", "b", "c"):
+            if (
+                (
+                    ch in ("b", "c")
+                    and i + 1 < n
+                    and text[i + 1] == "r"
+                    and i + 2 < n
+                    and text[i + 2] in ('"', "#")
+                )
+                or ch == "r"
+                and i + 1 < n
+                and text[i + 1] in ('"', "#")
+            ):
+                res = _scan_rust_raw_string(text, i)
+            elif ch in ("b", "c") and i + 1 < n and text[i + 1] == '"':
+                res = _scan_rust_quoted_string(text, i)
+            elif ch == "b" and i + 1 < n and text[i + 1] == "'":
+                res = _scan_rust_char_or_lifetime(text, i + 1, allow_lifetime=False)
+                if res is None:
+                    return None
+                out.append("b" + res[1])
+                i = res[0]
+                continue
+            else:
+                res = None
+            if res is not None:
+                out.append(res[1])
+                i = res[0]
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        # normal string
+        if ch == '"':
+            res = _scan_rust_quoted_string(text, i)
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            continue
+        # char literal or lifetime
+        if ch == "'":
+            res = _scan_rust_char_or_lifetime(text, i, allow_lifetime=True)
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            continue
+        # line comment
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            j = i + 2
+            while j < n and text[j] not in "\n\r":
+                j += 1
+            i = j
+            continue
+        # block comment
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            j = _scan_rust_block_comment(text, i)
+            if j is None:
+                return None
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_JS_REGEX_PREV_KEYWORDS = frozenset(
+    {
+        "return",
+        "throw",
+        "case",
+        "new",
+        "delete",
+        "void",
+        "typeof",
+        "instanceof",
+        "in",
+        "of",
+        "await",
+        "yield",
+        "else",
+        "do",
+        "default",
+        "extends",
+    }
+)
+
+_JS_EXPR_END = frozenset(
+    {"ident", "number", "string", "template", "regex", "]", "postfix"}
+)
+
+
+def _scan_js_string(text: str, i: int, quote: str) -> tuple[int, str] | None:
+    n = len(text)
+    j = i + 1
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 >= n:
+                return None
+            j += 2
+            continue
+        if ch == quote:
+            return j + 1, text[i : j + 1]
+        if ch in ("\n", "\r"):
+            return None
+        j += 1
+    return None
+
+
+def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
+    """Scan JS template literal; fail closed on ambiguous / in expressions."""
+    n = len(text)
+    j = i + 1
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 >= n:
+                return None
+            j += 2
+            continue
+        if ch == "`":
+            return j + 1, text[i : j + 1]
+        if ch == "$" and j + 1 < n and text[j + 1] == "{":
+            j += 2
+            depth = 1
+            while j < n and depth > 0:
+                c = text[j]
+                if c in (" ", "\t", "\n", "\r"):
+                    j += 1
+                    continue
+                if c == "/" and j + 1 < n and text[j + 1] == "/":
+                    j += 2
+                    while j < n and text[j] not in "\n\r":
+                        j += 1
+                    continue
+                if c == "/" and j + 1 < n and text[j + 1] == "*":
+                    end = text.find("*/", j + 2)
+                    if end == -1:
+                        return None
+                    j = end + 2
+                    continue
+                if c == '"':
+                    s = _scan_js_string(text, j, '"')
+                    if s is None:
+                        return None
+                    j = s[0]
+                    continue
+                if c == "'":
+                    s = _scan_js_string(text, j, "'")
+                    if s is None:
+                        return None
+                    j = s[0]
+                    continue
+                if c == "`":
+                    s = _scan_js_template(text, j)
+                    if s is None:
+                        return None
+                    j = s[0]
+                    continue
+                if c == "{":
+                    depth += 1
+                    j += 1
+                    continue
+                if c == "}":
+                    depth -= 1
+                    j += 1
+                    continue
+                if c == "/":
+                    # division/regex inside template expression is ambiguous
+                    return None
+                j += 1
+            if depth != 0:
+                return None
+            continue
+        j += 1
+    return None
+
+
+def _scan_js_regex(text: str, i: int) -> tuple[int, str] | None:
+    """Scan /regex/flags starting at / (not // or /*)."""
+    n = len(text)
+    j = i + 1
+    in_class = False
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 >= n:
+                return None
+            j += 2
+            continue
+        if ch in ("\n", "\r"):
+            return None
+        if in_class:
+            if ch == "]":
+                in_class = False
+            j += 1
+            continue
+        if ch == "[":
+            in_class = True
+            j += 1
+            continue
+        if ch == "/":
+            j += 1
+            while j < n and text[j].isalpha():
+                j += 1
+            return j, text[i:j]
+        j += 1
+    return None
+
+
+def _js_slash_is_regex(prev: str, prev_ident: str) -> bool | None:
+    """True for regex, False for division, None for ambiguous."""
+    if prev in ("start", "op"):
+        return True
+    if prev == "ident":
+        return prev_ident in _JS_REGEX_PREV_KEYWORDS
+    if prev in _JS_EXPR_END:
+        return False
+    if prev in (")", "}"):
+        return None
+    return None
+
+
+def _scan_js_number(text: str, i: int) -> int | None:
+    n = len(text)
+    j = i
+    if text[j] == "0" and j + 1 < n and text[j + 1] in "xXbBoO":
+        j += 2
+        while j < n and (text[j].isalnum() or text[j] == "_"):
+            j += 1
+        return j
+    saw_dot = False
+    saw_exp = False
+    while j < n:
+        ch = text[j]
+        if ch.isdigit() or ch == "_":
+            j += 1
+            continue
+        if ch == "." and not saw_dot and not saw_exp:
+            if j + 1 < n and text[j + 1] == ".":
+                break
+            saw_dot = True
+            j += 1
+            continue
+        if ch in ("e", "E") and not saw_exp:
+            saw_exp = True
+            j += 1
+            if j < n and text[j] in ("+", "-"):
+                j += 1
+            continue
+        break
+    if j < n and text[j] == "n":
+        j += 1
+    return j if j > i else None
+
+
+def strip_js_comments(text: str) -> str | None:
+    """Strip JS/TS comments. None on ambiguous/unterminated constructs."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    prev = "start"
+    prev_ident = ""
+    while i < n:
+        ch = text[i]
+        if ch in " \t\n\r":
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            j = i + 2
+            while j < n and text[j] not in "\n\r":
+                j += 1
+            i = j
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            if end == -1:
+                return None
+            i = end + 2
+            continue
+        if ch == '"':
+            res = _scan_js_string(text, i, '"')
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            prev = "string"
+            prev_ident = ""
+            continue
+        if ch == "'":
+            res = _scan_js_string(text, i, "'")
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            prev = "string"
+            prev_ident = ""
+            continue
+        if ch == "`":
+            res = _scan_js_template(text, i)
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            prev = "template"
+            prev_ident = ""
+            continue
+        if ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit()):
+            j = _scan_js_number(text, i)
+            if j is None:
+                return None
+            out.append(text[i:j])
+            i = j
+            prev = "number"
+            prev_ident = ""
+            continue
+        if ch.isalpha() or ch in "_$":
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in "_$"):
+                j += 1
+            word = text[i:j]
+            out.append(word)
+            i = j
+            prev = "ident"
+            prev_ident = word
+            continue
+        if ch == "/":
+            is_regex = _js_slash_is_regex(prev, prev_ident)
+            if is_regex is None:
+                # ambiguous )/} case: allow common division forms `) /`, `)/=`
+                if prev in (")", "}") and i + 1 < n and text[i + 1] in (" ", "\t", "="):
+                    is_regex = False
+                else:
+                    return None
+            if is_regex:
+                res = _scan_js_regex(text, i)
+                if res is None:
+                    return None
+                out.append(res[1])
+                i = res[0]
+                prev = "regex"
+                prev_ident = ""
+                continue
+            if i + 1 < n and text[i + 1] == "=":
+                out.append("/=")
+                i += 2
+            else:
+                out.append("/")
+                i += 1
+            prev = "op"
+            prev_ident = ""
+            continue
+        if ch in ("(", "[", "{", ",", ";", ":", "?", "~", "^", "%"):
+            out.append(ch)
+            i += 1
+            prev = "op"
+            prev_ident = ""
+            continue
+        if ch in (")", "]"):
+            out.append(ch)
+            i += 1
+            prev = ch
+            prev_ident = ""
+            continue
+        if ch == "}":
+            out.append(ch)
+            i += 1
+            prev = "}"
+            prev_ident = ""
+            continue
+        if ch == ".":
+            if i + 2 < n and text[i + 1] == "." and text[i + 2] == ".":
+                out.append("...")
+                i += 3
+                prev = "op"
+                prev_ident = ""
+                continue
+            out.append(".")
+            i += 1
+            prev = "op"
+            prev_ident = ""
+            continue
+        if ch in ("=", "!", "<", ">", "&", "|", "+", "-", "*"):
+            j = i + 1
+            while j < n and text[j] in "=!<>&|+-*?":
+                if text[j] == "/":
+                    break
+                j += 1
+            op = text[i:j]
+            out.append(op)
+            i = j
+            if op in ("++", "--") and prev in _JS_EXPR_END | {")", "}"}:
+                prev = "postfix"
+            else:
+                prev = "op"
+            prev_ident = ""
+            continue
+        out.append(ch)
+        i += 1
+        prev = "op"
+        prev_ident = ""
+    return "".join(out)
+
+
+def strip_css_comments(text: str) -> str | None:
+    """Strip CSS /* */ comments. None on unterminated comment/string."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            if end == -1:
+                return None
+            i = end + 2
+            continue
+        if ch in ('"', "'"):
+            res = _scan_js_string(text, i, ch)
+            if res is None:
+                return None
+            out.append(res[1])
+            i = res[0]
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def strip_html_comments(text: str) -> str | None:
+    """Strip HTML <!-- ... --> comments conservatively."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_tag = False
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if in_tag:
+            out.append(ch)
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == ">":
+                in_tag = False
+            i += 1
+            continue
+        if text.startswith("<!--", i):
+            end = text.find("-->", i + 4)
+            if end == -1:
+                return None
+            i = end + 3
+            continue
+        if (
+            ch == "<"
+            and i + 1 < n
+            and (text[i + 1].isalpha() or text[i + 1] in ("/", "!", "?"))
+        ):
+            in_tag = True
+            out.append(ch)
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_VUE_OPEN_TAG_RE = re.compile(r"^<(template|script|style)(\s|>|/>)", re.IGNORECASE)
+_VUE_CLOSE_TAG_RE = re.compile(r"^</(template|script|style)\s*>", re.IGNORECASE)
+
+
+def _split_vue_sections(text: str) -> list[tuple[str, str]] | None:
+    """Split Vue SFC into (kind, content) chunks. None if ambiguous."""
+    tags: list[tuple[int, str, bool]] = []
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        m_close = _VUE_CLOSE_TAG_RE.match(line)
+        m_open = _VUE_OPEN_TAG_RE.match(line)
+        if m_close:
+            tags.append((pos, m_close.group(1).lower(), True))
+        elif m_open:
+            tags.append((pos, m_open.group(1).lower(), False))
+        pos += len(line)
+    if not tags:
+        return None
+    sections: list[tuple[str, str]] = []
+    cursor = 0
+    i = 0
+    n = len(text)
+    while i < len(tags):
+        tag_pos, name, is_close = tags[i]
+        if is_close:
+            return None
+        if tag_pos > cursor:
+            sections.append(("other", text[cursor:tag_pos]))
+        j = i + 1
+        close_idx = None
+        while j < len(tags):
+            if tags[j][1] == name and tags[j][2]:
+                close_idx = j
+                break
+            if tags[j][1] == name and not tags[j][2]:
+                return None
+            j += 1
+        if close_idx is None:
+            return None
+        close_pos = tags[close_idx][0]
+        close_end = text.find("\n", close_pos)
+        close_end = n if close_end == -1 else close_end + 1
+        sections.append((name, text[tag_pos:close_end]))
+        cursor = close_end
+        i = close_idx + 1
+    if cursor < n:
+        sections.append(("other", text[cursor:]))
+    for kind, chunk in sections:
+        if kind == "other" and chunk.strip():
+            return None
+    return sections
+
+
+def _split_vue_tag_lines(chunk: str) -> tuple[str, str, str] | None:
+    lines = chunk.splitlines(keepends=True)
+    if len(lines) < 2:
+        return None
+    return lines[0], "".join(lines[1:-1]), lines[-1]
+
+
+def strip_vue_comments(text: str) -> str | None:
+    """Strip Vue SFC comments (HTML comments + script/style section comments)."""
+    sections = _split_vue_sections(text)
+    if sections is None:
+        return None
+    out: list[str] = []
+    for kind, chunk in sections:
+        if kind == "other":
+            out.append(chunk)
+            continue
+        parts = _split_vue_tag_lines(chunk)
+        if parts is None:
+            return None
+        open_line, body, close_line = parts
+        if kind == "template":
+            stripped_body = strip_html_comments(body)
+        elif kind == "script":
+            stripped_body = strip_js_comments(body)
+        elif kind == "style":
+            stripped_body = strip_css_comments(body)
+        else:
+            return None
+        if stripped_body is None:
+            return None
+        out.append(open_line)
+        out.append(stripped_body)
+        out.append(close_line)
+    return "".join(out)
+
+
+def strip_comments_for_path(path: str, text: str) -> str | None:
+    """Strip comments for a supported source file; None if unsupported/ambiguous."""
+    ext = Path(path).suffix.lower()
+    lang = _COMMENT_STRIP_LANG.get(ext)
+    if lang is None:
+        return None
+    if lang == "rust":
+        return strip_rust_comments(text)
+    if lang == "js":
+        return strip_js_comments(text)
+    if lang == "vue":
+        return strip_vue_comments(text)
+    return None
+
+
+def is_comment_only_file(
+    path: str,
+    base_sha: str,
+    *,
+    git_bytes=git_output_bytes,
+) -> bool:
+    """True only when base/HEAD blobs differ by comments/doc comments only."""
+    base_blob = git_blob_bytes(base_sha, path, git_bytes=git_bytes)
+    head_blob = git_blob_bytes("HEAD", path, git_bytes=git_bytes)
+    if base_blob is None or head_blob is None:
+        return False
+    if _is_binary_blob(base_blob) or _is_binary_blob(head_blob):
+        return False
+    try:
+        base_text = base_blob.decode("utf-8")
+        head_text = head_blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    base_stripped = strip_comments_for_path(path, base_text)
+    if base_stripped is None:
+        return False
+    head_stripped = strip_comments_for_path(path, head_text)
+    if head_stripped is None:
+        return False
+    return base_stripped == head_stripped
+
+
+def comment_only_files(
+    files: list[str],
+    base_sha: str,
+    *,
+    git_bytes=git_output_bytes,
+) -> frozenset[str]:
+    """Subset of files whose committed base/HEAD diff is comment-only."""
+    if not base_sha or not files:
+        return frozenset()
+    out: set[str] = set()
+    for path in files:
+        if is_comment_only_file(path, base_sha, git_bytes=git_bytes):
+            out.add(path)
+    return frozenset(out)
 
 
 def changed_files(
@@ -704,6 +1562,417 @@ def self_test() -> int:
             rejected = True
         check(f"malformed filter block rejected: {label}", rejected)
 
+    # --- comment-only diff classification --------------------------------
+    rust_base = "fn foo() {\n    let x = 1; // old\n    x\n}\n"
+    rust_comment = "fn foo() {\n    let x = 1; // new\n    x\n}\n"
+    rust_doc = "/// old doc\nfn foo() -> i32 { 1 }\n"
+    rust_doc2 = "/// new doc\nfn foo() -> i32 { 1 }\n"
+    rust_block = "fn foo() {\n    /* old */\n    1\n}\n"
+    rust_block2 = "fn foo() {\n    /* new */\n    1\n}\n"
+    rust_nested = "fn foo() { /* outer /* inner */ end */ 1 }\n"
+    rust_nested2 = "fn foo() { /* changed /* inner */ end */ 1 }\n"
+    check(
+        "rust: line comment-only change strips equal",
+        strip_rust_comments(rust_base) == strip_rust_comments(rust_comment)
+        and strip_rust_comments(rust_base) is not None,
+    )
+    check(
+        "rust: doc comment-only change strips equal",
+        strip_rust_comments(rust_doc) == strip_rust_comments(rust_doc2),
+    )
+    check(
+        "rust: block comment-only change strips equal",
+        strip_rust_comments(rust_block) == strip_rust_comments(rust_block2),
+    )
+    check(
+        "rust: nested block comment strips equal",
+        strip_rust_comments(rust_nested) == strip_rust_comments(rust_nested2),
+    )
+    check(
+        "rust: preserves string containing // and quotes",
+        strip_rust_comments('fn x() -> &\'static str { "http://a//b" }\n')
+        == 'fn x() -> &\'static str { "http://a//b" }\n',
+    )
+    check(
+        "rust: preserves raw string containing comment markers",
+        strip_rust_comments('fn x() { let s = r#"// not comment /* */"#; }\n')
+        == 'fn x() { let s = r#"// not comment /* */"#; }\n',
+    )
+    check(
+        "rust: char literal and lifetime do not confuse stripper",
+        strip_rust_comments("fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n")
+        == "fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n",
+    )
+    rust_code_change = "fn foo() {\n    let x = 2; // old\n    x\n}\n"
+    check(
+        "rust: code change is not comment-only",
+        strip_rust_comments(rust_base) != strip_rust_comments(rust_code_change),
+    )
+    rust_code_and_comment = "fn foo() {\n    let x = 2; // changed\n    x\n}\n"
+    check(
+        "rust: code+comment change is not comment-only",
+        strip_rust_comments(rust_base) != strip_rust_comments(rust_code_and_comment),
+    )
+    rust_attr = "#[derive(Debug)]\nstruct A;\n"
+    rust_attr2 = "#[derive(Clone)]\nstruct A;\n"
+    check(
+        "rust: attribute change is not comment-only",
+        strip_rust_comments(rust_attr) != strip_rust_comments(rust_attr2),
+    )
+    rust_sig = "fn foo(a: i32) -> i32 { a }\n"
+    rust_sig2 = "fn foo(a: i64) -> i32 { a as i32 }\n"
+    check(
+        "rust: signature change is not comment-only",
+        strip_rust_comments(rust_sig) != strip_rust_comments(rust_sig2),
+    )
+    rust_str_change_a = 'fn x() { let u = "http://a.com"; }\n'
+    rust_str_change_b = 'fn x() { let u = "http://b.com"; }\n'
+    check(
+        "rust: string containing // change is not hidden",
+        strip_rust_comments(rust_str_change_a)
+        != strip_rust_comments(rust_str_change_b),
+    )
+    check(
+        "rust: unterminated block comment fails closed",
+        strip_rust_comments("fn x() { /* oops ") is None,
+    )
+    check(
+        "rust: unterminated string fails closed",
+        strip_rust_comments('fn x() { "oops }') is None,
+    )
+
+    ts_base = "export function f() {\n  // old\n  return 1;\n}\n"
+    ts_comment = "export function f() {\n  // new\n  return 1;\n}\n"
+    check(
+        "ts: line comment-only change strips equal",
+        strip_js_comments(ts_base) == strip_js_comments(ts_comment),
+    )
+    ts_block = "export function f() { /* old */ return 1; }\n"
+    ts_block2 = "export function f() { /* new */ return 1; }\n"
+    check(
+        "ts: block comment-only change strips equal",
+        strip_js_comments(ts_block) == strip_js_comments(ts_block2),
+    )
+    ts_code = "export function f() {\n  // old\n  return 2;\n}\n"
+    check(
+        "ts: code+comment change is not comment-only",
+        strip_js_comments(ts_base) != strip_js_comments(ts_code),
+    )
+    ts_dec_a = "@Injectable()\nclass A {}\n"
+    ts_dec_b = "@Injectable({ providedIn: 'root' })\nclass A {}\n"
+    check(
+        "ts: decorator/attribute change is not comment-only",
+        strip_js_comments(ts_dec_a) != strip_js_comments(ts_dec_b),
+    )
+    ts_str_a = 'const u = "http://a.com";\n'
+    ts_str_b = 'const u = "http://b.com";\n'
+    check(
+        "ts: string containing // change is not hidden",
+        strip_js_comments(ts_str_a) != strip_js_comments(ts_str_b),
+    )
+    ts_template_a = "const u = `http://a.com`;\n"
+    ts_template_b = "const u = `http://b.com`;\n"
+    check(
+        "ts: template literal containing // change is not hidden",
+        strip_js_comments(ts_template_a) != strip_js_comments(ts_template_b),
+    )
+    check(
+        "ts: unterminated block comment fails closed",
+        strip_js_comments("/* oops") is None,
+    )
+    check(
+        "ts: unterminated string fails closed",
+        strip_js_comments('const x = "oops;') is None,
+    )
+
+    vue_base = (
+        "<template>\n  <!-- old -->\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\n// old\nconst x = 1;\n</script>\n'
+    )
+    vue_comment = (
+        "<template>\n  <!-- new -->\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\n// new\nconst x = 1;\n</script>\n'
+    )
+    check(
+        "vue: html+script comment-only change strips equal",
+        strip_vue_comments(vue_base) == strip_vue_comments(vue_comment),
+    )
+    vue_style_a = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        "<style>\n/* old */\n.a { color: red; }\n</style>\n"
+    )
+    vue_style_b = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        "<style>\n/* new */\n.a { color: red; }\n</style>\n"
+    )
+    check(
+        "vue: style comment-only change strips equal",
+        strip_vue_comments(vue_style_a) == strip_vue_comments(vue_style_b),
+    )
+    vue_attr_a = '<template>\n  <div class="a">hi</div>\n</template>\n'
+    vue_attr_b = '<template>\n  <div class="b">hi</div>\n</template>\n'
+    check(
+        "vue: html attribute change is not comment-only",
+        strip_vue_comments(vue_attr_a) != strip_vue_comments(vue_attr_b),
+    )
+    vue_code_a = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\nconst x = 1;\n</script>\n'
+    )
+    vue_code_b = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\nconst x = 2;\n</script>\n'
+    )
+    check(
+        "vue: script code change is not comment-only",
+        strip_vue_comments(vue_code_a) != strip_vue_comments(vue_code_b),
+    )
+    check(
+        "vue: ambiguous/unclosed structure fails closed",
+        strip_vue_comments("<template>\n<!-- oops\n</template>\n") is None,
+    )
+
+    def _blob_map(blobs: dict[str, bytes]):
+        def fake_git_bytes(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+            if args[0] == "show":
+                key = args[1]
+                if key in blobs:
+                    return subprocess.CompletedProcess(args, 0, blobs[key], b"")
+                return subprocess.CompletedProcess(args, 128, b"", b"missing")
+            raise AssertionError(args)
+
+        return fake_git_bytes
+
+    rs_base_blob = b"fn foo() { 1 } // old\n"
+    rs_head_blob = b"fn foo() { 1 } // new\n"
+    rs_code_blob = b"fn foo() { 2 } // new\n"
+    check(
+        "is_comment_only_file true for comment-only .rs diff",
+        is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_base_blob,
+                    "HEAD:src-tauri/src/foo.rs": rs_head_blob,
+                }
+            ),
+        ),
+    )
+    check(
+        "is_comment_only_file false for code+comment .rs diff",
+        not is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_base_blob,
+                    "HEAD:src-tauri/src/foo.rs": rs_code_blob,
+                }
+            ),
+        ),
+    )
+    check(
+        "is_comment_only_file false for added file",
+        not is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map({"HEAD:src-tauri/src/foo.rs": rs_head_blob}),
+        ),
+    )
+    check(
+        "is_comment_only_file false for deleted file",
+        not is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map({"BASE:src-tauri/src/foo.rs": rs_base_blob}),
+        ),
+    )
+    check(
+        "is_comment_only_file false for binary blob",
+        not is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": b"\x00bin",
+                    "HEAD:src-tauri/src/foo.rs": b"\x00bin2",
+                }
+            ),
+        ),
+    )
+    check(
+        "is_comment_only_file false for unknown extension",
+        not is_comment_only_file(
+            "data/file.json",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:data/file.json": b"{}", "HEAD:data/file.json": b"{ }"}
+            ),
+        ),
+    )
+    check(
+        "comment_only_files returns only comment-only paths",
+        comment_only_files(
+            ["src-tauri/src/foo.rs", "src-tauri/src/bar.rs"],
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_base_blob,
+                    "HEAD:src-tauri/src/foo.rs": rs_head_blob,
+                    "BASE:src-tauri/src/bar.rs": rs_base_blob,
+                    "HEAD:src-tauri/src/bar.rs": rs_code_blob,
+                }
+            ),
+        )
+        == frozenset(["src-tauri/src/foo.rs"]),
+    )
+
+    ts_base_blob = b"export function f() {\n  // old\n  return 1;\n}\n"
+    ts_head_blob = b"export function f() {\n  // new\n  return 1;\n}\n"
+    ts_code_blob = b"export function f() {\n  // new\n  return 2;\n}\n"
+    check(
+        "is_comment_only_file true for comment-only .ts diff",
+        is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:src/foo.ts": ts_base_blob, "HEAD:src/foo.ts": ts_head_blob}
+            ),
+        ),
+    )
+    check(
+        "is_comment_only_file false for code+comment .ts diff",
+        not is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:src/foo.ts": ts_base_blob, "HEAD:src/foo.ts": ts_code_blob}
+            ),
+        ),
+    )
+    vue_base_blob = (
+        b"<template>\n  <!-- old -->\n  <div>hi</div>\n</template>\n"
+        b'<script setup lang="ts">\nconst x = 1;\n</script>\n'
+    )
+    vue_head_blob = (
+        b"<template>\n  <!-- new -->\n  <div>hi</div>\n</template>\n"
+        b'<script setup lang="ts">\nconst x = 1;\n</script>\n'
+    )
+    vue_code_blob = (
+        b"<template>\n  <!-- old -->\n  <div>bye</div>\n</template>\n"
+        b'<script setup lang="ts">\nconst x = 1;\n</script>\n'
+    )
+    check(
+        "is_comment_only_file true for comment-only .vue diff",
+        is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:src/App.vue": vue_base_blob, "HEAD:src/App.vue": vue_head_blob}
+            ),
+        ),
+    )
+    check(
+        "is_comment_only_file false for template code .vue diff",
+        not is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:src/App.vue": vue_base_blob, "HEAD:src/App.vue": vue_code_blob}
+            ),
+        ),
+    )
+
+    rs_path = "src-tauri/src/foo.rs"
+    ts_path = "src/utils/foo.ts"
+    vue_path = "src/App.vue"
+    comment_rust_plan = build_plan(
+        filters, [rs_path], "BASE", comment_only=frozenset([rs_path])
+    )
+    comment_rust_cmds = [" ".join(c) for c in comment_rust_plan.commands]
+    check(
+        "comment-only .rs diff is scoped (skips heavy slices)",
+        comment_rust_plan.mode == "scoped"
+        and "rust" in comment_rust_plan.exempted_scopes
+        and "mise run lint:full" not in comment_rust_cmds
+        and not any("lint:test" in c for c in comment_rust_cmds)
+        and not any("lint:clippy" in c for c in comment_rust_cmds),
+        f"mode={comment_rust_plan.mode} exempted={sorted(comment_rust_plan.exempted_scopes)} cmds={comment_rust_cmds}",
+    )
+    check(
+        "comment-only .rs diff still runs matching non-heavy scopes",
+        "review" in comment_rust_plan.active_scopes
+        and "mise run lint:review" in comment_rust_cmds,
+        f"active={sorted(comment_rust_plan.active_scopes)} cmds={comment_rust_cmds}",
+    )
+    comment_ts_plan = build_plan(
+        filters, [ts_path], "BASE", comment_only=frozenset([ts_path])
+    )
+    comment_ts_cmds = [" ".join(c) for c in comment_ts_plan.commands]
+    check(
+        "comment-only .ts diff is scoped (skips heavy slices)",
+        comment_ts_plan.mode == "scoped"
+        and "frontend" in comment_ts_plan.exempted_scopes
+        and "mise run lint:full" not in comment_ts_cmds
+        and "mise run lint:test" not in comment_ts_cmds,
+        f"mode={comment_ts_plan.mode} exempted={sorted(comment_ts_plan.exempted_scopes)}",
+    )
+    comment_vue_plan = build_plan(
+        filters, [vue_path], "BASE", comment_only=frozenset([vue_path])
+    )
+    comment_vue_cmds = [" ".join(c) for c in comment_vue_plan.commands]
+    check(
+        "comment-only .vue diff is scoped (skips heavy slices)",
+        comment_vue_plan.mode == "scoped"
+        and "frontend" in comment_vue_plan.exempted_scopes
+        and "mise run lint:full" not in comment_vue_cmds
+        and "mise run lint:test" not in comment_vue_cmds,
+        f"mode={comment_vue_plan.mode} exempted={sorted(comment_vue_plan.exempted_scopes)}",
+    )
+    comment_report = format_report(comment_rust_plan)
+    check(
+        "comment-only plan report states exemption and skipped heavy slices",
+        "lint-scoped: comment-only exempted heavy scopes: rust" in comment_report
+        and "skipped heavy slices: lint:test, lint:clippy, test:frontend-helpers"
+        in comment_report,
+        comment_report,
+    )
+    mixed_plan = build_plan(filters, [rs_path], "BASE", comment_only=frozenset())
+    check(
+        "non-comment .rs diff still falls back to full",
+        mixed_plan.mode == "full" and mixed_plan.reason == "rust",
+        f"mode={mixed_plan.mode} reason={mixed_plan.reason}",
+    )
+    two_rs = ["src-tauri/src/a.rs", "src-tauri/src/b.rs"]
+    partial_plan = build_plan(
+        filters, two_rs, "BASE", comment_only=frozenset(["src-tauri/src/a.rs"])
+    )
+    check(
+        "mixed comment-only + code .rs files fall back to full",
+        partial_plan.mode == "full" and partial_plan.reason == "rust",
+        f"mode={partial_plan.mode} reason={partial_plan.reason}",
+    )
+    mixed_both = build_plan(
+        filters,
+        [rs_path, "scripts/lint-scoped.py"],
+        "BASE",
+        comment_only=frozenset([rs_path]),
+    )
+    check(
+        "comment-only rs + changed script keeps rust exempted but stays scoped",
+        mixed_both.mode == "scoped" and "rust" in mixed_both.exempted_scopes,
+        f"mode={mixed_both.mode} reason={mixed_both.reason}",
+    )
+    runall_plan = build_plan(
+        filters, ["mise.toml"], "BASE", comment_only=frozenset(["mise.toml"])
+    )
+    check(
+        "runall is never exempted by comment-only classification",
+        runall_plan.mode == "full" and runall_plan.reason == "runall",
+        f"mode={runall_plan.mode} reason={runall_plan.reason}",
+    )
+
     print(f"lint-scoped self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
 
@@ -725,9 +1994,11 @@ def main(argv: list[str] | None = None) -> int:
         if opts.files is not None:
             base = opts.base
             files = list(opts.files)
+            comment_only: frozenset[str] = frozenset()
         else:
             base, files = changed_files(opts.base)
-        plan = build_plan(filters, files, base)
+            comment_only = comment_only_files(files, base)
+        plan = build_plan(filters, files, base, comment_only=comment_only)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"lint-scoped: {exc}", file=sys.stderr)
         return 2
