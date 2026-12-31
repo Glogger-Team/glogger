@@ -30,7 +30,7 @@ Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, ver
 - `landmarks.json` (`src-tauri/src/game_data/landmarks.rs`): 36 area keys, 280 landmark entries total; all 280 carry `Loc`. Keys observed per landmark: `Combo`, `Desc`, `Loc`, `Name`, `Type`. Types observed: `Portal` (180), `MeditationPillar` (55), `TeleportationPlatform` (45). Landmarks are currently parsed as opaque raw JSON (no typed coord extraction).
 - `storagevaults.json` (`src-tauri/src/game_data/storage_vaults.rs`): no position/coordinate fields. Vaults carry `Area`, `NpcFriendlyName`, `HasAssociatedNpc`, slot/requirement fields; a map marker would need to be derived from the associated NPC/area, not from vault coords.
 
-Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). `y` is the vertical axis (NPC `Pos` y: -126.00042 to 923.119995; landmark `Loc` y: -126.488998 to 973.969971), so a 2D top-down map uses world `x` and `z`.
+Coordinate format (NPC `Pos` and landmark `Loc`) is a consistent space-separated string: `x:<float> y:<float> z:<float>` (validated against all 308 NPC `Pos` values and all 280 landmark `Loc` values in the CDN examples; 0 format mismatches). [INFERENCE] `y` is the vertical axis (NPC `Pos` y: -126.00042 to 923.119995; landmark `Loc` y: -126.488998 to 973.969971), so a 2D top-down map uses world `x` and `z` for horizontal position and depth. No CDN field, loader, or cited source establishes this axis convention — only the field names and ranges are evidenced. Treat it as an assumption and verify it per map through the coordinate reprojection validation in §3 (per-image affine calibration with ≥3 control points and max/median pixel-error check).
 
 NPCs without `Pos` (29/337) are mostly non-placed/system objects (work-order signs, altars/pedestals, guild roster, dye/placeholder NPCs, trainer spheres, etc.); placed NPC coverage is still high, but missing-`Pos` cases need a fallback (hide marker or anchor to area).
 
@@ -105,7 +105,7 @@ Implications:
 
 **Answer: feasible, but calibration data is missing from CDN; use a per-image affine calibration.**
 
-- World coordinates are 3D (`x`, `y`, `z`). The vertical axis is `y`; the map plane is `x` (horizontal) and `z` (depth). Image coordinates are pixel `(px, py)` with `py` increasing downward.
+- World coordinates are 3D (`x`, `y`, `z`). [INFERENCE] The vertical axis is `y`; the map plane is `x` (horizontal) and `z` (depth) — inferred from the field names and value ranges, not from a CDN field or cited authoritative source. Image coordinates are pixel `(px, py)` with `py` increasing downward. Verification: the per-image reprojection check below (≥3 calibration points, max/median pixel-error report, reject or adjust maps with non-linear projection or mismatched crop) confirms or corrects the axis mapping before shipping a map.
 - CDN provides no map extents, origin, scale, rotation, or image dimensions. Therefore there is no automatic authoritative transform in current data.
 - Recommended MVP transform (axis-aligned north-up assumption, to be verified per image):
 
