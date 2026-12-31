@@ -374,6 +374,22 @@ def self_test() -> int:
         any("track row is not merged" in e and "PR #10" in e for e in errors),
     )
 
+    gating_states = {**states, 42: PrResult("MERGED", "UNKNOWN", "pass")}
+
+    def gating_lookup(number: int) -> tuple[PrResult | None, str | None]:
+        return gating_states.get(number), None
+
+    for wording in ("queued after PR #42 merged", "unblocked once PR #42 merged"):
+        gating_board = clean_board.replace(
+            "| ticket 02 | worker in flight PR #11 |",
+            f"| ticket 02 | {wording} |",
+        )
+        errors, _ = inspect(gating_board, pr_lookup=gating_lookup)
+        check(
+            f"gating PR ref '{wording}' is not row's own PR",
+            errors == [],
+        )
+
     detail_mentions_merged = clean_board.replace(
         "| ticket 02 | worker in flight PR #11 |",
         "| ticket 02 | **PR #11 PR-ready**; rebased on merged main |",

@@ -6,7 +6,9 @@ import {
   badgeOf,
   branchesFrom,
   classify,
+  frontierClaimRefs,
   matchLive,
+  ownPrsFrom,
   parseBoard,
   prsFrom,
   ticketsFrom,
@@ -126,6 +128,27 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("unblocked once PR #42 merged"), "idle");
   assert.equal(classify("queued un-merged work"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
+  assert.equal(classify("PR #11 ready to be merged"), "blocked");
+  assert.equal(classify("needs to be merged"), "blocked");
+  assert.equal(classify("blocked on merged PR #10"), "blocked");
+  assert.equal(classify("awaiting merged PR #10"), "blocked");
+  assert.equal(classify("worker in flight, rebased on merged main"), "working");
+  assert.equal(classify("PR #12 shouldn't be merged"), "unknown");
+  assert.equal(
+    classify("worker in flight PR #11; rebased on **merged** PR #10"),
+    "working"
+  );
+  assert.equal(
+    badgeOf("worker in flight PR #11; rebased on **merged** PR #10"),
+    "worker in flight PR #11"
+  );
+  assert.deepEqual(ownPrsFrom("queued after PR #42 merged"), []);
+  assert.deepEqual(ownPrsFrom("blocked on merged PR #10"), []);
+  assert.deepEqual(ownPrsFrom("worker in flight PR #11"), ["11"]);
+  assert.deepEqual(ownPrsFrom("PR #11 PR-ready; rebased on merged PR #10"), ["11"]);
+  assert.deepEqual(frontierClaimRefs("merged PR #12 (superseded by #13)"), ["12"]);
+  assert.deepEqual(frontierClaimRefs("merged (#10); follow-up #99"), ["10"]);
+  assert.deepEqual(frontierClaimRefs("merged (#10)"), ["10"]);
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
   assert.deepEqual(prsFrom("**MERGED PR #673** (done)"), ["673"]);

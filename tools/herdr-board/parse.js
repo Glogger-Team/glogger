@@ -29,24 +29,25 @@ export function withTitleDate(text, date) {
 export function classify(state) {
   const s = strip(state).toLowerCase();
   const negMerged =
-    /(?:\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}[- ]+merged\b|\bun[- ]?merged\b)/i;
+    /(?:\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|shouldn['’]?t|wouldn['’]?t|mustn['’]?t|didn['’]?t|doesn['’]?t|don['’]?t|cannot|can['’]?t)(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}[- ]+merged\b|\bun[- ]?merged\b|\bto be merged\b)/i;
   if (/^(?:queued|unblocked)\b/i.test(s)) return "idle";
-  if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
     /\bblocked\b/.test(s) ||
     /\bpr[- ]ready\b/.test(s) ||
-    /\bready to (?:push|pr|merge)\b/.test(s) ||
+    /\bready to (?:push|pr|merge|be (?:merged|pushed))\b/.test(s) ||
+    /\bneeds? to be merged\b/.test(s) ||
     s.includes("awaiting")
   )
     return "blocked";
   if (s.includes("in flight") || /\bworking\b/.test(s) || /\bactive\b/.test(s)) return "working";
+  if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (s.includes("queued") || s.includes("unblocked")) return "idle";
   return "unknown";
 }
 
 function leadOf(state) {
-  const bold = String(state ?? "").match(/\*\*(.+?)\*\*/);
+  const bold = String(state ?? "").match(/^\s*\*\*(.+?)\*\*/);
   const raw = bold ? strip(bold[1]) : strip(state).split(/[;(]/)[0].trim();
   return raw.replace(/^[\s:—–-]+/, "").trim();
 }
@@ -163,6 +164,13 @@ export function prsFrom(text) {
 // the first PR ref (Cargo #12516 (PR #11 work in flight) still counts).
 export function ownPrsFrom(state) {
   const lead = leadOf(state);
+  const gate =
+    /\b(?:after|once|until|before|when|waiting\s+on|blocked\s+on|rebased\s+on|based\s+on|depends?\s+on|gated\s+by|pending(?:\s+on)?|behind)\b/i.exec(
+      lead
+    );
+  if (gate) {
+    return prsFrom(lead.slice(0, gate.index));
+  }
   let scope;
   if (/\bPR\s*#\s*\d+/i.test(lead)) {
     scope = lead;
@@ -174,11 +182,7 @@ export function ownPrsFrom(state) {
       if (paren !== -1) scope = scope.slice(0, paren);
     }
   }
-  const out = new Set();
-  for (const m of scope.matchAll(/\bPR\s*#\s*(\d+)\b/gi)) {
-    out.add(String(Number(m[1])));
-  }
-  return [...out];
+  return prsFrom(scope);
 }
 
 export function agentTokensFrom(cell) {
@@ -215,9 +219,14 @@ export function frontierKind(blockedBy) {
 
 export function frontierClaimRefs(blockedBy) {
   if (frontierKind(blockedBy) !== "merged") return [];
-  let claim = strip(blockedBy).split(";")[0];
-  const close = claim.indexOf(")");
-  if (close !== -1) claim = claim.slice(0, close + 1);
+  let claim = strip(blockedBy).split(";")[0].trim();
+  const group = /^merged\s*\(([^)]*)\)/i.exec(claim);
+  if (group) {
+    claim = group[1];
+  } else {
+    const open = claim.indexOf("(");
+    if (open !== -1) claim = claim.slice(0, open);
+  }
   const out = new Set();
   for (const m of claim.matchAll(/#(\d+)\b/g)) out.add(String(Number(m[1])));
   return [...out];

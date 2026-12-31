@@ -967,7 +967,7 @@ export default class GloggerBoard extends View {
     const col = merged ? t.muted : terminal || ready ? t.done : t.blocked;
     const readyNote = ready
       ? String(r.blockedBy || "")
-          .replace(/^none\b/i, "")
+          .replace(/^none\b\s*(?:[—–-]\s*)?/i, "")
           .replace(/^[—–-]\s*/, "")
           .trim()
       : "";
