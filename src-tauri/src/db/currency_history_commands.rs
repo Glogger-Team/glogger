@@ -339,11 +339,7 @@ pub fn record_chat_currency_delta(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(timestamp, character_name, server_name, currency_key) DO UPDATE SET
                 amount = excluded.amount,
-                delta = CASE
-                    WHEN currency_quantity_history.source = 'chat_event'
-                        THEN currency_quantity_history.delta + excluded.delta
-                    ELSE excluded.delta
-                END,
+                delta = currency_quantity_history.delta + excluded.delta,
                 source = excluded.source",
             rusqlite::params![
                 timestamp,
@@ -383,7 +379,7 @@ pub fn insert_currency_quantity_history(
     source: String,
 ) -> Result<bool, String> {
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
-    insert_currency_quantity_history_row(
+    let inserted = insert_currency_quantity_history_row(
         &conn,
         &character_name,
         &server_name,
@@ -392,7 +388,19 @@ pub fn insert_currency_quantity_history(
         amount,
         delta,
         &source,
-    )
+    )?;
+    if inserted {
+        let normalized_ts = normalize_contract_ts(&timestamp);
+        refresh_successor_delta(
+            &conn,
+            &character_name,
+            &server_name,
+            &currency_key,
+            &normalized_ts,
+            amount,
+        )?;
+    }
+    Ok(inserted)
 }
 
 /// Tauri range-query command: history points for one currency in `[start_ts,
@@ -967,8 +975,17 @@ mod tests {
             SOURCE_SNAPSHOT_IMPORT,
         )
         .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:02:00",
+            &[("GOLD".to_string(), 140)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
         assert!(
-            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 5,)
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:01:00", "GOLD", 5)
                 .unwrap()
         );
         let rows = get_currency_quantity_history_for(
@@ -977,15 +994,16 @@ mod tests {
             "Dreva",
             "GOLD",
             "2026-10-26 12:00:00",
-            "2026-10-26 12:01:00",
+            "2026-10-26 12:02:00",
         )
         .unwrap();
         assert_eq!(
-            (rows[0].amount, rows[0].delta, rows[0].source.as_str()),
-            (105, 5, SOURCE_CHAT_EVENT)
+            (rows[1].amount, rows[1].delta, rows[1].source.as_str()),
+            (135, 35, SOURCE_CHAT_EVENT),
+            "snapshot delta + event delta preserved against previous strict amount"
         );
         assert_eq!(
-            rows[1].delta, 25,
+            rows[2].delta, 5,
             "successor delta updated after chat collision"
         );
     }

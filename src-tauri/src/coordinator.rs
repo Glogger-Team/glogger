@@ -1401,8 +1401,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // The watcher emits ServerDetected before CharacterLogin for one login
         // marker. Preserve the pre-ServerDetected pair so the login boundary
         // (and previous-identity switch boundary) uses the old server, not the
-        // just-detected new one.
-        let mut pre_server_event_identity: Option<(String, String)> = None;
+        // just-detected new one. Outer Some means "ServerDetected observed";
+        // inner None means the identity was already cleared (e.g. after logout).
+        let mut pre_server_event_identity: Option<Option<(String, String)>> = None;
 
         // Get timezone offset for converting Chat.log local timestamps to UTC
         let tz_offset = self
@@ -1900,7 +1901,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Update game state so the chat drain attributes to this server
                     // (unconditional: ingest identity must move even if the
                     // settings write failed, or the drain stalls).
-                    pre_server_event_identity = self.active_character_server();
+                    pre_server_event_identity = Some(self.active_character_server());
                     self.game_state.set_active_server_name(&server_name);
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
@@ -1923,7 +1924,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     let was_live = self.game_state.is_live();
                     let previous_identity = pre_server_event_identity
                         .take()
-                        .or_else(|| self.active_character_server());
+                        .unwrap_or_else(|| self.active_character_server());
                     // Chat log also detects character login — update active
                     // character first, emit last (mirrors the server arm:
                     // the frontend installs the backend snapshot on reload,
@@ -5429,6 +5430,73 @@ mod retryable_player_drain_tests {
             rows,
             vec![("Old".to_string(), "ServerA".to_string(), 100)],
             "boundary must use pre-ServerDetected server for the previous identity"
+        );
+    }
+
+    #[test]
+    fn live_login_after_logout_does_not_write_hybrid_previous_boundary() {
+        let dir = tmpdir("currency-post-logout");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Old','ServerA','GOLD',100,'2026-10-26','snapshot');",
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        coord.game_state.set_active_character_name("Old");
+        coord.game_state.set_active_server_name("ServerA");
+        coord.game_state.set_live_mode();
+        let logout_ts = parse_db_timestamp("2026-10-26 12:05:00").expect("logout ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogout {
+                    character_name: "Old".to_string(),
+                    timestamp: logout_ts,
+                }])
+                .is_ok()
+        );
+        let login_ts = parse_db_timestamp("2026-10-26 12:10:00").expect("login ts");
+        assert!(
+            coord
+                .process_chat_events(vec![
+                    LogEvent::ServerDetected {
+                        server_name: "ServerA".to_string(),
+                        character_name: "New".to_string(),
+                        timezone_offset_seconds: None,
+                    },
+                    LogEvent::CharacterLogin {
+                        character_name: "New".to_string(),
+                        timestamp: login_ts,
+                        area: None,
+                        server_name: Some("ServerA".to_string()),
+                    },
+                ])
+                .is_ok()
+        );
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, String, String)> = conn
+            .prepare(
+                "SELECT character_name, server_name, timestamp FROM currency_quantity_history
+                 WHERE source = 'session_boundary' ORDER BY timestamp",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![(
+                "Old".to_string(),
+                "ServerA".to_string(),
+                "2026-10-26 12:05:00".to_string()
+            )],
+            "only the logout boundary is written; no hybrid Old/ServerA boundary at New's login"
         );
     }
 }
