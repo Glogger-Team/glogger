@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Check .scratch/board.md against the newest section and live GitHub PR state.
+
+The herdr-app glogger-board panel renders the orchestration board in
+.scratch/board.md. This checker keeps the file honest without editing it
+unless asked:
+
+- the title date in the first `# ... (updated YYYY-MM-DD)` heading matches the
+  newest `##` section that carries a State/Status table; `--fix-date` rewrites
+  the title with the same rule as the panel's Fix button.
+- the file's age is reported when the board is stale (default 30 minutes).
+- track rows with `PR #NNN` agree with `gh pr view` (state merged vs not), and
+  frontier `merged (#NNN)` claims point at merged PRs. `--no-gh` skips the
+  network entirely.
+
+Exit 0 when there are no errors (stale is only a warning), 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+REPO = "Glogger-Team/glogger"
+UPDATED_RE = re.compile(r"(\bupdated\s+)(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
+DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+PR_RE = re.compile(r"(?:\bPR\s*)?#(\d+)\b", re.IGNORECASE)
+MERGED_CLAIM_RE = re.compile(r"^\s*merged\b", re.IGNORECASE)
+SEP_ROW_RE = re.compile(r"^:?-{1,}:?$")
+
+
+class TitleFix(NamedTuple):
+    text: str | None
+    old: str | None
+
+
+def _strip(text: str) -> str:
+    return text.replace("**", "").replace("`", "").strip()
+
+
+def _split_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _is_sep_row(cells: list[str]) -> bool:
+    return bool(cells) and all(SEP_ROW_RE.match(cell) for cell in cells)
+
+
+def _table_models(lines: list[str]) -> list[tuple[list[str], list[dict[str, str]]]]:
+    """Parse markdown pipe tables into (headers, rows-as-dicts)."""
+    tables: list[tuple[list[str], list[dict[str, str]]]] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        nonlocal run
+        if not run:
+            return
+        parsed = [_split_cells(line) for line in run]
+        clean = [cells for cells in parsed if not _is_sep_row(cells)]
+        run = []
+        if len(clean) < 2:
+            return
+        headers = [_strip(cell) for cell in clean[0]]
+        rows = []
+        for cells in clean[1:]:
+            row = {}
+            for index, header in enumerate(headers):
+                row[header] = cells[index] if index < len(cells) else ""
+            rows.append(row)
+        tables.append((headers, rows))
+
+    for line in lines:
+        if re.match(r"^\s*\|.*\|\s*$", line):
+            run.append(line)
+        else:
+            flush()
+    flush()
+    return tables
+
+
+def _sections(lines: list[str]) -> list[tuple[str, list[str]]]:
+    out: list[tuple[str, list[str]]] = []
+    heading = ""
+    body: list[str] = []
+    for line in lines:
+        if line.startswith("## "):
+            if heading or body:
+                out.append((heading, body))
+            heading = line[3:].strip()
+            body = []
+        else:
+            body.append(line)
+    if heading or body:
+        out.append((heading, body))
+    return out
+
+
+def _title_line(lines: list[str]) -> str | None:
+    for line in lines:
+        if line.startswith("# "):
+            return line
+    return None
+
+
+def with_title_date(text: str, date: str) -> TitleFix:
+    """Return text with the title date set to `date`, or None if unchanged."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return TitleFix(None, None)
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("# "):
+            continue
+        old_match = UPDATED_RE.search(line)
+        old_date = old_match.group(2) if old_match else None
+        if old_match:
+            new_line = UPDATED_RE.sub(rf"\g<1>{date}", line, count=1)
+        else:
+            new_line = f"{line.rstrip()} (updated {date})"
+        if new_line == line:
+            return TitleFix(None, old_date)
+        lines[index] = new_line
+        trailing = eol if text.endswith(("\n", "\r\n")) else ""
+        return TitleFix(eol.join(lines) + trailing, old_date)
+    return TitleFix(None, None)
+
+
+def newest_state_section(
+    lines: list[str],
+) -> tuple[str, list[str], list[dict[str, str]]] | None:
+    """Newest ## section whose table has a State/Status column."""
+    found = None
+    for heading, body in _sections(lines):
+        for headers, rows in _table_models(body):
+            if any(h.casefold() in ("state", "status") for h in headers):
+                found = (heading, headers, rows)
+    return found
+
+
+def frontier_merge_claims(
+    lines: list[str],
+) -> list[tuple[str, str, list[int]]]:
+    """(ticket, state cell, [PR numbers]) for frontier rows claiming merged."""
+    claims = []
+    for _heading, body in _sections(lines):
+        for headers, rows in _table_models(body):
+            blocked_col = next(
+                (h for h in headers if h.casefold() == "blocked by"), None
+            )
+            if blocked_col is None:
+                continue
+            for row in rows:
+                blocked = _strip(row.get(blocked_col, ""))
+                if not MERGED_CLAIM_RE.match(blocked):
+                    continue
+                prs = [int(n) for n in PR_RE.findall(blocked)]
+                if prs:
+                    ticket = _strip(next(iter(row.values()), ""))
+                    claims.append((ticket, blocked, prs))
+    return claims
+
+
+def _ci_of(rollup: object) -> str:
+    if not isinstance(rollup, list) or not rollup:
+        return "none"
+    pending = False
+    bad = {
+        "FAILURE",
+        "ERROR",
+        "TIMED_OUT",
+        "CANCELLED",
+        "ACTION_REQUIRED",
+        "STARTUP_FAILURE",
+    }
+    wait = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING"}
+    for check in rollup:
+        if not isinstance(check, dict):
+            continue
+        state = str(
+            check.get("conclusion") or check.get("state") or check.get("status") or ""
+        ).upper()
+        if not state:
+            continue
+        if state in bad:
+            return "fail"
+        if state in wait:
+            pending = True
+    return "pending" if pending else "pass"
+
+
+class PrResult(NamedTuple):
+    state: str
+    merge: str
+    ci: str
+
+
+def gh_lookup(number: int, repo: str) -> tuple[PrResult | None, str | None]:
+    """Return (PrResult, None) or (None, error)."""
+    try:
+        proc = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "view",
+                str(number),
+                "--repo",
+                repo,
+                "--json",
+                "state,mergeStateStatus,statusCheckRollup",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, str(exc)
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        first = msg.splitlines()[0][:160] if msg else f"exit {proc.returncode}"
+        return None, first
+    try:
+        payload = json.loads(proc.stdout or "{}")
+    except ValueError as exc:
+        return None, f"bad JSON: {exc}"
+    return (
+        PrResult(
+            state=str(payload.get("state") or "?").upper(),
+            merge=str(payload.get("mergeStateStatus") or "").upper(),
+            ci=_ci_of(payload.get("statusCheckRollup")),
+        ),
+        None,
+    )
+
+
+def _format_age(ms: int) -> str:
+    minutes = max(0, ms // 60000)
+    if minutes < 1:
+        return "<1m"
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours}h"
+    return f"{hours // 24}d"
+
+
+def inspect(
+    text: str,
+    *,
+    stale_minutes: int = 30,
+    mtime_ms: int | None = None,
+    now_ms: int | None = None,
+    pr_lookup: Callable[[int], tuple[PrResult | None, str | None]] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Return (errors, warnings) for the board text."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    lines = text.splitlines()
+    title = _title_line(lines)
+    title_match = UPDATED_RE.search(title) if title else None
+    title_date = title_match.group(2) if title_match else None
+    state = newest_state_section(lines)
+    if state is None:
+        warnings.append("no ## section carries a State/Status table")
+        return errors, warnings
+    heading, headers, rows = state
+    section_match = DATE_RE.search(heading)
+    section_date = section_match.group(1) if section_match else None
+    if title_date and section_date and title_date != section_date:
+        errors.append(
+            f"title date {title_date} != newest section date {section_date} "
+            "(run --fix-date or click Fix in the board panel)"
+        )
+    elif not title_date and section_date:
+        warnings.append(
+            f"title has no (updated YYYY-MM-DD); newest section is {section_date}"
+        )
+    if mtime_ms is not None and now_ms is not None:
+        age_ms = now_ms - mtime_ms
+        if age_ms > stale_minutes * 60000:
+            warnings.append(
+                f"board.md edited {_format_age(age_ms)} ago (stale > {stale_minutes}m)"
+            )
+    state_col = next(h for h in headers if h.casefold() in ("state", "status"))
+    title_seen = False
+    for row in rows:
+        cell = row.get(state_col, "")
+        clean = _strip(cell)
+        claims_merged = "merged" in clean.casefold()
+        prs = sorted({int(n) for n in PR_RE.findall(cell)})
+        for number in prs:
+            if pr_lookup is None:
+                continue
+            result, error = pr_lookup(number)
+            if result is None:
+                warnings.append(f"PR #{number}: gh unavailable: {error}")
+                continue
+            is_merged = result.state == "MERGED"
+            if claims_merged and not is_merged:
+                errors.append(
+                    f"track row says merged but PR #{number} is {result.state}"
+                )
+            elif not claims_merged and is_merged:
+                errors.append(
+                    f"track row is not merged but PR #{number} is MERGED "
+                    f"(update the State cell?)"
+                )
+        title_seen = True
+    if not title_seen:
+        warnings.append("newest state table has no rows")
+    for ticket, blocked, prs in frontier_merge_claims(lines):
+        for number in prs:
+            if pr_lookup is None:
+                continue
+            result, error = pr_lookup(number)
+            if result is None:
+                warnings.append(f"frontier PR #{number}: gh unavailable: {error}")
+                continue
+            if result.state != "MERGED":
+                errors.append(
+                    f"frontier row '{ticket}' says '{blocked}' but "
+                    f"PR #{number} is {result.state}"
+                )
+    return errors, warnings
+
+
+def self_test() -> int:
+    checks: list[tuple[str, bool]] = []
+
+    def check(name: str, condition: bool) -> None:
+        checks.append((name, condition))
+
+    base = "# Board (updated 2026-01-01)\n\n## 2026-01-02 work\n"
+    fixed = with_title_date(base, "2026-01-02")
+    check("replaces title date", fixed.text == base.replace("2026-01-01", "2026-01-02"))
+    check("reports old date", fixed.old == "2026-01-01")
+    check("idempotent", with_title_date(fixed.text, "2026-01-02").text is None)
+    added = with_title_date("# Board\n## 2026-01-02 work\n", "2026-01-02")
+    check(
+        "appends date",
+        added.text == "# Board (updated 2026-01-02)\n## 2026-01-02 work\n",
+    )
+    crlf = "# Board (updated 2026-01-01)\r\n## 2026-01-02 work\r\n"
+    check(
+        "keeps CRLF",
+        with_title_date(crlf, "2026-01-02").text
+        == crlf.replace("2026-01-01", "2026-01-02"),
+    )
+    check("bad date", with_title_date(base, "nope").text is None)
+    check("no heading", with_title_date("just text", "2026-01-02").text is None)
+
+    clean_board = (
+        "# Board (updated 2026-01-02)\n\n"
+        "## 2026-01-02 work\n\n"
+        "| Track | State |\n|---|---|\n"
+        "| ticket 01 | **MERGED PR #10** (done) |\n"
+        "| ticket 02 | worker in flight PR #11 |\n\n"
+        "## Refreshed ticket frontier\n\n"
+        "### ready\n\n"
+        "| Ticket | Backlog | Blocked by |\n|---|---|---|\n"
+        "| feature/issues/01-x.md | x | merged (#10) |\n"
+    )
+    states = {
+        10: PrResult("MERGED", "UNKNOWN", "pass"),
+        11: PrResult("OPEN", "CLEAN", "pending"),
+    }
+
+    def lookup(number: int) -> tuple[PrResult | None, str | None]:
+        return states.get(number), None
+
+    errors, warnings = inspect(clean_board, pr_lookup=lookup)
+    check("clean board has no errors", errors == [])
+    check("clean board has no warnings", warnings == [])
+
+    stale_title = clean_board.replace("updated 2026-01-02", "updated 2026-01-01")
+    errors, _ = inspect(stale_title, pr_lookup=lookup)
+    check("title mismatch errors", any("title date" in e for e in errors))
+
+    bad_track = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | **MERGED PR #11** (done) |",
+    )
+    errors, _ = inspect(bad_track, pr_lookup=lookup)
+    check("merged claim vs OPEN PR errors", any("merged" in e.lower() for e in errors))
+
+    bad_frontier = clean_board.replace("merged (#10)", "merged (#11)")
+    errors, _ = inspect(bad_frontier, pr_lookup=lookup)
+    check("frontier merged claim errors", any("frontier" in e for e in errors))
+
+    errors, warnings = inspect(
+        clean_board,
+        mtime_ms=0,
+        now_ms=31 * 60000,
+        pr_lookup=lookup,
+    )
+    check(
+        "stale board warns only", errors == [] and any("stale" in w for w in warnings)
+    )
+
+    errors, warnings = inspect(clean_board, pr_lookup=lambda _n: (None, "gh missing"))
+    check(
+        "gh outage warns only",
+        errors == [] and any("gh unavailable" in w for w in warnings),
+    )
+
+    passed = sum(1 for _, ok in checks if ok)
+    for name, ok in checks:
+        if not ok:
+            print(f"self-test FAIL: {name}")
+    print(f"board-hygiene self-test: {passed}/{len(checks)} passed")
+    return 0 if passed == len(checks) else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--board", default=".scratch/board.md")
+    parser.add_argument("--repo", default=REPO)
+    parser.add_argument("--fix-date", action="store_true")
+    parser.add_argument("--no-gh", action="store_true")
+    parser.add_argument("--stale-minutes", type=int, default=30)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    path = Path(args.board)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"board-hygiene: cannot read {path}: {exc}")
+        return 1
+    if args.fix_date:
+        state = newest_state_section(text.splitlines())
+        section_date = (
+            DATE_RE.search(state[0]).group(1)
+            if state and DATE_RE.search(state[0])
+            else None
+        )
+        if section_date:
+            fixed = with_title_date(text, section_date)
+            if fixed.text is not None:
+                with open(path, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(fixed.text)
+                text = fixed.text
+                print(f"fixed title date: {fixed.old or '(none)'} -> {section_date}")
+            else:
+                print(f"title date already {section_date}")
+        else:
+            print("no dated ## section heading to copy")
+    mtime_ms = None
+    try:
+        mtime_ms = int(path.stat().st_mtime * 1000)
+    except OSError:
+        pass
+    cache: dict[int, tuple[PrResult | None, str | None]] = {}
+
+    def lookup(number: int) -> tuple[PrResult | None, str | None]:
+        if number not in cache:
+            cache[number] = gh_lookup(number, args.repo)
+        return cache[number]
+
+    errors, warnings = inspect(
+        text,
+        stale_minutes=args.stale_minutes,
+        mtime_ms=mtime_ms,
+        now_ms=int(time.time() * 1000),
+        pr_lookup=None if args.no_gh else lookup,
+    )
+    print(f"board-hygiene: {path}")
+    if not errors and not warnings:
+        print("  clean")
+    for message in errors:
+        print(f"  FAIL {message}")
+    for message in warnings:
+        print(f"  WARN {message}")
+    print(
+        f"summary: {len(errors)} error(s), {len(warnings)} warning(s)"
+        f" (gh checks: {'skipped' if args.no_gh else len(cache)})"
+    )
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
