@@ -25,7 +25,11 @@ export function withTitleDate(text, date) {
 
 export function classify(state) {
   const s = strip(state).toLowerCase();
-  if (/\bmerged\b/.test(s)) return "done";
+  if (
+    /\bmerged\b/.test(s) &&
+    !/\b(?:not|never|non)[- ]merged\b/.test(s)
+  )
+    return "done";
   if (
     /\btabled\b/.test(s) ||
     /\bblocked\b/.test(s) ||
@@ -278,12 +282,25 @@ export function parseBoard(text) {
   return { title, updated, sectionDate, tracksHeading, rows, nextAction, frontier };
 }
 
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function branchHit(text, branch) {
   const t = String(text ?? "").toLowerCase();
-  if (!t) return false;
-  if (t.includes(branch.toLowerCase())) return true;
-  const nb = norm(branch);
-  return nb.length >= 8 && norm(t).includes(nb);
+  const b = String(branch ?? "").toLowerCase().trim();
+  if (!t || !b) return false;
+  const raw = new RegExp(
+    `(^|[^a-z0-9_-])${escapeRe(b)}(?=$|[^a-z0-9_/-])`
+  );
+  if (raw.test(t)) return true;
+  const nb = norm(b);
+  if (!nb) return false;
+  const parts = t.split(/[\\/\s]+/).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    if (norm(parts.slice(i).join("")) === nb) return true;
+  }
+  return false;
 }
 
 export function matchLive(rows, liveAgents, terminals) {

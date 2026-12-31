@@ -101,6 +101,9 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("worker in flight"), "working");
   assert.equal(classify("queued after 12"), "idle");
   assert.equal(classify("queued after PR #42 unmerged"), "idle");
+  assert.equal(classify("queued PR #42 not merged"), "idle");
+  assert.equal(classify("queued never merged"), "idle");
+  assert.equal(classify("queued non-merged work"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -323,6 +326,43 @@ test("matchLive joins by label, name, tab, cwd and agent label", () => {
     [{ address: "t7", labels: { branch: "feature/timer-cache" } }],
   );
   assert.equal(bySlashBranch.rowAgents[0].address, "t7");
+});
+
+test("matchLive does not match shared-prefix branches; handles dash worktrees", () => {
+  const branchRows = [
+    { ...rows[0], branches: ["feature/foo"] },
+    { ...rows[1], branches: ["feature/foo-bar"] },
+  ];
+  const prefixed = matchLive(
+    branchRows,
+    [agent("a1")],
+    [{ address: "a1", cwd: "F:/wt/feature/foo-bar" }],
+  );
+  assert.equal(prefixed.rowAgents[0], null);
+  assert.equal(prefixed.rowAgents[1].address, "a1");
+
+  const dashRows = [{ ...rows[0], branches: ["feature/foo"] }];
+  const dashed = matchLive(
+    dashRows,
+    [agent("a2")],
+    [{ address: "a2", cwd: "F:/wt/glogger/feature-foo" }],
+  );
+  assert.equal(dashed.rowAgents[0].address, "a2");
+
+  const shortRows = [{ ...rows[0], branches: ["fix/a"] }];
+  const short = matchLive(
+    shortRows,
+    [agent("a3")],
+    [{ address: "a3", cwd: "F:/wt/fix-a" }],
+  );
+  assert.equal(short.rowAgents[0].address, "a3");
+
+  const partial = matchLive(
+    [{ ...rows[0], branches: ["feature"] }],
+    [agent("a4")],
+    [{ address: "a4", cwd: "F:/wt/feature/foo" }],
+  );
+  assert.equal(partial.rowAgents[0], null);
 });
 
 test("matchLive ignores unrelated agents and prefers higher scores", () => {

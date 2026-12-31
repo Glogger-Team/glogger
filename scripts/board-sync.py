@@ -20,9 +20,12 @@ change, and `--self-test` pins the pure helpers.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,18 +59,52 @@ def parse_worktrees(text: str) -> list[dict[str, str]]:
     return [wt for wt in out if wt.get("path") and wt.get("bare") != "yes"]
 
 
+def marker_offsets(text: str) -> tuple[int, int] | None:
+    """Offsets of the single real START/END marker line pair, or None if absent.
+
+    Markers inside fenced code blocks are ignored. Raise ValueError for
+    duplicated, nested, misordered, or unbalanced markers in the real text.
+    """
+    starts: list[tuple[int, int]] = []
+    ends: list[tuple[int, int]] = []
+    offset = 0
+    fence = ""
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        lead = stripped[:3]
+        if fence:
+            if stripped.startswith(fence):
+                fence = ""
+        elif lead in ("```", "~~~"):
+            fence = lead
+        elif stripped == START:
+            starts.append((offset, line.find(START)))
+        elif stripped == END:
+            ends.append((offset, line.find(END)))
+        offset += len(line)
+    if not starts and not ends:
+        return None
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError(
+            "board-sync markers are duplicated, nested, or unbalanced; fix them by hand"
+        )
+    start_at = starts[0][0] + starts[0][1]
+    end_at = ends[0][0] + ends[0][1]
+    if end_at <= start_at:
+        raise ValueError(
+            "board-sync end marker precedes start marker; fix them by hand"
+        )
+    return start_at, end_at
+
+
 def upsert_block(text: str, block: str) -> str:
     """Insert or replace the delimited live block; raise on broken markers."""
     block = block.strip("\n")
-    start_at = text.find(START)
-    end_at = text.find(END)
-    if start_at != -1 and end_at != -1 and end_at > start_at:
-        after_end = end_at + len(END)
-        tail = text[after_end:]
-        merged = f"{text[:start_at]}{block}{tail}"
+    offsets = marker_offsets(text)
+    if offsets is not None:
+        start_at, end_at = offsets
+        merged = f"{text[:start_at]}{block}{text[end_at + len(END) :]}"
         return merged if merged.endswith("\n") else merged + "\n"
-    if start_at != -1 or end_at != -1:
-        raise ValueError("board-sync markers are unbalanced; fix them by hand")
     base = text.rstrip("\n")
     if base:
         return f"{base}\n\n{block}\n"
@@ -187,24 +224,33 @@ def collect(
         ],
         runner=runner,
     )
+    prs: list[dict[str, object]] = []
     if pr_error:
         notes.append(f"gh pr list failed: {pr_error}")
-        prs: list[dict[str, object]] = []
+    elif isinstance(prs_raw, list):
+        prs = [item for item in prs_raw if isinstance(item, dict)]
+        if len(prs) != len(prs_raw):
+            notes.append("gh pr list returned non-object items; ignored them")
     else:
-        prs = prs_raw if isinstance(prs_raw, list) else []
+        notes.append("gh pr list returned a non-list result")
     hc_raw, hc_error = _run_json(["hc", "ls", "--json"], timeout=15, runner=runner)
+    terminals: list[dict[str, object]] = []
     if hc_error:
         notes.append(f"hc ls failed: {hc_error}")
-        terminals: list[dict[str, object]] = []
     elif isinstance(hc_raw, dict):
-        live = hc_raw.get("terminals") or []
-        terminals = [
-            term
-            for term in live
-            if isinstance(term, dict) and term.get("state") == "live"
-        ]
+        live = hc_raw.get("terminals")
+        if isinstance(live, list):
+            terminals = [
+                term
+                for term in live
+                if isinstance(term, dict) and term.get("state") == "live"
+            ]
+            if any(not isinstance(term, dict) for term in live):
+                notes.append("hc ls returned non-object terminals; ignored them")
+        else:
+            notes.append("hc ls returned no terminals list")
     else:
-        terminals = []
+        notes.append("hc ls returned a non-object result")
     return worktrees, prs, terminals, notes
 
 
@@ -355,6 +401,97 @@ def self_test() -> int:
         in render_block(wts_g, prs_g, terms_g, notes_g, "2026-01-03 00:00 UTC"),
     )
 
+    def malformed_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "worktree /repo\nbranch refs/heads/main\n", "")
+        if cmd[0] == "gh":
+            return _Proc(0, '["oops"]', "")
+        return _Proc(0, '{"terminals": 5}', "")
+
+    wts_m, prs_m, terms_m, notes_m = collect(
+        "Glogger-Team/glogger", runner=malformed_runner
+    )
+    check(
+        "malformed gh/hc shapes record notes, no crash",
+        [wt.get("branch") for wt in wts_m] == ["main"]
+        and prs_m == []
+        and terms_m == []
+        and any("non-object items" in n for n in notes_m)
+        and any("no terminals list" in n for n in notes_m),
+    )
+
+    def mixed_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "", "")
+        if cmd[0] == "gh":
+            return _Proc(0, '[{"number": 2, "title": "ok"}, "bad"]', "")
+        return _Proc(
+            0,
+            '{"terminals": [{"address": "t9", "state": "live"}, "bad", '
+            '{"address": "t8", "state": "dead"}]}',
+            "",
+        )
+
+    wts_x, prs_x, terms_x, notes_x = collect(
+        "Glogger-Team/glogger", runner=mixed_runner
+    )
+    check(
+        "mixed shapes keep valid objects and note ignored items",
+        wts_x == []
+        and [pr.get("number") for pr in prs_x] == [2]
+        and [term.get("address") for term in terms_x] == ["t9"]
+        and sum("ignored" in n for n in notes_x) == 2,
+    )
+
+    def null_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "", "")
+        if cmd[0] == "gh":
+            return _Proc(0, "null", "")
+        return _Proc(0, "[]", "")
+
+    _, prs_n, terms_n, notes_n = collect("Glogger-Team/glogger", runner=null_runner)
+    check(
+        "non-list gh and non-object hc results record notes",
+        prs_n == []
+        and terms_n == []
+        and any("non-list" in n for n in notes_n)
+        and any("non-object result" in n for n in notes_n),
+    )
+
+    for name, bad_text in (
+        ("nested markers raise", f"{START}\n{START}\nx\n{END}\n"),
+        (
+            "duplicate blocks raise",
+            f"{START}\n1\n{END}\n\n{START}\n2\n{END}\n",
+        ),
+        ("end-only marker raises", f"x\n{END}\n"),
+        ("misordered markers raise", f"{END}\n{START}\n"),
+    ):
+        try:
+            upsert_block(bad_text, block)
+            check(name, False)
+        except ValueError:
+            check(name, True)
+    fenced = f"# B\n\n```md\n{START}\nexample\n{END}\n```\n\n## Notes\n"
+    fenced_out = upsert_block(fenced, block)
+    check(
+        "fenced markers ignored, block appended",
+        fenced_out.startswith(fenced.rstrip("\n"))
+        and fenced_out.rstrip("\n").endswith(END),
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_board = Path(tmp) / "board.md"
+        bad_board.write_bytes("# Board\n".encode("utf-16"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_board), "--check"])
+        check(
+            "non-UTF-8 board reports clean error",
+            rc == 1 and "cannot read" in out.getvalue(),
+        )
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         if not ok:
@@ -378,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(args.board)
     try:
         text = path.read_bytes().decode("utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"board-sync: cannot read {path}: {exc}")
         return 1
     worktrees, prs, terminals, notes = collect(args.repo)

@@ -66,8 +66,16 @@ export default class AgentBoardPersonal extends View {
     this.h = cx.focus_handle();
     if (checking()) return;
     this.refresh(cx);
-    cx.timer.every(2000, (cx) => this.refresh(cx));
-    cx.timer.every(30000, (cx) => cx.notify());
+    this.timers = [
+      cx.timer.every(2000, (cx) => {
+        if (this.closed) return;
+        this.refresh(cx);
+      }),
+      cx.timer.every(30000, (cx) => {
+        if (this.closed) return;
+        cx.notify();
+      }),
+    ];
     const dir = this.dir();
     if (/[\\/]\.scratch$/i.test(dir)) {
       cx.spawn(async (cx) => {
@@ -93,6 +101,7 @@ export default class AgentBoardPersonal extends View {
         } catch (_e) {
           break;
         }
+        if (this.closed) break;
         if (c === "focus") {
           this.h.focus();
           cx.notify();
@@ -103,6 +112,10 @@ export default class AgentBoardPersonal extends View {
 
   async close(_cx) {
     this.closed = true;
+    for (const tm of this.timers || []) {
+      if (tm?.cancel) tm.cancel();
+    }
+    this.timers = [];
     if (this.watch?.cancel) this.watch.cancel();
   }
 

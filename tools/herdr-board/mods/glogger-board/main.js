@@ -157,15 +157,18 @@ export default class GloggerBoard extends View {
       cx.notify();
     });
     this.refresh(cx);
-    cx.timer.every(1000, (cx) => {
-      if (window()?.visible === false) {
-        if (this.text !== null) this.sawHidden = true;
-        return;
-      }
-      const interval = this.intervalMs();
-      if (Date.now() - this.lastAttempt < interval) return;
-      this.refresh(cx);
-    });
+    this.timers = [
+      cx.timer.every(1000, (cx) => {
+        if (this.closed) return;
+        if (window()?.visible === false) {
+          if (this.text !== null) this.sawHidden = true;
+          return;
+        }
+        const interval = this.intervalMs();
+        if (Date.now() - this.lastAttempt < interval) return;
+        this.refresh(cx);
+      }),
+    ];
     const watchDir = this.watchableDir();
     if (watchDir) {
       cx.spawn(async (cx) => {
@@ -195,6 +198,7 @@ export default class GloggerBoard extends View {
         } catch (_e) {
           break;
         }
+        if (this.closed) break;
         if (c === "focus") {
           this.h.focus();
           cx.notify();
@@ -209,6 +213,10 @@ export default class GloggerBoard extends View {
 
   async close(_cx) {
     this.closed = true;
+    for (const tm of this.timers || []) {
+      if (tm?.cancel) tm.cancel();
+    }
+    this.timers = [];
     if (this.watch?.cancel) this.watch.cancel();
   }
 
@@ -430,7 +438,11 @@ export default class GloggerBoard extends View {
     let rowsChanged = false;
     if (d) {
       const rowMap = {};
-      for (const r of d.rows) rowMap[r.title] = { badge: r.badge, kind: r.kind };
+      for (const r of d.rows) {
+        if (!rowMap[r.title] || r.kind === "blocked") {
+          rowMap[r.title] = { badge: r.badge, kind: r.kind };
+        }
+      }
       if (prevRows) {
         for (const r of d.rows) {
           if (r.kind !== "blocked") continue;

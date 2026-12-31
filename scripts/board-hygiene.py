@@ -23,6 +23,8 @@ Exit 0 when there are no errors (stale is only a warning), 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import re
 import subprocess
@@ -191,7 +193,11 @@ def frontier_merge_claims(
                 blocked = _strip(row.get(blocked_col, ""))
                 if not MERGED_CLAIM_RE.match(blocked):
                     continue
-                prs = [int(n) for n in REF_RE.findall(blocked)]
+                claim = blocked.split(";", 1)[0]
+                close = claim.find(")")
+                if close != -1:
+                    claim = claim[: close + 1]
+                prs = [int(n) for n in REF_RE.findall(claim)]
                 if prs:
                     ticket = _strip(next(iter(row.values()), ""))
                     claims.append((ticket, blocked, prs))
@@ -323,6 +329,8 @@ def gh_lookup(
         payload = json.loads(proc.stdout or "{}")
     except ValueError as exc:
         return None, f"bad JSON: {exc}"
+    if not isinstance(payload, dict):
+        return None, "bad JSON: expected object"
     return (
         PrResult(
             state=str(payload.get("state") or "?").upper(),
@@ -419,7 +427,11 @@ def inspect(
     title_seen = False
     for row in rows:
         cell = row.get(state_col, "")
-        claims_merged = bool(re.search(r"\bmerged\b", _lead_of(cell).casefold()))
+        lead_cf = _lead_of(cell).casefold()
+        claims_merged = bool(
+            re.search(r"\bmerged\b", lead_cf)
+            and not re.search(r"\b(?:not|never|non)[- ]merged\b", lead_cf)
+        )
         prs = sorted({int(n) for n in PR_RE.findall(cell)})
         for number in prs:
             if pr_lookup is None:
@@ -529,6 +541,18 @@ def self_test() -> int:
         "gh_lookup parses valid payload",
         raw == PrResult("OPEN", "CLEAN", "none") and gh_error is None,
     )
+    for bad_payload in ("[]", "null"):
+        raw, gh_error = gh_lookup(
+            1,
+            REPO,
+            runner=lambda cmd, payload=bad_payload, **k: _Proc(
+                returncode=0, stdout=payload
+            ),
+        )
+        check(
+            f"gh_lookup {bad_payload} JSON returns object error",
+            raw is None and bool(gh_error) and "expected object" in gh_error,
+        )
 
     stale_title = clean_board.replace("updated 2026-01-02", "updated 2026-01-01")
     errors, _ = inspect(stale_title, pr_lookup=lookup)
@@ -575,6 +599,32 @@ def self_test() -> int:
     bad_frontier = clean_board.replace("merged (#10)", "merged (#11)")
     errors, _ = inspect(bad_frontier, pr_lookup=lookup)
     check("frontier merged claim errors", any("frontier" in e for e in errors))
+
+    extra_ref_board = clean_board.replace(
+        "| feature/issues/01-x.md | x | merged (#10) |",
+        "| feature/issues/01-x.md | x | merged (#10); follow-up PR #99 |",
+    )
+    seen_refs: list[int] = []
+
+    def ref_lookup(number: int) -> tuple[PrResult | None, str | None]:
+        seen_refs.append(number)
+        return lookup(number)
+
+    errors, _ = inspect(extra_ref_board, pr_lookup=ref_lookup)
+    check(
+        "frontier merged claim checks only its own PR ref",
+        errors == [] and 99 not in seen_refs and 10 in seen_refs,
+    )
+
+    not_merged_lead = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | PR #11 not merged |",
+    )
+    errors, _ = inspect(not_merged_lead, pr_lookup=lookup)
+    check(
+        "negated merged wording is not a merged claim",
+        not any("track row says merged" in e for e in errors),
+    )
 
     errors, warnings = inspect(
         clean_board,
@@ -771,6 +821,32 @@ def self_test() -> int:
         12516 not in seen and 11 in seen and errors == [],
     )
 
+    with tempfile.TemporaryDirectory() as tmp:
+        no_title = Path(tmp) / "no-title.md"
+        no_title.write_text(
+            "## 2026-01-02 work\n\n| Track | State |\n|---|---|\n| t | queued |\n",
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(no_title), "--fix-date", "--no-gh"])
+        check(
+            "--fix-date without title heading reports and exits 1",
+            rc == 1
+            and "title heading" in out.getvalue()
+            and no_title.read_text(encoding="utf-8").startswith("## 2026-01-02 work"),
+        )
+
+        bad_board = Path(tmp) / "utf16.md"
+        bad_board.write_bytes("# Board\n".encode("utf-16"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_board), "--no-gh"])
+        check(
+            "non-UTF-8 board reports clean error",
+            rc == 1 and "cannot read" in out.getvalue(),
+        )
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         if not ok:
@@ -796,7 +872,7 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(args.board)
     try:
         text = read_board(path)
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"board-hygiene: cannot read {path}: {exc}")
         return 1
     if args.fix_date:
@@ -813,8 +889,11 @@ def main(argv: list[str] | None = None) -> int:
                     handle.write(fixed.text)
                 text = fixed.text
                 print(f"fixed title date: {fixed.old or '(none)'} -> {section_date}")
-            else:
+            elif _title_line(text.splitlines()):
                 print(f"title date already {section_date}")
+            else:
+                print("no '# ' title heading to add the date to")
+                return 1
         else:
             print("no dated ## section heading to copy")
     mtime_ms = None
