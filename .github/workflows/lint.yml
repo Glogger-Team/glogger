@@ -33,8 +33,8 @@
 # linters. CI calls each `mise run lint:*` slice individually (the check
 # list and every tool version live in exactly one place (`mise.toml`));
 # local gates are four entrypoints: the pre-commit hook runs `lint:fast`
-# (commit set, seconds-scale), the pre-push hook runs `lint` (push set:
-# fast + markdown-push + parity-push + typecheck + clippy), scoped
+# (commit set, seconds-scale), the pre-push hook runs `lint:push` (diff-scoped:
+# fast + markdown-push + parity-push, plus typecheck/clippy when their scopes are active), scoped
 # Stage A runs `lint:scoped`, and the manual full gate is `mise run
 # lint:full` (push set + test + audit + constraints);
 # only the full vite bundle (`lint:build`) is CI-only — too slow even for

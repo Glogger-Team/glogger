@@ -48,7 +48,7 @@ PUSH_GUARD_FILES = [
 
 # Entry IDs in .pre-commit-config.yaml that must call these mise tasks
 # (the hook contract itself, not just whatever refs happen to be present).
-HOOK_CONTRACT = (("lint-fast", "lint:fast"), ("lint-full", "lint"))
+HOOK_CONTRACT = (("lint-fast", "lint:fast"), ("lint-full", "lint:push"))
 
 # Slices that must never sit in lint:fast (commit stage stays seconds-scale).
 HEAVY_SLICES = (
