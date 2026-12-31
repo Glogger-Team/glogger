@@ -1788,6 +1788,55 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(typeof saved[0].client_id, "string");
   });
 
+  it("drops legacy global timer cache when first identity is not eligible, so later identity cannot claim it", async () => {
+    storage.set(
+      "glogger-user-timers",
+      JSON.stringify([
+        {
+          id: "legacy1",
+          label: "Legacy",
+          durationSecs: 60,
+          endsAt: null,
+          pausedRemaining: 30,
+        },
+      ]),
+    );
+    installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Alice") {
+          return [
+            backendRow({
+              id: 1,
+              label: "Alice existing",
+              duration_seconds: 60,
+              started_at: "2026-12-30 10:00:00",
+              paused_at: null,
+            }),
+          ];
+        }
+        return [];
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+
+    assert.equal(store.timers[0].label, "Alice existing");
+    assert.equal(storage.get("glogger-user-timers"), undefined);
+
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Bob",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+
+    assert.deepEqual(store.timers, []);
+    assert.deepEqual(cachedTimers("Bob", "Dreva"), []);
+  });
+
   it("keeps timer error state per identity key across switches", async () => {
     const warnings: unknown[][] = [];
     const originalWarn = console.warn;

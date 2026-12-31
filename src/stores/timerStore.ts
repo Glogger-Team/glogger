@@ -860,6 +860,14 @@ export const useTimerStore = defineStore("user-timers", () => {
           if (!reconciled.hadFailures) setErrorForKey(key, null);
           return;
         }
+      } else if (localStorage.getItem(LEGACY_STORAGE_KEY) != null) {
+        // Stale global legacy cache: do not let a later unrelated identity claim it.
+        try {
+          localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch (err) {
+          setErrorForKey(key, String(err));
+          console.warn("Failed to remove legacy timer cache:", err);
+        }
       }
 
       timers.value = rows.map((row) => {
