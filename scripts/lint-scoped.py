@@ -12,15 +12,16 @@ rest of the full/CI-parity set still run for those diffs.
 Comment-only diff classification: when every changed file that activates a
 `rust` or `frontend` heavy scope is comment-only (diff changes only
 comments/doc comments; no executable tokens, attributes, or item signatures
-changed), the heavy scope is exempted and the plan stays scoped (matching
-slices + always-run). Detection compares base/HEAD blob content with
-comment markers stripped (Rust `//`, `/* */` incl. nested, `///`/`//!`;
-TS/JS `//`, `/* */`; Vue SFC HTML `<!-- -->` plus script/style section
-comments). Fail closed to full on: added/deleted/binary files, unknown
-extension, ambiguous/unterminated string or comment constructs, stripped
-text mismatch, or `--files` synthetic mode (no diff content). `runall`
-scopes never exempt. Other path-matched non-heavy scopes (review/sql/
-parity_ipc/watchers/grids) still activate normally.
+changed), the heavy fallback is exempted and the plan stays scoped. Fast
+slices for the exempted scope still run (`rust` → `lint:fmt`; `frontend` →
+`lint:format` + `lint:typecheck`); only heavy slices are skipped
+(`lint:test`, `lint:clippy`, `test:frontend-helpers`). Detection compares
+base/HEAD comment-stripped normalized skeletons (newline-preserving
+whitespace collapse outside preserved literals). Fail closed to full on:
+added/deleted/binary files, unknown extension, ambiguous/unterminated string
+or comment constructs, stripped-text mismatch, or `--files` synthetic mode
+(no diff content). `runall` scopes never exempt. Other path-matched non-heavy
+scopes (review/sql/parity_ipc/watchers/grids) still activate normally.
 
 Usage:
   python scripts/lint-scoped.py [--base REF] [--plan] [--files PATH ...]
@@ -51,6 +52,15 @@ HEAVY_SLICES = ("lint:test", "lint:clippy", "test:frontend-helpers")
 # matched by these scopes' own filter patterns).
 FULL_FALLBACK_SCOPES = ("rust", "frontend", "runall")
 
+# Fast slices that still run when a heavy scope is comment-only exempted.
+# Only the heavy slices above are skipped for exempted scopes.
+EXEMPTED_SCOPE_COMMANDS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "rust": (("mise", "run", "lint:fmt"),),
+    "frontend": (
+        ("mise", "run", "lint:format"),
+        ("mise", "run", "lint:typecheck"),
+    ),
+}
 # CI scopes that always run (ungated CI jobs/steps): run every time.
 ALWAYS_COMMANDS = (
     ("mise", "run", "lint:commit"),
@@ -337,9 +347,19 @@ def build_plan(
             if key not in seen:
                 seen.add(key)
                 commands.append(cmd)
+    for scope in sorted(exempted):
+        for cmd in EXEMPTED_SCOPE_COMMANDS.get(scope, ()):
+            key = tuple(cmd)
+            if key not in seen:
+                seen.add(key)
+                commands.append(list(cmd))
     reason = "script/docs-only scopes"
     if exempted:
-        reason = f"comment-only diff (exempted {', '.join(sorted(exempted))})"
+        reason = (
+            "comment-only diff (exempted heavy slices for "
+            + ", ".join(sorted(exempted))
+            + "; fast slices still run)"
+        )
     return Plan(
         mode="scoped",
         base=base,
@@ -368,8 +388,9 @@ def format_report(plan: Plan) -> str:
     ]
     if plan.exempted_scopes:
         lines.append(
-            "lint-scoped: comment-only exempted heavy scopes: "
+            "lint-scoped: comment-only exempted heavy slices for scopes: "
             + ", ".join(sorted(plan.exempted_scopes))
+            + " (fast slices still run)"
         )
     if plan.mode == "full":
         lines.append(f"lint-scoped: full fallback triggered by: {plan.reason}")
@@ -2269,10 +2290,76 @@ def self_test() -> int:
     comment_report = format_report(comment_rust_plan)
     check(
         "comment-only plan report states exemption and skipped heavy slices",
-        "lint-scoped: comment-only exempted heavy scopes: rust" in comment_report
+        "lint-scoped: comment-only exempted heavy slices for scopes: rust (fast slices still run)"
+        in comment_report
         and "skipped heavy slices: lint:test, lint:clippy, test:frontend-helpers"
         in comment_report,
         comment_report,
+    )
+    check(
+        "comment-only .rs plan keeps lint:fmt and drops heavy slices",
+        "mise run lint:fmt" in comment_rust_cmds
+        and "mise run lint:test" not in comment_rust_cmds
+        and "mise run lint:clippy" not in comment_rust_cmds,
+        comment_rust_cmds,
+    )
+    check(
+        "comment-only .ts plan keeps format+typecheck and drops heavy slices",
+        "mise run lint:format" in comment_ts_cmds
+        and "mise run lint:typecheck" in comment_ts_cmds
+        and "mise run lint:test" not in comment_ts_cmds
+        and "test:frontend-helpers" not in " ".join(comment_ts_cmds),
+        comment_ts_cmds,
+    )
+    check(
+        "comment-only .vue plan keeps format+typecheck and drops heavy slices",
+        "mise run lint:format" in comment_vue_cmds
+        and "mise run lint:typecheck" in comment_vue_cmds
+        and "mise run lint:test" not in comment_vue_cmds
+        and "test:frontend-helpers" not in " ".join(comment_vue_cmds),
+        comment_vue_cmds,
+    )
+    rs_indent_a = b"fn foo() {\n\tlet x = 1;\n}\n"
+    rs_indent_b = b"fn foo() {\n    let x = 1;\n}\n"
+    ts_indent_a = b"export function f() {\n\treturn 1;\n}\n"
+    ts_indent_b = b"export function f() {\n  return 1;\n}\n"
+    check(
+        "indentation-only edits classify as comment-only (skeleton-equal)",
+        is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_indent_a,
+                    "HEAD:src-tauri/src/foo.rs": rs_indent_b,
+                }
+            ),
+        )
+        and is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {"BASE:src/foo.ts": ts_indent_a, "HEAD:src/foo.ts": ts_indent_b}
+            ),
+        ),
+    )
+    indent_rust_plan = build_plan(
+        filters, [rs_path], "BASE", comment_only=frozenset([rs_path])
+    )
+    indent_ts_plan = build_plan(
+        filters, [ts_path], "BASE", comment_only=frozenset([ts_path])
+    )
+    check(
+        "indentation-only plan same as comment-only (fast slices kept, heavy skipped)",
+        "mise run lint:fmt" in [" ".join(c) for c in indent_rust_plan.commands]
+        and "mise run lint:test" not in [" ".join(c) for c in indent_rust_plan.commands]
+        and "mise run lint:format" in [" ".join(c) for c in indent_ts_plan.commands]
+        and "mise run lint:typecheck" in [" ".join(c) for c in indent_ts_plan.commands]
+        and "mise run lint:test" not in [" ".join(c) for c in indent_ts_plan.commands],
+        {
+            "rust": [" ".join(c) for c in indent_rust_plan.commands],
+            "ts": [" ".join(c) for c in indent_ts_plan.commands],
+        },
     )
     mixed_plan = build_plan(filters, [rs_path], "BASE", comment_only=frozenset())
     check(
