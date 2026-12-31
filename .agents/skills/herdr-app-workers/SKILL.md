@@ -19,6 +19,7 @@ hc run --bg --name <slug> --cwd <worktree-win-path> omp "@<brief-abs-path>"
 
 - Always `--bg` (foreground streams the whole screen into your output).
 - Always `--name` + exact scope in the brief; put the first task in `run` (a `send` to a booting agent can be dropped).
+- Label the worker for the glogger board join as soon as `run` returns its address: `hc label <t> ticket=<NN>` (also accepts `agent=<AgentName>` or `branch=<branch>`). The `glogger-board` herdr-app panel joins live agents to `.scratch/board.md` rows by label, `--name`, renamed tab (`ticket NN`), or cwd inside the row's worktree branch; labels keep the join working after the worktree column is `cleaned`.
 - The brief here is argv in a plain launch, so `first_message.sent` does not apply — `hc --skill` documents that field for template/task launches only; verify uptake with `hc read`.
 - Never one-shot print mode (`-p`): agents must stay watchable and steerable.
 
