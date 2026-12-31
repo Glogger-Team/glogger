@@ -23,12 +23,17 @@ re-run the installer instead of editing the config copies.
 python tools/herdr-board/install.py            # mods + parse.js
 python tools/herdr-board/install.py --layout   # also install layout if absent
 python tools/herdr-board/install.py --keys     # add missing key bindings
+python tools/herdr-board/install.py --dry-run  # preview every write, including layout/keys
 python tools/herdr-board/install.py --check    # report drift, write nothing
 ```
 
-`--force-layout` overwrites an existing `layouts/glogger.json` (the installer
-never touches an existing layout otherwise). `--keys` only adds bindings that
-are missing and keeps every other key in `keys.json`. After installing, run
+`--dry-run` previews every write and leaves layouts and keys untouched.
+`--check` exits 1 when mods drifted, a layout install is needed, or a key
+binding would be added; a differing existing layout without `--force-layout`
+is reported but not drift. `--force-layout` overwrites an existing
+`layouts/glogger.json` (the installer never touches an existing layout
+otherwise). `--keys` only adds bindings that are missing and keeps every other
+key in `keys.json`. After installing, run
 `herdr-app check ~/.config/herdr-app/mods/glogger-board` and
 `herdr-app check ~/.config/herdr-app/mods/agent-board-personal`.
 

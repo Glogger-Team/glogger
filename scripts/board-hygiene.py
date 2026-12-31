@@ -501,7 +501,13 @@ def self_test() -> int:
         "| feature/issues/02-y.md | y | done — report at retired/r.md |",
     )
     errors, _ = inspect(done_ready, pr_lookup=lookup)
-    check("done row in ready group errors", any("ready group" in e for e in errors))
+    check(
+        "done row in ready group errors",
+        any(
+            "02-y.md" in e and "inside the 'ready' group" in e and "done —" in e
+            for e in errors
+        ),
+    )
     done_blocked = done_ready.replace("### ready", "### Blocked by dependency")
     errors, _ = inspect(done_blocked, pr_lookup=lookup)
     check(
@@ -530,6 +536,26 @@ def self_test() -> int:
     check(
         "stale live snapshot warns",
         any("Live snapshot generated" in w for w in warnings),
+    )
+    errors, warnings = inspect(
+        snap_board,
+        now_ms=snap_ms + 15 * 60000,
+        snapshot_max_minutes=10,
+        pr_lookup=lookup,
+    )
+    check(
+        "custom snapshot threshold warns",
+        any("stale > 10m" in w for w in warnings),
+    )
+    errors, warnings = inspect(
+        snap_board,
+        now_ms=snap_ms + 90 * 60000,
+        snapshot_max_minutes=120,
+        pr_lookup=lookup,
+    )
+    check(
+        "higher snapshot threshold stays quiet",
+        not any("Live snapshot" in w for w in warnings),
     )
     malformed = snap_board.replace(
         "## Live snapshot (generated 2026-01-02 00:00 UTC)", "## Live snapshot"

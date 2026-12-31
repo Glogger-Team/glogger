@@ -417,9 +417,9 @@ export default class AgentBoardPersonal extends View {
     const rows = this.data?.rows || [];
     const join = rows.length ? matchLive(rows, list, terminals()) : { rowAgents: [], links: new Map() };
     const rowByAddress = new Map();
-    list.forEach((a, i) => {
-      const r = join.rowAgents[i];
-      if (r) rowByAddress.set(a.address, r);
+    rows.forEach((r, i) => {
+      const a = join.rowAgents[i];
+      if (a) rowByAddress.set(a.address, r);
     });
     const visible = spaceFilter === "active" ? list.filter((a) => a.space === active?.id) : list;
     const filterLabel = spaceFilter === "active" ? `This space${active?.name ? `: ${active.name}` : ""}` : "All spaces";

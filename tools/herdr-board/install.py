@@ -14,6 +14,7 @@ Usage:
   python tools/herdr-board/install.py --force-layout
   python tools/herdr-board/install.py --keys       # add missing key bindings
   python tools/herdr-board/install.py --check      # report drift, write nothing
+  python tools/herdr-board/install.py --dry-run    # preview every write
   python tools/herdr-board/install.py --self-test
 
 Mods run from ~/.config/herdr-app/mods/<name>/; `herdr-app check <dir>` validates
@@ -23,6 +24,8 @@ them. Keys/layout edits are opt-in because herdr-app rewrites those files.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -74,22 +77,29 @@ def sync_mods(
     return changed, same
 
 
-def install_layout(config: Path, force: bool, check: bool) -> list[str]:
+def install_layout(
+    config: Path, force: bool, check: bool, dry_run: bool = False
+) -> tuple[list[str], bool]:
     source = ROOT / "layouts" / "glogger.json"
     target = config / "layouts" / "glogger.json"
     wanted = source.read_bytes()
     current = target.read_bytes() if target.is_file() else None
     if current == wanted:
-        return ["layouts/glogger.json (unchanged)"]
+        return ["layouts/glogger.json (unchanged)"], False
     if current is not None and not force:
         if check:
-            return ["layouts/glogger.json (differs; use --force-layout)"]
-        return ["layouts/glogger.json (skipped: exists; --force-layout overwrites)"]
+            return ["layouts/glogger.json (differs; use --force-layout)"], False
+        return [
+            "layouts/glogger.json (skipped: exists; --force-layout overwrites)"
+        ], False
     if check:
-        return ["layouts/glogger.json (drift: would install)"]
+        return ["layouts/glogger.json (drift: would install)"], True
+    if dry_run:
+        action = "would overwrite" if current is not None else "would install"
+        return [f"layouts/glogger.json ({action})"], True
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(wanted)
-    return ["layouts/glogger.json (installed)"]
+    return ["layouts/glogger.json (installed)"], True
 
 
 def merge_keys(
@@ -114,28 +124,34 @@ def merge_keys(
     return merged, notes
 
 
-def install_keys(config: Path, check: bool) -> list[str]:
+def install_keys(
+    config: Path, check: bool, dry_run: bool = False
+) -> tuple[list[str], bool]:
     fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
     target = config / "keys.json"
     if target.is_file():
         try:
             existing = json.loads(target.read_text(encoding="utf-8"))
         except ValueError as exc:
-            return [f"keys.json (unreadable: {exc})"]
+            return [f"keys.json (unreadable: {exc})"], False
         if not isinstance(existing, dict):
-            return ["keys.json (not a JSON object; skipped)"]
+            return ["keys.json (not a JSON object; skipped)"], False
     else:
         existing = {}
     merged, notes = merge_keys(existing, fragment)
     if not notes:
-        return ["keys.json (already has the board binding)"]
-    if check or merged == existing:
-        return [f"{note} (would change)" if check else note for note in notes]
+        return ["keys.json (already has the board binding)"], False
+    if merged == existing:
+        return notes, False
+    if check:
+        return [f"{note} (would change)" for note in notes], True
+    if dry_run:
+        return [f"{note} (would write)" for note in notes], True
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(merged, handle, indent=2)
         handle.write("\n")
-    return notes
+    return notes, True
 
 
 def self_test() -> int:
@@ -170,23 +186,32 @@ def self_test() -> int:
             == "drift",
         )
 
-        layout_notes = install_layout(config, force=False, check=False)
-        check("layout installs when missing", "(installed)" in layout_notes[0])
+        layout_notes, layout_changed = install_layout(config, force=False, check=False)
+        check(
+            "layout installs when missing",
+            "(installed)" in layout_notes[0] and layout_changed,
+        )
         layouts = config / "layouts"
         layouts.joinpath("glogger.json").write_text("{}", encoding="utf-8")
-        notes = install_layout(config, force=False, check=False)
+        notes, changed_flag = install_layout(config, force=False, check=False)
         check("existing layout is not overwritten", "skipped" in notes[0])
-        notes = install_layout(config, force=True, check=False)
-        check("force layout overwrites", "(installed)" in notes[0])
+        check("skipped layout is not drift", not changed_flag)
+        notes, changed_flag = install_layout(config, force=True, check=False)
+        check(
+            "force layout overwrites",
+            "(installed)" in notes[0] and changed_flag,
+        )
 
         keys = config / "keys.json"
         keys.write_text(
             json.dumps({"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}),
             encoding="utf-8",
         )
-        notes = install_keys(config, check=False)
+        notes, changed_flag = install_keys(config, check=False)
         saved = json.loads(keys.read_text(encoding="utf-8"))
-        check("keys merge adds binding", any("added" in n for n in notes))
+        check(
+            "keys merge adds binding", any("added" in n for n in notes) and changed_flag
+        )
         check(
             "keys merge keeps existing binding",
             saved["global"].get("ctrl-shift-b") == "layout.toggle:sidebar",
@@ -195,8 +220,83 @@ def self_test() -> int:
             "keys merge sets board binding",
             saved["global"].get("ctrl-shift-g") == "layout.toggle:board",
         )
-        notes = install_keys(config, check=False)
-        check("second keys run is a no-op", any("already" in n for n in notes))
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "second keys run is a no-op",
+            any("already" in n for n in notes) and not changed_flag,
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        config.mkdir(parents=True)
+        keys = config / "keys.json"
+        original_keys = json.dumps(
+            {"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}
+        )
+        keys.write_text(original_keys, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = main(
+                [
+                    "--config",
+                    str(config),
+                    "--dry-run",
+                    "--layout",
+                    "--keys",
+                ]
+            )
+        check(
+            "CLI --dry-run leaves layout and keys alone",
+            rc == 0
+            and not (config / "layouts" / "glogger.json").exists()
+            and keys.read_text(encoding="utf-8") == original_keys,
+        )
+        check("CLI --dry-run writes no mods", not (config / "mods").exists())
+
+        sync_mods(config)
+        keys.write_text(json.dumps({"global": {}}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = main(["--config", str(config), "--check", "--keys"])
+        check("--check --keys missing binding exits 1", rc == 1)
+        check(
+            "--check --keys leaves keys.json alone",
+            json.loads(keys.read_text(encoding="utf-8")) == {"global": {}},
+        )
+
+        keys.write_text(
+            json.dumps({"global": {"ctrl-shift-g": "some.other.action"}}),
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config), "--check", "--keys"])
+        check("--check --keys conflicting binding exits 0", rc == 0)
+        check(
+            "conflicting binding is not reported as would change",
+            "(would change)" not in out.getvalue(),
+        )
+
+        keys.write_text("{not json", encoding="utf-8")
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "unreadable keys.json is reported, not raised",
+            any("unreadable" in n for n in notes) and not changed_flag,
+        )
+        keys.write_text("[1, 2]", encoding="utf-8")
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "non-object keys.json is reported, not raised",
+            any("not a JSON object" in n for n in notes) and not changed_flag,
+        )
+        layouts_dir = config / "layouts"
+        layouts_dir.mkdir(parents=True, exist_ok=True)
+        layouts_dir.joinpath("glogger.json").write_text("{}", encoding="utf-8")
+        notes, changed_flag = install_layout(
+            config, force=False, check=True, dry_run=False
+        )
+        check(
+            "check of differing layout without force is not drift",
+            "differs" in notes[0] and not changed_flag,
+        )
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
@@ -223,10 +323,17 @@ def main(argv: list[str] | None = None) -> int:
     config = Path(args.config) if args.config else default_config()
     changed, same = sync_mods(config, dry_run=args.dry_run, check=args.check)
     notes: list[str] = []
+    extra_changes = False
     if args.layout or args.force_layout:
-        notes.extend(install_layout(config, args.force_layout, args.check))
+        layout_notes, layout_changed = install_layout(
+            config, args.force_layout, args.check, args.dry_run
+        )
+        notes.extend(layout_notes)
+        extra_changes = extra_changes or layout_changed
     if args.keys:
-        notes.extend(install_keys(config, args.check))
+        key_notes, keys_changed = install_keys(config, args.check, args.dry_run)
+        notes.extend(key_notes)
+        extra_changes = extra_changes or keys_changed
     for label in changed:
         print(
             f"{'drift' if args.check else 'write' if not args.dry_run else 'would write'}: {label}"
@@ -236,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"herdr-board: {len(changed)} changed, {len(same)} up to date (config {config})"
     )
-    if args.check and (changed or any("drift" in n for n in notes)):
+    if args.check and (changed or extra_changes):
         return 1
     return 0
 
