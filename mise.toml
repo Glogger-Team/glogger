@@ -180,11 +180,11 @@ run = [
 ]
 
 [tasks."lint:scoped"]
-description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
+description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; comment-only .rs/.ts/.vue diffs (risk-class paths included) exempt heavy slices while fast slices still run; remaining rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
 run = ["python scripts/lint-scoped.py"]
 
 [tasks."lint:push"]
-description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; rust/frontend/runall diffs (and empty/base-failure) run the full push set (typecheck + clippy); docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
+description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; comment-only rust/frontend diffs skip typecheck + clippy (same classifier/fail-closed rules as lint:scoped); any remaining rust/frontend/runall scope, empty diff, --files synthetic mode, or base/classifier failure runs the full push set; docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
 run = ["python scripts/lint-push.py"]
 
 [tasks.review-local]
