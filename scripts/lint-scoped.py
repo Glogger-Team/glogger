@@ -434,9 +434,9 @@ def parse_nul_paths(raw: bytes) -> list[str]:
 _COMMENT_STRIP_LANG: dict[str, str] = {
     ".rs": "rust",
     ".ts": "js",
-    ".tsx": "js",
+    # .tsx/.jsx intentionally omitted: JS stripper cannot distinguish JSX text
+    # from code, so `//` in JSX text would be stripped (fail-open). Fail closed.
     ".js": "js",
-    ".jsx": "js",
     ".mjs": "js",
     ".cjs": "js",
     ".mts": "js",
@@ -603,12 +603,26 @@ def _scan_rust_block_comment(text: str, i: int) -> int | None:
 
 
 def strip_rust_comments(text: str) -> str | None:
-    """Strip Rust comments/doc comments. None on ambiguous/unterminated input."""
+    """Strip Rust comments/doc comments to a normalized skeleton.
+
+    Comments are replaced by a single space and whitespace outside literals is
+    collapsed so added/deleted comment lines compare as comment-only. Literal
+    contents are preserved exactly. Returns None on ambiguous/unterminated input.
+    """
     out: list[str] = []
     i = 0
     n = len(text)
+
+    def emit_space() -> None:
+        if not out or out[-1] != " ":
+            out.append(" ")
+
     while i < n:
         ch = text[i]
+        if ch in " \t\n\r":
+            emit_space()
+            i += 1
+            continue
         # raw strings: r" / r#" / br" / br#" / cr" / cr#"
         if ch in ("r", "b", "c"):
             if (
@@ -663,6 +677,7 @@ def strip_rust_comments(text: str) -> str | None:
             j = i + 2
             while j < n and text[j] not in "\n\r":
                 j += 1
+            emit_space()
             i = j
             continue
         # block comment
@@ -670,6 +685,7 @@ def strip_rust_comments(text: str) -> str | None:
             j = _scan_rust_block_comment(text, i)
             if j is None:
                 return None
+            emit_space()
             i = j
             continue
         out.append(ch)
@@ -822,6 +838,11 @@ def _scan_js_regex(text: str, i: int) -> tuple[int, str] | None:
     return None
 
 
+_JS_CONTROL_PAREN_KEYWORDS = frozenset(
+    {"if", "while", "for", "with", "catch", "switch"}
+)
+
+
 def _js_slash_is_regex(prev: str, prev_ident: str) -> bool | None:
     """True for regex, False for division, None for ambiguous."""
     if prev in ("start", "op"):
@@ -830,6 +851,8 @@ def _js_slash_is_regex(prev: str, prev_ident: str) -> bool | None:
         return prev_ident in _JS_REGEX_PREV_KEYWORDS
     if prev in _JS_EXPR_END:
         return False
+    if prev == ")_ctrl":
+        return True
     if prev in (")", "}"):
         return None
     return None
@@ -869,28 +892,35 @@ def _scan_js_number(text: str, i: int) -> int | None:
 
 
 def strip_js_comments(text: str) -> str | None:
-    """Strip JS/TS comments. None on ambiguous/unterminated constructs."""
+    """Strip JS/TS comments to a normalized skeleton. None on ambiguous/unterminated."""
     out: list[str] = []
     i = 0
     n = len(text)
     prev = "start"
     prev_ident = ""
+    paren_stack: list[str] = []
+    pending_control = False
     while i < n:
         ch = text[i]
         if ch in " \t\n\r":
-            out.append(ch)
+            if not out or out[-1] != " ":
+                out.append(" ")
             i += 1
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
             j = i + 2
             while j < n and text[j] not in "\n\r":
                 j += 1
+            if not out or out[-1] != " ":
+                out.append(" ")
             i = j
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             end = text.find("*/", i + 2)
             if end == -1:
                 return None
+            if not out or out[-1] != " ":
+                out.append(" ")
             i = end + 2
             continue
         if ch == '"':
@@ -901,6 +931,7 @@ def strip_js_comments(text: str) -> str | None:
             i = res[0]
             prev = "string"
             prev_ident = ""
+            pending_control = False
             continue
         if ch == "'":
             res = _scan_js_string(text, i, "'")
@@ -910,6 +941,7 @@ def strip_js_comments(text: str) -> str | None:
             i = res[0]
             prev = "string"
             prev_ident = ""
+            pending_control = False
             continue
         if ch == "`":
             res = _scan_js_template(text, i)
@@ -919,6 +951,7 @@ def strip_js_comments(text: str) -> str | None:
             i = res[0]
             prev = "template"
             prev_ident = ""
+            pending_control = False
             continue
         if ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit()):
             j = _scan_js_number(text, i)
@@ -928,6 +961,7 @@ def strip_js_comments(text: str) -> str | None:
             i = j
             prev = "number"
             prev_ident = ""
+            pending_control = False
             continue
         if ch.isalpha() or ch in "_$":
             j = i + 1
@@ -937,13 +971,17 @@ def strip_js_comments(text: str) -> str | None:
             out.append(word)
             i = j
             prev = "ident"
+            pending_control = word in _JS_CONTROL_PAREN_KEYWORDS or (
+                word == "await" and pending_control
+            )
             prev_ident = word
             continue
         if ch == "/":
             is_regex = _js_slash_is_regex(prev, prev_ident)
             if is_regex is None:
-                # ambiguous )/} case: allow common division forms `) /`, `)/=`
-                if prev in (")", "}") and i + 1 < n and text[i + 1] in (" ", "\t", "="):
+                # ambiguous normal ')' : allow common division forms `) /`, `)/=`
+                # control-flow ')' is resolved as )_ctrl (regex); '}' stays ambiguous.
+                if prev == ")" and i + 1 < n and text[i + 1] in (" ", "\t", "="):
                     is_regex = False
                 else:
                     return None
@@ -955,6 +993,7 @@ def strip_js_comments(text: str) -> str | None:
                 i = res[0]
                 prev = "regex"
                 prev_ident = ""
+                pending_control = False
                 continue
             if i + 1 < n and text[i + 1] == "=":
                 out.append("/=")
@@ -964,24 +1003,44 @@ def strip_js_comments(text: str) -> str | None:
                 i += 1
             prev = "op"
             prev_ident = ""
+            pending_control = False
             continue
-        if ch in ("(", "[", "{", ",", ";", ":", "?", "~", "^", "%"):
+        if ch == "(":
+            out.append(ch)
+            i += 1
+            paren_stack.append("ctrl" if pending_control else "normal")
+            prev = "op"
+            prev_ident = ""
+            pending_control = False
+            continue
+        if ch in ("[", "{", ",", ";", ":", "?", "~", "^", "%"):
             out.append(ch)
             i += 1
             prev = "op"
             prev_ident = ""
+            pending_control = False
             continue
-        if ch in (")", "]"):
+        if ch == ")":
             out.append(ch)
             i += 1
-            prev = ch
+            kind = paren_stack.pop() if paren_stack else "normal"
+            prev = ")_ctrl" if kind == "ctrl" else ")"
             prev_ident = ""
+            pending_control = False
+            continue
+        if ch == "]":
+            out.append(ch)
+            i += 1
+            prev = "]"
+            prev_ident = ""
+            pending_control = False
             continue
         if ch == "}":
             out.append(ch)
             i += 1
             prev = "}"
             prev_ident = ""
+            pending_control = False
             continue
         if ch == ".":
             if i + 2 < n and text[i + 1] == "." and text[i + 2] == ".":
@@ -989,11 +1048,13 @@ def strip_js_comments(text: str) -> str | None:
                 i += 3
                 prev = "op"
                 prev_ident = ""
+                pending_control = False
                 continue
             out.append(".")
             i += 1
             prev = "op"
             prev_ident = ""
+            pending_control = False
             continue
         if ch in ("=", "!", "<", ">", "&", "|", "+", "-", "*"):
             j = i + 1
@@ -1004,30 +1065,39 @@ def strip_js_comments(text: str) -> str | None:
             op = text[i:j]
             out.append(op)
             i = j
-            if op in ("++", "--") and prev in _JS_EXPR_END | {")", "}"}:
+            if op in ("++", "--") and prev in _JS_EXPR_END | {")", "}", ")_ctrl"}:
                 prev = "postfix"
             else:
                 prev = "op"
             prev_ident = ""
+            pending_control = False
             continue
         out.append(ch)
         i += 1
         prev = "op"
         prev_ident = ""
+        pending_control = False
     return "".join(out)
 
 
 def strip_css_comments(text: str) -> str | None:
-    """Strip CSS /* */ comments. None on unterminated comment/string."""
+    """Strip CSS /* */ comments to a normalized skeleton. None on unterminated comment/string."""
     out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
+        if ch in " \t\n\r":
+            if not out or out[-1] != " ":
+                out.append(" ")
+            i += 1
+            continue
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             end = text.find("*/", i + 2)
             if end == -1:
                 return None
+            if not out or out[-1] != " ":
+                out.append(" ")
             i = end + 2
             continue
         if ch in ('"', "'"):
@@ -1042,42 +1112,154 @@ def strip_css_comments(text: str) -> str | None:
     return "".join(out)
 
 
+_HTML_TAG_NAME_RE = re.compile(r"^</?\s*([A-Za-z][A-Za-z0-9:-]*)")
+
+
+def _scan_html_tag(text: str, i: int) -> int | None:
+    """Scan an HTML tag starting at '<', return index after '>' or None."""
+    n = len(text)
+    j = i + 1
+    quote: str | None = None
+    while j < n:
+        ch = text[j]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            j += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            j += 1
+            continue
+        if ch == ">":
+            return j + 1
+        j += 1
+    return None
+
+
+def _scan_vue_mustache(text: str, i: int) -> int | None:
+    """Scan a Vue {{ ... }} mustache. Returns end index or None."""
+    n = len(text)
+    j = i + 2
+    depth = 0
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 >= n:
+                return None
+            j += 2
+            continue
+        if ch in ('"', "'"):
+            s = _scan_js_string(text, j, ch)
+            if s is None:
+                return None
+            j = s[0]
+            continue
+        if ch == "`":
+            s = _scan_js_template(text, j)
+            if s is None:
+                return None
+            j = s[0]
+            continue
+        if ch == "/" and j + 1 < n and text[j + 1] == "/":
+            j += 2
+            while j < n and text[j] not in "\n\r":
+                j += 1
+            continue
+        if ch == "/" and j + 1 < n and text[j + 1] == "*":
+            end = text.find("*/", j + 2)
+            if end == -1:
+                return None
+            j = end + 2
+            continue
+        if ch == "{":
+            depth += 1
+            j += 1
+            continue
+        if ch == "}":
+            if j + 1 < n and text[j + 1] == "}":
+                if depth == 0:
+                    return j + 2
+                return None
+            if depth > 0:
+                depth -= 1
+            j += 1
+            continue
+        j += 1
+    return None
+
+
+def _scan_rcdata(text: str, i: int, tag: str) -> int | None:
+    """Return index after matching </tag ...> close, or None."""
+    lower = text.lower()
+    needle = f"</{tag.lower()}"
+    j = i
+    n = len(text)
+    while j < n:
+        pos = lower.find(needle, j)
+        if pos == -1:
+            return None
+        after = pos + len(needle)
+        if after <= n and (
+            after == n or text[after] in (">", " ", "\t", "\n", "\r", "/")
+        ):
+            end = _scan_html_tag(text, pos)
+            return end
+        j = pos + 1
+    return None
+
+
 def strip_html_comments(text: str) -> str | None:
-    """Strip HTML <!-- ... --> comments conservatively."""
+    """Strip HTML <!-- ... --> comments conservatively (Vue-template aware)."""
     out: list[str] = []
     i = 0
     n = len(text)
-    in_tag = False
-    quote: str | None = None
     while i < n:
-        ch = text[i]
-        if quote is not None:
-            out.append(ch)
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if in_tag:
-            out.append(ch)
-            if ch in ('"', "'"):
-                quote = ch
-            elif ch == ">":
-                in_tag = False
-            i += 1
+        if text.startswith("{{", i):
+            end = _scan_vue_mustache(text, i)
+            if end is None:
+                return None
+            out.append(text[i:end])
+            i = end
             continue
         if text.startswith("<!--", i):
             end = text.find("-->", i + 4)
             if end == -1:
                 return None
+            if not out or out[-1] != " ":
+                out.append(" ")
             i = end + 3
             continue
+        ch = text[i]
         if (
             ch == "<"
             and i + 1 < n
             and (text[i + 1].isalpha() or text[i + 1] in ("/", "!", "?"))
         ):
-            in_tag = True
-            out.append(ch)
+            tag_end = _scan_html_tag(text, i)
+            if tag_end is None:
+                return None
+            tag_text = text[i:tag_end]
+            m = _HTML_TAG_NAME_RE.match(tag_text)
+            tag_name = m.group(1).lower() if m else ""
+            is_closing = tag_text.startswith("</")
+            is_self_closing = tag_text.rstrip().endswith("/>")
+            out.append(tag_text)
+            i = tag_end
+            if (
+                not is_closing
+                and not is_self_closing
+                and tag_name in ("textarea", "title", "script", "style", "noscript")
+            ):
+                rcdata_end = _scan_rcdata(text, i, tag_name)
+                if rcdata_end is None:
+                    return None
+                out.append(text[i:rcdata_end])
+                i = rcdata_end
+            continue
+        if ch in " \t\n\r":
+            if not out or out[-1] != " ":
+                out.append(" ")
             i += 1
             continue
         out.append(ch)
@@ -1162,6 +1344,8 @@ def strip_vue_comments(text: str) -> str | None:
         if kind == "template":
             stripped_body = strip_html_comments(body)
         elif kind == "script":
+            if re.search(r"\blang\s*=\s*['\"]?(tsx|jsx)\b", open_line, re.IGNORECASE):
+                return None
             stripped_body = strip_js_comments(body)
         elif kind == "style":
             stripped_body = strip_css_comments(body)
@@ -1170,7 +1354,7 @@ def strip_vue_comments(text: str) -> str | None:
         if stripped_body is None:
             return None
         out.append(open_line)
-        out.append(stripped_body)
+        out.append(stripped_body.strip(" ") if stripped_body else stripped_body)
         out.append(close_line)
     return "".join(out)
 
@@ -1214,7 +1398,7 @@ def is_comment_only_file(
     head_stripped = strip_comments_for_path(path, head_text)
     if head_stripped is None:
         return False
-    return base_stripped == head_stripped
+    return base_stripped.strip(" ") == head_stripped.strip(" ")
 
 
 def comment_only_files(
@@ -1590,18 +1774,32 @@ def self_test() -> int:
     )
     check(
         "rust: preserves string containing // and quotes",
-        strip_rust_comments('fn x() -> &\'static str { "http://a//b" }\n')
-        == 'fn x() -> &\'static str { "http://a//b" }\n',
+        '"http://a//b"'
+        in (strip_rust_comments('fn x() -> &\'static str { "http://a//b" }\n') or ""),
     )
     check(
         "rust: preserves raw string containing comment markers",
-        strip_rust_comments('fn x() { let s = r#"// not comment /* */"#; }\n')
-        == 'fn x() { let s = r#"// not comment /* */"#; }\n',
+        'r#"// not comment /* */"#'
+        in (
+            strip_rust_comments('fn x() { let s = r#"// not comment /* */"#; }\n') or ""
+        ),
     )
     check(
         "rust: char literal and lifetime do not confuse stripper",
-        strip_rust_comments("fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n")
-        == "fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n",
+        '"ok"'
+        in (
+            strip_rust_comments(
+                "fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n"
+            )
+            or ""
+        )
+        and "'}'"
+        in (
+            strip_rust_comments(
+                "fn x<'a>(c: char) -> &'a str { let _ = '}'; \"ok\" }\n"
+            )
+            or ""
+        ),
     )
     rust_code_change = "fn foo() {\n    let x = 2; // old\n    x\n}\n"
     check(
@@ -1971,6 +2169,208 @@ def self_test() -> int:
         "runall is never exempted by comment-only classification",
         runall_plan.mode == "full" and runall_plan.reason == "runall",
         f"mode={runall_plan.mode} reason={runall_plan.reason}",
+    )
+
+    # --- Stage B fix-now findings ---------------------------------------
+    # Finding 1: Vue template mustache/RCDATA must not hide code via comment stripping.
+    vue_mustache_a = (
+        '<template>\n  <div>{{ "<!--" + format(a) + "-->" }}</div>\n</template>\n'
+    )
+    vue_mustache_b = "<template>\n  <div>{{ b }}</div>\n</template>\n"
+    check(
+        "vue: mustache containing <!-- --> is not comment-only",
+        not is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/App.vue": vue_mustache_a.encode(),
+                    "HEAD:src/App.vue": vue_mustache_b.encode(),
+                }
+            ),
+        ),
+    )
+    vue_textarea_a = "<template>\n  <textarea><!--a--></textarea>\n</template>\n"
+    vue_textarea_b = "<template>\n  <textarea><!--b--></textarea>\n</template>\n"
+    check(
+        "vue: RCDATA textarea comment-looking content is not comment-only",
+        not is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/App.vue": vue_textarea_a.encode(),
+                    "HEAD:src/App.vue": vue_textarea_b.encode(),
+                }
+            ),
+        ),
+    )
+    vue_title_a = "<template>\n  <title><!--a--></title>\n</template>\n"
+    vue_title_b = "<template>\n  <title><!--b--></title>\n</template>\n"
+    check(
+        "vue: RCDATA title comment-looking content is not comment-only",
+        not is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/App.vue": vue_title_a.encode(),
+                    "HEAD:src/App.vue": vue_title_b.encode(),
+                }
+            ),
+        ),
+    )
+
+    # Finding 2: JSX/TSX fail closed.
+    jsx_a = b"export function C() { return <div>http://example.com</div>; }\n"
+    jsx_b = b"export function C() { return <div>http://other.com</div>; }\n"
+    check(
+        "tsx/jsx extension fails closed (not comment-only)",
+        not is_comment_only_file(
+            "src/Foo.tsx",
+            "BASE",
+            git_bytes=_blob_map({"BASE:src/Foo.tsx": jsx_a, "HEAD:src/Foo.tsx": jsx_b}),
+        )
+        and not is_comment_only_file(
+            "src/Foo.jsx",
+            "BASE",
+            git_bytes=_blob_map({"BASE:src/Foo.jsx": jsx_a, "HEAD:src/Foo.jsx": jsx_b}),
+        ),
+    )
+    vue_tsx = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script lang="tsx">\nexport default () => <div>http://a.com</div>\n</script>\n'
+    )
+    vue_tsx_b = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script lang="tsx">\nexport default () => <div>http://b.com</div>\n</script>\n'
+    )
+    check(
+        "vue: script lang tsx/jsx fails closed",
+        strip_vue_comments(vue_tsx) is None
+        and not is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/App.vue": vue_tsx.encode(),
+                    "HEAD:src/App.vue": vue_tsx_b.encode(),
+                }
+            ),
+        ),
+    )
+
+    # Finding 3: control-flow ) followed by regex is not misparsed as division.
+    js_regex_after_if_a = "if (ok) /[//]/.test(first);\n"
+    js_regex_after_if_b = "if (ok) /[//]/.test(second);\n"
+    check(
+        "js: regex after if(...) with // in class is not comment-only",
+        not is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/foo.ts": js_regex_after_if_a.encode(),
+                    "HEAD:src/foo.ts": js_regex_after_if_b.encode(),
+                }
+            ),
+        ),
+    )
+    js_div = "const x = (n) / 2;\n"
+    js_div2 = "const x = (n) / 2; // note\n"
+    check(
+        "js: division after normal paren still strips normally",
+        strip_js_comments(js_div) is not None
+        and strip_js_comments(js_div) == strip_js_comments(js_div2),
+    )
+
+    # Finding 4: added/deleted comment lines are comment-only (skeleton compare).
+    rs_no_comment = "fn foo() {\n    1\n}\n"
+    rs_added_line = "fn foo() {\n    // note\n    1\n}\n"
+    rs_trailing = "fn foo() {\n    1 // note\n}\n"
+    check(
+        "rust: added whole-line comment is comment-only",
+        is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_no_comment.encode(),
+                    "HEAD:src-tauri/src/foo.rs": rs_added_line.encode(),
+                }
+            ),
+        ),
+    )
+    check(
+        "rust: added trailing comment is comment-only",
+        is_comment_only_file(
+            "src-tauri/src/foo.rs",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_no_comment.encode(),
+                    "HEAD:src-tauri/src/foo.rs": rs_trailing.encode(),
+                }
+            ),
+        ),
+    )
+    ts_no_comment = "export function f() {\n  return 1;\n}\n"
+    ts_added_line = "export function f() {\n  // note\n  return 1;\n}\n"
+    ts_trailing = "export function f() {\n  return 1; // note\n}\n"
+    ts_deleted = "export function f() {\n  return 1;\n}\n"
+    check(
+        "ts: added/deleted comment lines are comment-only",
+        is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/foo.ts": ts_no_comment.encode(),
+                    "HEAD:src/foo.ts": ts_added_line.encode(),
+                }
+            ),
+        )
+        and is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/foo.ts": ts_no_comment.encode(),
+                    "HEAD:src/foo.ts": ts_trailing.encode(),
+                }
+            ),
+        )
+        and is_comment_only_file(
+            "src/foo.ts",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/foo.ts": ts_added_line.encode(),
+                    "HEAD:src/foo.ts": ts_deleted.encode(),
+                }
+            ),
+        ),
+    )
+    vue_no_comment = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\nconst x = 1;\n</script>\n'
+    )
+    vue_added_comment = (
+        "<template>\n  <!-- note -->\n  <div>hi</div>\n</template>\n"
+        '<script setup lang="ts">\n// note\nconst x = 1;\n</script>\n'
+    )
+    check(
+        "vue: added comment line is comment-only",
+        is_comment_only_file(
+            "src/App.vue",
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src/App.vue": vue_no_comment.encode(),
+                    "HEAD:src/App.vue": vue_added_comment.encode(),
+                }
+            ),
+        ),
     )
 
     print(f"lint-scoped self-test: {passed}/{total} passed")
