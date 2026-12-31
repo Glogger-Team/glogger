@@ -45,6 +45,11 @@ where paths are stable; opt in there with `RUSTC_WRAPPER=sccache`.)
   rate limits; queue the rest and start each as one exits.
 - Per-worktree `CARGO_TARGET_DIR=<wt>/src-tauri/target-bench` isolates
   builds; `target-bench/` is untracked harness scratch, never scored.
+  This explicit export is required: normal (non-benchmark) worktrees default
+  to a shared per-user cargo target via `mise.toml` `[env]` (`CARGO_TARGET_DIR`)
+  so ticket `lint:full`/clippy reuses compiled deps. The benchmark export
+  overrides that default and keeps benchmark builds/runs from contending with
+  ticket worktrees.
 - Same frozen prompt file for every run; record its sha256 per round.
 - `--max-time 30m` bounds unattended runs; record wall time + exit per run.
 
@@ -83,3 +88,9 @@ warm) instead of deleting `target-bench/`, then `cargo test` in the same
   install` once per checkout, or the pre-push `lint` set fails at
   `lint:typecheck` (`vue-tsc` not recognized) and the push looks broken.
   (Root cause of the 2026-11-15 hook failure on this branch.)
+- Non-benchmark worktrees share a per-user cargo target dir
+  (`~/.cache/glogger/cargo-target` by default, from `mise.toml` `[env]`);
+  concurrent cargo invocations serialize on Cargo's target-dir lock ("Blocking
+  waiting for file lock on build directory") rather than corrupting artifacts.
+  Benchmarks keep isolation by exporting
+  `CARGO_TARGET_DIR=<wt>/src-tauri/target-bench`.

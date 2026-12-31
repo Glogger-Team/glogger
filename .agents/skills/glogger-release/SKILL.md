@@ -16,7 +16,7 @@ This repo (`Glogger-Team/glogger`) is the canonical home of glogger, successor o
 | Integrate tested work | Through a PR per `docs/agents/workflow-contract.md` (feature branch → review loop → merge); build the daily driver from updated `main` |
 | Verify before build | `cd src-tauri && cargo test --lib`; `npm run build` if frontend touched |
 | Build daily driver | `npm run tauri:build` (from repo root; unsigned locally unless a key is set — see *Auto-update*) |
-| Installer output | Local Windows build: `src-tauri/target/release/bundle/nsis/*.exe` (macOS/Linux installers only come from CI — this box has no cross toolchain) |
+| Installer output | Local Windows build: `$CARGO_TARGET_DIR/release/bundle/nsis/*.exe` (default shared target `~/.cache/glogger/cargo-target` from `mise.toml`; macOS/Linux installers only come from CI — this box has no cross toolchain) |
 | Publish a release | `npm run release vX.Y.Z` (creates + pushes annotated tag, zero commits; CI syncs the tag version, generates notes since the last *published* release, builds + signs + publishes Windows/macOS(aarch64)/Linux and refreshes the update channel) |
 | Dry-run the release pipeline | `gh workflow run release.yml --repo Glogger-Team/glogger -f ref=<tag\|main> -f publish=false` — builds all three platforms, creates no release |
 | Install/update | Run the NSIS setup — appdata `%APPDATA%\glogger.Release` is preserved on reinstall. Once a signed build is installed, the app updates itself (banner in the header / Help → Changelog) |
@@ -35,7 +35,7 @@ This repo (`Glogger-Team/glogger`) is the canonical home of glogger, successor o
 
 1. Pre-flight: confirm branch = `main`, tree clean (`git status --short`).
 2. Verify: `cargo test --lib` (src-tauri dir) + `npm run build` if TS changed.
-3. Build: `npm run tauri:build`. NSIS bundle lands in `src-tauri/target/release/bundle/nsis/`.
+3. Build: `npm run tauri:build`. NSIS bundle lands in `$CARGO_TARGET_DIR/release/bundle/nsis/` (default shared target `~/.cache/glogger/cargo-target`; see `mise.toml`).
 4. Install: run the setup exe (installs to `%LOCALAPPDATA%\glogger\`, does not touch the data dir).
 5. Smoke: launch → title `glogger v<ver>` → confirm recent events (log positions advance). Visual QA beyond that is owned by `skill://glogger-smoke` (CDP recipe, in-window only).
 
