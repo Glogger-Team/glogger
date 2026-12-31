@@ -5,6 +5,34 @@ board (`.scratch/board.md`) in the glogger window. herdr-app loads mods from
 `~/.config/herdr-app/`, so `install.py` copies these files there; edit here and
 re-run the installer instead of editing the config copies.
 
+## Scope: optional tooling, removable later
+
+This directory and the related board scripts are **optional contributor
+tooling for herdr-app users** — glogger itself does not require them. The Rust
+app, frontend, release pipeline, and existing tests never import or invoke
+them, and the CI gate is path-filtered so unrelated PRs pay no CI time. They
+only act when a person runs them (`install.py` writes `~/.config/herdr-app`;
+the scripts read `.scratch/board.md` and may call `gh` / `hc`).
+
+If a future maintainer does not want herdr-related tooling in the repo, it can
+be removed cleanly in one PR by deleting:
+
+- `tools/herdr-board/`
+- `scripts/board_md.py`, `scripts/board_model.py`, `scripts/board-hygiene.py`,
+  `scripts/board-sync.py`
+- the `board_tools` path filter/output/log lines and `board-tools` job in
+  `.github/workflows/lint.yml`
+- `[tasks."test:board-tools"]` and the `mise run test:board-tools` entry in
+  `lint:full` in `mise.toml`
+- the `board_tools` scope entry/`EXPECTED_SCOPES` item in
+  `scripts/lint-scoped.py`
+- the board-tooling notes in `AGENTS.md` (and the related
+  `.scratch/inbox/herdr-board-*.md` captures, when present)
+
+Installed copies already under `~/.config/herdr-app/mods/` are user-local and
+are not touched by removing the repo files. No glogger feature, build, test,
+or release depends on any of this, so removal needs no migration.
+
 ## Contents
 
 | Path | Purpose |
