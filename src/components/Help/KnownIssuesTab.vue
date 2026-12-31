@@ -97,7 +97,7 @@ const knownIssues: KnownIssue[] = [
     severity: "bug",
     title: "Item quantities may be inaccurate",
     description:
-      "The Player.log doesn't always provide exact stack sizes. Glogger infers quantities from chat status messages, but this isn't always reliable. Run Export Storage as JSON in Settings → VIP and import it for accurate data.",
+      "Item quantities come from Storage report imports, not Player.log. Run Export Storage as JSON in Settings → VIP and import it on the Inventory screen; until a storage report is imported, quantities may be missing or incomplete.",
   },
   {
     id: "rez-tracker",
@@ -177,7 +177,7 @@ const limitations: KnownIssue[] = [
     severity: "limitation",
     title: "Current equipment lacks item details",
     description:
-      "The Player.log only provides appearance keys for equipped items, not full item names or stats. A detailed equipment view would require the VIP JSON export.",
+      "Character reports carry your full inventory but no worn-vs-carried flag, so glogger can't tell which items are currently equipped. A per-slot equipped-item field in the Character export would enable this view.",
   },
   {
     id: "session-only-feeds",

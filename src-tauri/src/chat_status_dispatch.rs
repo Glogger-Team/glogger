@@ -1982,11 +1982,11 @@ fn dispatch_json_event(
                         eprintln!("[chat_status_dispatch] favor touch-up failed, rolled back: {e}");
                         return;
                     }
-                    // capped-area counts are manual-only (the Statehelm +/- UI;
-                    // the user reads the game's cap note): no report field feeds
+                    // capped-area counts are manual-only (the user reads the
+                    // game's cap note): no report field feeds
                     // game_state_gift_log, so there is no report reconcile to
-                    // restore — only the chat path (uncapped) and manual gifts
-                    // write this table. Quest-payout noise for uncapped NPCs is
+                    // restore — only the chat path (uncapped) and manual gift
+                    // rows write this table. Quest-payout noise for uncapped NPCs is
                     // accepted and documented — JSON carries no is_gift flag.
                     // Favor losses are never gifts, whatever the NPC's tastes.
                     if giftable
@@ -8049,8 +8049,8 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM game_state_favor", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n_favor, 2);
-        // No gift rows: capped counts are manual-only (Statehelm +/- UI), and
-        // tasteless NPCs cannot receive gifts.
+        // No gift rows: capped counts are manual-only, and tasteless NPCs
+        // cannot receive gifts.
         let n_gifts: i64 = conn
             .query_row("SELECT COUNT(*) FROM game_state_gift_log", [], |r| r.get(0))
             .unwrap();
