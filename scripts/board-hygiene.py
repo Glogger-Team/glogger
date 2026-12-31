@@ -12,6 +12,10 @@ unless asked:
 - track rows with `PR #NNN` agree with `gh pr view` (state merged vs not), and
   frontier `merged (#NNN)` claims point at merged PRs. `--no-gh` skips the
   network entirely.
+- frontier rows whose `Blocked by` cell starts with `done` sit outside the
+  Unblocked/ready groups (a done row there is mislabeled work).
+- the `<!-- board-sync -->` Live snapshot timestamp is fresh
+  (`--snapshot-max-minutes`, default 60; warning only).
 
 Exit 0 when there are no errors (stale is only a warning), 1 otherwise.
 """
@@ -25,6 +29,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,6 +38,12 @@ UPDATED_RE = re.compile(r"(\bupdated\s+)(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
 DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 PR_RE = re.compile(r"(?:\bPR\s*)?#(\d+)\b", re.IGNORECASE)
 MERGED_CLAIM_RE = re.compile(r"^\s*merged\b", re.IGNORECASE)
+DONE_CLAIM_RE = re.compile(r"^\s*done\b", re.IGNORECASE)
+READY_GROUP_RE = re.compile(r"\b(?:unblocked|ready)\b", re.IGNORECASE)
+SNAPSHOT_TS_RE = re.compile(
+    r"Live snapshot \(generated (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\)"
+)
+SNAPSHOT_START = "<!-- board-sync:start -->"
 SEP_ROW_RE = re.compile(r"^:?-{1,}:?$")
 
 
@@ -167,6 +178,64 @@ def frontier_merge_claims(
     return claims
 
 
+def frontier_done_in_ready(lines: list[str]) -> list[tuple[str, str, str]]:
+    """(group label, ticket, blocked cell) for done rows placed in ready groups."""
+    out: list[tuple[str, str, str]] = []
+    group = ""
+    in_frontier = False
+    run: list[str] = []
+
+    def flush() -> None:
+        nonlocal run
+        if not run:
+            return
+        tables = _table_models(run)
+        run = []
+        if not group or not READY_GROUP_RE.search(group):
+            return
+        for headers, rows in tables:
+            blocked_col = next(
+                (h for h in headers if h.casefold() == "blocked by"), None
+            )
+            if blocked_col is None:
+                continue
+            for row in rows:
+                blocked = _strip(row.get(blocked_col, ""))
+                if DONE_CLAIM_RE.match(blocked):
+                    ticket = _strip(next(iter(row.values()), ""))
+                    out.append((group, ticket, blocked))
+
+    for line in lines:
+        if line.startswith("## "):
+            flush()
+            in_frontier = "frontier" in line[3:].casefold()
+            group = ""
+        elif line.startswith("### "):
+            flush()
+            group = line[4:].strip()
+        elif re.match(r"^\s*\|.*\|\s*$", line):
+            if in_frontier:
+                run.append(line)
+        else:
+            flush()
+    flush()
+    return out
+
+
+def live_snapshot_age_minutes(text: str, now_ms: int) -> float | str | None:
+    """Minutes since the generated stamp; "malformed" for a bad stamp; None if absent."""
+    if SNAPSHOT_START not in text:
+        return None
+    match = SNAPSHOT_TS_RE.search(text)
+    if not match:
+        return "malformed"
+    try:
+        when = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+    except ValueError:
+        return "malformed"
+    return (now_ms - int(when.timestamp() * 1000)) / 60000
+
+
 def _ci_of(rollup: object) -> str:
     if not isinstance(rollup, list) or not rollup:
         return "none"
@@ -256,6 +325,7 @@ def inspect(
     text: str,
     *,
     stale_minutes: int = 30,
+    snapshot_max_minutes: int = 60,
     mtime_ms: int | None = None,
     now_ms: int | None = None,
     pr_lookup: Callable[[int], tuple[PrResult | None, str | None]] | None = None,
@@ -264,6 +334,20 @@ def inspect(
     errors: list[str] = []
     warnings: list[str] = []
     lines = text.splitlines()
+    for group, ticket, blocked in frontier_done_in_ready(lines):
+        errors.append(
+            f"frontier row '{ticket}' is '{blocked}' inside the '{group}' group; "
+            "move done rows out of the ready group (or drop them)"
+        )
+    if now_ms is not None:
+        snap_age = live_snapshot_age_minutes(text, now_ms)
+        if snap_age == "malformed":
+            warnings.append("Live snapshot block has no parseable generated timestamp")
+        elif isinstance(snap_age, (int, float)) and snap_age > snapshot_max_minutes:
+            warnings.append(
+                f"Live snapshot generated {_format_age(int(snap_age * 60000))} ago "
+                f"(stale > {snapshot_max_minutes}m; run scripts/board-sync.py)"
+            )
     title = _title_line(lines)
     title_match = UPDATED_RE.search(title) if title else None
     title_date = title_match.group(2) if title_match else None
@@ -411,6 +495,51 @@ def self_test() -> int:
         errors == [] and any("gh unavailable" in w for w in warnings),
     )
 
+    done_ready = clean_board.replace(
+        "| feature/issues/01-x.md | x | merged (#10) |",
+        "| feature/issues/01-x.md | x | merged (#10) |\n"
+        "| feature/issues/02-y.md | y | done — report at retired/r.md |",
+    )
+    errors, _ = inspect(done_ready, pr_lookup=lookup)
+    check("done row in ready group errors", any("ready group" in e for e in errors))
+    done_blocked = done_ready.replace("### ready", "### Blocked by dependency")
+    errors, _ = inspect(done_blocked, pr_lookup=lookup)
+    check(
+        "done row outside ready group is fine",
+        not any("ready group" in e for e in errors),
+    )
+
+    snap_ms = int(datetime(2026, 1, 2, 0, 0, tzinfo=UTC).timestamp() * 1000)
+    snap_board = (
+        clean_board.rstrip("\n")
+        + "\n\n<!-- board-sync:start -->\n"
+        + "## Live snapshot (generated 2026-01-02 00:00 UTC)\n\n"
+        + "**Worktrees (0)**\n- none\n"
+        + "<!-- board-sync:end -->\n"
+    )
+    errors, warnings = inspect(
+        snap_board, now_ms=snap_ms + 30 * 60000, pr_lookup=lookup
+    )
+    check(
+        "fresh live snapshot has no warning",
+        not any("Live snapshot" in w for w in warnings),
+    )
+    errors, warnings = inspect(
+        snap_board, now_ms=snap_ms + 90 * 60000, pr_lookup=lookup
+    )
+    check(
+        "stale live snapshot warns",
+        any("Live snapshot generated" in w for w in warnings),
+    )
+    malformed = snap_board.replace(
+        "## Live snapshot (generated 2026-01-02 00:00 UTC)", "## Live snapshot"
+    )
+    errors, warnings = inspect(malformed, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "malformed live snapshot warns",
+        any("parseable" in w for w in warnings),
+    )
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         if not ok:
@@ -426,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fix-date", action="store_true")
     parser.add_argument("--no-gh", action="store_true")
     parser.add_argument("--stale-minutes", type=int, default=30)
+    parser.add_argument("--snapshot-max-minutes", type=int, default=60)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
     if args.self_test:
@@ -471,6 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     errors, warnings = inspect(
         text,
         stale_minutes=args.stale_minutes,
+        snapshot_max_minutes=args.snapshot_max_minutes,
         mtime_ms=mtime_ms,
         now_ms=int(time.time() * 1000),
         pr_lookup=None if args.no_gh else lookup,

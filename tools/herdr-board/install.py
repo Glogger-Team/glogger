@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Install the glogger herdr-app mods tracked in tools/herdr-board into herdr-app.
+
+Tracked sources:
+  mods/glogger-board/{main.js,mod.json}   board column / overlay (`glogger-board`)
+  mods/agent-board-personal/{main.js,mod.json}  agent kanban (`agent-board-personal`)
+  parse.js                                one canonical parser copied into both mods
+  layouts/glogger.json                    the personal glogger layout (opt-in)
+  keys-fragment.json                      ctrl-shift-g board-toggle binding (opt-in)
+
+Usage:
+  python tools/herdr-board/install.py              # sync mods + parse.js
+  python tools/herdr-board/install.py --layout     # also install layout if absent
+  python tools/herdr-board/install.py --force-layout
+  python tools/herdr-board/install.py --keys       # add missing key bindings
+  python tools/herdr-board/install.py --check      # report drift, write nothing
+  python tools/herdr-board/install.py --self-test
+
+Mods run from ~/.config/herdr-app/mods/<name>/; `herdr-app check <dir>` validates
+them. Keys/layout edits are opt-in because herdr-app rewrites those files.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+MODS = ("glogger-board", "agent-board-personal")
+MOD_FILES = ("main.js", "mod.json")
+SHARED_FILES = ("parse.js",)
+
+
+def default_config() -> Path:
+    return Path.home() / ".config" / "herdr-app"
+
+
+def source_bytes(mod: str, name: str) -> bytes:
+    if name in SHARED_FILES:
+        return (ROOT / name).read_bytes()
+    return (ROOT / "mods" / mod / name).read_bytes()
+
+
+def target_path(config: Path, mod: str, name: str) -> Path:
+    return config / "mods" / mod / name
+
+
+def sync_mods(
+    config: Path, dry_run: bool = False, check: bool = False
+) -> tuple[list[str], list[str]]:
+    """Return (updated, unchanged) lists of labels; with check=True, drift."""
+    changed: list[str] = []
+    same: list[str] = []
+    for mod in MODS:
+        for name in (*MOD_FILES, *SHARED_FILES):
+            wanted = source_bytes(mod, name)
+            target = target_path(config, mod, name)
+            current = target.read_bytes() if target.is_file() else None
+            label = f"mods/{mod}/{name}"
+            if current == wanted:
+                same.append(label)
+                continue
+            changed.append(label)
+            if check:
+                continue
+            if dry_run:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(wanted)
+    return changed, same
+
+
+def install_layout(config: Path, force: bool, check: bool) -> list[str]:
+    source = ROOT / "layouts" / "glogger.json"
+    target = config / "layouts" / "glogger.json"
+    wanted = source.read_bytes()
+    current = target.read_bytes() if target.is_file() else None
+    if current == wanted:
+        return ["layouts/glogger.json (unchanged)"]
+    if current is not None and not force:
+        if check:
+            return ["layouts/glogger.json (differs; use --force-layout)"]
+        return ["layouts/glogger.json (skipped: exists; --force-layout overwrites)"]
+    if check:
+        return ["layouts/glogger.json (drift: would install)"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(wanted)
+    return ["layouts/glogger.json (installed)"]
+
+
+def merge_keys(
+    existing: dict[str, object], fragment: dict[str, object]
+) -> tuple[dict[str, object], list[str]]:
+    notes: list[str] = []
+    merged = dict(existing)
+    for section, bindings in fragment.items():
+        if not isinstance(bindings, dict):
+            continue
+        current = merged.get(section)
+        current_dict = dict(current) if isinstance(current, dict) else {}
+        for key, command in bindings.items():
+            if key not in current_dict:
+                current_dict[key] = command
+                notes.append(f"keys.json {section}.{key}: added")
+            elif current_dict[key] != command:
+                notes.append(
+                    f"keys.json {section}.{key}: kept existing ({current_dict[key]!r})"
+                )
+        merged[section] = current_dict
+    return merged, notes
+
+
+def install_keys(config: Path, check: bool) -> list[str]:
+    fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
+    target = config / "keys.json"
+    if target.is_file():
+        try:
+            existing = json.loads(target.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            return [f"keys.json (unreadable: {exc})"]
+        if not isinstance(existing, dict):
+            return ["keys.json (not a JSON object; skipped)"]
+    else:
+        existing = {}
+    merged, notes = merge_keys(existing, fragment)
+    if not notes:
+        return ["keys.json (already has the board binding)"]
+    if check or merged == existing:
+        return [f"{note} (would change)" if check else note for note in notes]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(merged, handle, indent=2)
+        handle.write("\n")
+    return notes
+
+
+def self_test() -> int:
+    checks: list[tuple[str, bool]] = []
+
+    def check(name: str, condition: bool) -> None:
+        checks.append((name, condition))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        changed, same = sync_mods(config)
+        check("first sync writes all files", len(changed) == 6 and not same)
+        for mod in MODS:
+            for name in (*MOD_FILES, *SHARED_FILES):
+                check(f"{mod}/{name} exists", target_path(config, mod, name).is_file())
+        for mod in MODS:
+            check(
+                f"{mod} parse.js matches canonical",
+                target_path(config, mod, "parse.js").read_bytes()
+                == (ROOT / "parse.js").read_bytes(),
+            )
+        changed, same = sync_mods(config)
+        check("second sync is a no-op", not changed and len(same) == 6)
+        target_path(config, MODS[0], "main.js").write_text("drift", encoding="utf-8")
+        drift, _ = sync_mods(config, check=True)
+        check(
+            "check reports drift without writing", drift == [f"mods/{MODS[0]}/main.js"]
+        )
+        check(
+            "check left drifted file alone",
+            target_path(config, MODS[0], "main.js").read_text(encoding="utf-8")
+            == "drift",
+        )
+
+        layout_notes = install_layout(config, force=False, check=False)
+        check("layout installs when missing", "(installed)" in layout_notes[0])
+        layouts = config / "layouts"
+        layouts.joinpath("glogger.json").write_text("{}", encoding="utf-8")
+        notes = install_layout(config, force=False, check=False)
+        check("existing layout is not overwritten", "skipped" in notes[0])
+        notes = install_layout(config, force=True, check=False)
+        check("force layout overwrites", "(installed)" in notes[0])
+
+        keys = config / "keys.json"
+        keys.write_text(
+            json.dumps({"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}),
+            encoding="utf-8",
+        )
+        notes = install_keys(config, check=False)
+        saved = json.loads(keys.read_text(encoding="utf-8"))
+        check("keys merge adds binding", any("added" in n for n in notes))
+        check(
+            "keys merge keeps existing binding",
+            saved["global"].get("ctrl-shift-b") == "layout.toggle:sidebar",
+        )
+        check(
+            "keys merge sets board binding",
+            saved["global"].get("ctrl-shift-g") == "layout.toggle:board",
+        )
+        notes = install_keys(config, check=False)
+        check("second keys run is a no-op", any("already" in n for n in notes))
+
+    passed = sum(1 for _, ok in checks if ok)
+    for name, ok in checks:
+        if not ok:
+            print(f"self-test FAIL: {name}")
+    print(f"herdr-board install self-test: {passed}/{len(checks)} passed")
+    return 0 if passed == len(checks) else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=None, help="herdr-app config dir")
+    parser.add_argument("--layout", action="store_true")
+    parser.add_argument("--force-layout", action="store_true")
+    parser.add_argument("--keys", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    config = Path(args.config) if args.config else default_config()
+    changed, same = sync_mods(config, dry_run=args.dry_run, check=args.check)
+    notes: list[str] = []
+    if args.layout or args.force_layout:
+        notes.extend(install_layout(config, args.force_layout, args.check))
+    if args.keys:
+        notes.extend(install_keys(config, args.check))
+    for label in changed:
+        print(
+            f"{'drift' if args.check else 'write' if not args.dry_run else 'would write'}: {label}"
+        )
+    for note in notes:
+        print(note)
+    print(
+        f"herdr-board: {len(changed)} changed, {len(same)} up to date (config {config})"
+    )
+    if args.check and (changed or any("drift" in n for n in notes)):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

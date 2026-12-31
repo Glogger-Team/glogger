@@ -1,0 +1,322 @@
+const strip = (s) => String(s ?? "").replace(/\*\*/g, "").replace(/`/g, "").trim();
+const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+export function withTitleDate(text, date) {
+  const d = String(date ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const src = String(text ?? "");
+  const eol = src.includes("\r\n") ? "\r\n" : "\n";
+  const lines = src.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith("# ")) continue;
+    const line = lines[i];
+    let next;
+    if (/(\bupdated\s+)\d{4}-\d{2}-\d{2}/i.test(line)) {
+      next = line.replace(/(\bupdated\s+)\d{4}-\d{2}-\d{2}/i, `$1${d}`);
+    } else {
+      next = `${line.replace(/\s+$/, "")} (updated ${d})`;
+    }
+    if (next === line) return null;
+    lines[i] = next;
+    return lines.join(eol);
+  }
+  return null;
+}
+
+export function classify(state) {
+  const s = strip(state).toLowerCase();
+  if (s.includes("merged")) return "done";
+  if (/\btabled\b/.test(s) || /\bblocked\b/.test(s) || /\bpr[- ]ready\b/.test(s) || s.includes("awaiting")) return "blocked";
+  if (s.includes("in flight") || /\bworking\b/.test(s) || /\bactive\b/.test(s)) return "working";
+  if (s.includes("queued") || s.includes("unblocked")) return "idle";
+  return "unknown";
+}
+
+export function badgeOf(state) {
+  const bold = String(state ?? "").match(/\*\*(.+?)\*\*/);
+  let s = bold ? strip(bold[1]) : strip(state).split(/[;(]/)[0].trim();
+  s = s.replace(/^[\s:—–-]+/, "").trim();
+  return s.length > 44 ? s.slice(0, 42).trimEnd() + "…" : s;
+}
+
+function detailOf(state, badge) {
+  let s = strip(state);
+  if (badge && s.toLowerCase().startsWith(badge.toLowerCase())) {
+    s = s.slice(badge.length).replace(/^[\s:—–-]+/, "");
+  }
+  if (s.length > 190) s = s.slice(0, 188).trimEnd() + "…";
+  return s;
+}
+
+function isSepRow(cells) {
+  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c.trim()));
+}
+
+function parseTable(rows) {
+  const parsed = rows.map((l) =>
+    l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim())
+  );
+  const clean = parsed.filter((r) => !isSepRow(r));
+  if (clean.length < 2) return null;
+  return { header: clean[0].map(strip), rows: clean.slice(1) };
+}
+
+function tablesInLines(lines) {
+  const out = [];
+  let run = null;
+  for (const l of lines) {
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      if (!run) run = [];
+      run.push(l);
+    } else if (run) {
+      const tb = parseTable(run);
+      if (tb) out.push(tb);
+      run = null;
+    }
+  }
+  if (run) {
+    const tb = parseTable(run);
+    if (tb) out.push(tb);
+  }
+  return out;
+}
+
+function tablesIn(sec) {
+  return tablesInLines(sec.lines);
+}
+
+export function ticketsFrom(text) {
+  const out = new Set();
+  const s = String(text ?? "");
+  const m = s.match(/\btickets?\s+((?:\d+\s*[/,]\s*)*\d+)/i);
+  if (m) {
+    for (const part of m[1].split(/[/,]/)) {
+      const n = Number(part.trim());
+      if (Number.isFinite(n)) out.add(String(n));
+    }
+  }
+  for (const mm of s.matchAll(/\bticket[\s:_#-]*0*(\d+)\b/gi)) out.add(String(Number(mm[1])));
+  return [...out];
+}
+
+export function prsFrom(text) {
+  const out = new Set();
+  for (const m of String(text ?? "").matchAll(/\bPR\s*#\s*(\d+)\b/gi)) out.add(String(Number(m[1])));
+  return [...out];
+}
+
+export function agentTokensFrom(cell) {
+  return strip(cell)
+    .split(/[+,/;|]/)
+    .map((s) => s.trim())
+    .filter((s) => s && !/^[—–-]+$/.test(s));
+}
+
+export function branchesFrom(cell) {
+  const s = strip(cell);
+  const out = new Set();
+  for (const m of s.matchAll(/\b(?:feature|fix|bugfix|hotfix|chore|release)[-_/][A-Za-z0-9._/-]+/g)) {
+    out.add(m[0].replace(/[.,;:)]+$/, ""));
+  }
+  return [...out];
+}
+
+function normTicket(v) {
+  const m = String(v ?? "").trim().match(/^(?:ticket[\s:_#-]*)?0*(\d+)$/i);
+  return m ? String(Number(m[1])) : null;
+}
+
+const TITLE_STOP = new Set(["parent", "worker", "review", "merged"]);
+
+function frontierGroups(section) {
+  const groups = [];
+  let cur = null;
+  for (const l of section.lines) {
+    if (l.startsWith("### ")) {
+      cur = { label: l.slice(4).trim(), lines: [] };
+      groups.push(cur);
+    } else if (cur) cur.lines.push(l);
+  }
+  if (!groups.length) groups.push({ label: "Frontier", lines: section.lines });
+  const out = [];
+  for (const g of groups) {
+    for (const tb of tablesInLines(g.lines)) {
+      const hdr = tb.header.map((h) => h.toLowerCase());
+      const ticketCol = hdr.findIndex((h) => h === "ticket");
+      const backlogCol = hdr.findIndex((h) => h === "backlog");
+      const blockedCol = hdr.findIndex((h) => /^blocked/.test(h));
+      if (ticketCol < 0 && backlogCol < 0 && blockedCol < 0) continue;
+      const label = g.label.replace(/\s*\([^)]*\)\s*$/, "").trim() || "Frontier";
+      const rows = tb.rows.map((cells) => ({
+        ticket: strip(cells[ticketCol >= 0 ? ticketCol : 0] ?? ""),
+        backlog: strip(cells[backlogCol >= 0 ? backlogCol : 1] ?? ""),
+        blockedBy: strip(cells[blockedCol >= 0 ? blockedCol : 2] ?? ""),
+      }));
+      if (rows.length) out.push({ label, rows });
+    }
+  }
+  return out;
+}
+
+export function parseBoard(text) {
+  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  let title = "";
+  for (const l of lines) {
+    if (l.startsWith("# ")) {
+      title = l.slice(2).trim();
+      break;
+    }
+  }
+  const updated = (title.match(/updated\s+(\d{4}-\d{2}-\d{2})/i) || [])[1] || "";
+
+  const sections = [];
+  let cur = null;
+  for (const l of lines) {
+    if (l.startsWith("## ")) {
+      cur = { heading: l.slice(3).trim(), lines: [] };
+      sections.push(cur);
+    } else if (cur) cur.lines.push(l);
+  }
+
+  let tracks = null;
+  let tracksHeading = "";
+  for (let i = sections.length - 1; i >= 0 && !tracks; i--) {
+    const tabs = tablesIn(sections[i]);
+    for (let j = tabs.length - 1; j >= 0; j--) {
+      const idx = tabs[j].header.findIndex((h) => /^(state|status)$/i.test(h));
+      if (idx >= 0) {
+        tracks = { table: tabs[j], stateCol: idx };
+        tracksHeading = sections[i].heading;
+        break;
+      }
+    }
+  }
+
+  let rows = [];
+  if (tracks) {
+    const { table, stateCol } = tracks;
+    const hdr = table.header.map((h) => h.toLowerCase());
+    const agentCol = hdr.findIndex((h) => /^agent/.test(h));
+    const worktreeCol = hdr.findIndex((h) => /^(worktree|branch|wt)$/.test(h));
+    rows = table.rows.map((cells) => {
+      const state = cells[stateCol] ?? "";
+      const badge = badgeOf(state);
+      const titleCell = cells[0] ?? "";
+      const agentCell = agentCol >= 0 ? cells[agentCol] ?? "" : "";
+      const worktreeCell = worktreeCol >= 0 ? cells[worktreeCol] ?? "" : "";
+      const meta = cells
+        .filter((c, i) => i !== 0 && i !== stateCol && !/^[—–-]*$/.test((c ?? "").trim()))
+        .join(" · ");
+      return {
+        title: strip(titleCell),
+        meta: strip(meta),
+        badge,
+        detail: detailOf(state, badge),
+        kind: classify(badge),
+        tickets: ticketsFrom(`${titleCell} ${worktreeCell} ${agentCell}`),
+        agentTokens: agentTokensFrom(agentCell),
+        branches: branchesFrom(worktreeCell),
+        prs: prsFrom(state),
+      };
+    });
+  }
+
+  const nextSec = sections.find((s) => /^next action/i.test(s.heading));
+  const nextAction = nextSec ? nextSec.lines.join("\n").trim() : "";
+
+  const frontierSec = sections.find((s) => /frontier/i.test(s.heading));
+  const frontier = frontierSec ? frontierGroups(frontierSec) : [];
+  const sectionDate = (tracksHeading.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+
+  return { title, updated, sectionDate, tracksHeading, rows, nextAction, frontier };
+}
+
+export function matchLive(rows, liveAgents, terminals) {
+  const byAddress = new Map();
+  for (const t of terminals || []) {
+    if (t && t.address) byAddress.set(t.address, t);
+  }
+  const rowAgents = (rows || []).map((r) => {
+    let best = null;
+    for (const a of liveAgents || []) {
+      const term = byAddress.get(a.address) || {};
+      let score = 0;
+
+      const labels = term.labels && typeof term.labels === "object" ? term.labels : {};
+      for (const [key, value] of Object.entries(labels)) {
+        const k = String(key).toLowerCase();
+        if (k.startsWith("herdr.") || k === "where") continue;
+        const v = String(value ?? "");
+        const nt = normTicket(v);
+        if (nt && r.tickets.includes(nt)) score = Math.max(score, 4);
+        const nv = norm(v);
+        if (nv && r.agentTokens.some((t) => norm(t) === nv)) score = Math.max(score, 4);
+        if (v && r.branches.some((b) => v.toLowerCase().includes(b.toLowerCase()))) score = Math.max(score, 4);
+        for (const mm of v.matchAll(/\bticket[\s:_#-]*0*(\d+)\b/gi)) {
+          if (r.tickets.includes(String(Number(mm[1])))) score = Math.max(score, 4);
+        }
+      }
+
+      const name = String(term.name ?? "");
+      if (name) {
+        const nt = normTicket(name);
+        if (nt && r.tickets.includes(nt)) score = Math.max(score, 3);
+        const nn = norm(name);
+        if (nn && r.agentTokens.some((t) => norm(t) === nn)) score = Math.max(score, 3);
+        for (const mm of name.matchAll(/\bticket[\s:_#-]*0*(\d+)\b/gi)) {
+          if (r.tickets.includes(String(Number(mm[1])))) score = Math.max(score, 3);
+        }
+      }
+
+      const tabName = String(a.tab_name ?? "");
+      if (tabName) {
+        for (const mm of tabName.matchAll(/\bticket[\s:_#-]*0*(\d+)\b/gi)) {
+          if (r.tickets.includes(String(Number(mm[1])))) score = Math.max(score, 3);
+        }
+        const ntn = norm(tabName);
+        if (ntn) {
+          for (const t of r.agentTokens) {
+            const nt = norm(t);
+            if (nt.length >= 3 && ntn.includes(nt)) score = Math.max(score, 2);
+          }
+        }
+      }
+
+      const cwd = String(term.cwd ?? "").toLowerCase();
+      if (cwd) {
+        for (const b of r.branches) {
+          if (cwd.includes(b.toLowerCase())) score = Math.max(score, 3);
+        }
+      }
+
+      const titleText = String(a.title ?? "");
+      if (titleText) {
+        const ntitle = norm(titleText);
+        for (const t of r.agentTokens) {
+          const nt = norm(t);
+          if (nt.length >= 5 && !TITLE_STOP.has(nt) && ntitle.includes(nt)) score = Math.max(score, 1);
+        }
+      }
+
+      if (!score) continue;
+      const rank = a.status === "blocked" ? 3 : a.status === "working" ? 2 : a.status === "done" ? 1 : 0;
+      const cand = { agent: a, score, rank, since: a.since ?? 0 };
+      if (
+        !best ||
+        cand.score > best.score ||
+        (cand.score === best.score &&
+          (cand.rank > best.rank || (cand.rank === best.rank && cand.since > best.since)))
+      ) {
+        best = cand;
+      }
+    }
+    return best ? best.agent : null;
+  });
+
+  const links = new Map();
+  (rows || []).forEach((r, i) => {
+    const a = rowAgents[i];
+    if (a && !links.has(a.address)) links.set(a.address, r.title);
+  });
+  return { rowAgents, links };
+}

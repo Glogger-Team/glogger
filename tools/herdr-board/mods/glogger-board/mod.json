@@ -1,0 +1,18 @@
+{
+  "place": "none",
+  "focusable": true,
+  "overlay": {
+    "width": 420,
+    "height": 720
+  },
+  "palette": [
+    {
+      "title": "glogger board",
+      "command": "mod.open",
+      "args": {
+        "name": "glogger-board"
+      },
+      "words": "board backlog status frontier tracks glogger"
+    }
+  ]
+}
