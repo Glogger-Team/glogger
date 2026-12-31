@@ -1944,16 +1944,19 @@ describe("timerStore SQLite persistence", () => {
     const originalRemoveItem = localStorage.removeItem.bind(localStorage);
     try {
       let failSaves = 1;
+      let failDelete = false;
       let failFailedWrite = false;
       let nextId = 1;
       const rows = new Map<number, Record<string, unknown>>();
       installBackend({
-        get_user_timers: (args) =>
-          [...rows.values()].filter(
+        get_user_timers: (args) => {
+          if (args.characterName === "Bob") return [];
+          return [...rows.values()].filter(
             (row) =>
               row.character_name === args.characterName &&
               row.server_name === args.serverName,
-          ),
+          );
+        },
         save_user_timer: (args) => {
           const input = args.timer as Record<string, unknown>;
           if (failSaves > 0) {
@@ -1973,6 +1976,10 @@ describe("timerStore SQLite persistence", () => {
           rows.set(id, row);
           return row;
         },
+        delete_user_timer: () => {
+          if (failDelete) throw new Error("delete failed");
+          return null;
+        },
       });
       localStorage.setItem = (k: string, v: string) => {
         if (failFailedWrite && k.includes(":failed")) throw new Error("quota");
@@ -1986,25 +1993,51 @@ describe("timerStore SQLite persistence", () => {
       const store = remember(useTimerStore());
       await flush();
 
+      // 1) Fail save -> markFailed(tempId).
       store.addTimer("Sticky", 60);
-      await flush(); // save failed -> failed token persisted
+      await flush();
       const tempId = store.timers[0].id;
-      const key = cacheKeyFor("Alice", "Dreva");
 
-      // Seed alias + numeric token on disk to prove clearFailed sweeps both.
-      originalSetItem(key + ":aliases", JSON.stringify({ [tempId]: "42" }));
-      originalSetItem(key + ":failed", JSON.stringify([tempId, "42"]));
-
+      // 2) Succeed save -> records alias tempId->1 and clearFailed(tempId).
       failSaves = 0;
+      store.restartTimer(tempId);
+      await flush();
+      assert.equal(store.timers[0].id, "1");
+
+      // 3) Fail delete -> markFailed("1") (numeric) while alias tempId->1 exists.
+      failDelete = true;
+      store.removeTimer("1");
+      await flush();
+      failDelete = false;
+      assert.equal(store.timers.length, 1);
+
+      // 4) Succeed save; fail failed-token persistence so stale tokens remain on disk.
+      //    clearFailed("1") must sweep alias tempId too (in-memory).
+      const key = cacheKeyFor("Alice", "Dreva");
+      originalSetItem(key + ":failed", JSON.stringify([tempId, "1"]));
       failFailedWrite = true;
-      store.restartTimer(tempId); // save succeeds -> clearFailed; write fails
+      store.restartTimer("1");
       await flush();
       failFailedWrite = false;
 
-      // Stale tokens remain on disk, but in-memory state was cleared.
       assert.deepEqual(
         JSON.parse(storage.get(key + ":failed") ?? "[]").sort(),
-        ["42", tempId].sort(),
+        ["1", tempId].sort(),
+      );
+
+      // Make cache/backend differ so a resurrected failed-token block is observable.
+      storage.delete(key);
+      rows.set(
+        1,
+        backendRow({
+          id: 1,
+          label: "From backend",
+          duration_seconds: 60,
+          started_at: "2026-12-30 10:00:00",
+          paused_at: null,
+          character_name: "Alice",
+          server_name: "Dreva",
+        }),
       );
 
       settings.installFromBackend(
@@ -2024,10 +2057,9 @@ describe("timerStore SQLite persistence", () => {
       );
       await flush();
 
-      // Reconciles (not blocked by resurrected stale token).
+      // Reconciles (not blocked by resurrected stale token) and applies backend row.
       assert.equal(store.timers.length, 1);
-      assert.equal(store.timers[0].label, "Sticky");
-      assert.equal(rows.size, 1);
+      assert.equal(store.timers[0].label, "From backend");
     } finally {
       localStorage.setItem = originalSetItem;
       localStorage.removeItem = originalRemoveItem;
@@ -2111,6 +2143,38 @@ describe("timerStore SQLite persistence", () => {
     assert.equal(failedRaw === undefined || failedRaw === "[]", true);
   });
 
+  it("prunes failed token after pending-delete reconcile clears the matching temp marker (crash/restart)", async () => {
+    const key = cacheKeyFor("Alice", "Dreva");
+    // Simulate crash/restart state: timer was removed locally, save failure left
+    // a durable failed token, and a durable pending-delete marker remained.
+    storage.set(key, JSON.stringify([]));
+    storage.set(key + ":failed", JSON.stringify(["temp1"]));
+    storage.set(key + ":pendingDeletes", JSON.stringify(["temp1"]));
+    // Backend never got the temp insert (no matching row) so reconcile clears marker.
+    installBackend({
+      get_user_timers: () => [
+        backendRow({
+          id: 10,
+          label: "Server",
+          duration_seconds: 60,
+          started_at: "2026-12-30 10:00:00",
+          paused_at: null,
+        }),
+      ],
+    });
+    settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+
+    // Pending marker cleared by reconcile, failed token pruned, backend row applied.
+    const pendingRaw = storage.get(key + ":pendingDeletes");
+    assert.equal(pendingRaw === undefined || pendingRaw === "[]", true);
+    const failedRaw = storage.get(key + ":failed");
+    assert.equal(failedRaw === undefined || failedRaw === "[]", true);
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].label, "Server");
+  });
+
   it("forgetIdentity prevents a late in-flight load from recreating scoped timer state", async () => {
     const key = cacheKeyFor("Alice", "Dreva");
     const gate = Promise.withResolvers<Record<string, unknown>[]>();
@@ -2190,5 +2254,162 @@ describe("timerStore SQLite persistence", () => {
     } finally {
       console.warn = originalWarn;
     }
+  });
+
+  it("forgetIdentity prevents a late in-flight save from recreating scoped timer state", async () => {
+    const key = cacheKeyFor("Alice", "Dreva");
+    const saveGate = Promise.withResolvers<Record<string, unknown>>();
+    installBackend({
+      get_user_timers: () => [],
+      save_user_timer: () => saveGate.promise,
+    });
+    settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    store.addTimer("Leaked?", 60);
+    await flush(); // save in flight
+    store.forgetIdentity("Alice", "Dreva");
+    saveGate.resolve(
+      backendRow({
+        id: 99,
+        label: "Leaked?",
+        duration_seconds: 60,
+        started_at: "2026-12-30 10:00:00",
+        paused_at: null,
+        character_name: "Alice",
+        server_name: "Dreva",
+      }),
+    );
+    await flush();
+
+    assert.deepEqual(store.timers, []);
+    assert.equal(storage.get(key), undefined);
+    assert.equal(storage.get(key + ":aliases"), undefined);
+    assert.equal(storage.get(key + ":failed"), undefined);
+    assert.equal(storage.get(key + ":pendingDeletes"), undefined);
+  });
+
+  it("forgetIdentity for another identity does not cancel an in-flight load for the active identity", async () => {
+    const keyB = cacheKeyFor("Bob", "Dreva");
+    storage.set(
+      keyB,
+      JSON.stringify([
+        {
+          id: "b1",
+          label: "Bob",
+          durationSecs: 60,
+          endsAt: null,
+          pausedRemaining: 10,
+        },
+      ]),
+    );
+    const gate = Promise.withResolvers<Record<string, unknown>[]>();
+    let aliceLoads = 0;
+    installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Alice") {
+          aliceLoads++;
+          return gate.promise;
+        }
+        return [];
+      },
+    });
+    settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    assert.equal(aliceLoads, 1);
+
+    // Forget a different identity while Alice's load is in flight.
+    store.forgetIdentity("Bob", "Dreva");
+    gate.resolve([
+      backendRow({
+        id: 1,
+        label: "Alice timer",
+        duration_seconds: 60,
+        started_at: "2026-12-30 10:00:00",
+        paused_at: "2026-12-30 10:00:30",
+      }),
+    ]);
+    await flush();
+
+    assert.equal(store.timers.length, 1);
+    assert.equal(store.timers[0].label, "Alice timer");
+    // Bob's scoped state was still cleared.
+    assert.equal(storage.get(keyB), undefined);
+  });
+
+  it("clears remove tombstones when forgetIdentity races an in-flight delete", async () => {
+    const aliceKey = cacheKeyFor("Alice", "Dreva");
+    const deleteGate = Promise.withResolvers<null>();
+    const saveCalls: Record<string, unknown>[] = [];
+    installBackend({
+      get_user_timers: (args) => {
+        if (args.characterName === "Alice2") {
+          return [
+            backendRow({
+              id: 1,
+              label: "Renamed",
+              duration_seconds: 60,
+              started_at: "2026-12-30 10:00:00",
+              paused_at: null,
+              character_name: "Alice2",
+              server_name: "Dreva",
+            }),
+          ];
+        }
+        return [
+          backendRow({
+            id: 1,
+            label: "A",
+            duration_seconds: 60,
+            started_at: "2026-12-30 10:00:00",
+            paused_at: null,
+          }),
+        ];
+      },
+      delete_user_timer: () => deleteGate.promise,
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        saveCalls.push({ ...input });
+        return backendRow({
+          id: 1,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          character_name: args.characterName,
+          server_name: args.serverName,
+        });
+      },
+    });
+    const settings = settingsWith("Alice", "Dreva");
+    const store = remember(useTimerStore());
+    await flush();
+    assert.equal(store.timers.length, 1);
+
+    store.removeTimer("1");
+    await flush(); // delete in flight
+    store.forgetIdentity("Alice", "Dreva");
+    deleteGate.resolve(null);
+    await flush();
+
+    // Forgotten identity state stays absent.
+    assert.deepEqual(store.timers, []);
+    assert.equal(storage.get(aliceKey), undefined);
+
+    // Renamed identity loads same numeric id and can update it (no stale tombstone).
+    settings.installFromBackend(
+      makeBackend({
+        revision: 1,
+        active_character_name: "Alice2",
+        active_server_name: "Dreva",
+      }),
+    );
+    await flush();
+    assert.equal(store.timers[0].id, "1");
+    store.pauseTimer("1");
+    await flush();
+    assert.equal(saveCalls.length, 1);
+    assert.equal(saveCalls[0].id, 1);
   });
 });

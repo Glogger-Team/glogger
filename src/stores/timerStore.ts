@@ -813,6 +813,7 @@ export const useTimerStore = defineStore("user-timers", () => {
         if (pendingOps > 0) reloadAfterOps = true;
         return;
       }
+      pruneFailedTokens(key, loadTimers(key));
       if (hasFailed(key)) {
         // A failure recorded before/while loading blocks applying stale rows.
         return;
@@ -1184,48 +1185,50 @@ export const useTimerStore = defineStore("user-timers", () => {
       // later load can reconcile a lost-IPC insert response. The in-memory
       // tombstone is cleared once queued saves have drained.
       enqueuePersistence(async () => {
-        if (isForgotten(key, epoch)) return;
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
         removedTimerSnapshots.delete(id);
+        if (isForgotten(key, epoch)) return;
         clearFailed(key, id);
         // Intentionally keep pending-delete marker for temp-id removals.
       });
       return;
     }
     enqueuePersistence(async () => {
-      if (isForgotten(key, epoch)) return;
+      if (isForgotten(key, epoch)) {
+        removedTimerIds.delete(id);
+        removedTimerIndex.delete(id);
+        removedTimerSnapshots.delete(id);
+        return;
+      }
       try {
         await invoke("delete_user_timer", {
           characterName: identity.characterName,
           serverName: identity.serverName,
           id: numeric,
         });
-        if (isForgotten(key, epoch)) return;
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
         removedTimerSnapshots.delete(id);
+        if (isForgotten(key, epoch)) return;
         clearFailed(key, id);
         clearPendingDelete(key, id);
         if (removed.clientId) clearPendingDelete(key, removed.clientId);
       } catch (err) {
+        removedTimerIds.delete(id);
+        removedTimerIndex.delete(id);
+        removedTimerSnapshots.delete(id);
         if (isForgotten(key, epoch)) return;
         markFailed(key, id);
         console.warn("Failed to delete user timer:", err);
         setErrorForKey(key, String(err));
         try {
           restoreTimerToOwner(key, removed, index);
-          removedTimerIds.delete(id);
-          removedTimerIndex.delete(id);
-          removedTimerSnapshots.delete(id);
           clearPendingDelete(key, id);
           if (removed.clientId) clearPendingDelete(key, removed.clientId);
         } catch (restoreErr) {
           // DB still has the authoritative row (delete failed). Drop local
           // failure/tombstone state so the next load can reconcile from backend.
-          removedTimerIds.delete(id);
-          removedTimerIndex.delete(id);
-          removedTimerSnapshots.delete(id);
           clearFailed(key, id);
           clearPendingDelete(key, id);
           if (removed.clientId) clearPendingDelete(key, removed.clientId);
@@ -1241,7 +1244,6 @@ export const useTimerStore = defineStore("user-timers", () => {
   function forgetIdentity(characterName: string, serverName: string) {
     const key = storageKeyFor({ characterName, serverName });
     forgottenEpochByKey.set(key, keyEpoch(key) + 1);
-    loadGeneration++;
     let clearError: unknown = null;
     try {
       localStorage.removeItem(key);
