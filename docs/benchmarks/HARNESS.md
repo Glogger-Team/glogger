@@ -86,8 +86,8 @@ warm) instead of deleting `target-bench/`, then `cargo test` in the same
 ## Gotchas
 
 - Fresh worktree checkouts have no `node_modules` — `mise exec -- npm
-  install` once per checkout, or the pre-push `lint` set fails at
-  `lint:typecheck` (`vue-tsc` not recognized) and the push looks broken.
+  install` once per checkout, or the pre-push `lint:push` heavy slices fail
+  at `lint:typecheck` (`vue-tsc` not recognized) and the push looks broken.
   (Root cause of the 2026-11-15 hook failure on this branch.)
 - Ticket lint/test cargo (`mise run lint:clippy` / `lint:test`) uses a guarded
   shared per-user target dir (`~/.cache/glogger/cargo-target` by default,

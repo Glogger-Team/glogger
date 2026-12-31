@@ -23,7 +23,7 @@
 # src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
 # script; version-sync on manifests + sync script + release workflow;
 # prettier format rides the frontend scope, rustfmt rides the rust scope.
-# Local hooks (pre-commit lint:fast, pre-push lint) are untouched.
+# Local hooks (pre-commit lint:fast, pre-push lint:push) are untouched.
 # Path-scoped Stage A (`mise run lint:scoped`) reads this workflow's inline
 # `filters` block as the single source of scopes: script/docs-only diffs
 # run the always-run + matching fast slices and skip Rust tests, clippy,
