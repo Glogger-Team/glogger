@@ -41,6 +41,19 @@ import board_model
 
 REPO = "Glogger-Team/glogger"
 READY_GROUP_RE = re.compile(r"\b(?:unblocked|ready)\b", re.IGNORECASE)
+NEGATED_READY_RE = re.compile(
+    r"\b(?:not|no|non)[-\s]+(?:(?:yet|currently)[-\s]+)?(?:unblocked|ready)\b"
+    r"(?:\s+yet)?|\bunready\b",
+    re.IGNORECASE,
+)
+
+
+def is_ready_group(label: str) -> bool:
+    """True when a frontier group label names a positive ready/unblocked group."""
+    text = str(label or "")
+    return bool(READY_GROUP_RE.search(text)) and not NEGATED_READY_RE.search(text)
+
+
 SNAPSHOT_TS_RE = re.compile(
     r"Live snapshot \(generated (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\)"
 )
@@ -184,7 +197,7 @@ def inspect(
     frontier = model.get("frontier") or []
     for group in frontier:
         label = str(group.get("label") or "")
-        if not READY_GROUP_RE.search(label):
+        if not is_ready_group(label):
             continue
         for row in group.get("rows") or []:
             if row.get("kind") == "complete":
@@ -706,6 +719,28 @@ def self_test() -> int:
             for e in errors
         ),
     )
+    negated_template = clean_board.replace(
+        "| feature/issues/01-x.md | x | merged (#10) |",
+        "| feature/issues/01-x.md | x | merged (#10) |\n"
+        "| feature/issues/02-n.md | n | done — report at retired/n.md |",
+    )
+    for label in (
+        "Not ready",
+        "Not yet ready",
+        "Not unblocked",
+        "Non-ready",
+        "Not ready yet",
+        "Unready",
+    ):
+        errors, _ = inspect(
+            negated_template.replace("### ready", f"### {label}"),
+            pr_lookup=lookup,
+        )
+        check(
+            f"negated ready group label '{label}' is not flagged",
+            not any("ready group" in e for e in errors),
+        )
+
     non_frontier = clean_board + (
         "\n## Notes\n\n### ready\n\n"
         "| Ticket | Backlog | Blocked by |\n|---|---|---|\n"
