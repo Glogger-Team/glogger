@@ -799,6 +799,23 @@ def self_test() -> int:
             and no_title.read_text(encoding="utf-8").startswith("## 2026-01-02 work"),
         )
 
+        undated = Path(tmp) / "undated.md"
+        undated.write_text(
+            "# Board\n\n## 2026-01-02 work\n\n"
+            "| Track | State |\n|---|---|\n| t | queued |\n",
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(undated), "--fix-date", "--no-gh"])
+        undated_text = undated.read_text(encoding="utf-8")
+        check(
+            "--fix-date appends date to undated title and exits 0",
+            rc == 0
+            and undated_text.startswith("# Board (updated 2026-01-02)\n")
+            and "fixed title date: (none) -> 2026-01-02" in out.getvalue(),
+        )
+
         bad_board = Path(tmp) / "utf16.md"
         bad_board.write_bytes("# Board\n".encode("utf-16"))
         out = io.StringIO()

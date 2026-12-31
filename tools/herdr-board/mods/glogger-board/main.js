@@ -139,6 +139,7 @@ export default class GloggerBoard extends View {
     this.filterFocused = false;
     this.closed = false;
     this.title = null;
+    this.instanceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.watch = null;
     this.h = cx.focus_handle();
     if (checking()) return;
@@ -219,6 +220,14 @@ export default class GloggerBoard extends View {
     }
     this.timers = [];
     if (this.watch?.cancel) this.watch.cancel();
+    if (this.title !== null) {
+      const wasOwner = shared("gloggerBoard.titleOwner") === this.instanceId;
+      this.title = null;
+      if (wasOwner && !checking()) {
+        setWindowTitle(null);
+        setShared("gloggerBoard.titleOwner", null);
+      }
+    }
   }
 
   prefs() {
@@ -259,6 +268,7 @@ export default class GloggerBoard extends View {
     if (this.loading) return;
     this.loading = true;
     this.lastAttempt = Date.now();
+    const base = this.text;
     cx.spawn(async (cx) => {
       let text = null;
       let error = null;
@@ -268,6 +278,7 @@ export default class GloggerBoard extends View {
         error = e?.message ? String(e.message) : String(e);
       }
       this.loading = false;
+      if (this.text !== base) return;
       if (error) {
         this.error = error;
         cx.notify();
@@ -322,12 +333,12 @@ export default class GloggerBoard extends View {
       try {
         const r = await exec("node", ["-e", STAT_SCRIPT, this.file], { timeout: 5000 });
         const n = Number(String(r.stdout || "").trim());
-        if (Number.isFinite(n) && n > 0) this.mtime = n;
+        if (this.text !== null && Number.isFinite(n) && n > 0) this.mtime = n;
       } catch (_e) {
         // keep the last known mtime
       }
       this.mtimeBusy = false;
-      cx.notify();
+      if (this.text !== null) cx.notify();
     });
   }
 
@@ -384,7 +395,7 @@ export default class GloggerBoard extends View {
   }
 
   updateTitle(d, live) {
-    if (this.file !== DEFAULT_FILE) return;
+    if (this.closed || this.file !== DEFAULT_FILE) return;
     const working = live.filter((a) => a.status === "working").length;
     const blockedAgents = live.filter((a) => a.status === "blocked").length;
     const need = d ? d.rows.filter((r) => r.kind === "blocked").length : 0;
@@ -393,9 +404,14 @@ export default class GloggerBoard extends View {
     if (blockedAgents) parts.push(`${blockedAgents} blocked`);
     if (need) parts.push(`${need} need you`);
     const title = parts.length ? `glogger · ${parts.join(" · ")}` : "glogger board";
-    if (title !== this.title) {
-      this.title = title;
-      if (!checking()) setWindowTitle(title);
+    const changed = title !== this.title;
+    const owner = shared("gloggerBoard.titleOwner");
+    if (!changed && owner) return;
+    this.title = title;
+    if (checking()) return;
+    setWindowTitle(title);
+    if (owner !== this.instanceId) {
+      setShared("gloggerBoard.titleOwner", this.instanceId);
     }
   }
 
@@ -1103,16 +1119,22 @@ export default class GloggerBoard extends View {
     const sectionDate = d?.sectionDate || "";
     const hasSaved = Object.keys(this.prefs()).length > 0;
     const dateMismatch = Boolean(updated && sectionDate && updated !== sectionDate);
+    const missingTitleDate = Boolean(d?.title && !updated && sectionDate);
+    const dateNeedsFix = dateMismatch || missingTitleDate;
     const dateText = dateMismatch
       ? `Update title: ${updated.slice(5)} → ${sectionDate.slice(5)}`
-      : updated
-        ? `updated ${updated}`
-        : "";
+      : missingTitleDate
+        ? `Add title date: ${sectionDate.slice(5)}`
+        : updated
+          ? `updated ${updated}`
+          : "";
     const dateHint = dateMismatch
       ? `Board title says updated ${updated}; the newest section is ${sectionDate}. Update the title date.`
-      : updated
-        ? `Board says updated ${updated}`
-        : "";
+      : missingTitleDate
+        ? `Board title has no (updated YYYY-MM-DD); the newest section is ${sectionDate}. Add the title date.`
+        : updated
+          ? `Board says updated ${updated}`
+          : "";
     const viewChip = (id, label, v, hotkey) =>
       this.chip(
         t,
@@ -1155,21 +1177,23 @@ export default class GloggerBoard extends View {
               x.child(
                 div()
                   .text_size(11)
-                  .text_color(dateMismatch ? t.blocked : t.muted)
+                  .text_color(dateNeedsFix ? t.blocked : t.muted)
                   .tooltip(dateHint)
                   .child(dateText)
               )
             )
-            .when(dateMismatch || hasSaved, (x) =>
+            .when(dateNeedsFix || hasSaved, (x) =>
               x
                 .child(div().flex_1())
-                .when(dateMismatch, (y) =>
+                .when(dateNeedsFix, (y) =>
                   y.child(
                     this.toolBtn(
                       t,
                       "gb-fix-date",
                       "Fix",
-                      "Update the board title date",
+                      dateMismatch
+                        ? "Update the board title date"
+                        : "Add the board title date",
                       "Write the newest section date into the board.md title line",
                       (cx) => this.fixTitleDate(cx)
                     )
