@@ -177,7 +177,7 @@ const limitations: KnownIssue[] = [
     severity: "limitation",
     title: "Current equipment lacks item details",
     description:
-      "Character reports carry your full inventory but no worn-vs-carried flag, so glogger can't tell which items are currently equipped. A per-slot equipped-item field in the Character export would enable this view.",
+      "Storage reports carry your full inventory but no worn-vs-carried flag, so glogger can't tell which items are currently equipped. A per-slot equipped-item field in the Storage report would enable this view.",
   },
   {
     id: "session-only-feeds",

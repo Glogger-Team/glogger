@@ -177,7 +177,8 @@
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
           When enabled, the app will automatically begin tailing Player.log for
-          skill updates, survey events, and other game data when it launches.
+          session and area signals (login lines, chat-log path, area loads) when
+          it launches.
         </p>
       </div>
     </div>
