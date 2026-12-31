@@ -550,7 +550,7 @@ fn prune_player_log_archive(dir: &Path, limits: ArchiveLimits) {
 /// Spawn a background thread that archives Player-prev.log copies whenever the
 /// game rotates it (mtime change) and prunes per the archive limits. Loot
 /// ingestion is removed (current client writes no loot lines); the watcher now
-/// only keeps the archive that poems backfill + Statehelm gifts still read.
+/// only keeps the archive that the poems backfill still reads.
 pub fn spawn_player_prev_watcher(
     settings: std::sync::Arc<crate::settings::SettingsManager>,
     _db: DbPool,
@@ -572,9 +572,9 @@ pub fn spawn_player_prev_watcher(
             }
 
             // Loot auto-ingest removed (current client writes no loot lines).
-            // When the archive toggle is on, keep the rotated copy for poems
-            // backfill + Statehelm gifts; pruning above always runs so lowered
-            // limits take effect without waiting for a rotation.
+            // When the archive toggle is on, keep the rotated copy for the
+            // poems backfill; pruning above always runs so lowered limits take
+            // effect without waiting for a rotation.
             if settings.get_auto_ingest_player_prev()
                 && let Some(prev_path) = settings.get_player_prev_log_path()
                 && let Ok(mtime) = std::fs::metadata(&prev_path).and_then(|m| m.modified())

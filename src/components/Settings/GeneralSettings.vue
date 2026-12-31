@@ -84,17 +84,14 @@
             @change="handleAutoIngestToggle"
             class="size-5 cursor-pointer"
           />
-          <span
-            >Keep rotated Player.log copies for poems and Statehelm gifts</span
-          >
+          <span>Keep rotated Player.log copies for poems backfill</span>
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
           When the game restarts it rotates your last session into
           Player-prev.log. With this on, glogger archives a copy under &lt;app
-          data&gt;/player-logs — poems backfill and the Statehelm gift tracker
-          still read that archive. Loot ingestion is frozen (the 10/21 game
-          client stopped writing loot lines), so nothing new accrues to drop
-          rates.
+          data&gt;/player-logs — the poems backfill reads that archive. Loot
+          ingestion is frozen (the 10/21 game client stopped writing loot
+          lines), so nothing new accrues to drop rates.
         </p>
 
         <div
@@ -138,13 +135,12 @@
           </div>
           <p class="mt-2 text-text-muted text-xs leading-relaxed">
             Rotated sessions are archived in
-            <code>&lt;app data&gt;/player-logs</code>, which the weekly
-            Statehelm gift tracker can re-read for the game's own gift counts
-            when that data is available, and so the game's own notes reach
-            further back than the two logs the client keeps. Whichever limit is
-            tightest wins — a session's Player.log is 30–45 MB, so the MB budget
-            usually binds first — and the oldest copies are deleted first. Lower
-            any of them to reclaim disk space; nothing else on disk is touched.
+            <code>&lt;app data&gt;/player-logs</code> so the poems backfill can
+            reach recitals older than the two logs the client keeps. Whichever
+            limit is tightest wins — a session's Player.log is 30–45 MB, so the
+            MB budget usually binds first — and the oldest copies are deleted
+            first. Lower any of them to reclaim disk space; nothing else on disk
+            is touched.
           </p>
         </div>
       </div>
@@ -181,7 +177,8 @@
         </label>
         <p class="mt-2 text-text-muted text-xs leading-relaxed">
           When enabled, the app will automatically begin tailing Player.log for
-          skill updates, survey events, and other game data when it launches.
+          session and area signals (login lines, chat-log path, area loads) when
+          it launches.
         </p>
       </div>
     </div>

@@ -107,8 +107,7 @@ fn parse_poems_from_path(path: &PathBuf) -> Vec<(String, String, String, String)
 /// PARSE FIRST, WRITER SECOND: the whole scan is pure CPU and must not hold
 /// the sole write connection (a long session's log can parse for tens of
 /// seconds); one BEGIN IMMEDIATE transaction then covers all inserts so
-/// `busy_timeout` applies to acquisition (mirrors the arena-bet and
-/// statehelm-gift backfills).
+/// `busy_timeout` applies to acquisition (mirrors the arena-bet backfill).
 pub fn backfill_from_player_logs(
     settings: &crate::settings::SettingsManager,
     db: &DbPool,

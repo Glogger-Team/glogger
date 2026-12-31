@@ -703,7 +703,7 @@ pub fn check_material_availability(
         );
     }
 
-    // ── 1. Query persisted inventory from game_state_inventory (log-driven) ────
+    // ── 1. Query persisted inventory from game_state_inventory (latest Storage report) ────
     {
         use std::rc::Rc;
 

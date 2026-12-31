@@ -130,7 +130,7 @@ export function useStatehelmPlanner() {
     });
   });
 
-  // P2-1: assignments recompute live from the tracker (gifts, +/- to cap),
+  // P2-1: assignments recompute live from the tracker (weekly gift counts),
   // but the rendered route is a point-in-time plan — drop it the moment the
   // tables change, mirroring TripPlannerWidget's input watchers.
   watch(assignments, () => {

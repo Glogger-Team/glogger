@@ -112,8 +112,7 @@ export function easternOffsetMinutes(instant: Date): number {
  *
  *  The game's gift-cap note says "The week resets on Monday EDT.", so the
  *  boundary is Eastern time — 04:00/05:00 UTC on Monday, not Monday 00:00 UTC
- *  (a UTC boundary misattributes every gift given around the reset). Must stay
- *  identical to Rust's `game_state::current_week_start_utc`. */
+ *  (a UTC boundary misattributes every gift given around the reset). */
 function getCurrentWeekStart(): Date {
   const now = new Date();
   const offsetNow = easternOffsetMinutes(now);
