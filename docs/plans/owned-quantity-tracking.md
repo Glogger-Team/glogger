@@ -190,7 +190,8 @@ remaining gap is aggregated item totals (ticket 04).
 - Writers: character report import (`snapshot_import`), live `GOLD` chat
   deltas (`chat_event`, via `accrue_currency_delta`), periodic
   `game_state_currencies` snapshots every 30 minutes while live (`periodic`;
-  GOLD overlaid from the anchored `currency_estimate` so stale export gold
+  GOLD overlaid from the anchored `currency_estimate`, or from a newer
+  unanchored chat-history point when no anchor exists, so stale export gold
   does not regress the series), and live login/logout/live-mode/stop
   boundaries (`session_boundary`) gated on an active tail watcher. Chat events
   at exactly `anchor_at` are skipped as already covered by the export
