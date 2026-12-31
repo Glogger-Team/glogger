@@ -18,12 +18,14 @@ shellcheck = "latest"
 prettier = "latest"
 arbitre = "latest"
 
-[env]
+[env.CARGO_TARGET_DIR]
 # Shared cargo build cache across worktrees (ticket 15). Reuses compiled Rust
 # deps so fresh-worktree lint:full / clippy does not rebuild src-tauri from
 # scratch. Respects an explicit CARGO_TARGET_DIR (benchmarks export per-worktree
 # target-bench for isolation — see docs/benchmarks/HARNESS.md).
-CARGO_TARGET_DIR = "{{ get_env(name='CARGO_TARGET_DIR', default=get_env(name='HOME', default=get_env(name='USERPROFILE', default='')) ~ '/.cache/glogger/cargo-target') }}"
+# Treat empty HOME as unset (Windows/misconfigured shells) and fall back to
+# config_root/src-tauri/target when no home dir is available, matching scripts.
+default = "{% set h = get_env(name='HOME', default='') %}{% if not h %}{% set h = get_env(name='USERPROFILE', default='') %}{% endif %}{% if h %}{{ h }}/.cache/glogger/cargo-target{% else %}{{ config_root }}/src-tauri/target{% endif %}"
 
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
