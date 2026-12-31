@@ -19,13 +19,13 @@ Glogger already tracks:
 
 An interactive map that overlays this live data is far more valuable than a static reference.
 
-## Data Sources (verified 2026-12-28)
+## Data Sources (verified 2026-12-28; `areas.json` refreshed 2026-12-30 from CDN v494, other CDN examples v465)
 
 Evidence below is from CDN examples in this repo (`docs/CDN-full-examples/`, versioned with the game data) and the matching Rust loaders under `src-tauri/src/game_data/`.
 
 ### CDN data (already loaded)
 
-- `areas.json` (`src-tauri/src/game_data/areas.rs`): 36 area records; fields observed are `FriendlyName` and `ShortFriendlyName` only. No coordinates, no bounds/extents, no map-image reference, no world-to-map calibration metadata.
+- `areas.json` (`src-tauri/src/game_data/areas.rs`): 37 area records; fields observed are `FriendlyName`, `ShortFriendlyName`, and `AdjacentAreas` (37/37, lists of area keys for overworld connectivity). No coordinates, no bounds/extents, no map-image reference, no world-to-map calibration metadata.
 - `npcs.json` (`src-tauri/src/game_data/npcs.rs`): 337 NPC records; 308 carry a `Pos` string, 29 do not. Coordinate key: `Pos`. Area/linkage keys: `AreaName`, `AreaFriendlyName`. `Pos` is parsed/retained as `pos: Option<Value>`.
 - `landmarks.json` (`src-tauri/src/game_data/landmarks.rs`): 36 area keys, 280 landmark entries total; all 280 carry `Loc`. Keys observed per landmark: `Combo`, `Desc`, `Loc`, `Name`, `Type`. Types observed: `Portal` (180), `MeditationPillar` (55), `TeleportationPlatform` (45). Landmarks are currently parsed as opaque raw JSON (no typed coord extraction).
 - `storagevaults.json` (`src-tauri/src/game_data/storage_vaults.rs`): no position/coordinate fields. Vaults carry `Area`, `NpcFriendlyName`, `HasAssociatedNpc`, slot/requirement fields; a map marker would need to be derived from the associated NPC/area, not from vault coords.
@@ -80,7 +80,7 @@ Let users place their own markers (farming spots, gathering routes, personal not
 
 | CDN file | Coord field | Coverage (CDN examples) | Shape |
 | --- | --- | ---: | --- |
-| `areas.json` | none | 0/36 areas | `FriendlyName`, `ShortFriendlyName` only |
+| `areas.json` | none | 0/37 areas | `FriendlyName`, `ShortFriendlyName`, `AdjacentAreas` |
 | `npcs.json` | `Pos` | 308/337 NPCs | `"x:<f> y:<f> z:<f>"` string |
 | `landmarks.json` | `Loc` | 280/280 landmarks | `"x:<f> y:<f> z:<f>"` string |
 | `storagevaults.json` | none | 0/92 vaults (coord fields) | area/NPC linkage + slot metadata only |

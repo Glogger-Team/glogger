@@ -54,6 +54,7 @@ my_new_field: str_field(&value, "MyNewField"),
 ```
 
 Available helpers (defined per parser file):
+
 - `str_field(&value, "Key")` → `Option<String>`
 - `u32_field(&value, "Key")` → `Option<u32>`
 - `f32_field(&value, "Key")` → `Option<f32>`
@@ -142,6 +143,7 @@ Use `Option<T>` for fields with < 100% coverage. Use bare `Vec<T>` (defaulting t
 Complete field inventory for all 27 CDN JSON files. Coverage indicates what percentage of entries contain the field.
 
 ### abilities.json
+
 - **Entries:** 5,877 | **Key format:** ID (`Ability_1234`) | **Total fields:** 72
 - **Parser:** [`abilities.rs`](../../src-tauri/src/game_data/abilities.rs) | **DB table:** `abilities`
 
@@ -223,6 +225,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | TargetTypeTagReq | string | <0.1% | raw_json |
 
 ### items.json
+
 - **Entries:** 10,714 | **Key format:** ID (`Item_1234`) | **Total fields:** 45
 - **Parser:** [`items.rs`](../../src-tauri/src/game_data/items.rs) | **DB table:** `items`
 
@@ -275,6 +278,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | SelfDestructDuration_Hours | integer | <0.1% | raw_json |
 
 ### skills.json
+
 - **Entries:** 182 | **Key format:** String (skill name) | **Total fields:** 29
 - **Parser:** [`skills.rs`](../../src-tauri/src/game_data/skills.rs) | **DB table:** `skills`
 
@@ -311,6 +315,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | DisallowedItemKeywords | array\<string\> | 1.1% | raw_json |
 
 ### recipes.json
+
 - **Entries:** 4,424 | **Key format:** ID (`Recipe_1234`) | **Total fields:** 42
 - **Parser:** [`recipes.rs`](../../src-tauri/src/game_data/recipes.rs) | **DB table:** `recipes`
 
@@ -360,6 +365,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | RequiredAttributeNonZero | string | <0.1% | raw_json |
 
 ### npcs.json
+
 - **Entries:** 337 | **Key format:** String (NPC key) | **Total fields:** 8
 - **Parser:** [`npcs.rs`](../../src-tauri/src/game_data/npcs.rs) | **DB table:** `npcs`
 
@@ -375,6 +381,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | ItemGifts | array\<string\> | 12.8% | yes |
 
 ### effects.json
+
 - **Entries:** 23,056 | **Key format:** ID (`Effect_1234`) | **Total fields:** 11
 - **Parser:** [`effects.rs`](../../src-tauri/src/game_data/effects.rs) | **DB table:** none (in-memory only)
 - **Status:** Raw pass-through (`raw: Value`)
@@ -394,6 +401,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | SpewText | string | 0.1% |
 
 ### xptables.json
+
 - **Entries:** 53 | **Key format:** ID (`Level_1`) | **Total fields:** 2
 - **Parser:** [`xp_tables.rs`](../../src-tauri/src/game_data/xp_tables.rs) | **DB table:** `xp_tables`
 
@@ -403,6 +411,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | XpAmounts | array\<integer\> | 100% | yes |
 
 ### tsysclientinfo.json
+
 - **Entries:** 1,946 | **Key format:** String | **Total fields:** 8
 - **Parser:** [`tsys.rs`](../../src-tauri/src/game_data/tsys.rs) | **DB table:** `tsys_client_info`
 
@@ -418,11 +427,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | IsHiddenFromTransmutation | boolean | 0.6% | yes |
 
 ### tsysprofiles.json
+
 - **Entries:** 40 | **Key format:** String | **Structure:** map of arrays
 - **Parser:** [`tsys.rs`](../../src-tauri/src/game_data/tsys.rs) (stored as raw `Value` on `TsysData.profiles`)
 - **DB table:** none (in-memory only)
 
 ### itemuses.json
+
 - **Entries:** 1,121 | **Key format:** String | **Total fields:** 1
 - **Parser:** [`item_uses.rs`](../../src-tauri/src/game_data/item_uses.rs) | **DB table:** `item_uses`
 
@@ -431,20 +442,24 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | RecipesThatUseItem | array\<integer\> | 100% | yes |
 
 ### areas.json
-- **Entries:** 36 | **Key format:** String | **Total fields:** 2
+
+- **Entries:** 37 | **Key format:** String | **Total fields:** 3
 - **Parser:** [`areas.rs`](../../src-tauri/src/game_data/areas.rs) | **DB table:** `areas`
 
 | Field | Type | Coverage | Typed? |
 |-------|------|----------|--------|
 | FriendlyName | string | 100% | yes |
-| ShortFriendlyName | string | 88.9% | yes |
+| ShortFriendlyName | string | 89.2% | yes |
+| AdjacentAreas | array\<string\> | 100% | no (raw JSON only) |
 
 ### quests.json
+
 - **Entries:** 2,969 | **Key format:** String | **Total fields:** 45
 - **Parser:** [`quests.rs`](../../src-tauri/src/game_data/quests.rs) | **DB table:** `quests`
 - **Status:** Raw pass-through (`raw: Value`), persisted as `raw_data TEXT`
 
 ### attributes.json
+
 - **Entries:** 2,121 | **Key format:** String | **Total fields:** 7
 - **Parser:** [`attributes.rs`](../../src-tauri/src/game_data/attributes.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
@@ -460,11 +475,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | IsHidden | boolean | 1.2% |
 
 ### storagevaults.json
+
 - **Entries:** 92 | **Key format:** String | **Total fields:** 15
 - **Parser:** [`storage_vaults.rs`](../../src-tauri/src/game_data/storage_vaults.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### playertitles.json
+
 - **Entries:** 677 | **Key format:** ID (`Title_1234`) | **Total fields:** 5
 - **Parser:** [`player_titles.rs`](../../src-tauri/src/game_data/player_titles.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
@@ -478,32 +495,39 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | SoulWide | boolean | 5% |
 
 ### ai.json
+
 - **Entries:** 441 | **Key format:** String | **Total fields:** 12
 - **Parser:** [`ai.rs`](../../src-tauri/src/game_data/ai.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### advancementtables.json
+
 - **Entries:** 440 | **Key format:** String | **Total fields:** 250 (Level_01 through Level_250)
 - **Parser:** [`advancement_tables.rs`](../../src-tauri/src/game_data/advancement_tables.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### lorebooks.json / lorebookinfo.json
+
 - **Parser:** [`lorebooks.rs`](../../src-tauri/src/game_data/lorebooks.rs) (multi-file aggregate)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### sources_abilities.json / sources_items.json / sources_recipes.json
+
 - **Parser:** [`sources.rs`](../../src-tauri/src/game_data/sources.rs) (multi-file aggregate)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### abilitykeywords.json / abilitydynamicdots.json / abilitydynamicspecialvalues.json
+
 - **Parser:** [`ability_keywords.rs`](../../src-tauri/src/game_data/ability_keywords.rs) / [`ability_dynamic.rs`](../../src-tauri/src/game_data/ability_dynamic.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### directedgoals.json
+
 - **Parser:** [`directed_goals.rs`](../../src-tauri/src/game_data/directed_goals.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### landmarks.json
+
 - **Entries:** 36 | **Structure:** map of arrays
 - **Parser:** [`landmarks.rs`](../../src-tauri/src/game_data/landmarks.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through

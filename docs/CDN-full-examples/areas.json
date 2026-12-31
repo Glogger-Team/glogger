@@ -1,141 +1,289 @@
 {
 	"AreaApartment1": {
+		"AdjacentAreas": [ ],
 		"FriendlyName": "Player Apartment",
 		"ShortFriendlyName": "Home"
 	},
 	"AreaCasino": {
+		"AdjacentAreas": [
+			"AreaEltibule",
+			"AreaRahu",
+			"AreaStatehelm"
+		],
 		"FriendlyName": "Red Wing Casino",
 		"ShortFriendlyName": "Casino"
 	},
 	"AreaCave1": {
+		"AdjacentAreas": [
+			"AreaEltibule"
+		],
 		"FriendlyName": "Dungeons Beneath Eltibule",
 		"ShortFriendlyName": "Beneath Eltibule"
 	},
 	"AreaCave2": {
+		"AdjacentAreas": [
+			"AreaKurMountains",
+			"AreaKurCaves"
+		],
 		"FriendlyName": "Caves Beneath Kur Mountains",
 		"ShortFriendlyName": "Kur Caves"
 	},
 	"AreaDesert1": {
+		"AdjacentAreas": [
+			"AreaKurMountains",
+			"AreaRahu",
+			"AreaDesert1Caves"
+		],
 		"FriendlyName": "Ilmari Desert",
 		"ShortFriendlyName": "Ilmari Desert"
 	},
 	"AreaDesert1Caves": {
+		"AdjacentAreas": [
+			"AreaDesert1"
+		],
 		"FriendlyName": "Dungeons Beneath Ilmari Desert",
 		"ShortFriendlyName": "Beneath Ilmari"
 	},
 	"AreaDesert2": {
+		"AdjacentAreas": [
+			"AreaSerbule"
+		],
 		"FriendlyName": "Phantom Ilmari Desert",
 		"ShortFriendlyName": "Phantom Desert"
 	},
 	"AreaEltibule": {
+		"AdjacentAreas": [
+			"AreaSerbule",
+			"AreaCave1",
+			"AreaKurMountains",
+			"AreaCasino"
+		],
 		"FriendlyName": "Eltibule"
 	},
+	"AreaEvent1": {
+		"AdjacentAreas": [ ],
+		"FriendlyName": "Event Area 1",
+		"ShortFriendlyName": "Event Area"
+	},
 	"AreaFaeRealm1": {
+		"AdjacentAreas": [
+			"AreaFaeRealm1Caves",
+			"AreaCave2"
+		],
 		"FriendlyName": "Fae Realm",
 		"ShortFriendlyName": "Fae Realm"
 	},
 	"AreaFaeRealm1Caves": {
+		"AdjacentAreas": [
+			"AreaFaeRealm1"
+		],
 		"FriendlyName": "Fae Realm",
 		"ShortFriendlyName": "Fae Realm"
 	},
 	"AreaGazluk": {
+		"AdjacentAreas": [
+			"AreaGazlukCaves",
+			"AreaKurMountains",
+			"AreaGazlukKeep",
+			"AreaPovus",
+			"AreaVidaria"
+		],
 		"FriendlyName": "Gazluk Plateau",
 		"ShortFriendlyName": "Gazluk"
 	},
 	"AreaGazlukCaves": {
+		"AdjacentAreas": [
+			"AreaGazluk"
+		],
 		"FriendlyName": "Caves Beneath Gazluk",
 		"ShortFriendlyName": "Gazluk Caves"
 	},
 	"AreaGazlukKeep": {
+		"AdjacentAreas": [
+			"AreaGazluk"
+		],
 		"FriendlyName": "Gazluk Keep",
 		"ShortFriendlyName": "Gazluk Keep"
 	},
 	"AreaGuildHall1": {
+		"AdjacentAreas": [
+			"AreaCasino"
+		],
 		"FriendlyName": "Guild Hall",
 		"ShortFriendlyName": "Guild Hall"
 	},
 	"AreaKurCaves": {
+		"AdjacentAreas": [
+			"AreaKurMountains"
+		],
 		"FriendlyName": "Caves Beneath Kur Mountains",
 		"ShortFriendlyName": "Beneath Kur"
 	},
 	"AreaKurMountains": {
+		"AdjacentAreas": [
+			"AreaEltibule",
+			"AreaDesert1",
+			"AreaKurCaves",
+			"AreaCave2",
+			"AreaGazluk"
+		],
 		"FriendlyName": "Kur Mountains"
 	},
 	"AreaMyconianCave": {
-		"FriendlyName": "Myconian Caverns",
+		"AdjacentAreas": [
+			"AreaSerbule"
+		],
+		"FriendlyName": "Underneath Serbule",
 		"ShortFriendlyName": "Dungeon"
 	},
 	"AreaNewbieIsland": {
+		"AdjacentAreas": [
+			"AreaSerbule",
+			"AreaSerbuleCaves"
+		],
 		"FriendlyName": "Anagoge Island",
 		"ShortFriendlyName": "Anagoge"
 	},
 	"AreaPlanes": {
+		"AdjacentAreas": [
+			"AreaStatehelm"
+		],
 		"FriendlyName": "Existential Planes",
 		"ShortFriendlyName": "Mysterious Locale"
 	},
 	"AreaPovus": {
+		"AdjacentAreas": [
+			"AreaRahu",
+			"AreaGazluk",
+			"AreaPovusCaves",
+			"AreaPovusCaves2",
+			"AreaVidaria"
+		],
 		"FriendlyName": "Povus",
 		"ShortFriendlyName": "Povus"
 	},
 	"AreaPovusCaves": {
+		"AdjacentAreas": [
+			"AreaPovus"
+		],
 		"FriendlyName": "Povus Caves",
 		"ShortFriendlyName": "Povus Caves"
 	},
 	"AreaPovusCaves2": {
+		"AdjacentAreas": [
+			"AreaPovus"
+		],
 		"FriendlyName": "Povus Caves",
 		"ShortFriendlyName": "Povus Caves"
 	},
 	"AreaRahu": {
+		"AdjacentAreas": [
+			"AreaDesert1",
+			"AreaPovus",
+			"AreaRahuCaves"
+		],
 		"FriendlyName": "Rahu",
 		"ShortFriendlyName": "Rahu"
 	},
 	"AreaRahuCaves": {
+		"AdjacentAreas": [
+			"AreaRahu"
+		],
 		"FriendlyName": "Rahu Sewers",
 		"ShortFriendlyName": "Rahu Sewers"
 	},
 	"AreaSerbule": {
+		"AdjacentAreas": [
+			"AreaEltibule",
+			"AreaTomb1",
+			"AreaSerbuleCaves",
+			"AreaMyconianCave",
+			"AreaSerbule2",
+			"AreaSunVale",
+			"AreaDesert2",
+			"AreaNewbieIsland"
+		],
 		"FriendlyName": "Serbule",
 		"ShortFriendlyName": "Serbule"
 	},
 	"AreaSerbule2": {
+		"AdjacentAreas": [
+			"AreaSerbule",
+			"AreaSerbuleCaves"
+		],
 		"FriendlyName": "Serbule Hills",
 		"ShortFriendlyName": "Serbule Hills"
 	},
 	"AreaSerbuleCaves": {
+		"AdjacentAreas": [
+			"AreaSerbule"
+		],
 		"FriendlyName": "Caves Under Serbule",
 		"ShortFriendlyName": "Caves"
 	},
 	"AreaStaging": {
+		"AdjacentAreas": [ ],
 		"FriendlyName": "Staging Area",
 		"ShortFriendlyName": "Staging"
 	},
 	"AreaStatehelm": {
+		"AdjacentAreas": [
+			"AreaPlanes",
+			"AreaVidaria",
+			"AreaStatehelmCaves"
+		],
 		"FriendlyName": "Statehelm",
 		"ShortFriendlyName": "Statehelm"
 	},
 	"AreaStatehelmCaves": {
+		"AdjacentAreas": [
+			"AreaStatehelm"
+		],
 		"FriendlyName": "Statehelm Undercity",
 		"ShortFriendlyName": "Under Statehelm"
 	},
 	"AreaStatehelmCaves2": {
+		"AdjacentAreas": [
+			"AreaStatehelmCaves"
+		],
 		"FriendlyName": "Statehelm Depths",
 		"ShortFriendlyName": "Statehelm Depths"
 	},
 	"AreaSunVale": {
+		"AdjacentAreas": [
+			"AreaSerbule",
+			"AreaSunValeCaves"
+		],
 		"FriendlyName": "Sun Vale"
 	},
 	"AreaSunValeCaves": {
+		"AdjacentAreas": [
+			"AreaSunVale"
+		],
 		"FriendlyName": "Caves Beneath Sun Vale",
 		"ShortFriendlyName": "Sun Vale Caves"
 	},
 	"AreaTomb1": {
-		"FriendlyName": "Khyrulek's Crypt"
+		"AdjacentAreas": [
+			"AreaSerbule",
+			"AreaEltibule"
+		],
+		"FriendlyName": "Underneath Serbule"
 	},
 	"AreaVidaria": {
+		"AdjacentAreas": [
+			"AreaGazluk",
+			"AreaPovus",
+			"AreaStatehelm",
+			"AreaVidariaCaves"
+		],
 		"FriendlyName": "Vidaria",
 		"ShortFriendlyName": "Vidaria"
 	},
 	"AreaVidariaCaves": {
+		"AdjacentAreas": [
+			"AreaVidaria"
+		],
 		"FriendlyName": "Beneath Vidaria",
 		"ShortFriendlyName": "Under Vidaria"
 	}

@@ -3711,11 +3711,23 @@
     }
   },
   "areas.json": {
-    "total_entries": 36,
+    "total_entries": 37,
     "structure": "map",
     "fields": {
+      "AdjacentAreas": {
+        "count": 37,
+        "pct": 100.0,
+        "types": [
+          "array<empty>",
+          "array<string>"
+        ],
+        "samples": [
+          "[]",
+          "[\"AreaEltibule\", \"AreaRahu\", \"AreaStatehelm\"]"
+        ]
+      },
       "FriendlyName": {
-        "count": 36,
+        "count": 37,
         "pct": 100.0,
         "types": [
           "string"
@@ -3726,8 +3738,8 @@
         ]
       },
       "ShortFriendlyName": {
-        "count": 32,
-        "pct": 88.9,
+        "count": 33,
+        "pct": 89.2,
         "types": [
           "string"
         ],
@@ -6326,6 +6338,11 @@
         ]
       }
     }
+  },
+  "strings_all.json": {
+    "total_entries": 180570,
+    "structure": "map of string",
+    "fields": {}
   },
   "tsysclientinfo.json": {
     "total_entries": 1946,
