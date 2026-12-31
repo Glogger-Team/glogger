@@ -18,6 +18,13 @@ shellcheck = "latest"
 prettier = "latest"
 arbitre = "latest"
 
+[env]
+# Shared cargo build cache across worktrees (ticket 15). Reuses compiled Rust
+# deps so fresh-worktree lint:full / clippy does not rebuild src-tauri from
+# scratch. Respects an explicit CARGO_TARGET_DIR (benchmarks export per-worktree
+# target-bench for isolation — see docs/benchmarks/HARNESS.md).
+CARGO_TARGET_DIR = "{{ get_env(name='CARGO_TARGET_DIR', default=get_env(name='HOME', default=get_env(name='USERPROFILE', default='')) ~ '/.cache/glogger/cargo-target') }}"
+
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
 run = ["ruff check --extend-select EXE scripts/", "ruff format --check scripts/"]
