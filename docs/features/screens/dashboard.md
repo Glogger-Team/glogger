@@ -81,7 +81,7 @@ Each widget is documented in its own file under `dashboard/`:
 | [Current Zone](dashboard/widget-current-zone.md) | Medium | Area + NPCs with favor ranks |
 | [Notes](dashboard/widget-notes.md) | Medium | Personal checklist (localStorage) |
 
-| [Critical Resources](dashboard/widget-critical-resources.md) | Medium | Tracked item quantities |
+| [Critical Resources](dashboard/widget-critical-resources.md) | Small | Tracked item quantities |
 | [Statehelm Gifts](dashboard/widget-statehelm-summary.md) | Medium | Weekly gift progress summary |
 | [Watchword Alerts](dashboard/widget-watchword-alerts.md) | Medium | Recent watchword match feed |
 | [Recipe Items](dashboard/widget-recipe-items.md) | Medium | Recipe scrolls/skill books in inventory, classified by learnability |

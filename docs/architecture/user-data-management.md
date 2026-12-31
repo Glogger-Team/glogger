@@ -97,16 +97,17 @@ The frontend resets session state and reloads all game state data on character l
 
 - All 21 `game_state_*` tables (the `GAME_STATE_TABLES` list in `setup_commands.rs`)
 - Other character-scoped tables (the `SCOPED_TABLES` list: deaths, timers, survey data, tracked skills, etc.)
-- `character_snapshots` + child tables (`character_skill_levels`, `character_snapshot_recipes`, `character_npc_favor`, snapshot attributes/stats)
+- `character_snapshots` + child tables (`character_skill_levels`, `character_npc_favor`, `character_recipe_completions`, `character_stats`, `character_currencies`, `character_active_quests`, `snapshot_skill_abilities`)
 - `inventory_snapshots` + child tables (`inventory_snapshot_items`)
 - `user_characters`
+
 Uses a transaction. Clears active character from settings if the deleted character was active.
 
 ---
 
 ## Game State Tables — Server Isolation
 
-Character-scoped `game_state_*` tables include `server_name` in their composite primary key to prevent data collision when the same character name exists on different servers.
+Most character-scoped `game_state_*` tables include `server_name` in a composite primary key to prevent data collision when the same character name exists on different servers. Exceptions: `game_state_gift_log` uses an autoincrement `id` primary key (character/server indexed), `game_state_books` uses a surrogate `id` primary key with a `UNIQUE(character_name, server_name, book_type, title)` constraint, and `game_state_session` is a singleton row (`id` primary key with `CHECK (id = 1)`).
 
 Example composite PKs:
 
