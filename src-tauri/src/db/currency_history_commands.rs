@@ -219,9 +219,9 @@ pub fn record_currency_snapshot_slice(
 /// live council/coin chat accrual updates `currency_estimate.delta_since`, not
 /// `game_state_currencies` — otherwise periodic/boundary rows would regress the
 /// GOLD series to the stale export balance after live chat events. When GOLD
-/// is unanchored (legacy/no export anchor), any unanchored chat history point
-/// newer than `game_state_currencies.last_confirmed_at` is used instead of the
-/// stale confirmed balance.
+/// is unanchored (legacy/no export anchor), any history point at or after
+/// `game_state_currencies.last_confirmed_at` is used instead of the stale
+/// confirmed balance (same-second chat events supersede the confirmed row).
 pub fn snapshot_game_state_currencies(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -293,7 +293,7 @@ pub fn snapshot_game_state_currencies(
                 .map_err(|e| format!("Failed to read GOLD confirmation time: {e}"))?
                 .flatten();
             if let Some(last_confirmed) = last_confirmed
-                && normalize_contract_ts(&hist_ts) > normalize_contract_ts(&last_confirmed)
+                && normalize_contract_ts(&hist_ts) >= normalize_contract_ts(&last_confirmed)
             {
                 *gold_amount = hist_amount;
             }
@@ -1131,6 +1131,49 @@ mod tests {
         assert_eq!(
             periodic.amount, 1050,
             "newer unanchored chat history wins over stale confirmed row"
+        );
+        assert_eq!(periodic.delta, 0);
+    }
+
+    #[test]
+    fn snapshot_unanchored_gold_honors_same_second_chat_override() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26T12:00:00Z','snapshot')",
+            [],
+        )
+        .unwrap();
+        // Unanchored chat event at the confirmed second supersedes the row.
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 50)
+                .unwrap()
+        );
+        snapshot_game_state_currencies(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:30:00",
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        let periodic =
+            get_currency_quantity_at_for(&conn, "Zen", "Dreva", "GOLD", "2026-10-26 12:30:00")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            periodic.amount, 1050,
+            "same-second chat_event history wins over equal confirmed timestamp"
         );
         assert_eq!(periodic.delta, 0);
     }
