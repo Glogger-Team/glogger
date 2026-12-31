@@ -82,6 +82,7 @@ SCOPE_COMMANDS: dict[str, tuple[tuple[str, ...], ...]] = {
     "sql": (("mise", "run", "lint:sql"),),
     "version_sync": (("mise", "run", "lint:version-sync"),),
     "migration_chain": (("mise", "run", "lint:migrations"),),
+    "board_tools": (("mise", "run", "test:board-tools"),),
     "audit": (("mise", "run", "lint:audit"),),
 }
 
@@ -99,6 +100,7 @@ EXPECTED_SCOPES = frozenset(
         "sql",
         "version_sync",
         "migration_chain",
+        "board_tools",
         "rust",
         "audit",
         "runall",

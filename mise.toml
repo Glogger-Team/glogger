@@ -169,11 +169,12 @@ run = [
 ]
 
 [tasks."lint:full"]
-description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
+description = "Full gate: push set plus Rust tests, frontend helper tests, board tooling tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
 run = [
   "mise run lint",
   "mise run lint:test",
   "mise run test:frontend-helpers",
+  "mise run test:board-tools",
   "mise run lint:audit",
   "mise run lint:constraints",
 ]
@@ -214,3 +215,14 @@ run = ["python scripts/new_worktree.py"]
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
 run = ["node --test src/composables"]
+
+[tasks."test:board-tools"]
+description = "Board tooling pins: parse.js node tests + board_md/board_model/board-hygiene/board-sync/install self-tests"
+run = [
+  "node --test tools/herdr-board/parse.test.mjs",
+  "python scripts/board_md.py --self-test",
+  "python scripts/board_model.py --self-test",
+  "python scripts/board-hygiene.py --self-test",
+  "python scripts/board-sync.py --self-test",
+  "python tools/herdr-board/install.py --self-test",
+]

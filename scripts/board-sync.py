@@ -20,11 +20,17 @@ change, and `--self-test` pins the pure helpers.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import subprocess
 import sys
+import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+
+import board_md
 
 REPO = "Glogger-Team/glogger"
 START = "<!-- board-sync:start -->"
@@ -55,33 +61,30 @@ def parse_worktrees(text: str) -> list[dict[str, str]]:
     return [wt for wt in out if wt.get("path") and wt.get("bare") != "yes"]
 
 
+def marker_offsets(text: str) -> tuple[int, int] | None:
+    """Offsets of the single real START/END marker line pair, or None if absent.
+
+    Delegates to the shared fence-aware scanner in board_md (one scanner for
+    board-sync and board-hygiene).
+    """
+    return board_md.marker_offsets(text, START, END)
+
+
 def upsert_block(text: str, block: str) -> str:
     """Insert or replace the delimited live block; raise on broken markers."""
-    block = block.strip("\n")
-    start_at = text.find(START)
-    end_at = text.find(END)
-    if start_at != -1 and end_at != -1 and end_at > start_at:
-        after_end = end_at + len(END)
-        tail = text[after_end:]
-        if tail.startswith("\r\n"):
-            tail = tail[2:]
-        elif tail.startswith("\n"):
-            tail = tail[1:]
-        head = text[:start_at]
-        merged = f"{head}{block}"
-        if tail:
-            merged = (
-                f"{merged}\n\n{tail.lstrip()}"
-                if not tail.startswith("\n")
-                else f"{merged}{tail}"
-            )
-        return merged.rstrip("\n") + "\n"
-    if start_at != -1 or end_at != -1:
-        raise ValueError("board-sync markers are unbalanced; fix them by hand")
-    base = text.rstrip("\n")
+    block = block.strip("\r\n")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    if eol != "\n":
+        block = block.replace("\r\n", "\n").replace("\n", eol)
+    offsets = marker_offsets(text)
+    if offsets is not None:
+        start_at, end_at = offsets
+        merged = f"{text[:start_at]}{block}{text[end_at + len(END) :]}"
+        return merged if merged.endswith(("\n", "\r")) else merged + eol
+    base = text.rstrip("\r\n")
     if base:
-        return f"{base}\n\n{block}\n"
-    return f"{block}\n"
+        return f"{base}{eol}{eol}{block}{eol}"
+    return f"{block}{eol}"
 
 
 def render_block(
@@ -135,38 +138,52 @@ def render_block(
     return "\n".join(lines)
 
 
-def _run_json(cmd: list[str], timeout: int = 30) -> tuple[object | None, str | None]:
+def _run_json(
+    cmd: list[str],
+    timeout: int = 30,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[object | None, str | None]:
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
-        )
+        proc = runner(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, str(exc)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "").strip()
         first = msg.splitlines()[0][:160] if msg else f"exit {proc.returncode}"
         return None, first
-    return json.loads(proc.stdout or "null"), None
+    raw = proc.stdout or ""
+    if not raw.strip():
+        return None, "empty output"
+    try:
+        return json.loads(raw), None
+    except ValueError as exc:
+        return None, f"bad JSON: {exc}"
 
 
 def collect(
     repo: str,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> tuple[
     list[dict[str, str]], list[dict[str, object]], list[dict[str, object]], list[str]
 ]:
     notes: list[str] = []
     worktrees: list[dict[str, str]] = []
-    proc = subprocess.run(
-        ["git", "worktree", "list", "--porcelain"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    if proc.returncode == 0:
-        worktrees = parse_worktrees(proc.stdout)
-    else:
-        notes.append(f"git worktree list failed: {proc.stderr.strip()[:160]}")
+    try:
+        proc = runner(
+            ["git", "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        proc = None
+        notes.append(f"git worktree list failed: {exc}")
+    if proc is not None:
+        if proc.returncode == 0:
+            worktrees = parse_worktrees(proc.stdout)
+        else:
+            notes.append(f"git worktree list failed: {proc.stderr.strip()[:160]}")
     prs_raw, pr_error = _run_json(
         [
             "gh",
@@ -180,26 +197,36 @@ def collect(
             "30",
             "--json",
             "number,title,headRefName,isDraft,mergeStateStatus",
-        ]
+        ],
+        runner=runner,
     )
+    prs: list[dict[str, object]] = []
     if pr_error:
         notes.append(f"gh pr list failed: {pr_error}")
-        prs: list[dict[str, object]] = []
+    elif isinstance(prs_raw, list):
+        prs = [item for item in prs_raw if isinstance(item, dict)]
+        if len(prs) != len(prs_raw):
+            notes.append("gh pr list returned non-object items; ignored them")
     else:
-        prs = prs_raw if isinstance(prs_raw, list) else []
-    hc_raw, hc_error = _run_json(["hc", "ls", "--json"], timeout=15)
+        notes.append("gh pr list returned a non-list result")
+    hc_raw, hc_error = _run_json(["hc", "ls", "--json"], timeout=15, runner=runner)
+    terminals: list[dict[str, object]] = []
     if hc_error:
         notes.append(f"hc ls failed: {hc_error}")
-        terminals: list[dict[str, object]] = []
     elif isinstance(hc_raw, dict):
-        live = hc_raw.get("terminals") or []
-        terminals = [
-            term
-            for term in live
-            if isinstance(term, dict) and term.get("state") == "live"
-        ]
+        live = hc_raw.get("terminals")
+        if isinstance(live, list):
+            terminals = [
+                term
+                for term in live
+                if isinstance(term, dict) and term.get("state") == "live"
+            ]
+            if any(not isinstance(term, dict) for term in live):
+                notes.append("hc ls returned non-object terminals; ignored them")
+        else:
+            notes.append("hc ls returned no terminals list")
     else:
-        terminals = []
+        notes.append("hc ls returned a non-object result")
     return worktrees, prs, terminals, notes
 
 
@@ -254,11 +281,254 @@ def self_test() -> int:
     )
     check("replacement keeps curated text", replaced.startswith(base))
     check("replacement is idempotent", upsert_block(replaced, second) == replaced)
+    with_tail = f"{base}\n{START}\nold\n{END}\n\n## Notes\nkeep me\n"
+    updated = upsert_block(with_tail, block)
+    check(
+        "tail after end marker preserved verbatim",
+        updated.endswith(f"{END}\n\n## Notes\nkeep me\n"),
+    )
+    check("tail update is idempotent", upsert_block(updated, block) == updated)
+    crlf = f"# B\r\n\r\n{START}\r\nold\r\n{END}\r\n\r\n## Notes\r\nkeep\r\n"
+    crlf_out = upsert_block(crlf, block)
+    check(
+        "CRLF tail after end marker preserved",
+        crlf_out.endswith(f"{END}\r\n\r\n## Notes\r\nkeep\r\n"),
+    )
+    crlf_base = "# B\r\n\r\n## 2026-01-02 work\r\n"
+    crlf_inserted = upsert_block(crlf_base, block)
+    check(
+        "CRLF board receives CRLF block",
+        "\r\n" in crlf_inserted
+        and "\n" not in crlf_inserted.replace("\r\n", "")
+        and crlf_inserted.endswith(f"{END}\r\n"),
+    )
+    bom_board = f"\ufeff# B\n\n{START}\nold\n{END}\n\n## Notes\nkeep\n"
+    bom_out = upsert_block(bom_board, block)
+    check(
+        "BOM board keeps BOM and replaces block without corruption",
+        bom_out.startswith(f"\ufeff# B\n\n{block}\n\n## Notes\nkeep\n")
+        and "old" not in bom_out
+        and upsert_block(bom_out, block) == bom_out,
+    )
+    indented_fence = "# B\n\n```md\ncode\n    ```\nstill code\n```\n"
+    indented_out = upsert_block(indented_fence, block)
+    check(
+        "4-space indented fence line does not flip fence state",
+        indented_out.startswith(indented_fence.rstrip("\n"))
+        and indented_out.rstrip("\n").endswith(END),
+    )
     try:
         upsert_block(f"{base}\n{START}\nbroken\n", block)
         check("unbalanced markers raise", False)
     except ValueError:
         check("unbalanced markers raise", True)
+
+    raw_bad, bad_error = _run_json([sys.executable, "-c", "print('not json')"])
+    check(
+        "non-JSON output returns error instead of raising",
+        raw_bad is None and bool(bad_error) and "bad JSON" in bad_error,
+    )
+    raw_empty, empty_error = _run_json([sys.executable, "-c", "print('')"])
+    check(
+        "empty JSON output returns error instead of raising",
+        raw_empty is None and bool(empty_error),
+    )
+    raw_ok, ok_error = _run_json([sys.executable, "-c", "print('{\"a\": 1}')"])
+    check("valid JSON output parses", raw_ok == {"a": 1} and ok_error is None)
+
+    class _Proc:
+        def __init__(self, returncode=0, stdout="", stderr=""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def timeout_runner(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=1)
+
+    def oserror_runner(cmd, **kwargs):
+        raise OSError("no git")
+
+    raw_to, to_error = _run_json(["gh", "pr", "list"], runner=timeout_runner)
+    check("runner timeout returns error", raw_to is None and bool(to_error))
+    raw_os, os_error = _run_json(["gh", "pr", "list"], runner=oserror_runner)
+    check(
+        "runner OSError returns error",
+        raw_os is None and "no git" in (os_error or ""),
+    )
+    raw_nz, nz_error = _run_json(
+        ["gh", "pr", "list"], runner=lambda cmd, **k: _Proc(2, "", "boom")
+    )
+    check(
+        "runner non-zero exit returns stderr",
+        raw_nz is None and nz_error == "boom",
+    )
+
+    wts_t, prs_t, terms_t, notes_t = collect(
+        "Glogger-Team/glogger", runner=timeout_runner
+    )
+    check(
+        "collect git timeout records notes and continues",
+        wts_t == []
+        and prs_t == []
+        and terms_t == []
+        and any("git worktree list failed" in n for n in notes_t)
+        and any("gh pr list failed" in n for n in notes_t)
+        and any("hc ls failed" in n for n in notes_t),
+    )
+
+    def git_fail_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(1, "", "fatal: not a repo")
+        if cmd[0] == "gh":
+            return _Proc(0, '[{"number": 7, "title": "x"}]', "")
+        return _Proc(0, '{"terminals": [{"address": "t1", "state": "live"}]}', "")
+
+    wts_g, prs_g, terms_g, notes_g = collect(
+        "Glogger-Team/glogger", runner=git_fail_runner
+    )
+    check(
+        "collect git non-zero records note, gh/hc proceed",
+        wts_g == []
+        and [pr.get("number") for pr in prs_g] == [7]
+        and [term.get("address") for term in terms_g] == ["t1"]
+        and any("fatal: not a repo" in n for n in notes_g)
+        and not any("gh pr list failed" in n for n in notes_g),
+    )
+    check(
+        "collect notes reach the rendered block",
+        "git worktree list failed"
+        in render_block(wts_g, prs_g, terms_g, notes_g, "2026-01-03 00:00 UTC"),
+    )
+
+    def malformed_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "worktree /repo\nbranch refs/heads/main\n", "")
+        if cmd[0] == "gh":
+            return _Proc(0, '["oops"]', "")
+        return _Proc(0, '{"terminals": 5}', "")
+
+    wts_m, prs_m, terms_m, notes_m = collect(
+        "Glogger-Team/glogger", runner=malformed_runner
+    )
+    check(
+        "malformed gh/hc shapes record notes, no crash",
+        [wt.get("branch") for wt in wts_m] == ["main"]
+        and prs_m == []
+        and terms_m == []
+        and any("non-object items" in n for n in notes_m)
+        and any("no terminals list" in n for n in notes_m),
+    )
+
+    def mixed_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "", "")
+        if cmd[0] == "gh":
+            return _Proc(0, '[{"number": 2, "title": "ok"}, "bad"]', "")
+        return _Proc(
+            0,
+            '{"terminals": [{"address": "t9", "state": "live"}, "bad", '
+            '{"address": "t8", "state": "dead"}]}',
+            "",
+        )
+
+    wts_x, prs_x, terms_x, notes_x = collect(
+        "Glogger-Team/glogger", runner=mixed_runner
+    )
+    check(
+        "mixed shapes keep valid objects and note ignored items",
+        wts_x == []
+        and [pr.get("number") for pr in prs_x] == [2]
+        and [term.get("address") for term in terms_x] == ["t9"]
+        and sum("ignored" in n for n in notes_x) == 2,
+    )
+
+    def null_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(0, "", "")
+        if cmd[0] == "gh":
+            return _Proc(0, "null", "")
+        return _Proc(0, "[]", "")
+
+    _, prs_n, terms_n, notes_n = collect("Glogger-Team/glogger", runner=null_runner)
+    check(
+        "non-list gh and non-object hc results record notes",
+        prs_n == []
+        and terms_n == []
+        and any("non-list" in n for n in notes_n)
+        and any("non-object result" in n for n in notes_n),
+    )
+
+    for name, bad_text in (
+        ("nested markers raise", f"{START}\n{START}\nx\n{END}\n"),
+        (
+            "duplicate blocks raise",
+            f"{START}\n1\n{END}\n\n{START}\n2\n{END}\n",
+        ),
+        ("end-only marker raises", f"x\n{END}\n"),
+        ("misordered markers raise", f"{END}\n{START}\n"),
+    ):
+        try:
+            upsert_block(bad_text, block)
+            check(name, False)
+        except ValueError:
+            check(name, True)
+    fenced = f"# B\n\n```md\n{START}\nexample\n{END}\n```\n\n## Notes\n"
+    fenced_out = upsert_block(fenced, block)
+    check(
+        "fenced markers ignored, block appended",
+        fenced_out.startswith(fenced.rstrip("\n"))
+        and fenced_out.rstrip("\n").endswith(END),
+    )
+    nested_fence = f"````md\n```md\n{START}\ninner\n{END}\n```\n````\n"
+    nested_out = upsert_block(nested_fence, block)
+    check(
+        "markers in nested fences ignored, block appended",
+        nested_out.startswith(nested_fence.rstrip("\n"))
+        and nested_out.rstrip("\n").endswith(END),
+    )
+    info_fence = f"```md\n{START}\nintro\n```js\ncode\n{END}\n```\n"
+    info_out = upsert_block(info_fence, block)
+    check(
+        "info-string fence line does not close outer fence",
+        info_out.startswith(info_fence.rstrip("\n")),
+    )
+    indented_markers = f"# B\n\n    {START}\n    example\n    {END}\n\n## Notes\n"
+    indented_markers_out = upsert_block(indented_markers, block)
+    check(
+        "indented-code markers ignored, block appended",
+        indented_markers_out.startswith(indented_markers.rstrip("\n"))
+        and indented_markers_out.rstrip("\n").endswith(END),
+    )
+    try:
+        upsert_block(f"```md\n{START}\nx\n", block)
+        check("unclosed code fence raises", False)
+    except ValueError:
+        check("unclosed code fence raises", True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_markers = Path(tmp) / "board.md"
+        bad_text = f"{START}\nbroken\n"
+        bad_markers.write_text(bad_text, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_markers), "--check"])
+        check(
+            "main reports broken markers without writing",
+            rc == 1
+            and "board-sync:" in out.getvalue()
+            and bad_markers.read_text(encoding="utf-8") == bad_text,
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_board = Path(tmp) / "board.md"
+        bad_board.write_bytes("# Board\n".encode("utf-16"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_board), "--check"])
+        check(
+            "non-UTF-8 board reports clean error",
+            rc == 1 and "cannot read" in out.getvalue(),
+        )
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
@@ -282,10 +552,16 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     path = Path(args.board)
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"board-sync: cannot read {path}: {exc}")
         return 1
+    if not args.dry_run:
+        try:
+            marker_offsets(text)
+        except ValueError as exc:
+            print(f"board-sync: {exc}")
+            return 1
     worktrees, prs, terminals, notes = collect(args.repo)
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     block = render_block(worktrees, prs, terminals, notes, generated)
