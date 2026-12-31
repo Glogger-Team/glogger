@@ -415,6 +415,23 @@ pub fn import_character_report_internal(
                 .execute(rusqlite::params![snapshot_id, currency_key, amount,])
                 .map_err(|e| format!("Failed to insert currency {currency_key}: {e}"))?;
         }
+        // Absolute currency history: write one snapshot_import point per
+        // currency at the export timestamp (delta vs the previous point).
+        let mut currency_history_rows: Vec<(String, i64)> = report
+            .currencies
+            .iter()
+            .map(|(key, amount)| (key.clone(), *amount))
+            .collect();
+        currency_history_rows.sort_by(|a, b| a.0.cmp(&b.0));
+        crate::db::currency_history_commands::record_currency_snapshot_slice(
+            &conn,
+            &report.character,
+            &report.server_name,
+            &report.timestamp,
+            &currency_history_rows,
+            crate::db::currency_history_commands::SOURCE_SNAPSHOT_IMPORT,
+        )
+        .map_err(|e| format!("Failed to record currency quantity history: {e}"))?;
 
         // 12. Batch insert active quests
         let mut quest_stmt = conn
@@ -1714,6 +1731,58 @@ mod tests {
         .expect("account import with a broken report");
         assert_eq!(count, 0, "per-file Err arm must not count a clean import");
         assert_no_duplicate_emit(handle, &rx);
+    }
+
+    #[test]
+    fn import_character_report_writes_currency_quantity_history_snapshot() {
+        let db = pool();
+        let game_data = empty_game_data();
+        let result =
+            import_character_report_internal(&db, FIXTURE, &game_data).expect("import fixture");
+        assert!(!result.was_duplicate);
+        {
+            let conn = db.get().expect("read conn");
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM currency_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                    [],
+                    |r| r.get(0),
+                )
+                .expect("history count");
+            assert_eq!(count, 14, "one history row per report currency");
+            let (amount, delta, source): (i64, i64, String) = conn
+                .query_row(
+                    "SELECT amount, delta, source FROM currency_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                       AND currency_key = 'GOLD'
+                       AND timestamp = (
+                           SELECT timestamp FROM currency_quantity_history
+                            WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                            ORDER BY timestamp LIMIT 1
+                       )",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .expect("gold history row");
+            assert_eq!(amount, 354771);
+            assert_eq!(delta, 0);
+            assert_eq!(source, "snapshot_import");
+        }
+        // Duplicate import is a no-op for history as well.
+        let dup =
+            import_character_report_internal(&db, FIXTURE, &game_data).expect("duplicate import");
+        assert!(dup.was_duplicate);
+        let conn = db.get().expect("read conn");
+        let after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM currency_quantity_history
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("history count after duplicate");
+        assert_eq!(after, 14);
     }
 
     #[test]

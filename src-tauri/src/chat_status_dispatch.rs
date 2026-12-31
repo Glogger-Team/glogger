@@ -2361,6 +2361,17 @@ fn accrue_currency_delta(
             return false;
         }
     };
+    // Absolute history point for the anchored wallet (or delta-accumulated
+    // pre-anchor fallback) in the same transaction: replays are skipped by the
+    // ledger `seen` guard above, so this never double-counts.
+    if !seen
+        && let Err(e) = crate::db::currency_history_commands::record_chat_currency_delta(
+            &tx, character, server, &event_ts, "GOLD", amount,
+        )
+    {
+        eprintln!("[chat_status_dispatch] currency history insert failed, rolled back: {e}");
+        return false;
+    }
     if let Err(e) = tx.commit() {
         eprintln!("[chat_status_dispatch] council txn commit failed: {e}");
         return false;
@@ -8762,5 +8773,87 @@ mod tests {
             &[auto_rule(2, "Sword Basics"), auto_rule(3, "Unarmed Basics")],
         );
         assert_eq!(out.watch_triggered.len(), 2);
+    }
+
+    #[test]
+    fn accrue_currency_delta_records_absolute_currency_history() {
+        let (_guard, pool) = test_pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO currency_estimate
+                    (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+                 VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',0)",
+                [],
+            )
+            .unwrap();
+        }
+        assert!(accrue_currency_delta(
+            &pool,
+            "Zen",
+            "Dreva",
+            50,
+            "2026-10-26 12:05:00",
+            "councils_changed",
+            Some("Chat-261026.log:10"),
+        ));
+        assert!(accrue_currency_delta(
+            &pool,
+            "Zen",
+            "Dreva",
+            -20,
+            "2026-10-26 12:06:00",
+            "coins_looted",
+            Some("Chat-261026.log:20"),
+        ));
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, i64, i64, String)> = conn
+            .prepare(
+                "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+                 WHERE character_name = 'Zen' AND server_name = 'Dreva'
+                   AND currency_key = 'GOLD'
+                 ORDER BY timestamp, rowid",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:05:00".to_string(),
+                    1050,
+                    50,
+                    "chat_event".to_string()
+                ),
+                (
+                    "2026-10-26 12:06:00".to_string(),
+                    1030,
+                    -20,
+                    "chat_event".to_string()
+                ),
+            ]
+        );
+        // Existing council ledger + estimate contract stay intact.
+        let delta_since: i64 = conn
+            .query_row(
+                "SELECT delta_since FROM currency_estimate
+                 WHERE character_name = 'Zen' AND server_name = 'Dreva'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(delta_since, 30);
+        let ledger: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM council_events
+                 WHERE character_name = 'Zen' AND server_name = 'Dreva'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ledger, 2);
     }
 }

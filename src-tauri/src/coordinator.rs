@@ -170,6 +170,11 @@ const CHAT_BATCH_RETRY_CAP: u32 = 3;
 /// offset) resets the count.
 const PLAYER_BATCH_RETRY_CAP: u32 = 3;
 
+/// Cadence for live periodic `currency_quantity_history` snapshots (plan
+/// `docs/plans/owned-quantity-tracking.md` Phase 2: "e.g. every 30 minutes
+/// while active").
+const CURRENCY_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(30 * 60);
+
 /// Stage a rolled-back survey gain for the batch-end retry, bounded by
 /// [`MAX_SURVEY_TAG_RETRIES`]. Overflow gains stay untagged with no qty
 /// behind them (the unit rolled back): a later in-window use may still
@@ -301,6 +306,9 @@ pub struct DataIngestCoordinator<R: Runtime = Wry> {
     /// old file's offsets is dropped (P2). The watcher's own flag is
     /// still owned by the save path — this only selects the key epoch.
     player_reset_seen: bool,
+    /// Last time a periodic `currency_quantity_history` snapshot ran (or the
+    /// live-mode transition seeded it). Session boundaries write separately.
+    last_currency_snapshot_at: Option<std::time::Instant>,
 }
 
 impl<R: Runtime> DataIngestCoordinator<R> {
@@ -351,6 +359,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             player_batch_retries: 0,
             player_retry_batch_start: None,
             player_reset_seen: false,
+            last_currency_snapshot_at: None,
         })
     }
 
@@ -376,6 +385,98 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         let c = self.game_state.get_active_character()?;
         let s = self.game_state.get_active_server()?;
         Some((c.to_string(), s.to_string()))
+    }
+
+    /// Write one `session_boundary` currency snapshot for an identity (login,
+    /// logout, live-mode entry, or explicit player-tail stop). No-op when the
+    /// identity has no `game_state_currencies` rows yet.
+    fn record_session_boundary_snapshot(
+        &self,
+        character_name: &str,
+        server_name: &str,
+        timestamp: &str,
+    ) -> usize {
+        match self.db_pool.get_write() {
+            Ok(conn) => match crate::db::currency_history_commands::snapshot_game_state_currencies(
+                &conn,
+                character_name,
+                server_name,
+                timestamp,
+                crate::db::currency_history_commands::SOURCE_SESSION_BOUNDARY,
+            ) {
+                Ok(n) => {
+                    if n > 0 {
+                        startup_log!(
+                            "Currency history session_boundary snapshot: {} row(s) for {} on {}",
+                            n,
+                            character_name,
+                            server_name
+                        );
+                    }
+                    n
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[coordinator] currency history session_boundary snapshot failed: {e}"
+                    );
+                    0
+                }
+            },
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] currency history session_boundary snapshot skipped, pool checkout failed: {e}"
+                );
+                0
+            }
+        }
+    }
+
+    /// Record a periodic `game_state_currencies` snapshot when the live poll
+    /// is due (30-minute cadence). Returns whether rows were inserted.
+    fn maybe_record_periodic_currency_snapshot(&mut self, now: std::time::Instant) -> bool {
+        if !self.game_state.is_live() {
+            return false;
+        }
+        let Some((character, server)) = self.active_character_server() else {
+            return false;
+        };
+        if let Some(last) = self.last_currency_snapshot_at
+            && now.saturating_duration_since(last) < CURRENCY_SNAPSHOT_INTERVAL
+        {
+            return false;
+        }
+        let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+        let inserted = match self.db_pool.get_write() {
+            Ok(conn) => match crate::db::currency_history_commands::snapshot_game_state_currencies(
+                &conn,
+                &character,
+                &server,
+                &timestamp,
+                crate::db::currency_history_commands::SOURCE_PERIODIC,
+            ) {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("[coordinator] currency history periodic snapshot failed: {e}");
+                    0
+                }
+            },
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] currency history periodic snapshot skipped, pool checkout failed: {e}"
+                );
+                0
+            }
+        };
+        self.last_currency_snapshot_at = Some(now);
+        if inserted > 0 {
+            startup_log!(
+                "Currency history periodic snapshot: {} row(s) for {} on {}",
+                inserted,
+                character,
+                server
+            );
+        }
+        inserted > 0
     }
 
     /// Adopt a Player.log session's own character as the ingest identity.
@@ -571,6 +672,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
     /// Stop player log tailing
     pub fn stop_player_log_tailing(&mut self) -> Result<(), String> {
+        if self.game_state.is_live()
+            && let Some((character, server)) = self.active_character_server()
+        {
+            let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+            self.record_session_boundary_snapshot(&character, &server, &timestamp);
+        }
         if let Some(mut watcher) = self.player_watcher.take() {
             watcher.stop();
 
@@ -1005,7 +1112,13 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             self.game_state.set_live_mode();
             self.catch_up_chat_servers.clear();
             self.catch_up_servers_scanned = false;
+            let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+            if let Some((character, server)) = self.active_character_server() {
+                self.record_session_boundary_snapshot(&character, &server, &timestamp);
+            }
+            self.last_currency_snapshot_at = Some(std::time::Instant::now());
         }
+        self.maybe_record_periodic_currency_snapshot(std::time::Instant::now());
 
         // Drain raw lines from watchers into the debug capture temp file
         if self.debug_capture.is_active() {
@@ -1790,6 +1903,8 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // name feeds user_characters, settings identity, and
                     // planner reconciliation below.
                     let character_name = character_name.trim().to_string();
+                    let was_live = self.game_state.is_live();
+                    let previous_identity = self.active_character_server();
                     // Chat log also detects character login — update active
                     // character first, emit last (mirrors the server arm:
                     // the frontend installs the backend snapshot on reload,
@@ -1883,6 +1998,26 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
+                    if was_live {
+                        let boundary_ts = crate::db::game_state_commands::normalize_contract_ts(
+                            &format_db_timestamp(timestamp),
+                        );
+                        if let Some((prev_char, prev_server)) = previous_identity
+                            && (prev_char != character_name || prev_server != server)
+                        {
+                            self.record_session_boundary_snapshot(
+                                &prev_char,
+                                &prev_server,
+                                &boundary_ts,
+                            );
+                        }
+                        self.record_session_boundary_snapshot(
+                            &character_name,
+                            &server,
+                            &boundary_ts,
+                        );
+                        self.last_currency_snapshot_at = Some(std::time::Instant::now());
+                    }
                     // Emit only when the pair actually persisted (above);
                     // on failure the frontend keeps its coherent old pair
                     // instead of installing a mismatched snapshot.
@@ -1892,7 +2027,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                             .ok();
                     }
                 }
-                LogEvent::CharacterLogout { character_name, .. } => {
+                LogEvent::CharacterLogout {
+                    character_name,
+                    timestamp,
+                } => {
                     // A logout ends the session: trailing `None`-tagged lines
                     // must not inherit the stale pair. The owning session's
                     // logout clears the server half of the in-memory
@@ -1903,6 +2041,22 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A foreign logout never wipes the live identity. The
                     // logout-then-trailing-`None` sequence is pinned in
                     // `session_identity_tests`, through the functions below.
+                    if self.game_state.is_live()
+                        && logout_clears_identity(
+                            self.game_state.get_active_character(),
+                            &character_name,
+                        )
+                        && let Some((active_char, active_server)) = self.active_character_server()
+                    {
+                        let boundary_ts = crate::db::game_state_commands::normalize_contract_ts(
+                            &format_db_timestamp(timestamp),
+                        );
+                        self.record_session_boundary_snapshot(
+                            &active_char,
+                            &active_server,
+                            &boundary_ts,
+                        );
+                    }
                     apply_chat_logout_identity(&mut self.game_state, &character_name);
                     identity_mutated = true;
                 }
@@ -5020,6 +5174,168 @@ mod retryable_player_drain_tests {
             player_position(&coord),
             0,
             "new batch rewinds instead of skipping ahead"
+        );
+    }
+
+    #[test]
+    fn periodic_currency_snapshot_records_every_30_minutes_while_live() {
+        let dir = tmpdir("currency-periodic");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',123.6,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        coord.game_state.set_active_character_name("Switcher");
+        coord.game_state.set_active_server_name("Dreva");
+        coord.game_state.set_live_mode();
+        let t0 = std::time::Instant::now();
+        coord.last_currency_snapshot_at = Some(t0);
+        let count_periodic = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM currency_quantity_history WHERE source = 'periodic'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert!(
+            !coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(29 * 60)),
+            "not due before 30 minutes"
+        );
+        assert_eq!(count_periodic(), 0);
+        assert!(
+            coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(30 * 60)),
+            "due at 30 minutes"
+        );
+        {
+            let conn = pool.get().expect("read conn");
+            let (amount, delta, source): (i64, i64, String) = conn
+                .query_row(
+                    "SELECT amount, delta, source FROM currency_quantity_history
+                     WHERE source = 'periodic'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .expect("periodic history row");
+            assert_eq!(amount, 124, "game_state_currencies f64 rounds");
+            assert_eq!(delta, 0);
+            assert_eq!(source, "periodic");
+        }
+        assert!(
+            !coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(31 * 60)),
+            "cadence resets after a snapshot"
+        );
+        assert_eq!(count_periodic(), 1);
+    }
+
+    #[test]
+    fn live_login_and_logout_write_session_boundary_currency_snapshots() {
+        let dir = tmpdir("currency-boundary");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',500,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        let count_boundary = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM currency_quantity_history WHERE source = 'session_boundary'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let login_ts = parse_db_timestamp("2026-10-26 12:00:00").expect("login ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: login_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        assert_eq!(
+            count_boundary(),
+            0,
+            "catch-up/replay login must not write a current-value boundary"
+        );
+
+        coord.game_state.set_live_mode();
+        let logout_ts = parse_db_timestamp("2026-10-26 12:05:00").expect("logout ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogout {
+                    character_name: "Switcher".to_string(),
+                    timestamp: logout_ts,
+                }])
+                .is_ok()
+        );
+        assert_eq!(
+            count_boundary(),
+            1,
+            "live logout writes a boundary snapshot"
+        );
+
+        let login2_ts = parse_db_timestamp("2026-10-26 12:10:00").expect("login2 ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: login2_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        assert_eq!(count_boundary(), 2, "live login writes a boundary snapshot");
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, i64, i64, String)> = conn
+            .prepare(
+                "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+                 WHERE source = 'session_boundary' ORDER BY timestamp, rowid",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:05:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+                (
+                    "2026-10-26 12:10:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+            ]
         );
     }
 }

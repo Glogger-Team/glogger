@@ -193,6 +193,9 @@ use db::crafting_commands::{
     get_crafting_projects, get_work_orders_from_snapshot, import_crafting_project,
     remove_project_entry, reorder_project_entries, update_crafting_project, update_project_entry,
 };
+use db::currency_history_commands::{
+    get_currency_quantity_at, get_currency_quantity_history, insert_currency_quantity_history,
+};
 use db::death_commands::{get_character_deaths, get_death_damage_sources};
 use db::farming_commands::{
     delete_farming_session, get_farming_sessions, save_farming_session, update_farming_session,
@@ -1159,6 +1162,9 @@ pub fn run() {
             get_game_state_currencies,
             get_currency_estimate,
             get_council_history,
+            insert_currency_quantity_history,
+            get_currency_quantity_history,
+            get_currency_quantity_at,
             get_game_state_effects,
             get_game_state_storage,
             get_game_state_vendor,

@@ -176,20 +176,30 @@ Lifecycle: `council_events` is in `SCOPED_TABLES` (`setup_commands.rs`, delete +
 rename coverage) and the test seed; it is NOT in `PURGE_TABLES` (time-series are
 not age-purged, same as `favor_events` / `chat_xp_awards`).
 
-## Planned: currency & item quantity history
+## Currency & item quantity history
 
-`council_events` covers council deltas. The remaining gap is a point-in-time
-absolute series across all currencies and aggregated item totals.
+`council_events` covers council deltas. `currency_quantity_history` (v114)
+now provides the point-in-time absolute series across all currencies; the
+remaining gap is aggregated item totals (ticket 04).
 
 ### Data model
 
-**`currency_quantity_history`** (planned)
+**`currency_quantity_history`** (implemented, v114)
 
 - Columns: `timestamp`, `character_name`, `server_name`, `currency_key`,
   `amount` (absolute), `delta`, `source`
   (`snapshot_import` / `chat_event` / `periodic` / `session_boundary`).
 - Index: `(character_name, server_name, currency_key, timestamp)`.
 - PK: `(timestamp, character_name, server_name, currency_key)`.
+- Writers: character report import (`snapshot_import`), live `GOLD` chat
+  deltas (`chat_event`, via `accrue_currency_delta`), periodic
+  `game_state_currencies` snapshots every 30 minutes while live (`periodic`),
+  and live login/logout/live-mode/stop boundaries (`session_boundary`).
+  Commands: `insert_currency_quantity_history`,
+  `get_currency_quantity_history` (range), `get_currency_quantity_at`
+  (point-in-time). v114 backfills `character_snapshots` /
+  `character_currencies` in chronological order; lifecycle is `SCOPED_TABLES`,
+  never `PURGE_TABLES`.
 
 **`item_quantity_history`** (planned)
 
@@ -205,13 +215,17 @@ single-table shape is preferred over a split report/entries model.
 
 ### Recording strategy (hybrid)
 
-#### Currencies
+#### Currencies (implemented, v114)
 
 1. Event-driven: persist council/coin chat deltas to history (council delta
-   ledger exists; extend coverage to the absolute series).
-2. Report-based: write absolute currency values on character report import.
-3. Periodic: record `game_state_currencies` on a fixed interval while active and
-   at session boundaries.
+   ledger exists; extend coverage to the absolute series). Live `GOLD` deltas
+   write `source = 'chat_event'` rows in the same transaction as the v103
+   ledger row; same-second events aggregate deltas.
+2. Report-based: write absolute currency values on character report import
+   (`source = 'snapshot_import'`).
+3. Periodic: record `game_state_currencies` every 30 minutes while live
+   (`source = 'periodic'`) and at session boundaries (`source =
+   'session_boundary'`: live login/logout, live-mode entry, player-tail stop).
 
 Event-driven alone is insufficient because only council changes are detected
 from chat today; other currencies have no chat events.
@@ -228,17 +242,20 @@ point-in-time totals.
 - **Items:** scan historical `*_items_*.json` files (PG does not overwrite them)
   and mine existing `character_snapshots` / `character_snapshot_items` already in
   the DB.
-- **Currencies:** mine `character_snapshots` / `character_currencies` already in
-  the DB. Historical file backfill is limited because character exports are
-  overwritten on each export (enable "Automatically Export on Logout" in
-  Settings → VIP to keep exports fresh).
+- **Currencies (implemented, v114):** mine `character_snapshots` /
+  `character_currencies` already in the DB in chronological order (timestamp
+  normalized to space-format UTC; delta vs previous point; source
+  `snapshot_import`). Historical file backfill is limited because character
+  exports are overwritten on each export (enable "Automatically Export on
+  Logout" in Settings → VIP to keep exports fresh).
 
 ### Query patterns
 
 - "How much X on date Y?" — latest row at or before Y
-  (`ORDER BY timestamp DESC LIMIT 1`) using the compound index.
+  (`ORDER BY timestamp DESC LIMIT 1`) using the compound index
+  (`get_currency_quantity_at`).
 - "Graph value over time" — range query returning a time series for direct chart
-  rendering.
+  rendering (`get_currency_quantity_history`).
 - "Net change this week" — two point-in-time queries with subtraction (or
   delta-sum over the window where a delta series exists).
 
@@ -260,12 +277,15 @@ see `LootDonutChart.vue`). Lives in Economics.
 
 ## Phases
 
-1. **Currency history infrastructure** — `currency_quantity_history` migration,
-   Tauri insert/query commands, write on character report import, backfill from
-   existing `character_snapshots` / `character_currencies`.
-2. **Live currency persistence** — persist council/coin chat events to the
-   absolute currency history and record periodic `game_state_currencies`
-   snapshots (e.g. every 30 minutes while active) + session boundaries.
+1. **Currency history infrastructure** — **implemented (v114)**: `currency_quantity_history` migration,
+   Tauri insert/query commands (`insert_currency_quantity_history`,
+   `get_currency_quantity_history`, `get_currency_quantity_at`), write on
+   character report import, backfill from existing `character_snapshots` /
+   `character_currencies`.
+2. **Live currency persistence** — **implemented (v114)**: persist council/coin
+   chat events to the absolute currency history and record periodic
+   `game_state_currencies` snapshots (every 30 minutes while active) + session
+   boundaries (live login/logout, live-mode entry, player-tail stop).
 3. **Multi-currency trends UI** — `CurrencyTrendsView` with chart, currency picker,
    date range.
 4. **Item quantity history** — `item_quantity_history` migration, periodic
@@ -279,9 +299,11 @@ see `LootDonutChart.vue`). Lives in Economics.
    from chat today. Are there chat/log messages for other currency changes? If
    not, non-council currencies rely on report/periodic snapshots between
    exports.
-2. **Session boundary detection:** what reliable session start/end signal should
-   trigger boundary reports? (Parser/coordinator lifecycle events are the
-   candidate; confirm before implementing.)
+2. **Session boundary detection (resolved v114):** live chat `CharacterLogin` /
+   `CharacterLogout`, live-mode entry, and explicit player-tail stop write
+   `session_boundary` snapshots; catch-up/replay logins are suppressed because
+   current `game_state_currencies` values are not historical at replay
+   timestamps.
 3. **Character export frequency:** currency backfill depends on how often users
    export. "Automatically Export on Logout" (Settings → VIP) reduces gaps but is
    opt-in.
