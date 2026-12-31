@@ -178,7 +178,9 @@ def frontier_merge_claims(
 ) -> list[tuple[str, str, list[int]]]:
     """(ticket, state cell, [PR numbers]) for frontier rows claiming merged."""
     claims = []
-    for _heading, body in _sections(lines):
+    for heading, body in _sections(lines):
+        if "frontier" not in heading.casefold():
+            continue
         for headers, rows in _table_models(body):
             blocked_col = next(
                 (h for h in headers if h.casefold() == "blocked by"), None
@@ -288,10 +290,14 @@ class PrResult(NamedTuple):
     ci: str
 
 
-def gh_lookup(number: int, repo: str) -> tuple[PrResult | None, str | None]:
+def gh_lookup(
+    number: int,
+    repo: str,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[PrResult | None, str | None]:
     """Return (PrResult, None) or (None, error)."""
     try:
-        proc = subprocess.run(
+        proc = runner(
             [
                 "gh",
                 "pr",
@@ -371,6 +377,12 @@ def inspect(
                 f"Live snapshot generated {_format_age(int(snap_age * 60000))} ago "
                 f"(stale > {snapshot_max_minutes}m; run scripts/board-sync.py)"
             )
+    if mtime_ms is not None and now_ms is not None:
+        age_ms = now_ms - mtime_ms
+        if age_ms > stale_minutes * 60000:
+            warnings.append(
+                f"board.md edited {_format_age(age_ms)} ago (stale > {stale_minutes}m)"
+            )
     title = _title_line(lines)
     title_match = UPDATED_RE.search(title) if title else None
     title_date = title_match.group(2) if title_match else None
@@ -390,12 +402,6 @@ def inspect(
         warnings.append(
             f"title has no (updated YYYY-MM-DD); newest section is {section_date}"
         )
-    if mtime_ms is not None and now_ms is not None:
-        age_ms = now_ms - mtime_ms
-        if age_ms > stale_minutes * 60000:
-            warnings.append(
-                f"board.md edited {_format_age(age_ms)} ago (stale > {stale_minutes}m)"
-            )
     state_col = next(h for h in headers if h.casefold() in ("state", "status"))
     title_seen = False
     for row in rows:
@@ -485,6 +491,44 @@ def self_test() -> int:
     errors, warnings = inspect(clean_board, pr_lookup=lookup)
     check("clean board has no errors", errors == [])
     check("clean board has no warnings", warnings == [])
+
+    class _Proc:
+        def __init__(self, returncode: int = 0, stdout: str = "", stderr: str = ""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def timeout_runner(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=1)
+
+    raw, gh_error = gh_lookup(1, REPO, runner=timeout_runner)
+    check("gh_lookup timeout returns error", raw is None and bool(gh_error))
+    raw, gh_error = gh_lookup(
+        1, REPO, runner=lambda cmd, **k: _Proc(returncode=1, stderr="auth failed")
+    )
+    check(
+        "gh_lookup non-zero exit returns stderr",
+        raw is None and gh_error == "auth failed",
+    )
+    raw, gh_error = gh_lookup(
+        1, REPO, runner=lambda cmd, **k: _Proc(returncode=0, stdout="not json")
+    )
+    check(
+        "gh_lookup bad JSON returns error",
+        raw is None and bool(gh_error) and "bad JSON" in gh_error,
+    )
+    raw, gh_error = gh_lookup(
+        1,
+        REPO,
+        runner=lambda cmd, **k: _Proc(
+            returncode=0,
+            stdout='{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[]}',
+        ),
+    )
+    check(
+        "gh_lookup parses valid payload",
+        raw == PrResult("OPEN", "CLEAN", "none") and gh_error is None,
+    )
 
     stale_title = clean_board.replace("updated 2026-01-02", "updated 2026-01-01")
     errors, _ = inspect(stale_title, pr_lookup=lookup)
@@ -677,6 +721,28 @@ def self_test() -> int:
         any("04-w.md" in e for e in errors)
         and any("no ## section carries a State/Status table" in w for w in warnings)
         and any("parseable" in w for w in warnings),
+    )
+    errors, warnings = inspect(
+        stateless,
+        mtime_ms=snap_ms - 90 * 60000,
+        now_ms=snap_ms,
+        pr_lookup=lookup,
+    )
+    check(
+        "stale-mtime warning emitted on a state-less board",
+        any("board.md edited" in w and "stale" in w for w in warnings)
+        and any("no ## section carries a State/Status table" in w for w in warnings),
+    )
+
+    non_frontier_merged = clean_board + (
+        "\n## Notes\n\n"
+        "| Ticket | Backlog | Blocked by |\n|---|---|---|\n"
+        "| n1 | x | merged (#11) |\n"
+    )
+    errors, _ = inspect(non_frontier_merged, pr_lookup=lookup)
+    check(
+        "merged claim in a non-frontier Blocked by table is not flagged",
+        not any("n1" in e for e in errors),
     )
 
     bogus_ref_board = clean_board.replace(

@@ -23,6 +23,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -124,11 +125,13 @@ def render_block(
     return "\n".join(lines)
 
 
-def _run_json(cmd: list[str], timeout: int = 30) -> tuple[object | None, str | None]:
+def _run_json(
+    cmd: list[str],
+    timeout: int = 30,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[object | None, str | None]:
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
-        )
+        proc = runner(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, str(exc)
     if proc.returncode != 0:
@@ -146,13 +149,14 @@ def _run_json(cmd: list[str], timeout: int = 30) -> tuple[object | None, str | N
 
 def collect(
     repo: str,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> tuple[
     list[dict[str, str]], list[dict[str, object]], list[dict[str, object]], list[str]
 ]:
     notes: list[str] = []
     worktrees: list[dict[str, str]] = []
     try:
-        proc = subprocess.run(
+        proc = runner(
             ["git", "worktree", "list", "--porcelain"],
             capture_output=True,
             text=True,
@@ -180,14 +184,15 @@ def collect(
             "30",
             "--json",
             "number,title,headRefName,isDraft,mergeStateStatus",
-        ]
+        ],
+        runner=runner,
     )
     if pr_error:
         notes.append(f"gh pr list failed: {pr_error}")
         prs: list[dict[str, object]] = []
     else:
         prs = prs_raw if isinstance(prs_raw, list) else []
-    hc_raw, hc_error = _run_json(["hc", "ls", "--json"], timeout=15)
+    hc_raw, hc_error = _run_json(["hc", "ls", "--json"], timeout=15, runner=runner)
     if hc_error:
         notes.append(f"hc ls failed: {hc_error}")
         terminals: list[dict[str, object]] = []
@@ -285,6 +290,70 @@ def self_test() -> int:
     )
     raw_ok, ok_error = _run_json([sys.executable, "-c", "print('{\"a\": 1}')"])
     check("valid JSON output parses", raw_ok == {"a": 1} and ok_error is None)
+
+    class _Proc:
+        def __init__(self, returncode=0, stdout="", stderr=""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def timeout_runner(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=1)
+
+    def oserror_runner(cmd, **kwargs):
+        raise OSError("no git")
+
+    raw_to, to_error = _run_json(["gh", "pr", "list"], runner=timeout_runner)
+    check("runner timeout returns error", raw_to is None and bool(to_error))
+    raw_os, os_error = _run_json(["gh", "pr", "list"], runner=oserror_runner)
+    check(
+        "runner OSError returns error",
+        raw_os is None and "no git" in (os_error or ""),
+    )
+    raw_nz, nz_error = _run_json(
+        ["gh", "pr", "list"], runner=lambda cmd, **k: _Proc(2, "", "boom")
+    )
+    check(
+        "runner non-zero exit returns stderr",
+        raw_nz is None and nz_error == "boom",
+    )
+
+    wts_t, prs_t, terms_t, notes_t = collect(
+        "Glogger-Team/glogger", runner=timeout_runner
+    )
+    check(
+        "collect git timeout records notes and continues",
+        wts_t == []
+        and prs_t == []
+        and terms_t == []
+        and any("git worktree list failed" in n for n in notes_t)
+        and any("gh pr list failed" in n for n in notes_t)
+        and any("hc ls failed" in n for n in notes_t),
+    )
+
+    def git_fail_runner(cmd, **kwargs):
+        if cmd[:2] == ["git", "worktree"]:
+            return _Proc(1, "", "fatal: not a repo")
+        if cmd[0] == "gh":
+            return _Proc(0, "[]", "")
+        return _Proc(0, '{"terminals": []}', "")
+
+    wts_g, prs_g, terms_g, notes_g = collect(
+        "Glogger-Team/glogger", runner=git_fail_runner
+    )
+    check(
+        "collect git non-zero records note, gh/hc proceed",
+        wts_g == []
+        and prs_g == []
+        and terms_g == []
+        and any("fatal: not a repo" in n for n in notes_g)
+        and not any("gh pr list failed" in n for n in notes_g),
+    )
+    check(
+        "collect notes reach the rendered block",
+        "git worktree list failed"
+        in render_block(wts_g, prs_g, terms_g, notes_g, "2026-01-03 00:00 UTC"),
+    )
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
