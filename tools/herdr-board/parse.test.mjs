@@ -104,6 +104,9 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("queued PR #42 not merged"), "idle");
   assert.equal(classify("queued never merged"), "idle");
   assert.equal(classify("queued non-merged work"), "idle");
+  assert.equal(classify("queued not yet merged"), "idle");
+  assert.equal(classify("queued never been merged"), "idle");
+  assert.equal(classify("queued isn't merged"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -363,6 +366,13 @@ test("matchLive does not match shared-prefix branches; handles dash worktrees", 
     [{ address: "a4", cwd: "F:/wt/feature/foo" }],
   );
   assert.equal(partial.rowAgents[0], null);
+
+  const nested = matchLive(
+    [{ ...rows[0], branches: ["feature/foo"] }],
+    [agent("a5")],
+    [{ address: "a5", cwd: "F:/wt/feature-foo/sub/dir" }],
+  );
+  assert.equal(nested.rowAgents[0].address, "a5");
 });
 
 test("matchLive ignores unrelated agents and prefers higher scores", () => {

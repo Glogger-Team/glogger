@@ -428,10 +428,12 @@ def inspect(
     for row in rows:
         cell = row.get(state_col, "")
         lead_cf = _lead_of(cell).casefold()
-        claims_merged = bool(
-            re.search(r"\bmerged\b", lead_cf)
-            and not re.search(r"\b(?:not|never|non)[- ]merged\b", lead_cf)
+        neg_merged = re.search(
+            r"\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)"
+            r"(?:[- ]+(?:yet|been))?[- ]+merged\b",
+            lead_cf,
         )
+        claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
         prs = sorted({int(n) for n in PR_RE.findall(cell)})
         for number in prs:
             if pr_lookup is None:
@@ -623,6 +625,15 @@ def self_test() -> int:
     errors, _ = inspect(not_merged_lead, pr_lookup=lookup)
     check(
         "negated merged wording is not a merged claim",
+        not any("track row says merged" in e for e in errors),
+    )
+    not_yet_lead = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | PR #11 not yet merged |",
+    )
+    errors, _ = inspect(not_yet_lead, pr_lookup=lookup)
+    check(
+        "not-yet-merged wording is not a merged claim",
         not any("track row says merged" in e for e in errors),
     )
 

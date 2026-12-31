@@ -2,7 +2,8 @@
 // UI pass notes: type scale 14/13/12/11, spacing 4/8/12/16, controls 24px min.
 // Contrast on the dracula theme (measured): foreground 11.1:1 and muted 5.4:1 on surface;
 // dim is 2.5:1 so it is never used for text; done 8.6, working 6.9, accent 4.9;
-// blocked is 3.8:1 on surface, so blocked text sits on a canvas pill (5.2:1) instead.
+// blocked is 3.8:1 on surface, so blocked text sits on canvas pills (5.2:1); the two
+// 11px chrome labels (date warning, stale footer) are 5.0:1 on chrome (AA).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, TextView, InputState, Input } from "gpui-base";
 import {
@@ -444,10 +445,12 @@ export default class GloggerBoard extends View {
         }
       }
       if (prevRows) {
+        const told = new Set();
         for (const r of d.rows) {
-          if (r.kind !== "blocked") continue;
+          if (r.kind !== "blocked" || told.has(r.title)) continue;
           const was = prevRows[r.title];
           if (was === undefined || was.kind !== "blocked") {
+            told.add(r.title);
             pending.push({
               title: `Board: ${r.badge || "track needs you"}`,
               body: r.title,

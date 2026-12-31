@@ -25,11 +25,9 @@ export function withTitleDate(text, date) {
 
 export function classify(state) {
   const s = strip(state).toLowerCase();
-  if (
-    /\bmerged\b/.test(s) &&
-    !/\b(?:not|never|non)[- ]merged\b/.test(s)
-  )
-    return "done";
+  const negMerged =
+    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)(?:[- ]+(?:yet|been))?[- ]+merged\b/i;
+  if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
     /\bblocked\b/.test(s) ||
@@ -296,9 +294,17 @@ function branchHit(text, branch) {
   if (raw.test(t)) return true;
   const nb = norm(b);
   if (!nb) return false;
+  const composite = /[\\/-]/.test(b);
   const parts = t.split(/[\\/\s]+/).filter(Boolean);
   for (let i = 0; i < parts.length; i++) {
-    if (norm(parts.slice(i).join("")) === nb) return true;
+    let joined = "";
+    for (let j = i; j < parts.length; j++) {
+      joined += norm(parts[j]);
+      if (joined === nb) {
+        if (j === parts.length - 1 || composite) return true;
+      }
+      if (joined.length >= nb.length) break;
+    }
   }
   return false;
 }

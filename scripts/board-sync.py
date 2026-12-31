@@ -63,7 +63,8 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
     """Offsets of the single real START/END marker line pair, or None if absent.
 
     Markers inside fenced code blocks are ignored. Raise ValueError for
-    duplicated, nested, misordered, or unbalanced markers in the real text.
+    duplicated, nested, misordered, or unbalanced markers, or an unclosed
+    code fence, in the real text.
     """
     starts: list[tuple[int, int]] = []
     ends: list[tuple[int, int]] = []
@@ -71,17 +72,20 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
     fence = ""
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
-        lead = stripped[:3]
         if fence:
-            if stripped.startswith(fence):
+            run = len(stripped) - len(stripped.lstrip(fence[0]))
+            if run >= len(fence) and not stripped[run:].strip():
                 fence = ""
-        elif lead in ("```", "~~~"):
-            fence = lead
+        elif stripped.startswith(("```", "~~~")):
+            ch = stripped[0]
+            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
         elif stripped == START:
             starts.append((offset, line.find(START)))
         elif stripped == END:
             ends.append((offset, line.find(END)))
         offset += len(line)
+    if fence:
+        raise ValueError("unclosed code fence; close the fence by hand")
     if not starts and not ends:
         return None
     if len(starts) != 1 or len(ends) != 1:
@@ -480,6 +484,24 @@ def self_test() -> int:
         fenced_out.startswith(fenced.rstrip("\n"))
         and fenced_out.rstrip("\n").endswith(END),
     )
+    nested_fence = f"````md\n```md\n{START}\ninner\n{END}\n```\n````\n"
+    nested_out = upsert_block(nested_fence, block)
+    check(
+        "markers in nested fences ignored, block appended",
+        nested_out.startswith(nested_fence.rstrip("\n"))
+        and nested_out.rstrip("\n").endswith(END),
+    )
+    info_fence = f"```md\n{START}\nintro\n```js\ncode\n{END}\n```\n"
+    info_out = upsert_block(info_fence, block)
+    check(
+        "info-string fence line does not close outer fence",
+        info_out.startswith(info_fence.rstrip("\n")),
+    )
+    try:
+        upsert_block(f"```md\n{START}\nx\n", block)
+        check("unclosed code fence raises", False)
+    except ValueError:
+        check("unclosed code fence raises", True)
 
     with tempfile.TemporaryDirectory() as tmp:
         bad_board = Path(tmp) / "board.md"
