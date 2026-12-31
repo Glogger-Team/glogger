@@ -26,7 +26,7 @@ export function withTitleDate(text, date) {
 export function classify(state) {
   const s = strip(state).toLowerCase();
   const negMerged =
-    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)(?:[- ]+(?:yet|been)){0,2}[- ]+merged\b/i;
+    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}[- ]+merged\b/i;
   if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
@@ -96,7 +96,42 @@ function tablesInLines(lines) {
 }
 
 function tablesIn(sec) {
-  return tablesInLines(sec.lines);
+  const lines = sec.mask
+    ? sec.lines.filter((_, i) => !sec.mask[i])
+    : sec.lines;
+  return tablesInLines(lines);
+}
+
+function fenceMask(lines) {
+  const mask = [];
+  let fence = "";
+  for (const l of lines) {
+    const s = l.trim();
+    let indent = 0;
+    for (const ch of l) {
+      if (ch === " ") indent++;
+      else if (ch === "\t") indent += 4;
+      else break;
+    }
+    if (fence) {
+      if (indent <= 3) {
+        let run = 0;
+        while (s[run] === fence[0]) run++;
+        if (run >= fence.length && !s.slice(run).trim()) fence = "";
+      }
+      mask.push(true);
+    } else if (
+      indent <= 3 &&
+      (s.startsWith("```") || s.startsWith("~~~"))
+    ) {
+      const ch = s[0];
+      let run = 0;
+      while (s[run] === ch) run++;
+      fence = ch.repeat(run);
+      mask.push(true);
+    } else mask.push(false);
+  }
+  return mask;
 }
 
 export function ticketsFrom(text) {
@@ -146,7 +181,10 @@ const TITLE_STOP = new Set(["parent", "worker", "review", "merged"]);
 function frontierGroups(section) {
   let cur = { label: "Frontier", lines: [] };
   const groups = [cur];
-  for (const l of section.lines) {
+  const srcLines = section.mask
+    ? section.lines.filter((_, i) => !section.mask[i])
+    : section.lines;
+  for (const l of srcLines) {
     if (l.startsWith("### ")) {
       cur = { label: l.slice(4).trim(), lines: [] };
       groups.push(cur);
@@ -202,10 +240,13 @@ function frontierGroups(section) {
 }
 
 export function parseBoard(text) {
-  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  const cleanText = String(text ?? "").replace(/^\uFEFF/, "");
+  const lines = cleanText.replace(/\r\n?/g, "\n").split("\n");
+  const mask = fenceMask(lines);
   let title = "";
-  for (const l of lines) {
-    if (l.startsWith("# ")) {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!mask[i] && l.startsWith("# ")) {
       title = l.slice(2).trim();
       break;
     }
@@ -214,11 +255,15 @@ export function parseBoard(text) {
 
   const sections = [];
   let cur = null;
-  for (const l of lines) {
-    if (l.startsWith("## ")) {
-      cur = { heading: l.slice(3).trim(), lines: [] };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!mask[i] && l.startsWith("## ")) {
+      cur = { heading: l.slice(3).trim(), lines: [], mask: [] };
       sections.push(cur);
-    } else if (cur) cur.lines.push(l);
+    } else if (cur) {
+      cur.lines.push(l);
+      cur.mask.push(mask[i]);
+    }
   }
 
   let tracks = null;
@@ -267,8 +312,8 @@ export function parseBoard(text) {
   const nextSec = sections.find((s) => /^next action/i.test(s.heading));
   let nextLines = [];
   if (nextSec) {
-    const markerAt = nextSec.lines.findIndex((l) =>
-      l.includes("<!-- board-sync:start -->")
+    const markerAt = nextSec.lines.findIndex(
+      (l, i) => !nextSec.mask[i] && l.includes("<!-- board-sync:start -->")
     );
     nextLines = markerAt >= 0 ? nextSec.lines.slice(0, markerAt) : nextSec.lines;
   }

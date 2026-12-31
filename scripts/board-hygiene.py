@@ -73,8 +73,8 @@ def _lead_of(cell: str) -> str:
 
 
 def read_board(path: Path) -> str:
-    """Read the board without newline translation (keeps CRLF)."""
-    return path.read_bytes().decode("utf-8")
+    """Read the board without newline translation (keeps CRLF); strips a BOM."""
+    return path.read_bytes().decode("utf-8-sig")
 
 
 def _split_cells(line: str) -> list[str]:
@@ -164,11 +164,35 @@ def with_title_date(text: str, date: str) -> TitleFix:
     return TitleFix(None, None)
 
 
+def _strip_fenced_lines(lines: list[str]) -> list[str]:
+    """Blank out lines inside fenced code blocks (keeps overall line count)."""
+    out: list[str] = []
+    fence = ""
+    for line in lines:
+        stripped = line.strip()
+        indent = _indent_cols(line)
+        if fence:
+            if indent <= 3:
+                run = len(stripped) - len(stripped.lstrip(fence[0]))
+                if run >= len(fence) and not stripped[run:].strip():
+                    fence = ""
+            out.append("")
+            continue
+        if indent <= 3 and stripped.startswith(("```", "~~~")):
+            ch = stripped[0]
+            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
+            out.append("")
+            continue
+        out.append(line)
+    return out
+
+
 def newest_state_section(
     lines: list[str],
 ) -> tuple[str, list[str], list[dict[str, str]]] | None:
     """Newest ## section whose table has a State/Status column."""
     found = None
+    lines = _strip_fenced_lines(lines)
     for heading, body in _sections(lines):
         for headers, rows in _table_models(body):
             if any(h.casefold() in ("state", "status") for h in headers):
@@ -181,6 +205,7 @@ def frontier_merge_claims(
 ) -> list[tuple[str, str, list[int]]]:
     """(ticket, state cell, [PR numbers]) for frontier rows claiming merged."""
     claims = []
+    lines = _strip_fenced_lines(lines)
     for heading, body in _sections(lines):
         if "frontier" not in heading.casefold():
             continue
@@ -208,6 +233,7 @@ def frontier_merge_claims(
 def frontier_done_in_ready(lines: list[str]) -> list[tuple[str, str, str]]:
     """(group label, ticket, blocked cell) for done rows placed in ready groups."""
     out: list[tuple[str, str, str]] = []
+    lines = _strip_fenced_lines(lines)
     group = ""
     in_frontier = False
     run: list[str] = []
@@ -462,14 +488,18 @@ def inspect(
         warnings.append(
             f"title has no (updated YYYY-MM-DD); newest section is {section_date}"
         )
+    elif title_date and not section_date:
+        warnings.append("newest state section heading has no date")
     state_col = next(h for h in headers if h.casefold() in ("state", "status"))
     title_seen = False
     for row in rows:
         cell = row.get(state_col, "")
         lead_cf = _lead_of(cell).casefold()
         neg_merged = re.search(
-            r"\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)"
-            r"(?:[- ]+(?:yet|been)){0,2}[- ]+merged\b",
+            r"\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t"
+            r"|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)"
+            r"(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}"
+            r"[- ]+merged\b",
             lead_cf,
         )
         claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
@@ -694,6 +724,37 @@ def self_test() -> int:
     check(
         "detail PR refs outside the lead are not checked",
         errors == [],
+    )
+    for wording in (
+        "PR #11 cannot be merged",
+        "PR #11 can't be merged",
+        "PR #11 not fully merged",
+        "PR #11 haven't been merged",
+    ):
+        board = clean_board.replace(
+            "| ticket 02 | worker in flight PR #11 |",
+            f"| ticket 02 | {wording} |",
+        )
+        errors, _ = inspect(board, pr_lookup=lookup)
+        check(
+            f"negated wording '{wording}' is not a merged claim",
+            not any("track row says merged" in e for e in errors),
+        )
+
+    fenced_state = clean_board.rstrip("\n") + (
+        "\n\n```md\n## 2026-01-03 template\n\n"
+        "| Track | State |\n|---|---|\n| fake | **MERGED PR #10** |\n```\n"
+    )
+    errors, warnings = inspect(fenced_state, pr_lookup=lookup)
+    check(
+        "fenced state table ignored by section scan",
+        errors == [] and warnings == [],
+    )
+    undated_section = clean_board.replace("## 2026-01-02 work", "## Current work")
+    errors, warnings = inspect(undated_section, pr_lookup=lookup)
+    check(
+        "undated state section heading warns",
+        any("newest state section heading has no date" in w for w in warnings),
     )
 
     errors, warnings = inspect(
@@ -968,6 +1029,29 @@ def self_test() -> int:
             rc == 1 and "cannot read" in out.getvalue(),
         )
 
+        bom_path = Path(tmp) / "bom.md"
+        bom_body = (
+            "# Board (updated 2026-01-01)\n\n## 2026-01-02 work\n\n"
+            "| Track | State |\n|---|---|\n| t | **MERGED PR #10** |\n"
+        )
+        bom_path.write_bytes(b"\xef\xbb\xbf" + bom_body.encode("utf-8"))
+        bom_text = read_board(bom_path)
+        errors, _ = inspect(bom_text, pr_lookup=lookup)
+        check(
+            "BOM board title date mismatch detected",
+            any("title date" in e for e in errors),
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bom_path), "--fix-date", "--no-gh"])
+        fixed_bytes = bom_path.read_bytes()
+        check(
+            "--fix-date preserves UTF-8 BOM",
+            rc == 0
+            and fixed_bytes.startswith(b"\xef\xbb\xbf")
+            and b"updated 2026-01-02" in fixed_bytes,
+        )
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         if not ok:
@@ -997,6 +1081,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"board-hygiene: cannot read {path}: {exc}")
         return 1
     if args.fix_date:
+        has_bom = False
+        try:
+            has_bom = path.read_bytes()[:3] == b"\xef\xbb\xbf"
+        except OSError:
+            pass
         state = newest_state_section(text.splitlines())
         section_date = (
             DATE_RE.search(state[0]).group(1)
@@ -1007,7 +1096,7 @@ def main(argv: list[str] | None = None) -> int:
             fixed = with_title_date(text, section_date)
             if fixed.text is not None:
                 with open(path, "w", encoding="utf-8", newline="") as handle:
-                    handle.write(fixed.text)
+                    handle.write(("\ufeff" if has_bom else "") + fixed.text)
                 text = fixed.text
                 print(f"fixed title date: {fixed.old or '(none)'} -> {section_date}")
             elif _title_line(text.splitlines()):

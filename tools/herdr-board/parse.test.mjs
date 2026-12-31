@@ -108,6 +108,10 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("queued never been merged"), "idle");
   assert.equal(classify("queued isn't merged"), "idle");
   assert.equal(classify("queued not yet been merged"), "idle");
+  assert.equal(classify("queued cannot be merged"), "idle");
+  assert.equal(classify("queued can't be merged"), "idle");
+  assert.equal(classify("queued not fully merged"), "idle");
+  assert.equal(classify("queued haven't been merged"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -284,6 +288,45 @@ Do the thing.
   assert.equal(b.tracksHeading, "2026-01-02 latest");
   assert.equal(b.sectionDate, "2026-01-02");
   assert.equal(b.nextAction, "Do the thing.");
+});
+
+test("parseBoard handles BOM and ignores fenced code examples", () => {
+  const board = `\uFEFF# B (updated 2026-01-02)
+
+## 2026-01-02 work
+
+| Track | State |
+|---|---|
+| real row | queued |
+
+\`\`\`md
+## 2026-01-03 template
+
+| Track | State |
+|---|---|
+| fake row | **MERGED PR #10** |
+\`\`\`
+
+## Next action
+Do it.
+
+\`\`\`md
+<!-- board-sync:start -->
+example
+\`\`\`
+`;
+  const b = parseBoard(board);
+  assert.equal(b.title, "B (updated 2026-01-02)");
+  assert.equal(b.updated, "2026-01-02");
+  assert.equal(b.sectionDate, "2026-01-02");
+  assert.deepEqual(
+    b.rows.map((r) => r.title),
+    ["real row"],
+  );
+  assert.equal(
+    b.nextAction,
+    "Do it.\n\n```md\n<!-- board-sync:start -->\nexample\n```",
+  );
 });
 
 const rows = parseBoard(BOARD).rows;
