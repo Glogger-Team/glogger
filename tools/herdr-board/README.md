@@ -62,4 +62,5 @@ default keymap, then re-run `--keys`). After installing, run
 node --test tools/herdr-board/parse.test.mjs
 python tools/herdr-board/install.py --self-test
 python scripts/board-hygiene.py --self-test
+python scripts/board-sync.py --self-test
 ```

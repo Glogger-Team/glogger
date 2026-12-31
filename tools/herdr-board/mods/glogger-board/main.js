@@ -9,6 +9,7 @@ import {
   agents,
   appHome,
   checking,
+  closeOverlay,
   exec,
   layoutOptions,
   nextCommand,
@@ -32,6 +33,7 @@ const REPO = "Glogger-Team/glogger";
 const STALE_MS = 30 * 60 * 1000;
 const MTIME_CHECK_MS = 15000;
 const PR_TTL_MS = 60000;
+const PR_PENDING_TTL_MS = 15000;
 const STAT_SCRIPT =
   "try{const s=require('fs').statSync(process.argv[process.argv.length-1]);process.stdout.write(String(s.mtimeMs))}catch(e){}";
 
@@ -266,6 +268,8 @@ export default class GloggerBoard extends View {
         this.error = `Not found at ${this.file}. Check that .scratch/board.md exists, or set the panel's file prop.`;
         this.text = null;
         this.data = null;
+        this.mtime = null;
+        this.readAt = null;
         cx.notify();
         return;
       }
@@ -326,14 +330,15 @@ export default class GloggerBoard extends View {
     for (const r of this.data.rows) {
       for (const n of r.prs || []) {
         const cur = cache[n];
-        if ((!cur || now - (cur.at || 0) > PR_TTL_MS) && !need.includes(n)) need.push(n);
+        const ttl = cur?.pending ? PR_PENDING_TTL_MS : PR_TTL_MS;
+        if ((!cur || now - (cur.at || 0) > ttl) && !need.includes(n)) need.push(n);
       }
     }
     if (!need.length) return;
     this.prsBusy = true;
     if (!checking()) {
       const reserved = { ...this.prCache() };
-      for (const n of need) reserved[n] = { at: now, pending: true };
+      for (const n of need) reserved[n] = { ...(reserved[n] || {}), at: now, pending: true };
       setShared("gloggerBoard.prs", reserved);
     }
     cx.spawn(async (cx) => {
@@ -529,34 +534,39 @@ export default class GloggerBoard extends View {
   }
 
   async fixTitleDate(cx) {
-    if (checking()) return;
+    if (checking() || this.saving) return;
     const sectionDate = this.data?.sectionDate;
     if (!sectionDate || this.text === null) return;
     const next = withTitleDate(this.text, sectionDate);
     if (!next) return;
+    this.saving = true;
     try {
-      await writeTextFile(this.file, next, this.text);
-    } catch (_e) {
+      try {
+        await writeTextFile(this.file, next, this.text);
+      } catch (_e) {
+        notify({
+          title: "Couldn't update the title date",
+          body: "board.md changed on disk — refreshed; try again.",
+          level: "error",
+        });
+        this.refresh(cx);
+        return;
+      }
+      this.text = next;
+      this.data = parseBoard(next);
+      this.mtime = Date.now();
+      this.mtimeChecked = Date.now();
+      this.readAt = Date.now();
       notify({
-        title: "Couldn't update the title date",
-        body: "board.md changed on disk — refreshed; try again.",
-        level: "error",
+        title: "Title date updated",
+        body: `updated ${sectionDate}`,
+        level: "success",
+        timeout: 2500,
       });
-      this.refresh(cx);
-      return;
+      cx.notify();
+    } finally {
+      this.saving = false;
     }
-    this.text = next;
-    this.data = parseBoard(next);
-    this.mtime = Date.now();
-    this.mtimeChecked = Date.now();
-    this.readAt = Date.now();
-    notify({
-      title: "Title date updated",
-      body: `updated ${sectionDate}`,
-      level: "success",
-      timeout: 2500,
-    });
-    cx.notify();
   }
 
   onKey(e, cx) {
@@ -565,13 +575,17 @@ export default class GloggerBoard extends View {
     const k = String(e.key || "").toLowerCase();
     if (this.filterFocused) {
       if (k === "escape") {
-        this.h.focus();
+        const ov = props()?.overlay;
+        if (ov) closeOverlay(ov);
+        else this.h.focus();
         cx.stop_propagation();
       }
       return;
     }
     if (k === "escape") {
-      run("pane.go", { direction: "left" });
+      const ov = props()?.overlay;
+      if (ov) closeOverlay(ov);
+      else run("pane.go", { direction: "left" });
       cx.notify();
       cx.stop_propagation();
       return;

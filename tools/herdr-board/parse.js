@@ -253,7 +253,7 @@ export function parseBoard(text) {
         meta: strip(meta),
         badge,
         detail: detailOf(state),
-        kind: classify(badge),
+        kind: classify(leadOf(state)),
         tickets: ticketsFrom(`${titleCell} ${worktreeCell} ${agentCell}`),
         agentTokens: agentTokensFrom(agentCell),
         branches: branchesFrom(worktreeCell),

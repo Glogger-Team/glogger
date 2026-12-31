@@ -156,9 +156,12 @@ test("parseBoard strips semicolon detail leads and truncates long details", () =
 |---|---|---|---|
 | ticket 13 queued | — | — | queued after 15; touches ${longTail} |
 | ticket 14 bold semi | — | — | **QUEUED P1**; after 14 |
+| ticket 15 long lead | — | — | waiting for the maintainer review before PR-ready |
 `;
   const b = parseBoard(board);
-  const [queued, boldSemi] = b.rows;
+  const [queued, boldSemi, longLead] = b.rows;
+  assert.ok(longLead.badge.endsWith("…"));
+  assert.equal(longLead.kind, "blocked");
   assert.equal(queued.badge, "queued after 15");
   assert.ok(queued.detail.startsWith("touches xxx") && queued.detail.endsWith("…"));
   assert.ok(queued.detail.length <= 190);

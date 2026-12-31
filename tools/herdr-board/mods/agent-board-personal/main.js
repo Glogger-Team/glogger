@@ -9,6 +9,7 @@ import { h_flex, v_flex } from "gpui-base";
 import {
   agents,
   checking,
+  closeOverlay,
   nextCommand,
   panes,
   props,
@@ -165,7 +166,9 @@ export default class AgentBoardPersonal extends View {
     if (m.control || m.alt || m.platform) return;
     const k = String(e.key || "").toLowerCase();
     if (k === "escape") {
-      run("pane.go", { direction: "left" });
+      const ov = props()?.overlay;
+      if (ov) closeOverlay(ov);
+      else run("pane.go", { direction: "left" });
       cx.stop_propagation();
       return;
     }
@@ -261,8 +264,7 @@ export default class AgentBoardPersonal extends View {
     const fallbackAt = this.observed[a.address]?.at ?? Date.now();
     const elapsed = `${ageOf(Date.now() - (since || fallbackAt))} observed`;
     const metaParts = [a.space_name];
-    if (ticket && row) metaParts.push(ticket);
-    else if (ticket) metaParts.push(ticket);
+    if (ticket) metaParts.push(ticket);
     if (row?.badge) metaParts.push(row.badge);
     const meta = metaParts.filter(Boolean).join(" · ");
     const pill = blocked
