@@ -3968,14 +3968,27 @@ mod retryable_switch_tests {
     }
 
     fn tmpdir(tag: &str) -> TempDirGuard {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "retryable_switch_{}_{}_{n}",
-            tag,
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
-        TempDirGuard { path: dir }
+        // Fresh per invocation: pid+counter alone is reused after PID recycle,
+        // so a prior run whose best-effort Drop cleanup failed can leave a
+        // same-named directory with stale fixtures. `create_dir` refuses to
+        // reuse an existing directory; nanos keep the retried name distinct.
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "retryable_switch_{}_{}_{nanos}_{n}",
+                tag,
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// Login marker plus caller-supplied plain chat lines. Plain lines
@@ -4569,14 +4582,29 @@ mod retryable_player_drain_tests {
     }
 
     fn tmpdir(tag: &str) -> TempDirGuard {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "retryable_player_drain_{}_{}_{n}",
-            tag,
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
-        TempDirGuard { path: dir }
+        // Fresh per invocation: pid+counter alone is reused after PID recycle,
+        // so a prior run whose best-effort Drop cleanup failed can leave a
+        // same-named directory with stale fixtures (e.g. a leftover
+        // Chat-missing.log made missing_switch_target_stashed_and_retried's
+        // first poll succeed). `create_dir` refuses to reuse an existing
+        // directory; nanos keep the retried name distinct.
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "retryable_player_drain_{}_{}_{nanos}_{n}",
+                tag,
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// Login marker plus caller-supplied plain chat lines (same surface as
