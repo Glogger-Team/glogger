@@ -611,6 +611,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 113)?;
     }
 
+    if current_version < 114 {
+        migration_v114_user_timer_client_id(conn)?;
+        super::record_migration(conn, 114)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -2239,6 +2244,35 @@ fn migration_v113_quest_completion_ledger(conn: &Connection) -> Result<()> {
             COALESCE(source_line_id, ''));
         CREATE INDEX IF NOT EXISTS idx_quest_completions_char_ts
             ON quest_completions(character_name, server_name, completed_at);",
+    )?;
+    Ok(())
+}
+
+/// Migration V114: stable client id for idempotent user timer inserts.
+///
+/// A lost IPC response after a committed `save_user_timer` insert used to
+/// leave the frontend with no adopted row id; the next retry sent `id = null`
+/// again and inserted a duplicate. `client_id` is a frontend-generated stable
+/// key (persisted in the identity-scoped cache) so inserts upsert by
+/// (character, server, client_id) instead of blindly inserting.
+fn migration_v114_user_timer_client_id(conn: &Connection) -> Result<()> {
+    // Minimal-fixture guard: skip when user_timers is absent (some tests
+    // construct partial schemas and run migrations forward from a checkpoint).
+    let has_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_timers')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE user_timers ADD COLUMN client_id TEXT;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_user_timers_client_id
+            ON user_timers(character_name, server_name, client_id)
+            WHERE client_id IS NOT NULL;",
     )?;
     Ok(())
 }
@@ -6726,13 +6760,13 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            113,
+            114,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 114);
     }
 
     #[test]
@@ -6866,7 +6900,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 113) plus the purge itself on the three aggregate source tables.
+        // 114) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6874,7 +6908,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6926,7 +6960,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 113. The dispatch
+        // Chain wiring: full run_migrations head must be 114. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6937,7 +6971,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 113, "migration chain head");
+        assert_eq!(head, 114, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -8990,7 +9024,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -9055,7 +9089,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 113);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()
