@@ -65,6 +65,8 @@ async function loadItems() {
   const seq = ++itemsSeq;
   if (!id) {
     items.value = [];
+    itemsError.value = null;
+    loading.value = false;
     return;
   }
   loading.value = true;

@@ -2,7 +2,7 @@ use super::DbPool;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for inventory report import and querying
 use std::collections::HashMap;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 // ── JSON Deserialization Structs (match game's Storage export format: Export Storage as JSON in Settings → VIP) ───────────
 
@@ -160,11 +160,20 @@ pub struct CrossCharacterItem {
 // ── Commands ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn import_inventory_report(
+pub fn import_inventory_report<R: Runtime>(
     db: State<'_, DbPool>,
+    app: AppHandle<R>,
     file_path: String,
-) -> Result<InventoryImportResult, String> {
-    import_inventory_report_internal(&db, &file_path)
+) -> Result<InventoryImportResult, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
+    let result = import_inventory_report_internal(&db, &file_path)?;
+    // Fresh imports and duplicate-history repairs both touch item history;
+    // refresh item trend consumers.
+    app.emit("game-state-updated", vec!["item_quantity_history"])
+        .ok();
+    Ok(result)
 }
 
 /// Internal import logic, callable without Tauri State wrapper

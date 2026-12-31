@@ -4,8 +4,7 @@ use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 /// Source labels for `item_quantity_history.snapshot_type`.
 pub const SNAPSHOT_IMPORT: &str = "import";
@@ -457,20 +456,25 @@ pub fn snapshot_current_item_quantities_atomic(
     Ok(inserted)
 }
 
-/// Backfill item history directly from historical `*_items_*.json` Storage
-/// reports for one character/server. Writes only `item_quantity_history`
-/// rows (does not touch snapshots or live `game_state_*` inventory), so
-/// scanning old files cannot clobber current state.
-pub fn backfill_item_quantity_history_from_reports_dir(
-    conn: &rusqlite::Connection,
+#[derive(Debug, Clone)]
+struct ParsedItemHistorySnapshot {
+    character_name: String,
+    server_name: String,
+    timestamp: String,
+    grouped: Vec<(String, Option<i64>, i64, i64)>,
+}
+
+/// Pure filesystem/JSON pass over historical `*_items_*.json` Storage reports.
+/// Performs all file reads and parsing before any DB write connection is
+/// checked out (db/mod.rs parse-first invariant) and dedupes reports whose
+/// timestamps normalize identically.
+fn parse_item_reports_dir(
     reports_dir: &Path,
     character_name: &str,
     server_name: &str,
-) -> Result<u32, String> {
-    require_non_empty("character_name", character_name)?;
-    require_non_empty("server_name", server_name)?;
+) -> Result<Vec<ParsedItemHistorySnapshot>, String> {
     if !reports_dir.is_dir() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let entries = std::fs::read_dir(reports_dir)
         .map_err(|e| format!("Failed to read Reports directory: {e}"))?;
@@ -484,9 +488,7 @@ pub fn backfill_item_quantity_history_from_reports_dir(
         .collect();
     files.sort();
 
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to start item history backfill transaction: {e}"))?;
-    let mut inserted = 0u32;
+    let mut snapshots = Vec::new();
     let mut seen_timestamps: std::collections::HashSet<(String, String, String)> =
         std::collections::HashSet::new();
     for path in files {
@@ -531,12 +533,33 @@ pub fn backfill_item_quantity_history_from_reports_dir(
                 )
             })
             .collect();
-        inserted += record_item_report_items(
+        snapshots.push(ParsedItemHistorySnapshot {
+            character_name: report_character.to_string(),
+            server_name: report_server.to_string(),
+            timestamp: report.timestamp,
+            grouped: aggregate_item_report_items(&raw),
+        });
+    }
+    Ok(snapshots)
+}
+
+fn write_parsed_item_history(
+    conn: &rusqlite::Connection,
+    snapshots: &[ParsedItemHistorySnapshot],
+) -> Result<u32, String> {
+    if snapshots.is_empty() {
+        return Ok(0);
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to start item history backfill transaction: {e}"))?;
+    let mut inserted = 0u32;
+    for snapshot in snapshots {
+        inserted += record_item_report_slice(
             &tx,
-            report_character,
-            report_server,
-            &report.timestamp,
-            &raw,
+            &snapshot.character_name,
+            &snapshot.server_name,
+            &snapshot.timestamp,
+            &snapshot.grouped,
             SNAPSHOT_IMPORT,
         )? as u32;
     }
@@ -545,34 +568,63 @@ pub fn backfill_item_quantity_history_from_reports_dir(
     Ok(inserted)
 }
 
+/// Backfill item history directly from historical `*_items_*.json` Storage
+/// reports for one character/server. Writes only `item_quantity_history`
+/// rows (does not touch snapshots or live `game_state_*` inventory), so
+/// scanning old files cannot clobber current state. Parses all files first,
+/// then writes in one IMMEDIATE transaction.
+#[cfg(test)]
+pub fn backfill_item_quantity_history_from_reports_dir(
+    conn: &rusqlite::Connection,
+    reports_dir: &Path,
+    character_name: &str,
+    server_name: &str,
+) -> Result<u32, String> {
+    require_non_empty("character_name", character_name)?;
+    require_non_empty("server_name", server_name)?;
+    let snapshots = parse_item_reports_dir(reports_dir, character_name, server_name)?;
+    write_parsed_item_history(conn, &snapshots)
+}
+
 /// Tauri scan command: backfill `item_quantity_history` from the configured
-/// game Reports directory for the active character/server.
+/// game Reports directory for the active character/server. Async +
+/// `spawn_blocking`: parse runs off the main thread before the write pool is
+/// checked out.
 #[tauri::command]
-pub fn backfill_item_quantity_history(
-    db: State<'_, DbPool>,
-    settings_manager: State<'_, Arc<crate::settings::SettingsManager>>,
-    app_handle: tauri::AppHandle,
+pub async fn backfill_item_quantity_history(
+    app: tauri::AppHandle,
     character_name: String,
     server_name: String,
 ) -> Result<u32, String> {
-    let settings = settings_manager.get();
-    if settings.game_data_path.is_empty() {
-        return Err("Game data path not configured".to_string());
-    }
-    let reports_dir = Path::new(&settings.game_data_path).join("Reports");
-    let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
-    let inserted = backfill_item_quantity_history_from_reports_dir(
-        &conn,
-        &reports_dir,
-        &character_name,
-        &server_name,
-    )?;
-    if inserted > 0 {
-        app_handle
-            .emit("game-state-updated", vec!["item_quantity_history"])
-            .ok();
-    }
-    Ok(inserted)
+    let settings = app
+        .try_state::<std::sync::Arc<crate::settings::SettingsManager>>()
+        .map(|s| s.inner().clone())
+        .ok_or_else(|| "SettingsManager not managed yet".to_string())?;
+    let db = app
+        .try_state::<DbPool>()
+        .map(|s| s.inner().clone())
+        .ok_or_else(|| "DbPool not managed yet".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = settings.get();
+        if current.game_data_path.is_empty() {
+            return Err("Game data path not configured".to_string());
+        }
+        let reports_dir = Path::new(&current.game_data_path).join("Reports");
+        let snapshots = parse_item_reports_dir(&reports_dir, &character_name, &server_name)?;
+        let inserted = if snapshots.is_empty() {
+            0
+        } else {
+            let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
+            write_parsed_item_history(&conn, &snapshots)?
+        };
+        if inserted > 0 {
+            app.emit("game-state-updated", vec!["item_quantity_history"])
+                .ok();
+        }
+        Ok(inserted)
+    })
+    .await
+    .map_err(|e| format!("Backfill task failed: {e}"))?
 }
 
 #[tauri::command]

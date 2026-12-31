@@ -15,7 +15,7 @@ export interface ItemTrendSummary {
   netTotal: number;
 }
 
-/** Downsample absolute points to <= maxPoints while keeping first and last. */
+/** Downsample absolute points to at most `maxPoints` while keeping first and last. */
 export function downsampleItemPoints<T extends ItemTrendPointLike>(
   points: readonly T[],
   maxPoints = 400,
@@ -23,13 +23,17 @@ export function downsampleItemPoints<T extends ItemTrendPointLike>(
   if (points.length === 0) return [];
   const limit = Math.max(2, Math.floor(maxPoints));
   if (points.length <= limit) return [...points];
-  const step = Math.ceil(points.length / limit);
+  const n = points.length;
+  const step = (n - 1) / (limit - 1);
   const out: T[] = [];
-  for (let i = 0; i < points.length; i += step) {
-    out.push(points[i]);
+  let lastIndex = -1;
+  for (let i = 0; i < limit; i++) {
+    const index = Math.round(i * step);
+    if (index !== lastIndex) {
+      out.push(points[index]);
+      lastIndex = index;
+    }
   }
-  const last = points[points.length - 1];
-  if (out[out.length - 1] !== last) out.push(last);
   return out;
 }
 

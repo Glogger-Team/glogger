@@ -438,10 +438,16 @@ async function backfillFromReports() {
       characterName: id.character,
       serverName: id.server,
     });
+    const now = identityOf();
+    if (!now || now.character !== id.character || now.server !== id.server)
+      return;
     backfillMessage.value = `Backfilled ${inserted.toLocaleString()} item history row(s) from reports.`;
     await loadItems();
     requestReload();
   } catch (e: unknown) {
+    const now = identityOf();
+    if (!now || now.character !== id.character || now.server !== id.server)
+      return;
     backfillError.value = String(e);
   } finally {
     backfilling.value = false;

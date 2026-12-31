@@ -33,9 +33,13 @@ describe("itemTrends helpers", () => {
     assert.deepEqual(small, points);
     assert.notEqual(small, points, "returns a copy");
     const reduced = downsampleItemPoints(points, 3);
-    assert.ok(reduced.length <= 4, "bounded plus endpoint");
+    assert.ok(reduced.length <= 3, "strictly bounded");
     assert.equal(reduced[0], points[0]);
     assert.equal(reduced[reduced.length - 1], points[9]);
+    const exactMultiple = Array.from({ length: 800 }, (_, i) =>
+      point(`2026-10-26 12:00:${String(i % 60).padStart(2, "0")}`, i, 0),
+    );
+    assert.equal(downsampleItemPoints(exactMultiple, 400).length, 400);
     assert.deepEqual(downsampleItemPoints([], 4), []);
   });
 
