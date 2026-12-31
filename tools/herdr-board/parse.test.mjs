@@ -122,6 +122,9 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("queued can't be merged"), "idle");
   assert.equal(classify("queued not fully merged"), "idle");
   assert.equal(classify("queued haven't been merged"), "idle");
+  assert.equal(classify("queued after PR #42 merged"), "idle");
+  assert.equal(classify("unblocked once PR #42 merged"), "idle");
+  assert.equal(classify("queued un-merged work"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -315,6 +318,30 @@ Do the thing.
   assert.equal(b.tracksHeading, "2026-01-02 latest");
   assert.equal(b.sectionDate, "2026-01-02");
   assert.equal(b.nextAction, "Do the thing.");
+});
+
+test("next action keeps indented/inline marker mentions, cuts only standalone", () => {
+  const b = parseBoard(`# B (updated 2026-01-02)
+
+## 2026-01-02 work
+
+| Track | State |
+|---|---|
+| row | queued |
+
+## Next action
+Keep this line.
+    <!-- board-sync:start -->
+Prose mentioning <!-- board-sync:start --> inline stays.
+
+<!-- board-sync:start -->
+## Live snapshot
+<!-- board-sync:end -->
+`);
+  assert.equal(
+    b.nextAction,
+    "Keep this line.\n    <!-- board-sync:start -->\nProse mentioning <!-- board-sync:start --> inline stays."
+  );
 });
 
 test("withTitleDate preserves BOM and skips a fenced title example", () => {

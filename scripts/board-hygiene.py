@@ -58,6 +58,8 @@ def live_snapshot_age_minutes(text: str, now_ms: int) -> float | str | None:
     try:
         block = board_md.snapshot_block_text(text, SNAPSHOT_START, SNAPSHOT_END)
     except ValueError:
+        if SNAPSHOT_START not in text and SNAPSHOT_END not in text:
+            return None
         return "malformed"
     if block is None:
         return None
@@ -362,6 +364,16 @@ def self_test() -> int:
     errors, _ = inspect(bad_track, pr_lookup=lookup)
     check("merged claim vs OPEN PR errors", any("merged" in e.lower() for e in errors))
 
+    stale_row = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | worker in flight PR #10 |",
+    )
+    errors, _ = inspect(stale_row, pr_lookup=lookup)
+    check(
+        "non-merged row whose PR is MERGED errors",
+        any("track row is not merged" in e and "PR #10" in e for e in errors),
+    )
+
     detail_mentions_merged = clean_board.replace(
         "| ticket 02 | worker in flight PR #11 |",
         "| ticket 02 | **PR #11 PR-ready**; rebased on merged main |",
@@ -591,6 +603,12 @@ def self_test() -> int:
     errors, warnings = inspect(clean_board, now_ms=snap_ms, pr_lookup=lookup)
     check(
         "absent board-sync block emits no snapshot warning",
+        not any("Live snapshot" in w for w in warnings),
+    )
+    unclosed_no_markers = clean_board + "\n```md\nunclosed example\n"
+    errors, warnings = inspect(unclosed_no_markers, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "markerless unclosed fence emits no snapshot warning",
         not any("Live snapshot" in w for w in warnings),
     )
     example = (

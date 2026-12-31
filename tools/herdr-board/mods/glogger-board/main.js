@@ -965,7 +965,19 @@ export default class GloggerBoard extends View {
     const blocked = kind === "blocked";
     const terminal = merged || complete;
     const col = merged ? t.muted : terminal || ready ? t.done : t.blocked;
-    const statusText = terminal ? r.blockedBy : ready ? "ready" : `blocked by ${r.blockedBy}`;
+    const readyNote = ready
+      ? String(r.blockedBy || "")
+          .replace(/^none\b/i, "")
+          .replace(/^[—–-]\s*/, "")
+          .trim()
+      : "";
+    const statusText = terminal
+      ? r.blockedBy
+      : ready
+        ? readyNote
+          ? `ready · ${readyNote}`
+          : "ready"
+        : `blocked by ${r.blockedBy}`;
     const openable = /[/\\]/.test(r.ticket);
     const statusEl = this.rich(t, `gb-frontier-status-${key}`, statusText, 11, col, false).font_semibold();
     const statusWrap = blocked ? div().bg(t.canvas).px(5).py(2).rounded(4).self_start().child(statusEl) : statusEl;

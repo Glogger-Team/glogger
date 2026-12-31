@@ -29,7 +29,8 @@ export function withTitleDate(text, date) {
 export function classify(state) {
   const s = strip(state).toLowerCase();
   const negMerged =
-    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}[- ]+merged\b/i;
+    /(?:\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}[- ]+merged\b|\bun[- ]?merged\b)/i;
+  if (/^(?:queued|unblocked)\b/i.test(s)) return "idle";
   if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
@@ -363,7 +364,8 @@ export function parseBoard(text) {
   let nextLines = [];
   if (nextSec) {
     const markerAt = nextSec.lines.findIndex(
-      (l, i) => !nextSec.mask[i] && l.includes("<!-- board-sync:start -->")
+      (l, i) =>
+        !nextSec.mask[i] && /^ {0,3}<!-- board-sync:start -->[ \t]*$/.test(l)
     );
     nextLines = markerAt >= 0 ? nextSec.lines.slice(0, markerAt) : nextSec.lines;
   }

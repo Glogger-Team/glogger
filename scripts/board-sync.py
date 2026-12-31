@@ -302,6 +302,14 @@ def self_test() -> int:
         and "\n" not in crlf_inserted.replace("\r\n", "")
         and crlf_inserted.endswith(f"{END}\r\n"),
     )
+    bom_board = f"\ufeff# B\n\n{START}\nold\n{END}\n\n## Notes\nkeep\n"
+    bom_out = upsert_block(bom_board, block)
+    check(
+        "BOM board keeps BOM and replaces block without corruption",
+        bom_out.startswith(f"\ufeff# B\n\n{block}\n\n## Notes\nkeep\n")
+        and "old" not in bom_out
+        and upsert_block(bom_out, block) == bom_out,
+    )
     indented_fence = "# B\n\n```md\ncode\n    ```\nstill code\n```\n"
     indented_out = upsert_block(indented_fence, block)
     check(

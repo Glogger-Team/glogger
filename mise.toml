@@ -169,7 +169,7 @@ run = [
 ]
 
 [tasks."lint:full"]
-description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
+description = "Full gate: push set plus Rust tests, frontend helper tests, board tooling tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
 run = [
   "mise run lint",
   "mise run lint:test",

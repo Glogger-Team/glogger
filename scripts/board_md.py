@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Shared markdown structure helpers for the board tooling scripts.
+"""Shared fence-aware board-sync marker scanner for the board tooling scripts.
 
-One fence-aware scanner used by board-hygiene.py and board-sync.py:
-- `fence_mask`: which lines sit inside ``` / ~~~ fenced code blocks (CommonMark
-  indentation: 4+ spaces is an indented code line, not a fence; a closing fence
-  is the same char repeated at least as many times with no trailing text).
-- `iter_headings`: ATX headings outside fences (BOM-safe).
-- `first_h1`: first `# ...` heading outside fences.
-- `section_body`: lines of one `## Heading` section (stops at the next `## `
-  outside fences, keeps ### subheadings and fenced content).
-- `marker_offsets`: offsets of a single real START/END marker line pair outside
-  fences/indented code; raises ValueError on duplicates, nesting, ordering
-  errors, unbalanced markers, or an unclosed code fence.
-- `snapshot_block_text`: the text between real START..END marker lines.
+Used by board-sync.py (`marker_offsets` → block replacement/insertion) and
+board-hygiene.py (`snapshot_block_text` → live snapshot age check). Board
+content parsing (headings, tables, frontier, rows) lives in one place,
+`tools/herdr-board/parse.js`, consumed through `scripts/board_model.py` —
+this module only locates the `<!-- board-sync:start -->` /
+`<!-- board-sync:end -->` marker lines:
 
-No markdown *content* parsing here — that lives in one place,
-`tools/herdr-board/parse.js`, consumed via `scripts/board_model.py`.
+- markers inside fenced code blocks (``` / ~~~, CommonMark 3-space indent)
+  or 4+ space indented code lines are ignored;
+- closing fences require the same char at least as many times with no
+  trailing text (nested/info-string fences handled);
+- offsets are returned in the ORIGINAL text coordinate space (a leading UTF-8
+  BOM is counted, so callers can slice the raw text directly);
+- ValueError for duplicated, nested, misordered or unbalanced markers, or an
+  unclosed code fence in a file that has markers.
 """
 
 from __future__ import annotations
@@ -35,94 +35,18 @@ def _indent_cols(line: str) -> int:
     return cols
 
 
-def clean_text(text: str) -> str:
-    """Drop a leading UTF-8 BOM so heading/marker scans see the real first line."""
-    return str(text or "").removeprefix("\ufeff")
-
-
-def fence_mask(text: str) -> list[bool]:
-    """True for each line that is a fence delimiter or inside a fenced block."""
-    lines = clean_text(text).splitlines(keepends=True)
-    mask: list[bool] = []
-    fence = ""
-    for line in lines:
-        stripped = line.strip()
-        indent = _indent_cols(line)
-        if fence:
-            if indent <= 3:
-                run = len(stripped) - len(stripped.lstrip(fence[0]))
-                if run >= len(fence) and not stripped[run:].strip():
-                    fence = ""
-            mask.append(True)
-        elif indent <= 3 and stripped.startswith(("```", "~~~")):
-            ch = stripped[0]
-            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
-            mask.append(True)
-        else:
-            mask.append(False)
-    return mask
-
-
-def iter_headings(text: str) -> list[tuple[int, int, str]]:
-    """(line index, level, text) for ATX headings outside fenced code."""
-    src = clean_text(text)
-    lines = src.splitlines()
-    mask = fence_mask(src)
-    heads: list[tuple[int, int, str]] = []
-    for idx, line in enumerate(lines):
-        if mask[idx]:
-            continue
-        hashes = 0
-        while hashes < len(line) and line[hashes] == "#":
-            hashes += 1
-        if 1 <= hashes <= 6 and hashes < len(line) and line[hashes] == " ":
-            heads.append((idx, hashes, line[hashes + 1 :].strip()))
-    return heads
-
-
-def first_h1(text: str) -> str | None:
-    """Text of the first `# ...` heading outside fences (None when absent)."""
-    src = clean_text(text)
-    for _idx, level, body in iter_headings(src):
-        if level == 1:
-            return body
-    return None
-
-
-def section_body(text: str, heading: str) -> str | None:
-    """Body lines of the `## <heading>` section (exact heading text), or None.
-
-    Stops at the next `## ` heading outside fences; ### subsections and fenced
-    blocks inside the section are kept. Heading comparison is case-insensitive
-    and ignores surrounding whitespace.
-    """
-    src = clean_text(text)
-    lines = src.splitlines(keepends=True)
-    want = heading.strip().casefold()
-    start = None
-    for idx, level, body in iter_headings(src):
-        if level != 2:
-            continue
-        if start is None:
-            if body.strip().casefold() == want:
-                start = idx + 1
-        else:
-            return "".join(lines[start:idx]).strip()
-    if start is None:
-        return None
-    return "".join(lines[start:]).strip()
-
-
 def marker_offsets(
     text: str, start_marker: str, end_marker: str
 ) -> tuple[int, int] | None:
-    """Offsets of the single real START/END marker line pair, or None if absent.
+    """Offsets (in `text` coordinates) of the single real START/END marker pair.
 
-    Markers inside fenced code blocks or 4+ space indented code lines are
-    ignored. Raise ValueError for duplicated, nested, misordered, or unbalanced
-    markers, or an unclosed code fence, in the real text.
+    Returns None when no real marker line exists (even if an unclosed code
+    fence exists elsewhere). Raises ValueError when markers exist but are
+    broken, or when a fence is unclosed in a file that carries markers.
     """
-    src = clean_text(text)
+    raw = str(text or "")
+    shift = 1 if raw.startswith("\ufeff") else 0
+    src = raw[shift:]
     lines = src.splitlines(keepends=True)
     starts: list[tuple[int, int]] = []
     ends: list[tuple[int, int]] = []
@@ -153,8 +77,8 @@ def marker_offsets(
         raise ValueError(
             "board-sync markers are duplicated, nested, or unbalanced; fix them by hand"
         )
-    start_at = starts[0][0] + starts[0][1]
-    end_at = ends[0][0] + ends[0][1]
+    start_at = starts[0][0] + starts[0][1] + shift
+    end_at = ends[0][0] + ends[0][1] + shift
     if end_at <= start_at:
         raise ValueError(
             "board-sync end marker precedes start marker; fix them by hand"
@@ -165,14 +89,19 @@ def marker_offsets(
 def snapshot_block_text(text: str, start_marker: str, end_marker: str) -> str | None:
     """The real START..END block text (inclusive), or None when absent.
 
-    Raises ValueError when the markers are broken (see marker_offsets).
+    Raises ValueError when markers are broken (see marker_offsets).
     """
-    src = clean_text(text)
-    offsets = marker_offsets(text, start_marker, end_marker)
+    raw = str(text or "")
+    try:
+        offsets = marker_offsets(raw, start_marker, end_marker)
+    except ValueError:
+        if start_marker not in raw and end_marker not in raw:
+            return None
+        raise
     if offsets is None:
         return None
     start_at, end_at = offsets
-    return src[start_at : end_at + len(end_marker)]
+    return raw[start_at : end_at + len(end_marker)]
 
 
 def self_test() -> int:
@@ -180,34 +109,6 @@ def self_test() -> int:
 
     def check(name: str, ok: bool) -> None:
         checks.append((name, ok))
-
-    sample = (
-        "\ufeff# Title\n\n"
-        "## 2026-01-02 work\n\n"
-        "| A | B |\n|---|---|\n| 1 | 2 |\n\n"
-        "```md\n## 2026-01-03 fake\n```\n\n"
-        "### Sub\nkept inside section\n\n"
-        "## Next action\nGo.\n"
-    )
-    check("BOM stripped first h1", first_h1(sample) == "Title")
-    heads = iter_headings(sample)
-    check(
-        "fenced heading ignored",
-        [h[2] for h in heads] == ["Title", "2026-01-02 work", "Sub", "Next action"],
-    )
-    body = section_body(sample, "2026-01-02 work")
-    check(
-        "section body keeps fenced + subsection, stops at next h2",
-        body is not None
-        and "## 2026-01-03 fake" in body
-        and "### Sub" in body
-        and "Go." not in body,
-    )
-    check(
-        "section lookup is case-insensitive",
-        section_body(sample, "next ACTION") == "Go.",
-    )
-    check("missing section returns None", section_body(sample, "nope") is None)
 
     start, end = "<!-- s:start -->", "<!-- s:end -->"
     fenced_markers = (
@@ -238,11 +139,23 @@ def self_test() -> int:
         "no markers returns None",
         snapshot_block_text("just text\n", start, end) is None,
     )
+    bom_board = "\ufeff# B\n\n" + start + "\nreal\n" + end + "\n\n## Tail\nkeep\n"
+    bom_offsets = marker_offsets(bom_board, start, end)
+    check(
+        "BOM counted in offsets",
+        bom_offsets is not None
+        and bom_board[bom_offsets[0] : bom_offsets[0] + len(start)] == start,
+    )
+    bom_block = snapshot_block_text(bom_board, start, end)
+    check(
+        "BOM snapshot block slices raw text",
+        bom_block == f"{start}\nreal\n{end}",
+    )
     for name, bad in (
         ("duplicate markers raise", f"{start}\n1\n{end}\n\n{start}\n2\n{end}\n"),
         ("end-only marker raises", f"x\n{end}\n"),
         ("misordered markers raise", f"{end}\n{start}\n"),
-        ("unclosed fence raises", f"```md\n{start}\nx\n"),
+        ("unclosed fence with markers raises", f"{start}\n```md\nx\n"),
     ):
         try:
             marker_offsets(bad, start, end)
@@ -255,6 +168,16 @@ def self_test() -> int:
     check(
         "info-string fence line does not close fence",
         marker_offsets(info_fence, start, end) is None,
+    )
+    no_marker_unclosed = "```md\nplain text\n"
+    try:
+        marker_offsets(no_marker_unclosed, start, end)
+        check("unclosed fence without markers still raises in marker_offsets", False)
+    except ValueError:
+        check("unclosed fence without markers still raises in marker_offsets", True)
+    check(
+        "snapshot_block_text treats markerless unclosed fence as absent",
+        snapshot_block_text(no_marker_unclosed, start, end) is None,
     )
 
     passed = sum(1 for _, ok in checks if ok)

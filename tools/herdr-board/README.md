@@ -56,7 +56,7 @@ default keymap, then re-run `--keys`). After installing, run
 - Related repo scripts: `scripts/board-hygiene.py` (title date, staleness,
   PR-state contradictions, done rows in ready groups, live snapshot age),
   `scripts/board-sync.py` (refresh the `<!-- board-sync -->` block),
-  `scripts/board_md.py` (shared fence-aware headings/markers scanner) and
+  `scripts/board_md.py` (shared fence-aware board-sync marker scanner) and
   `scripts/board_model.py` (bridge to `parse.js` for Python tooling).
 
 ## Tests
