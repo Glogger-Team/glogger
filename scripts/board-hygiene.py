@@ -504,7 +504,13 @@ def inspect(
         )
         claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
         lead = _lead_of(cell)
-        scope = lead if PR_RE.search(lead) else cell.split(";", 1)[0]
+        if PR_RE.search(lead):
+            scope = lead
+        else:
+            base = cell.split(";", 1)[0]
+            first_pr = PR_RE.search(base)
+            paren = base.find("(", first_pr.end()) if first_pr else -1
+            scope = base[:paren] if paren != -1 else base
         prs = sorted({int(n) for n in PR_RE.findall(scope)})
         for number in prs:
             if pr_lookup is None:
@@ -724,6 +730,21 @@ def self_test() -> int:
     check(
         "detail PR refs outside the lead are not checked",
         errors == [],
+    )
+    mixed_claim_board = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | **MERGED** PR #10 (follow-up PR #11) |",
+    )
+    seen_mixed: list[int] = []
+
+    def mixed_lookup(number: int) -> tuple[PrResult | None, str | None]:
+        seen_mixed.append(number)
+        return lookup(number)
+
+    errors, _ = inspect(mixed_claim_board, pr_lookup=mixed_lookup)
+    check(
+        "follow-up PR in parenthetical is not part of merged claim",
+        errors == [] and 10 in seen_mixed and 11 not in seen_mixed,
     )
     for wording in (
         "PR #11 cannot be merged",
