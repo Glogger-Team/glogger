@@ -277,15 +277,34 @@ pub fn snapshot_game_state_currencies(
     )
 }
 
+/// Transactional wrapper for live periodic/session-boundary snapshots: opens
+/// an IMMEDIATE transaction over the checked-out write connection, writes the
+/// whole batch, and commits only on success.
+pub fn snapshot_game_state_currencies_atomic(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timestamp: &str,
+    source: &str,
+) -> Result<usize, String> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to start currency snapshot transaction: {e}"))?;
+    let inserted =
+        snapshot_game_state_currencies(&tx, character_name, server_name, timestamp, source)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to commit currency snapshot: {e}"))?;
+    Ok(inserted)
+}
+
 /// Record one live chat-derived currency delta into the absolute series.
 /// `currency_estimate` is the source of truth for the anchored absolute level
 /// (`anchor_amount + delta_since`, updated by `accrue_currency_delta` before
-/// this call); pre-anchor/unanchored events fall back to the latest history
-/// point plus this delta. Same-second `chat_event` rows accumulate their
-/// deltas and take the newest absolute amount; if a snapshot row shares the
-/// timestamp, the chat row supersedes it (event delta + live estimate amount)
-/// so the chat delta is never silently dropped. Successor deltas are refreshed
-/// after insert/update.
+/// this call); events at exactly `anchor_at` are already covered by the export
+/// snapshot and return `Ok(false)` without mutating it. Pre-anchor/unanchored
+/// events fall back to the latest history point plus this delta. Stored
+/// `delta` is always derived from the previous strictly-earlier point
+/// (`0` for the first point), and successor deltas are refreshed after
+/// insert/update.
 pub fn record_chat_currency_delta(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -315,6 +334,9 @@ pub fn record_chat_currency_delta(
         .map_err(|e| format!("Failed to read currency estimate: {e}"))?;
 
     let amount = match anchored {
+        Some((_, Some(anchor_at), _)) if timestamp.as_str() == anchor_at.as_str() => {
+            return Ok(false);
+        }
         Some((anchor_amount, Some(anchor_at), delta_since))
             if timestamp.as_str() > anchor_at.as_str() =>
         {
@@ -331,6 +353,9 @@ pub fn record_chat_currency_delta(
             previous.map_or(delta, |prev| prev + delta)
         }
     };
+    let previous_strict =
+        latest_amount_before(conn, character_name, server_name, currency_key, &timestamp)?;
+    let stored_delta = previous_strict.map_or(0, |prev| amount - prev);
 
     let changed = conn
         .execute(
@@ -339,7 +364,7 @@ pub fn record_chat_currency_delta(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(timestamp, character_name, server_name, currency_key) DO UPDATE SET
                 amount = excluded.amount,
-                delta = currency_quantity_history.delta + excluded.delta,
+                delta = excluded.delta,
                 source = excluded.source",
             rusqlite::params![
                 timestamp,
@@ -347,7 +372,7 @@ pub fn record_chat_currency_delta(
                 server_name.trim(),
                 currency_key.trim(),
                 amount,
-                delta,
+                stored_delta,
                 SOURCE_CHAT_EVENT,
             ],
         )
@@ -379,8 +404,10 @@ pub fn insert_currency_quantity_history(
     source: String,
 ) -> Result<bool, String> {
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
+    let tx = rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Database error: {e}"))?;
     let inserted = insert_currency_quantity_history_row(
-        &conn,
+        &tx,
         &character_name,
         &server_name,
         &timestamp,
@@ -392,7 +419,7 @@ pub fn insert_currency_quantity_history(
     if inserted {
         let normalized_ts = normalize_contract_ts(&timestamp);
         refresh_successor_delta(
-            &conn,
+            &tx,
             &character_name,
             &server_name,
             &currency_key,
@@ -400,6 +427,7 @@ pub fn insert_currency_quantity_history(
             amount,
         )?;
     }
+    tx.commit().map_err(|e| format!("Database error: {e}"))?;
     Ok(inserted)
 }
 
@@ -834,7 +862,8 @@ mod tests {
         let row = point(&conn, "GOLD").unwrap();
         assert_eq!(
             (row.amount, row.delta, row.source.as_str()),
-            (1050, 50, "chat_event")
+            (1050, 0, "chat_event"),
+            "first history point has delta 0 per contract"
         );
 
         // Two events in the same second aggregate deltas and keep the newest
@@ -1029,7 +1058,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rows.len(), 2);
-        assert_eq!((rows[0].amount, rows[0].delta), (5, 5));
+        assert_eq!((rows[0].amount, rows[0].delta), (5, 0));
         assert_eq!((rows[1].amount, rows[1].delta), (8, 3));
+    }
+
+    #[test]
+    fn chat_delta_at_anchor_timestamp_is_skipped() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',0)",
+            [],
+        )
+        .unwrap();
+        assert!(
+            !record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 50)
+                .unwrap(),
+            "anchor-equal event is already covered by the export snapshot"
+        );
+        let row = point(&conn, "GOLD").unwrap();
+        assert_eq!((row.amount, row.delta), (1000, 0));
+        assert_eq!(row.source, SOURCE_SNAPSHOT_IMPORT);
     }
 }

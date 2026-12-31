@@ -8825,7 +8825,7 @@ mod tests {
                 (
                     "2026-10-26 12:05:00".to_string(),
                     1050,
-                    50,
+                    0,
                     "chat_event".to_string()
                 ),
                 (

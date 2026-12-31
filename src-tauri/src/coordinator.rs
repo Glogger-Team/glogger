@@ -397,31 +397,33 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         timestamp: &str,
     ) -> usize {
         match self.db_pool.get_write() {
-            Ok(conn) => match crate::db::currency_history_commands::snapshot_game_state_currencies(
-                &conn,
-                character_name,
-                server_name,
-                timestamp,
-                crate::db::currency_history_commands::SOURCE_SESSION_BOUNDARY,
-            ) {
-                Ok(n) => {
-                    if n > 0 {
-                        startup_log!(
-                            "Currency history session_boundary snapshot: {} row(s) for {} on {}",
-                            n,
-                            character_name,
-                            server_name
-                        );
+            Ok(conn) => {
+                match crate::db::currency_history_commands::snapshot_game_state_currencies_atomic(
+                    &conn,
+                    character_name,
+                    server_name,
+                    timestamp,
+                    crate::db::currency_history_commands::SOURCE_SESSION_BOUNDARY,
+                ) {
+                    Ok(n) => {
+                        if n > 0 {
+                            startup_log!(
+                                "Currency history session_boundary snapshot: {} row(s) for {} on {}",
+                                n,
+                                character_name,
+                                server_name
+                            );
+                        }
+                        n
                     }
-                    n
+                    Err(e) => {
+                        eprintln!(
+                            "[coordinator] currency history session_boundary snapshot failed: {e}"
+                        );
+                        0
+                    }
                 }
-                Err(e) => {
-                    eprintln!(
-                        "[coordinator] currency history session_boundary snapshot failed: {e}"
-                    );
-                    0
-                }
-            },
+            }
             Err(e) => {
                 eprintln!(
                     "[coordinator] currency history session_boundary snapshot skipped, pool checkout failed: {e}"
@@ -456,19 +458,21 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         }
         let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
         let inserted = match self.db_pool.get_write() {
-            Ok(conn) => match crate::db::currency_history_commands::snapshot_game_state_currencies(
-                &conn,
-                &character,
-                &server,
-                &timestamp,
-                crate::db::currency_history_commands::SOURCE_PERIODIC,
-            ) {
-                Ok(n) => n,
-                Err(e) => {
-                    eprintln!("[coordinator] currency history periodic snapshot failed: {e}");
-                    0
+            Ok(conn) => {
+                match crate::db::currency_history_commands::snapshot_game_state_currencies_atomic(
+                    &conn,
+                    &character,
+                    &server,
+                    &timestamp,
+                    crate::db::currency_history_commands::SOURCE_PERIODIC,
+                ) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        eprintln!("[coordinator] currency history periodic snapshot failed: {e}");
+                        0
+                    }
                 }
-            },
+            }
             Err(e) => {
                 eprintln!(
                     "[coordinator] currency history periodic snapshot skipped, pool checkout failed: {e}"
