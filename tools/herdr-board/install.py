@@ -14,7 +14,7 @@ Usage:
   python tools/herdr-board/install.py --force-layout
   python tools/herdr-board/install.py --keys       # add missing key bindings
   python tools/herdr-board/install.py --check      # report drift, write nothing
-  python tools/herdr-board/install.py --dry-run    # preview every write
+  python tools/herdr-board/install.py --dry-run    # preview mod writes (add --layout/--keys to preview those too)
   python tools/herdr-board/install.py --self-test
 
 Mods run from ~/.config/herdr-app/mods/<name>/; `herdr-app check <dir>` validates
@@ -96,10 +96,10 @@ def install_layout(
         return [
             "layouts/glogger.json (skipped: exists; --force-layout overwrites)"
         ], False
+    action = "would overwrite" if current is not None else "would install"
     if check:
-        return ["layouts/glogger.json (drift: would install)"], True
+        return [f"layouts/glogger.json (drift: {action})"], True
     if dry_run:
-        action = "would overwrite" if current is not None else "would install"
         return [f"layouts/glogger.json ({action})"], True
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(wanted)
@@ -113,6 +113,9 @@ def merge_keys(
     merged = dict(existing)
     for section, bindings in fragment.items():
         if not isinstance(bindings, dict):
+            continue
+        if section in merged and not isinstance(merged[section], dict):
+            notes.append(f"keys.json {section}: not an object; skipped")
             continue
         current = merged.get(section)
         current_dict = dict(current) if isinstance(current, dict) else {}
@@ -133,7 +136,7 @@ def install_keys(
 ) -> tuple[list[str], bool]:
     fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
     target = config / "keys.json"
-    if not target.is_file():
+    if not target.exists():
         return [
             (
                 "keys.json (missing; open herdr-app once to create defaults, "
@@ -142,7 +145,7 @@ def install_keys(
         ], False
     try:
         existing = json.loads(target.read_text(encoding="utf-8"))
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         return [f"keys.json (unreadable: {exc})"], False
     if not isinstance(existing, dict):
         return ["keys.json (not a JSON object; skipped)"], False
@@ -287,14 +290,19 @@ def self_test() -> int:
         check("CLI --dry-run writes no mods", not (config / "mods").exists())
         check(
             "CLI --dry-run summary says would change",
-            "would change" in out.getvalue() and " changed," not in out.getvalue(),
+            "herdr-board: 8 would change, 0 mod files up to date" in out.getvalue(),
         )
 
         sync_mods(config)
         keys.write_text(json.dumps({"global": {}}), encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
             rc = main(["--config", str(config), "--check", "--keys"])
         check("--check --keys missing binding exits 1", rc == 1)
+        check(
+            "--check --keys summary counts key drift",
+            "herdr-board: 1 drifted, 6 mod files up to date" in out.getvalue(),
+        )
         check(
             "--check --keys leaves keys.json alone",
             json.loads(keys.read_text(encoding="utf-8")) == {"global": {}},
@@ -329,7 +337,7 @@ def self_test() -> int:
         check(
             "--check exits 1 on mod drift",
             rc == 1
-            and "drifted" in out.getvalue()
+            and "herdr-board: 1 drifted, 5 mod files up to date" in out.getvalue()
             and mod_path.read_text(encoding="utf-8") == "drift",
         )
         mod_path.write_bytes(original_mod)
@@ -338,14 +346,34 @@ def self_test() -> int:
         notes, changed_flag = install_keys(config, check=False)
         check(
             "unreadable keys.json is reported, not raised",
-            any("unreadable" in n for n in notes) and not changed_flag,
+            any("unreadable" in n for n in notes)
+            and not changed_flag
+            and keys.read_text(encoding="utf-8") == "{not json",
         )
         keys.write_text("[1, 2]", encoding="utf-8")
         notes, changed_flag = install_keys(config, check=False)
         check(
             "non-object keys.json is reported, not raised",
-            any("not a JSON object" in n for n in notes) and not changed_flag,
+            any("not a JSON object" in n for n in notes)
+            and not changed_flag
+            and keys.read_text(encoding="utf-8") == "[1, 2]",
         )
+        keys.write_text(json.dumps({"global": None}), encoding="utf-8")
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "non-object keys section is skipped, not overwritten",
+            any("global: not an object; skipped" in n for n in notes)
+            and not changed_flag
+            and json.loads(keys.read_text(encoding="utf-8")) == {"global": None},
+        )
+        keys.unlink()
+        keys.mkdir()
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "unreadable keys.json path (directory) is reported, not raised",
+            any("unreadable" in n for n in notes) and not changed_flag,
+        )
+        keys.rmdir()
         layouts_dir = config / "layouts"
         layouts_dir.mkdir(parents=True, exist_ok=True)
         layouts_dir.joinpath("glogger.json").write_text("{}", encoding="utf-8")
@@ -356,6 +384,17 @@ def self_test() -> int:
             "check of differing layout without force is not drift",
             "differs" in notes[0] and not changed_flag,
         )
+        notes, changed_flag = install_layout(
+            config, force=True, check=True, dry_run=False
+        )
+        check(
+            "check --force-layout reports overwrite drift",
+            "drift: would overwrite" in notes[0] and changed_flag,
+        )
+        check(
+            "check --force-layout leaves layout untouched",
+            layouts_dir.joinpath("glogger.json").read_text(encoding="utf-8") == "{}",
+        )
         layouts_dir.joinpath("glogger.json").unlink()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -365,6 +404,22 @@ def self_test() -> int:
             rc == 1
             and not layouts_dir.joinpath("glogger.json").exists()
             and "drifted" in out.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        config.mkdir(parents=True)
+        (config / "keys.json").write_text(
+            json.dumps({"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}),
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config), "--layout", "--keys"])
+        check(
+            "normal mode summary says changed with total",
+            rc == 0
+            and "herdr-board: 8 changed, 0 mod files up to date" in out.getvalue(),
         )
 
     saved_env = os.environ.get("HERDR_APP_HOME")

@@ -254,8 +254,12 @@ export default class AgentBoardPersonal extends View {
     const title = this.cardTitle(a, term, row);
     const { ticket } = this.labelOf(term);
     const since = Number.isFinite(a.since) && a.since ? a.since : null;
-    if (!since && !this.observed[a.address]) this.observed[a.address] = Date.now();
-    const elapsed = `${ageOf(Date.now() - (since || this.observed[a.address]))} observed`;
+    const seen = this.observed[a.address];
+    if (!since && (!seen || seen.status !== a.status)) {
+      this.observed[a.address] = { status: a.status, at: Date.now() };
+    }
+    const fallbackAt = this.observed[a.address]?.at ?? Date.now();
+    const elapsed = `${ageOf(Date.now() - (since || fallbackAt))} observed`;
     const metaParts = [a.space_name];
     if (ticket && row) metaParts.push(ticket);
     else if (ticket) metaParts.push(ticket);

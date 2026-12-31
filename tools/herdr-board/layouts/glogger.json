@@ -214,7 +214,7 @@
     "active_only": {
       "kind": "switch",
       "label": "Active tracks only",
-      "description": "Hide merged tracks and merged frontier rows in the glogger board.",
+      "description": "Hide merged tracks and merged or done frontier rows in the glogger board.",
       "default": false
     },
     "default_view": {

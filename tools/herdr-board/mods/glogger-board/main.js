@@ -47,7 +47,7 @@ function tone(t, kind) {
 // Frontier "Blocked by" cells use "merged …" / "done — …" / "none" / a dependency.
 function frontierKind(blockedBy) {
   const s = String(blockedBy ?? "").trim();
-  if (!s || /^(none|—|-)$/i.test(s)) return "ready";
+  if (!s || /^none\b/i.test(s) || /^[—–-](\s|$)/.test(s)) return "ready";
   if (/^merged\b/i.test(s)) return "merged";
   if (/^done\b/i.test(s)) return "complete";
   return "blocked";
@@ -279,15 +279,17 @@ export default class GloggerBoard extends View {
         this.data = parseBoard(text);
         this.mtime = Date.now();
         this.mtimeChecked = 0;
-        if (hadText && hiddenGap && !checking()) {
+        if (!checking()) {
           const sig = textSignature(text);
           if (shared("gloggerBoard.hiddenNotify") !== sig) {
             setShared("gloggerBoard.hiddenNotify", sig);
-            notify({
-              title: "Board updated",
-              body: `${this.data.rows.length} tracks · ${this.data.updated || "board.md"}`,
-              level: "info",
-            });
+            if (hadText && hiddenGap) {
+              notify({
+                title: "Board updated",
+                body: `${this.data.rows.length} tracks · ${this.data.updated || "board.md"}`,
+                level: "info",
+              });
+            }
           }
         }
       }
@@ -387,10 +389,21 @@ export default class GloggerBoard extends View {
     if (checking()) return;
     const stored = shared("gloggerBoard.flips");
     const prev =
-      stored && typeof stored === "object" && !Array.isArray(stored) ? stored : null;
+      stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
     const prevAgents =
-      prev && prev.agents && typeof prev.agents === "object" ? prev.agents : null;
-    const prevRows = prev && prev.rows && typeof prev.rows === "object" ? prev.rows : null;
+      prev.agents && typeof prev.agents === "object" ? prev.agents : null;
+    let prevRowsAll =
+      prev.rows && typeof prev.rows === "object" && !Array.isArray(prev.rows)
+        ? prev.rows
+        : {};
+    const legacyRows = Object.values(prevRowsAll).some(
+      (v) => v && typeof v === "object" && ("kind" in v || "badge" in v)
+    );
+    if (legacyRows) prevRowsAll = {};
+    const prevRows =
+      prevRowsAll[this.file] && typeof prevRowsAll[this.file] === "object"
+        ? prevRowsAll[this.file]
+        : null;
     const pending = [];
     const agentMap = {};
     for (const a of live) agentMap[a.address] = a.status;
@@ -408,8 +421,10 @@ export default class GloggerBoard extends View {
         }
       }
     }
-    const rowMap = {};
+    const nextRowsAll = { ...prevRowsAll };
+    let rowsChanged = false;
     if (d) {
+      const rowMap = {};
       for (const r of d.rows) rowMap[r.title] = { badge: r.badge, kind: r.kind };
       if (prevRows) {
         for (const r of d.rows) {
@@ -424,12 +439,14 @@ export default class GloggerBoard extends View {
           }
         }
       }
+      rowsChanged = JSON.stringify(prevRows) !== JSON.stringify(rowMap);
+      if (rowsChanged) nextRowsAll[this.file] = rowMap;
     }
-    const changed =
-      !prev ||
-      JSON.stringify(prev.agents) !== JSON.stringify(agentMap) ||
-      JSON.stringify(prev.rows) !== JSON.stringify(rowMap);
-    if (changed) setShared("gloggerBoard.flips", { agents: agentMap, rows: rowMap });
+    const agentsChanged =
+      !prevAgents || JSON.stringify(prevAgents) !== JSON.stringify(agentMap);
+    if (agentsChanged || rowsChanged) {
+      setShared("gloggerBoard.flips", { agents: agentMap, rows: nextRowsAll });
+    }
     for (const n of pending) notify(n);
   }
 
@@ -547,8 +564,8 @@ export default class GloggerBoard extends View {
     if (m.control || m.alt || m.platform) return;
     const k = String(e.key || "").toLowerCase();
     if (this.filterFocused) {
-      if (k === "escape" && this.filterInput) {
-        this.filterInput.blur();
+      if (k === "escape") {
+        this.h.focus();
         cx.stop_propagation();
       }
       return;
@@ -1354,7 +1371,7 @@ export default class GloggerBoard extends View {
             .child(
               terms.length
                 ? `No frontier rows match “${filterText}”. Clear the filter to see all.`
-                : activeOnly
+                : activeOnly && (d.frontier || []).length > 0
                   ? "No active frontier rows — all merged or done. Turn off Active only to show them."
                   : "No frontier tables in board.md yet."
             )

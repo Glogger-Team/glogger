@@ -143,6 +143,28 @@ test("parseBoard strips long bold leads from detail and truncates the badge", ()
   assert.ok(row.badge.length <= 43 && row.badge.endsWith("…"));
   assert.equal(row.detail, "after text");
   assert.equal(row.kind, "blocked");
+  assert.equal(row.meta, "");
+});
+
+test("parseBoard strips semicolon detail leads and truncates long details", () => {
+  const longTail = "x".repeat(230);
+  const board = `# B (updated 2026-01-03)
+
+## 2026-01-03 work
+
+| Track | Worktree | Agent | State |
+|---|---|---|---|
+| ticket 13 queued | — | — | queued after 15; touches ${longTail} |
+| ticket 14 bold semi | — | — | **QUEUED P1**; after 14 |
+`;
+  const b = parseBoard(board);
+  const [queued, boldSemi] = b.rows;
+  assert.equal(queued.badge, "queued after 15");
+  assert.ok(queued.detail.startsWith("touches xxx") && queued.detail.endsWith("…"));
+  assert.ok(queued.detail.length <= 190);
+  assert.equal(queued.kind, "idle");
+  assert.equal(boldSemi.badge, "QUEUED P1");
+  assert.equal(boldSemi.detail, "after 14");
 });
 
 test("parseBoard fixes frontier fallback columns, duplicate labels and no-### groups", () => {
@@ -308,4 +330,24 @@ test("matchLive ignores unrelated agents and prefers higher scores", () => {
     ],
   );
   assert.equal(both.rowAgents[0].address, "t_high");
+
+  const tieRank = matchLive(
+    rows,
+    [
+      agent("t_work", { status: "working", tab_name: "TimerCleanup" }),
+      agent("t_block", { status: "blocked", tab_name: "TimerCleanup" }),
+    ],
+    [{ address: "t_work" }, { address: "t_block" }],
+  );
+  assert.equal(tieRank.rowAgents[0].address, "t_block");
+
+  const tieSince = matchLive(
+    rows,
+    [
+      agent("t_old", { status: "working", tab_name: "TimerCleanup", since: 100 }),
+      agent("t_new", { status: "working", tab_name: "TimerCleanup", since: 500 }),
+    ],
+    [{ address: "t_old" }, { address: "t_new" }],
+  );
+  assert.equal(tieSince.rowAgents[0].address, "t_new");
 });

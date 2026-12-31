@@ -344,6 +344,11 @@ def inspect(
         snap_age = live_snapshot_age_minutes(text, now_ms)
         if snap_age == "malformed":
             warnings.append("Live snapshot block has no parseable generated timestamp")
+        elif isinstance(snap_age, (int, float)) and snap_age < 0:
+            warnings.append(
+                "Live snapshot generated timestamp is in the future — "
+                "check the stamp/clock"
+            )
         elif isinstance(snap_age, (int, float)) and snap_age > snapshot_max_minutes:
             warnings.append(
                 f"Live snapshot generated {_format_age(int(snap_age * 60000))} ago "
@@ -576,6 +581,11 @@ def self_test() -> int:
     check(
         "absent board-sync block emits no snapshot warning",
         not any("Live snapshot" in w for w in warnings),
+    )
+    errors, warnings = inspect(snap_board, now_ms=snap_ms - 60000, pr_lookup=lookup)
+    check(
+        "future snapshot timestamp warns",
+        any("in the future" in w for w in warnings),
     )
 
     canonical_ready = clean_board.replace(

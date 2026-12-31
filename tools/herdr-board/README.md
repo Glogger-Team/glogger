@@ -23,7 +23,7 @@ re-run the installer instead of editing the config copies.
 python tools/herdr-board/install.py            # mods + parse.js
 python tools/herdr-board/install.py --layout   # also install layout if absent
 python tools/herdr-board/install.py --keys     # add missing key bindings
-python tools/herdr-board/install.py --dry-run  # preview every write, including layout/keys
+python tools/herdr-board/install.py --dry-run --layout --keys  # preview every write
 python tools/herdr-board/install.py --check    # report drift, write nothing
 ```
 

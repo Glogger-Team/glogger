@@ -54,7 +54,7 @@ function detailOf(state) {
   let s = strip(state);
   const lead = leadOf(state);
   if (lead && s.toLowerCase().startsWith(lead.toLowerCase())) {
-    s = s.slice(lead.length).replace(/^[\s:—–-]+/, "");
+    s = s.slice(lead.length).replace(/^[\s:;—–-]+/, "");
   }
   if (s.length > 190) s = s.slice(0, 188).trimEnd() + "…";
   return s;
@@ -263,12 +263,14 @@ export function parseBoard(text) {
   }
 
   const nextSec = sections.find((s) => /^next action/i.test(s.heading));
-  const nextAction = nextSec
-    ? nextSec.lines
-        .join("\n")
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .trim()
-    : "";
+  let nextLines = [];
+  if (nextSec) {
+    const markerAt = nextSec.lines.findIndex((l) =>
+      l.includes("<!-- board-sync:start -->")
+    );
+    nextLines = markerAt >= 0 ? nextSec.lines.slice(0, markerAt) : nextSec.lines;
+  }
+  const nextAction = nextLines.join("\n").trim();
 
   const frontierSec = sections.find((s) => /frontier/i.test(s.heading));
   const frontier = frontierSec ? frontierGroups(frontierSec) : [];
