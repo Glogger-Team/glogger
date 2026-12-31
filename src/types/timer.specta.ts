@@ -7,6 +7,12 @@ export type SaveTimerInput = {
 	paused_at?: string | null,
 	area_key?: string | null,
 	source?: string | null,
+	/**
+	 *  Stable frontend-generated idempotency key for inserts. When present,
+	 *  a lost-IPC retry upserts by (character, server, client_id) instead of
+	 *  inserting a duplicate row.
+	 */
+	client_id?: string | null,
 };
 
 export type UserTimer = {
@@ -19,4 +25,5 @@ export type UserTimer = {
 	paused_at?: string | null,
 	area_key?: string | null,
 	source: string,
+	client_id?: string | null,
 };

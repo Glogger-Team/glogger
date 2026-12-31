@@ -23,7 +23,7 @@ repos:
         stages: [pre-commit]
       - id: lint-full
         name: lint push set (mise)
-        entry: mise run lint
+        entry: mise run lint:push
         language: system
         pass_filenames: false
         always_run: true
