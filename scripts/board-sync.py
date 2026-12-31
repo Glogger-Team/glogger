@@ -93,9 +93,9 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
         elif indent <= 3 and stripped.startswith(("```", "~~~")):
             ch = stripped[0]
             fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
-        elif stripped == START:
+        elif indent <= 3 and stripped == START:
             starts.append((offset, line.find(START)))
-        elif stripped == END:
+        elif indent <= 3 and stripped == END:
             ends.append((offset, line.find(END)))
         offset += len(line)
     if fence:
@@ -528,6 +528,13 @@ def self_test() -> int:
     check(
         "info-string fence line does not close outer fence",
         info_out.startswith(info_fence.rstrip("\n")),
+    )
+    indented_markers = f"# B\n\n    {START}\n    example\n    {END}\n\n## Notes\n"
+    indented_markers_out = upsert_block(indented_markers, block)
+    check(
+        "indented-code markers ignored, block appended",
+        indented_markers_out.startswith(indented_markers.rstrip("\n"))
+        and indented_markers_out.rstrip("\n").endswith(END),
     )
     try:
         upsert_block(f"```md\n{START}\nx\n", block)

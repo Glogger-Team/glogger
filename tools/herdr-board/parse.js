@@ -121,8 +121,9 @@ export function prsFrom(text) {
 
 export function agentTokensFrom(cell) {
   return strip(cell)
+    .replace(/\s*\([^)]*\)(?=\s*(?:[+,/;|]|$))/g, "")
     .split(/[+,/;|]/)
-    .map((s) => s.trim().replace(/\s*\([^)]*\)\s*$/, "").trim())
+    .map((s) => s.trim())
     .filter((s) => s && !/^[—–-]+$/.test(s));
 }
 

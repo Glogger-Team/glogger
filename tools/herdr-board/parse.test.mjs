@@ -121,6 +121,10 @@ test("small parsers: classify, badgeOf, refs", () => {
     agentTokensFrom("PrePushScope(rate-limited mid-gate)+parent+BReview13"),
     ["PrePushScope", "parent", "BReview13"],
   );
+  assert.deepEqual(
+    agentTokensFrom("PrePushScope(rate-limited/pass)+parent"),
+    ["PrePushScope", "parent"],
+  );
 });
 
 test("withTitleDate rewrites, appends and preserves line endings", () => {

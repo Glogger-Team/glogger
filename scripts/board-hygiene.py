@@ -282,12 +282,12 @@ def live_snapshot_age_minutes(text: str, now_ms: int) -> float | str | None:
             if region is not None:
                 break
             continue
-        if stripped == SNAPSHOT_START and region is None:
+        if indent <= 3 and stripped == SNAPSHOT_START and region is None:
             region = [line]
             continue
         if region is not None:
             region.append(line)
-            if stripped == SNAPSHOT_END:
+            if indent <= 3 and stripped == SNAPSHOT_END:
                 break
     if region is None:
         return None
@@ -473,7 +473,9 @@ def inspect(
             lead_cf,
         )
         claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
-        prs = sorted({int(n) for n in PR_RE.findall(cell)})
+        lead = _lead_of(cell)
+        scope = lead if PR_RE.search(lead) else cell.split(";", 1)[0]
+        prs = sorted({int(n) for n in PR_RE.findall(scope)})
         for number in prs:
             if pr_lookup is None:
                 continue
@@ -684,6 +686,15 @@ def self_test() -> int:
         "not-yet-been-merged wording is not a merged claim",
         not any("track row says merged" in e for e in errors),
     )
+    detail_pr_board = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | **PR #11 PR-ready**; rebased on merged PR #10 |",
+    )
+    errors, _ = inspect(detail_pr_board, pr_lookup=lookup)
+    check(
+        "detail PR refs outside the lead are not checked",
+        errors == [],
+    )
 
     errors, warnings = inspect(
         clean_board,
@@ -804,8 +815,33 @@ def self_test() -> int:
     errors, warnings = inspect(
         example_then_real, now_ms=snap_ms + 30 * 60000, pr_lookup=lookup
     )
+    real_age = live_snapshot_age_minutes(example_then_real, snap_ms + 30 * 60000)
     check(
         "real snapshot after fenced example uses real timestamp",
+        not any("Live snapshot" in w for w in warnings)
+        and isinstance(real_age, (int, float))
+        and abs(real_age - 30.0) < 0.01,
+    )
+    errors, warnings = inspect(
+        example_then_real, now_ms=snap_ms + 90 * 60000, pr_lookup=lookup
+    )
+    check(
+        "real snapshot after fenced example goes stale with real age",
+        any("Live snapshot generated 1h ago" in w for w in warnings),
+    )
+    indented_example = (
+        f"    {SNAPSHOT_START}\n"
+        "    ## Live snapshot (generated 2020-01-01 00:00 UTC)\n"
+        f"    {SNAPSHOT_END}\n"
+    )
+    indented_then_real = (
+        clean_board.rstrip("\n") + "\n\n" + indented_example + "\n" + real_block
+    )
+    errors, warnings = inspect(
+        indented_then_real, now_ms=snap_ms + 30 * 60000, pr_lookup=lookup
+    )
+    check(
+        "indented snapshot example ignored, real block used",
         not any("Live snapshot" in w for w in warnings),
     )
     errors, warnings = inspect(snap_board, now_ms=snap_ms - 60000, pr_lookup=lookup)
