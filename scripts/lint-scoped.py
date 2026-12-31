@@ -90,16 +90,44 @@ SCOPE_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_]+):\s*(?:#.*)?$")
 UNSUPPORTED_GLOB_CHARS = frozenset("!{}[]()+@#\\")
 
 
+def _quoted_scalar_end(raw: str) -> int | None:
+    """Index of the closing quote for a scalar that starts with a quote."""
+    quote = raw[0]
+    idx = 1
+    while idx < len(raw):
+        ch = raw[idx]
+        if quote == "'" and ch == "'":
+            if idx + 1 < len(raw) and raw[idx + 1] == "'":
+                idx += 2
+                continue
+            return idx
+        if quote == '"' and ch == "\\":
+            idx += 2
+            continue
+        if ch == quote:
+            return idx
+        idx += 1
+    return None
+
+
 def strip_inline_comment(raw: str) -> str:
-    """Strip an unquoted YAML inline comment (` #...`) from a pattern line."""
-    quote: str | None = None
+    """Strip an unquoted YAML inline comment (` #...`) from a pattern line.
+
+    Quotes delimit only when the scalar starts with one: a plain scalar's
+    apostrophe is literal, and inside single quotes `''` escapes a quote.
+    """
+    if raw[:1] in ("'", '"'):
+        end = _quoted_scalar_end(raw)
+        if end is None:
+            return raw.strip()
+        tail = raw[end + 1 :]
+        if not tail.strip():
+            return raw[: end + 1]
+        if tail[:1].isspace() and tail.lstrip().startswith("#"):
+            return raw[: end + 1]
+        return raw.strip()
     for idx, ch in enumerate(raw):
-        if quote is not None:
-            if ch == quote:
-                quote = None
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "#" and (idx == 0 or raw[idx - 1].isspace()):
+        if ch == "#" and idx > 0 and raw[idx - 1].isspace():
             return raw[:idx].rstrip()
     return raw.strip()
 
@@ -148,15 +176,22 @@ def parse_ci_filters(workflow_text: str) -> dict[str, list[str]]:
         if stripped.startswith("- "):
             if current is None:
                 raise ValueError(f"filter pattern before scope name: {stripped}")
-            raw = stripped[2:].strip()
+            raw = strip_inline_comment(stripped[2:].strip())
+            if raw[:1] in ("'", '"'):
+                quote = raw[0]
+                if _quoted_scalar_end(raw) != len(raw) - 1:
+                    raise ValueError(
+                        f"malformed quoted CI filter pattern {raw!r} "
+                        "(update lint-scoped.py)"
+                    )
+                raw = raw[1:-1]
+                if quote == "'":
+                    raw = raw.replace("''", "'")
             if "\\" in raw:
                 raise ValueError(
                     f"unsupported backslash escape in CI filter pattern {raw!r} "
                     "(update lint-scoped.py)"
                 )
-            raw = strip_inline_comment(raw)
-            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
-                raw = raw[1:-1]
             if not raw:
                 raise ValueError(f"empty filter pattern under {current}")
             if any(ch in UNSUPPORTED_GLOB_CHARS for ch in raw):
@@ -460,6 +495,8 @@ def self_test() -> int:
     base_sha, diff_paths = changed_files(
         "main", git_text=fake_git_text, git_bytes=fake_git_bytes
     )
+    diff_active = compute_active_scopes(filters, diff_paths)
+    diff_plan = build_plan(filters, diff_paths, "BASE")
     check(
         "changed_files pins git diff --name-only --no-renames -z invocation",
         base_sha == "BASE_SHA"
@@ -470,9 +507,14 @@ def self_test() -> int:
             ["diff", "--name-only", "--no-renames", "-z", "BASE_SHA", "HEAD"],
         ]
         and diff_paths == ["docs/caf\udce9.md", "docs/foo.rs", "src-tauri/src/foo.rs"]
-        and "rust" in build_plan(filters, diff_paths, "BASE").active_scopes
-        and "markdown" in build_plan(filters, diff_paths, "BASE").active_scopes,
-        f"sha={base_sha} calls={git_calls} paths={diff_paths}",
+        and diff_active == {"markdown", "rust", "review", "parity_ipc", "sql"}
+        and diff_plan.mode == "full"
+        and diff_plan.reason == "rust",
+        (
+            f"sha={base_sha} calls={git_calls} paths={diff_paths} "
+            f"active={sorted(diff_active)} mode={diff_plan.mode} "
+            f"reason={diff_plan.reason}"
+        ),
     )
 
     def dirty_git_text(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -623,6 +665,26 @@ def self_test() -> int:
         and glob_to_regex(commented["docs"][0]).match("docs/x.md") is not None,
         commented,
     )
+    check(
+        "strip_inline_comment pins quote-state handling",
+        strip_inline_comment("'docs/ #x'") == "'docs/ #x'"
+        and strip_inline_comment('"docs/ #x"') == '"docs/ #x"'
+        and strip_inline_comment("'docs/**' # note") == "'docs/**'"
+        and strip_inline_comment("docs/it's/** # note") == "docs/it's/**"
+        and strip_inline_comment("'docs/it''s/**' # note") == "'docs/it''s/**'",
+    )
+    quoted_positive = parse_ci_filters(
+        "filters: |\n"
+        "  docs:\n"
+        "    - 'scripts/**' # C:\\foo\n"
+        "    - docs/it's/** # plain scalar apostrophe\n"
+        "    - 'docs/it''s/**' # YAML '' escape\n"
+    )
+    check(
+        "parse_ci_filters strips comments after quoted and plain scalars",
+        quoted_positive == {"docs": ["scripts/**", "docs/it's/**", "docs/it's/**"]},
+        quoted_positive,
+    )
     malformed = (
         ("duplicate scope", "filters: |\n  a:\n    - 'x'\n  a:\n    - 'y'\n"),
         ("empty scope", "filters: |\n  a:\n  b:\n    - 'x'\n"),
@@ -631,6 +693,8 @@ def self_test() -> int:
         ("negation", "filters: |\n  a:\n    - '!docs/**'\n"),
         ("backslash escape", "filters: |\n  a:\n    - 'scripts/\\*.py'\n"),
         ("literal hash in pattern", "filters: |\n  a:\n    - 'docs/#x'\n"),
+        ("in-quote space-hash", "filters: |\n  a:\n    - 'docs/ #x'\n"),
+        ("unterminated quote", "filters: |\n  a:\n    - 'docs/**\n"),
     )
     for label, text in malformed:
         try:
