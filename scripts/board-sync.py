@@ -13,8 +13,10 @@ and `hc ls --json`:
 
 Text outside the markers is never modified; the block carries no State/Status
 table so the herdr-app glogger-board panel keeps rendering the curated
-sections. `--dry-run` prints the block, `--check` exits 1 when the file would
-change, and `--self-test` pins the pure helpers.
+sections. `--dry-run` prints the block without writing; `--check` exits 1 when
+the file would change; `--dry-run --check` prints the preview and still exits
+1 on drift; marker validation always runs; `--self-test` pins the pure
+helpers.
 """
 
 from __future__ import annotations
@@ -530,6 +532,63 @@ def self_test() -> int:
             rc == 1 and "cannot read" in out.getvalue(),
         )
 
+        bad_markers = Path(tmp) / "bad-markers.md"
+        bad_text = f"{START}\nbroken\n"
+        bad_markers.write_text(bad_text, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_markers), "--dry-run"])
+        check(
+            "dry-run validates broken markers without printing block",
+            rc == 1
+            and "board-sync:" in out.getvalue()
+            and "needs updating" not in out.getvalue()
+            and bad_markers.read_text(encoding="utf-8") == bad_text,
+        )
+
+        cli_board = Path(tmp) / "cli.md"
+        cli_old = f"# B\n\n{START}\nOLD\n{END}\n\n## Tail\nkeep\n"
+        cli_board.write_text(cli_old, encoding="utf-8")
+        fixed_block = f"{START}\nNEW\n{END}"
+        saved_collect = collect
+        saved_render = render_block
+        try:
+            globals()["collect"] = lambda repo: ([], [], [], [])
+            globals()["render_block"] = lambda *_args: fixed_block
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["--board", str(cli_board), "--dry-run", "--check"])
+            check(
+                "dry-run --check exits 1 on drift, prints block, no write",
+                rc == 1
+                and fixed_block in out.getvalue()
+                and "needs updating" in out.getvalue()
+                and cli_board.read_text(encoding="utf-8") == cli_old,
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["--board", str(cli_board), "--dry-run"])
+            check(
+                "dry-run alone prints block and exits 0 without writing",
+                rc == 0
+                and fixed_block in out.getvalue()
+                and cli_board.read_text(encoding="utf-8") == cli_old,
+            )
+            cli_new = f"# B\n\n{fixed_block}\n\n## Tail\nkeep\n"
+            cli_board.write_text(cli_new, encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["--board", str(cli_board), "--dry-run", "--check"])
+            check(
+                "dry-run --check exits 0 when up to date",
+                rc == 0
+                and "up to date" in out.getvalue()
+                and cli_board.read_text(encoding="utf-8") == cli_new,
+            )
+        finally:
+            globals()["collect"] = saved_collect
+            globals()["render_block"] = saved_render
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         if not ok:
@@ -556,18 +615,16 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError) as exc:
         print(f"board-sync: cannot read {path}: {exc}")
         return 1
-    if not args.dry_run:
-        try:
-            marker_offsets(text)
-        except ValueError as exc:
-            print(f"board-sync: {exc}")
-            return 1
+    try:
+        marker_offsets(text)
+    except ValueError as exc:
+        print(f"board-sync: {exc}")
+        return 1
     worktrees, prs, terminals, notes = collect(args.repo)
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     block = render_block(worktrees, prs, terminals, notes, generated)
     if args.dry_run:
         print(block)
-        return 0
     try:
         next_text = upsert_block(text, block)
     except ValueError as exc:
@@ -582,6 +639,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         print(f"board-sync: {path} needs updating")
         return 1
+    if args.dry_run:
+        return 0
     with open(path, "w", encoding="utf-8", newline="") as handle:
         handle.write(next_text)
     print(
