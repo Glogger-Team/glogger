@@ -23,8 +23,19 @@
       </button>
     </div>
 
-    <div v-if="vaultLabelError" class="text-[10px] text-amber-400" role="alert">
-      {{ vaultLabelError }}
+    <div
+      v-if="vaultLabelError"
+      class="text-[10px] text-amber-400 flex items-center gap-2"
+      role="alert"
+    >
+      <span>{{ vaultLabelError }}</span>
+      <button
+        type="button"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        @click="loadVaultLabels()"
+      >
+        Retry
+      </button>
     </div>
 
     <SkeletonLoader v-if="loading" variant="text" :lines="4" />
@@ -197,6 +208,10 @@ import {
   type HiddenIdsOp,
   type PendingHiddenOp,
 } from "../../../composables/recipeHiddenOps";
+import {
+  buildRecipeStorageFingerprint,
+  formatRecipeItemLocations,
+} from "../../../composables/recipeItemsLocation";
 import EmptyState from "../../Shared/EmptyState.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 import ItemInline from "../../Shared/Item/ItemInline.vue";
@@ -249,21 +264,8 @@ function normalizeHiddenIds(value: unknown): number[] {
   );
 }
 
-function locationLabel(location: string): string {
-  if (location === "Inventory") return "Inventory";
-  const friendly = vaultLabels.value.get(location);
-  if (friendly) return friendly;
-  if (location.startsWith("*AccountStorage_")) {
-    return `Account Storage (${location.replace("*AccountStorage_", "")})`;
-  }
-  return location;
-}
-
 function formatLocations(item: RecipeItemMatch): string {
-  if (item.locations.length === 0) return "";
-  return item.locations
-    .map((loc) => `${locationLabel(loc.location)} ×${loc.count}`)
-    .join(", ");
+  return formatRecipeItemLocations(item.locations, vaultLabels.value);
 }
 
 const settings = useSettingsStore();
@@ -628,22 +630,26 @@ async function load(showLoading = true) {
   }
 }
 
+async function loadVaultLabels() {
+  vaultLabelError.value = "";
+  try {
+    const zones = await gameData.getStorageVaultZones();
+    const labels = new Map<string, string>();
+    for (const zone of zones) {
+      if (zone.npc_friendly_name) {
+        labels.set(zone.vault_key, zone.npc_friendly_name);
+      }
+    }
+    vaultLabels.value = labels;
+  } catch (e) {
+    vaultLabelError.value = `Could not load storage vault names; showing raw vault keys: ${e instanceof Error ? e.message : String(e)}`;
+    console.warn("[RecipeItemsWidget] Failed to load vault names:", e);
+  }
+}
+
 onMounted(() => {
   void load(true);
-  gameData
-    .getStorageVaultZones()
-    .then((zones) => {
-      const labels = new Map<string, string>();
-      for (const zone of zones) {
-        labels.set(zone.vault_key, zone.npc_friendly_name ?? zone.vault_key);
-      }
-      vaultLabels.value = labels;
-      vaultLabelError.value = "";
-    })
-    .catch((e) => {
-      vaultLabelError.value = `Could not load storage vault names; showing raw vault keys: ${e instanceof Error ? e.message : String(e)}`;
-      console.warn("[RecipeItemsWidget] Failed to load vault names:", e);
-    });
+  void loadVaultLabels();
 });
 
 // Debounced reload when inventory contents change — avoids flashing on every
@@ -656,10 +662,7 @@ const inventoryFingerprint = computed(() =>
     .join("\0"),
 );
 const storageFingerprint = computed(() =>
-  gameState.storage
-    .map((s) => `${s.vault_key}:${s.item_name}:${s.stack_size}`)
-    .sort()
-    .join("\0"),
+  buildRecipeStorageFingerprint(gameState.storage),
 );
 
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
