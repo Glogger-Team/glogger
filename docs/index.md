@@ -65,7 +65,7 @@ Per-screen documentation organized by view.
 
 ### Dashboard
 
-- [dashboard.md](features/screens/dashboard.md) — Dashboard screen: widget registry, 6-column grid, drag-to-reorder, settings pane.
+- [dashboard.md](features/screens/dashboard.md) — Dashboard screen: widget registry, responsive auto-fill grid (minmax 280px), drag-to-reorder, settings pane.
   - [widget-status.md](features/screens/dashboard/widget-status.md) — Status widget: weather, combat/mount, effects, currencies.
   - [widget-skill-tracking.md](features/screens/dashboard/widget-skill-tracking.md) — Live Skill Tracking widget: session XP gains.
   - [widget-items-incoming.md](features/screens/dashboard/widget-items-incoming.md) — Items Incoming widget: loot, crafts, summoned.
@@ -117,7 +117,7 @@ Per-screen documentation organized by view.
 
 - [economics.md](features/screens/economics.md) — Economics screen: architecture, component hierarchy, market/farming/surveying.
   - [economics-market.md](features/screens/economics/economics-market.md) — Market Prices tab: player-maintained price database.
-  - [economics-farming.md](features/screens/economics/economics-farming.md) — Farming tab: session-based profitability tracking.
+  - [economics-farming.md](features/screens/economics/economics-farming.md) — Farming tab: frozen historic-only reader (Activity, Database, Wealth).
   - [economics-surveying.md](features/screens/economics/economics-surveying.md) — Surveying tab (Session / Session History / Analytics): survey tracker on the provenance pipeline, schema, commands, A3 stitching.
   - [economics-stall-tracker.md](features/screens/economics/economics-stall-tracker.md) — Stall Tracker: shop log parsing, sales/revenue/inventory analytics from PlayerShopLog books.
 

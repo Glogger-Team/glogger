@@ -95,18 +95,18 @@ The frontend resets session state and reloads all game state data on character l
 
 `delete_character` command in `src-tauri/src/setup_commands.rs` cascade-deletes across all character-scoped tables:
 
-- All 12 `game_state_*` tables
-- `character_snapshots` + child tables (`character_snapshot_skills`, `character_snapshot_recipes`)
+- All 21 `game_state_*` tables (the `GAME_STATE_TABLES` list in `setup_commands.rs`)
+- Other character-scoped tables (the `SCOPED_TABLES` list: deaths, timers, survey data, tracked skills, etc.)
+- `character_snapshots` + child tables (`character_skill_levels`, `character_snapshot_recipes`, `character_npc_favor`, snapshot attributes/stats)
 - `inventory_snapshots` + child tables (`inventory_snapshot_items`)
 - `user_characters`
-
 Uses a transaction. Clears active character from settings if the deleted character was active.
 
 ---
 
 ## Game State Tables — Server Isolation
 
-All `game_state_*` tables include `server_name` in their primary key to prevent data collision when the same character name exists on different servers.
+Character-scoped `game_state_*` tables include `server_name` in their composite primary key to prevent data collision when the same character name exists on different servers.
 
 Example composite PKs:
 
@@ -120,7 +120,7 @@ Example composite PKs:
 | `game_state_active_skills` | `(character_name, server_name)` |
 | `game_state_attributes` | `(character_name, server_name, attribute_name)` |
 | `game_state_recipes` | `(character_name, server_name, recipe_id)` |
-| `game_state_favor` | `(character_name, server_name, npc_name)` |
+| `game_state_favor` | `(character_name, server_name, npc_key)` |
 | `game_state_currencies` | `(character_name, server_name, currency_name)` |
 | `game_state_effects` | `(character_name, server_name, effect_instance_id)` |
 

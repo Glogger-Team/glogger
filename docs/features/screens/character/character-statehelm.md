@@ -6,7 +6,7 @@ Tracks weekly gift progress for Statehelm NPCs. Each NPC accepts up to 5 gifts p
 
 Gift events are detected from `DeltaFavor` JSON chat events, dispatched in `chat_status_dispatch.rs`'s `E::FavorDelta` arm, which resolves the NPC via CDN data and applies the gift-cap/gift-taste rules. When a gift is detected:
 
-1. The favor delta is applied to `game_state_favor` (existing behavior)
+1. A favor event is appended to `favor_events`, and the NPC's `game_state_favor` row is touched up for name/recency (the row is not used for delta totals)
 2. A separate row is inserted into `game_state_gift_log` with the NPC key, timestamp, and favor delta for positive deltas on giftable NPCs (CDN gift tastes present and not in a gift-capped area; unknown CDN NPCs default to giftable). Drops and gift-capped-area events are skipped; scripted positive payouts on uncapped NPCs can still be logged because the JSON `DeltaFavor` line carries no `is_gift` flag
 3. The frontend composable watches the DB-backed favor data (`gameState.favor`, refreshed by `game-state-updated`) and reloads the gift log
 
