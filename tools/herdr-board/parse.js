@@ -164,13 +164,6 @@ export function prsFrom(text) {
 // the first PR ref (Cargo #12516 (PR #11 work in flight) still counts).
 export function ownPrsFrom(state) {
   const lead = leadOf(state);
-  const gate =
-    /\b(?:after|once|until|before|when|waiting\s+on|blocked\s+on|rebased\s+on|based\s+on|depends?\s+on|gated\s+by|pending(?:\s+on)?|behind)\b/i.exec(
-      lead
-    );
-  if (gate) {
-    return prsFrom(lead.slice(0, gate.index));
-  }
   let scope;
   if (/\bPR\s*#\s*\d+/i.test(lead)) {
     scope = lead;
@@ -182,6 +175,11 @@ export function ownPrsFrom(state) {
       if (paren !== -1) scope = scope.slice(0, paren);
     }
   }
+  const gate =
+    /\b(?:after|once|until|before|when|waiting\s+on|blocked\s+on|rebased\s+on|based\s+on|depends?\s+on|gated\s+by|pending(?:\s+on)?|behind)\b/i.exec(
+      scope
+    );
+  if (gate) scope = scope.slice(0, gate.index);
   return prsFrom(scope);
 }
 
@@ -220,7 +218,7 @@ export function frontierKind(blockedBy) {
 export function frontierClaimRefs(blockedBy) {
   if (frontierKind(blockedBy) !== "merged") return [];
   let claim = strip(blockedBy).split(";")[0].trim();
-  const group = /^merged\s*\(([^)]*)\)/i.exec(claim);
+  const group = /^merged\b[^#(]*\(([^)]*)\)/i.exec(claim);
   if (group) {
     claim = group[1];
   } else {

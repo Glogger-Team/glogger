@@ -65,7 +65,7 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
     """Offsets of the single real START/END marker line pair, or None if absent.
 
     Delegates to the shared fence-aware scanner in board_md (one scanner for
-    board-sync, board-hygiene and parse.js).
+    board-sync and board-hygiene).
     """
     return board_md.marker_offsets(text, START, END)
 

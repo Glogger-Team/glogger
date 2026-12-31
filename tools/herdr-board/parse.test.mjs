@@ -144,9 +144,15 @@ test("small parsers: classify, badgeOf, refs", () => {
   );
   assert.deepEqual(ownPrsFrom("queued after PR #42 merged"), []);
   assert.deepEqual(ownPrsFrom("blocked on merged PR #10"), []);
+  assert.deepEqual(ownPrsFrom("**Queued** after PR #42 merged"), []);
+  assert.deepEqual(ownPrsFrom("**PR-ready** after PR #42 merged"), []);
+  assert.deepEqual(ownPrsFrom("queued (after PR #42 merged)"), []);
+  assert.deepEqual(ownPrsFrom("**Worker** PR #11 after PR #42 merged"), ["11"]);
   assert.deepEqual(ownPrsFrom("worker in flight PR #11"), ["11"]);
   assert.deepEqual(ownPrsFrom("PR #11 PR-ready; rebased on merged PR #10"), ["11"]);
   assert.deepEqual(frontierClaimRefs("merged PR #12 (superseded by #13)"), ["12"]);
+  assert.deepEqual(frontierClaimRefs("merged PRs (#10, #11)"), ["10", "11"]);
+  assert.deepEqual(frontierClaimRefs("merged both (#10, #11)"), ["10", "11"]);
   assert.deepEqual(frontierClaimRefs("merged (#10); follow-up #99"), ["10"]);
   assert.deepEqual(frontierClaimRefs("merged (#10)"), ["10"]);
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");

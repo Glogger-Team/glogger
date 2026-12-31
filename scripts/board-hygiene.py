@@ -379,7 +379,14 @@ def self_test() -> int:
     def gating_lookup(number: int) -> tuple[PrResult | None, str | None]:
         return gating_states.get(number), None
 
-    for wording in ("queued after PR #42 merged", "unblocked once PR #42 merged"):
+    for wording in (
+        "queued after PR #42 merged",
+        "unblocked once PR #42 merged",
+        "**Queued** after PR #42 merged",
+        "**PR-ready** after PR #42 merged",
+        "queued (after PR #42 merged)",
+        "worker in flight PR #11 after PR #42 merged",
+    ):
         gating_board = clean_board.replace(
             "| ticket 02 | worker in flight PR #11 |",
             f"| ticket 02 | {wording} |",
