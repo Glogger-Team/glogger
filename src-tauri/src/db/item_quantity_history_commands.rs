@@ -596,6 +596,8 @@ pub async fn backfill_item_quantity_history(
     character_name: String,
     server_name: String,
 ) -> Result<u32, String> {
+    require_non_empty("character_name", &character_name)?;
+    require_non_empty("server_name", &server_name)?;
     let settings = app
         .try_state::<std::sync::Arc<crate::settings::SettingsManager>>()
         .map(|s| s.inner().clone())

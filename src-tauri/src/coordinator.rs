@@ -2074,12 +2074,14 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     &self.db_pool,
                     file_path,
                 ) {
-                    Ok(r) if !r.was_duplicate => {
-                        self.app_handle
-                            .emit("game-state-updated", vec!["storage", "inventory"])
-                            .ok();
+                    Ok(r) => {
+                        let domains = if r.was_duplicate {
+                            vec!["item_quantity_history"]
+                        } else {
+                            vec!["storage", "inventory", "item_quantity_history"]
+                        };
+                        self.app_handle.emit("game-state-updated", domains).ok();
                     }
-                    Ok(_) => {}
                     Err(e) => eprintln!(
                         "[coordinator] ReportSaved auto-import failed for {file_path}: {e}"
                     ),
@@ -4159,6 +4161,45 @@ mod retryable_switch_tests {
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("sentinel delivered");
         assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
+    }
+
+    #[test]
+    fn import_report_saved_emits_item_history_for_duplicate_items_report() {
+        let dir = tmpdir("report-saved-items");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(("game-state-updated".to_string(), payload)).ok();
+        });
+        let coord = coordinator(pool(), &dir, &app);
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir
+            .join("Reports")
+            .join("TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json"
+            ),
+            &report,
+        )
+        .expect("fixture copy");
+        let path = report.to_str().expect("utf8 path");
+        coord.import_report_saved(path);
+        let (_, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh items import emits");
+        assert_eq!(
+            domains,
+            vec!["storage", "inventory", "item_quantity_history"]
+        );
+        coord.import_report_saved(path);
+        let (_, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("duplicate items import emits history repair invalidation");
+        assert_eq!(domains, vec!["item_quantity_history"]);
     }
 
     /// End-to-end through the production chat drain: catch-up never emits
