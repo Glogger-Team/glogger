@@ -74,8 +74,15 @@ function ageOf(ms) {
 
 const PR_URL = (n) => `https://github.com/${REPO}/pull/${n}`;
 
-function linkify(text) {
-  return String(text ?? "").replace(
+function linkify(text, { bare = false } = {}) {
+  const s = String(text ?? "");
+  if (!bare) {
+    return s.replace(
+      /\bPR\s*#(\d+)\b/g,
+      (m, n) => `[PR #${n}](${PR_URL(n)})`
+    );
+  }
+  return s.replace(
     /(\bPR\s*#(\d+)\b)|((?:^|[\s(,/])#(\d+)\b)/g,
     (m, _pr, nPr, hash, nHash) => {
       if (nPr) return `[PR #${nPr}](${PR_URL(nPr)})`;
@@ -742,8 +749,8 @@ export default class GloggerBoard extends View {
       .when(Boolean(right), (e) => e.child(div().text_size(11).text_color(t.muted).child(right)));
   }
 
-  rich(t, id, text, size, color, full) {
-    const md = linkify(text);
+  rich(t, id, text, size, color, full, bare = false) {
+    const md = linkify(text, { bare });
     const wrap = () => (full ? div().w_full() : div());
     if (md.includes("](")) {
       const tv = TextView.markdown(id, md).selectable(true);
@@ -979,7 +986,7 @@ export default class GloggerBoard extends View {
           : "ready"
         : `blocked by ${r.blockedBy}`;
     const openable = /[/\\]/.test(r.ticket);
-    const statusEl = this.rich(t, `gb-frontier-status-${key}`, statusText, 11, col, false).font_semibold();
+    const statusEl = this.rich(t, `gb-frontier-status-${key}`, statusText, 11, col, false, merged).font_semibold();
     const statusWrap = blocked ? div().bg(t.canvas).px(5).py(2).rounded(4).self_start().child(statusEl) : statusEl;
     return h_flex()
       .id(`gb-frontier-${key}`)

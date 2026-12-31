@@ -552,6 +552,20 @@ test("matchLive does not match shared-prefix branches; handles dash worktrees", 
   );
   assert.equal(dotted.rowAgents[0], null);
 
+  const dottedAlias = matchLive(
+    [{ ...rows[0], branches: ["feature/v1.1"] }],
+    [agent("a6b")],
+    [{ address: "a6b", cwd: "F:/wt/feature-v11" }],
+  );
+  assert.equal(dottedAlias.rowAgents[0], null);
+
+  const dottedDash = matchLive(
+    [{ ...rows[0], branches: ["feature/v1.1"] }],
+    [agent("a6c")],
+    [{ address: "a6c", cwd: "F:/wt/feature-v1.1" }],
+  );
+  assert.equal(dottedDash.rowAgents[0].address, "a6c");
+
   const longerLabel = matchLive(
     [{ ...rows[0], branches: ["feature/foo"] }],
     [agent("a7")],

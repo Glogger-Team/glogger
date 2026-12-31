@@ -389,6 +389,9 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const normBranch = (s) =>
+  String(s ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, "");
+
 function branchHit(text, branch, allowPrefix = false) {
   const t = String(text ?? "").toLowerCase();
   const b = String(branch ?? "").toLowerCase().trim();
@@ -397,14 +400,14 @@ function branchHit(text, branch, allowPrefix = false) {
     `(^|[^a-z0-9._-])${escapeRe(b)}(?=$|[^a-z0-9._/-])`
   );
   if (raw.test(t)) return true;
-  const nb = norm(b);
+  const nb = normBranch(b);
   if (!nb) return false;
   const composite = /[\\/_-]/.test(b);
   const parts = t.split(/[\\/\s]+/).filter(Boolean);
   for (let i = 0; i < parts.length; i++) {
     let joined = "";
     for (let j = i; j < parts.length; j++) {
-      joined += norm(parts[j]);
+      joined += normBranch(parts[j]);
       if (joined === nb) {
         if (j === parts.length - 1 || (allowPrefix && composite)) return true;
       }
