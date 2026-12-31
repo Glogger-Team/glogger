@@ -107,6 +107,7 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("queued not yet merged"), "idle");
   assert.equal(classify("queued never been merged"), "idle");
   assert.equal(classify("queued isn't merged"), "idle");
+  assert.equal(classify("queued not yet been merged"), "idle");
   assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
@@ -116,6 +117,10 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.deepEqual(ticketsFrom("tickets 05/06/07/08/09/11"), ["5", "6", "7", "8", "9", "11"]);
   assert.deepEqual(branchesFrom("`feature-timer-cache`"), ["feature-timer-cache"]);
   assert.deepEqual(agentTokensFrom("TimerCleanup + BReview14"), ["TimerCleanup", "BReview14"]);
+  assert.deepEqual(
+    agentTokensFrom("PrePushScope(rate-limited mid-gate)+parent+BReview13"),
+    ["PrePushScope", "parent", "BReview13"],
+  );
 });
 
 test("withTitleDate rewrites, appends and preserves line endings", () => {
@@ -373,6 +378,27 @@ test("matchLive does not match shared-prefix branches; handles dash worktrees", 
     [{ address: "a5", cwd: "F:/wt/feature-foo/sub/dir" }],
   );
   assert.equal(nested.rowAgents[0].address, "a5");
+
+  const dotted = matchLive(
+    [{ ...rows[0], branches: ["feature/v1"] }],
+    [agent("a6")],
+    [{ address: "a6", cwd: "F:/wt/feature/v1.1" }],
+  );
+  assert.equal(dotted.rowAgents[0], null);
+
+  const longerLabel = matchLive(
+    [{ ...rows[0], branches: ["feature/foo"] }],
+    [agent("a7")],
+    [{ address: "a7", labels: { branch: "feature/foo/extra" } }],
+  );
+  assert.equal(longerLabel.rowAgents[0], null);
+
+  const underscore = matchLive(
+    [{ ...rows[0], branches: ["fix_123"] }],
+    [agent("a8")],
+    [{ address: "a8", cwd: "F:/wt/fix_123/sub" }],
+  );
+  assert.equal(underscore.rowAgents[0].address, "a8");
 });
 
 test("matchLive ignores unrelated agents and prefers higher scores", () => {

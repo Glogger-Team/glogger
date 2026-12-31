@@ -26,7 +26,7 @@ export function withTitleDate(text, date) {
 export function classify(state) {
   const s = strip(state).toLowerCase();
   const negMerged =
-    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)(?:[- ]+(?:yet|been))?[- ]+merged\b/i;
+    /\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)(?:[- ]+(?:yet|been)){0,2}[- ]+merged\b/i;
   if (/\bmerged\b/.test(s) && !negMerged.test(s)) return "done";
   if (
     /\btabled\b/.test(s) ||
@@ -122,7 +122,7 @@ export function prsFrom(text) {
 export function agentTokensFrom(cell) {
   return strip(cell)
     .split(/[+,/;|]/)
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\s*\([^)]*\)\s*$/, "").trim())
     .filter((s) => s && !/^[—–-]+$/.test(s));
 }
 
@@ -284,24 +284,24 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function branchHit(text, branch) {
+function branchHit(text, branch, allowPrefix = false) {
   const t = String(text ?? "").toLowerCase();
   const b = String(branch ?? "").toLowerCase().trim();
   if (!t || !b) return false;
   const raw = new RegExp(
-    `(^|[^a-z0-9_-])${escapeRe(b)}(?=$|[^a-z0-9_/-])`
+    `(^|[^a-z0-9._-])${escapeRe(b)}(?=$|[^a-z0-9._/-])`
   );
   if (raw.test(t)) return true;
   const nb = norm(b);
   if (!nb) return false;
-  const composite = /[\\/-]/.test(b);
+  const composite = /[\\/_-]/.test(b);
   const parts = t.split(/[\\/\s]+/).filter(Boolean);
   for (let i = 0; i < parts.length; i++) {
     let joined = "";
     for (let j = i; j < parts.length; j++) {
       joined += norm(parts[j]);
       if (joined === nb) {
-        if (j === parts.length - 1 || composite) return true;
+        if (j === parts.length - 1 || (allowPrefix && composite)) return true;
       }
       if (joined.length >= nb.length) break;
     }
@@ -363,7 +363,7 @@ export function matchLive(rows, liveAgents, terminals) {
       const cwd = String(term.cwd ?? "").toLowerCase();
       if (cwd) {
         for (const b of r.branches) {
-          if (branchHit(cwd, b)) score = Math.max(score, 3);
+          if (branchHit(cwd, b, true)) score = Math.max(score, 3);
         }
       }
 

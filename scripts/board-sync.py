@@ -59,6 +59,18 @@ def parse_worktrees(text: str) -> list[dict[str, str]]:
     return [wt for wt in out if wt.get("path") and wt.get("bare") != "yes"]
 
 
+def _indent_cols(line: str) -> int:
+    cols = 0
+    for ch in line:
+        if ch == " ":
+            cols += 1
+        elif ch == "\t":
+            cols += 4
+        else:
+            break
+    return cols
+
+
 def marker_offsets(text: str) -> tuple[int, int] | None:
     """Offsets of the single real START/END marker line pair, or None if absent.
 
@@ -72,11 +84,13 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
     fence = ""
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
+        indent = _indent_cols(line)
         if fence:
-            run = len(stripped) - len(stripped.lstrip(fence[0]))
-            if run >= len(fence) and not stripped[run:].strip():
-                fence = ""
-        elif stripped.startswith(("```", "~~~")):
+            if indent <= 3:
+                run = len(stripped) - len(stripped.lstrip(fence[0]))
+                if run >= len(fence) and not stripped[run:].strip():
+                    fence = ""
+        elif indent <= 3 and stripped.startswith(("```", "~~~")):
             ch = stripped[0]
             fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
         elif stripped == START:
@@ -103,16 +117,19 @@ def marker_offsets(text: str) -> tuple[int, int] | None:
 
 def upsert_block(text: str, block: str) -> str:
     """Insert or replace the delimited live block; raise on broken markers."""
-    block = block.strip("\n")
+    block = block.strip("\r\n")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    if eol != "\n":
+        block = block.replace("\r\n", "\n").replace("\n", eol)
     offsets = marker_offsets(text)
     if offsets is not None:
         start_at, end_at = offsets
         merged = f"{text[:start_at]}{block}{text[end_at + len(END) :]}"
-        return merged if merged.endswith("\n") else merged + "\n"
-    base = text.rstrip("\n")
+        return merged if merged.endswith(("\n", "\r")) else merged + eol
+    base = text.rstrip("\r\n")
     if base:
-        return f"{base}\n\n{block}\n"
-    return f"{block}\n"
+        return f"{base}{eol}{eol}{block}{eol}"
+    return f"{block}{eol}"
 
 
 def render_block(
@@ -322,6 +339,21 @@ def self_test() -> int:
         "CRLF tail after end marker preserved",
         crlf_out.endswith(f"{END}\r\n\r\n## Notes\r\nkeep\r\n"),
     )
+    crlf_base = "# B\r\n\r\n## 2026-01-02 work\r\n"
+    crlf_inserted = upsert_block(crlf_base, block)
+    check(
+        "CRLF board receives CRLF block",
+        "\r\n" in crlf_inserted
+        and "\n" not in crlf_inserted.replace("\r\n", "")
+        and crlf_inserted.endswith(f"{END}\r\n"),
+    )
+    indented_fence = "# B\n\n```md\ncode\n    ```\nstill code\n```\n"
+    indented_out = upsert_block(indented_fence, block)
+    check(
+        "4-space indented fence line does not flip fence state",
+        indented_out.startswith(indented_fence.rstrip("\n"))
+        and indented_out.rstrip("\n").endswith(END),
+    )
     try:
         upsert_block(f"{base}\n{START}\nbroken\n", block)
         check("unbalanced markers raise", False)
@@ -504,6 +536,20 @@ def self_test() -> int:
         check("unclosed code fence raises", True)
 
     with tempfile.TemporaryDirectory() as tmp:
+        bad_markers = Path(tmp) / "board.md"
+        bad_text = f"{START}\nbroken\n"
+        bad_markers.write_text(bad_text, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--board", str(bad_markers), "--check"])
+        check(
+            "main reports broken markers without writing",
+            rc == 1
+            and "board-sync:" in out.getvalue()
+            and bad_markers.read_text(encoding="utf-8") == bad_text,
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
         bad_board = Path(tmp) / "board.md"
         bad_board.write_bytes("# Board\n".encode("utf-16"))
         out = io.StringIO()
@@ -540,6 +586,12 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError) as exc:
         print(f"board-sync: cannot read {path}: {exc}")
         return 1
+    if not args.dry_run:
+        try:
+            marker_offsets(text)
+        except ValueError as exc:
+            print(f"board-sync: {exc}")
+            return 1
     worktrees, prs, terminals, notes = collect(args.repo)
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     block = render_block(worktrees, prs, terminals, notes, generated)

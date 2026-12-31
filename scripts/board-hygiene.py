@@ -49,6 +49,7 @@ SNAPSHOT_TS_RE = re.compile(
     r"Live snapshot \(generated (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\)"
 )
 SNAPSHOT_START = "<!-- board-sync:start -->"
+SNAPSHOT_END = "<!-- board-sync:end -->"
 SEP_ROW_RE = re.compile(r"^:?-{1,}:?$")
 
 
@@ -248,11 +249,49 @@ def frontier_done_in_ready(lines: list[str]) -> list[tuple[str, str, str]]:
     return out
 
 
+def _indent_cols(line: str) -> int:
+    cols = 0
+    for ch in line:
+        if ch == " ":
+            cols += 1
+        elif ch == "\t":
+            cols += 4
+        else:
+            break
+    return cols
+
+
 def live_snapshot_age_minutes(text: str, now_ms: int) -> float | str | None:
-    """Minutes since the generated stamp; "malformed" for a bad stamp; None if absent."""
-    if SNAPSHOT_START not in text:
+    """Minutes since the real (unfenced) block's stamp; "malformed"; None if absent."""
+    fence = ""
+    region: list[str] | None = None
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        indent = _indent_cols(line)
+        if fence:
+            if indent <= 3:
+                run = len(stripped) - len(stripped.lstrip(fence[0]))
+                if run >= len(fence) and not stripped[run:].strip():
+                    fence = ""
+            if region is not None:
+                break
+            continue
+        if indent <= 3 and stripped.startswith(("```", "~~~")):
+            ch = stripped[0]
+            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
+            if region is not None:
+                break
+            continue
+        if stripped == SNAPSHOT_START and region is None:
+            region = [line]
+            continue
+        if region is not None:
+            region.append(line)
+            if stripped == SNAPSHOT_END:
+                break
+    if region is None:
         return None
-    match = SNAPSHOT_TS_RE.search(text)
+    match = SNAPSHOT_TS_RE.search("".join(region))
     if not match:
         return "malformed"
     try:
@@ -430,7 +469,7 @@ def inspect(
         lead_cf = _lead_of(cell).casefold()
         neg_merged = re.search(
             r"\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t)"
-            r"(?:[- ]+(?:yet|been))?[- ]+merged\b",
+            r"(?:[- ]+(?:yet|been)){0,2}[- ]+merged\b",
             lead_cf,
         )
         claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
@@ -636,6 +675,15 @@ def self_test() -> int:
         "not-yet-merged wording is not a merged claim",
         not any("track row says merged" in e for e in errors),
     )
+    not_yet_been_lead = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | PR #11 not yet been merged |",
+    )
+    errors, _ = inspect(not_yet_been_lead, pr_lookup=lookup)
+    check(
+        "not-yet-been-merged wording is not a merged claim",
+        not any("track row says merged" in e for e in errors),
+    )
 
     errors, warnings = inspect(
         clean_board,
@@ -732,6 +780,32 @@ def self_test() -> int:
     errors, warnings = inspect(clean_board, now_ms=snap_ms, pr_lookup=lookup)
     check(
         "absent board-sync block emits no snapshot warning",
+        not any("Live snapshot" in w for w in warnings),
+    )
+    example = (
+        "```md\n"
+        f"{SNAPSHOT_START}\n"
+        "## Live snapshot (generated 2020-01-01 00:00 UTC)\n"
+        f"{SNAPSHOT_END}\n"
+        "```\n"
+    )
+    fenced_only = clean_board.rstrip("\n") + "\n\n" + example
+    errors, warnings = inspect(fenced_only, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "fenced snapshot example emits no snapshot warning",
+        not any("Live snapshot" in w for w in warnings),
+    )
+    real_block = (
+        f"{SNAPSHOT_START}\n"
+        "## Live snapshot (generated 2026-01-02 00:00 UTC)\n"
+        f"{SNAPSHOT_END}\n"
+    )
+    example_then_real = clean_board.rstrip("\n") + "\n\n" + example + "\n" + real_block
+    errors, warnings = inspect(
+        example_then_real, now_ms=snap_ms + 30 * 60000, pr_lookup=lookup
+    )
+    check(
+        "real snapshot after fenced example uses real timestamp",
         not any("Live snapshot" in w for w in warnings),
     )
     errors, warnings = inspect(snap_board, now_ms=snap_ms - 60000, pr_lookup=lookup)
