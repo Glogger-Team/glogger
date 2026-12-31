@@ -36,7 +36,8 @@ from typing import NamedTuple
 REPO = "Glogger-Team/glogger"
 UPDATED_RE = re.compile(r"(\bupdated\s+)(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
 DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
-PR_RE = re.compile(r"(?:\bPR\s*)?#(\d+)\b", re.IGNORECASE)
+PR_RE = re.compile(r"\bPR\s*#\s*(\d+)\b", re.IGNORECASE)
+REF_RE = re.compile(r"#(\d+)\b")
 MERGED_CLAIM_RE = re.compile(r"^\s*merged\b", re.IGNORECASE)
 DONE_CLAIM_RE = re.compile(r"^\s*done\b", re.IGNORECASE)
 READY_GROUP_RE = re.compile(r"\b(?:unblocked|ready)\b", re.IGNORECASE)
@@ -171,7 +172,7 @@ def frontier_merge_claims(
                 blocked = _strip(row.get(blocked_col, ""))
                 if not MERGED_CLAIM_RE.match(blocked):
                     continue
-                prs = [int(n) for n in PR_RE.findall(blocked)]
+                prs = [int(n) for n in REF_RE.findall(blocked)]
                 if prs:
                     ticket = _strip(next(iter(row.values()), ""))
                     claims.append((ticket, blocked, prs))
@@ -564,6 +565,77 @@ def self_test() -> int:
     check(
         "malformed live snapshot warns",
         any("parseable" in w for w in warnings),
+    )
+    impossible = snap_board.replace("2026-01-02 00:00 UTC", "2026-02-30 00:00 UTC")
+    errors, warnings = inspect(impossible, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "impossible snapshot date warns as malformed",
+        any("parseable" in w for w in warnings),
+    )
+    errors, warnings = inspect(clean_board, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "absent board-sync block emits no snapshot warning",
+        not any("Live snapshot" in w for w in warnings),
+    )
+
+    canonical_ready = clean_board.replace(
+        "### ready", "### Unblocked / ready (file-disjoint where noted)"
+    ).replace(
+        "| feature/issues/01-x.md | x | merged (#10) |",
+        "| feature/issues/01-x.md | x | merged (#10) |\n"
+        "| feature/issues/03-z.md | z | Done — report at retired/z.md |",
+    )
+    errors, _ = inspect(canonical_ready, pr_lookup=lookup)
+    check(
+        "canonical Unblocked / ready group and Done case match",
+        any(
+            "03-z.md" in e and "Unblocked / ready" in e and "Done —" in e
+            for e in errors
+        ),
+    )
+    non_frontier = clean_board + (
+        "\n## Notes\n\n### ready\n\n"
+        "| Ticket | Backlog | Blocked by |\n|---|---|---|\n"
+        "| x | y | done — not frontier |\n"
+    )
+    errors, _ = inspect(non_frontier, pr_lookup=lookup)
+    check(
+        "non-frontier ready table is not flagged",
+        not any("ready group" in e for e in errors),
+    )
+
+    stateless = (
+        "# Board (updated 2026-01-02)\n\n"
+        "## Refreshed ticket frontier\n\n"
+        "### Unblocked / ready\n\n"
+        "| Ticket | Backlog | Blocked by |\n|---|---|---|\n"
+        "| feature/issues/04-w.md | w | done — report at retired/w.md |\n\n"
+        "<!-- board-sync:start -->\n"
+        "## Live snapshot (generated 2026-02-30 00:00 UTC)\n"
+        "<!-- board-sync:end -->\n"
+    )
+    errors, warnings = inspect(stateless, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "new checks survive a state-less board",
+        any("04-w.md" in e for e in errors)
+        and any("no ## section carries a State/Status table" in w for w in warnings)
+        and any("parseable" in w for w in warnings),
+    )
+
+    bogus_ref_board = clean_board.replace(
+        "| ticket 02 | worker in flight PR #11 |",
+        "| ticket 02 | unblocked per Cargo #12516 (PR #11 work in flight) |",
+    )
+    seen: list[int] = []
+
+    def counting_lookup(number: int) -> tuple[PrResult | None, str | None]:
+        seen.append(number)
+        return lookup(number)
+
+    errors, _ = inspect(bogus_ref_board, pr_lookup=counting_lookup)
+    check(
+        "bare #NNN in track state is not treated as a PR ref",
+        12516 not in seen and 11 in seen and errors == [],
     )
 
     passed = sum(1 for _, ok in checks if ok)

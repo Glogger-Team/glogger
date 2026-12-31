@@ -26,23 +26,35 @@ export function withTitleDate(text, date) {
 export function classify(state) {
   const s = strip(state).toLowerCase();
   if (s.includes("merged")) return "done";
-  if (/\btabled\b/.test(s) || /\bblocked\b/.test(s) || /\bpr[- ]ready\b/.test(s) || s.includes("awaiting")) return "blocked";
+  if (
+    /\btabled\b/.test(s) ||
+    /\bblocked\b/.test(s) ||
+    /\bpr[- ]ready\b/.test(s) ||
+    /\bready to (?:push|pr|merge)\b/.test(s) ||
+    s.includes("awaiting")
+  )
+    return "blocked";
   if (s.includes("in flight") || /\bworking\b/.test(s) || /\bactive\b/.test(s)) return "working";
   if (s.includes("queued") || s.includes("unblocked")) return "idle";
   return "unknown";
 }
 
-export function badgeOf(state) {
+function leadOf(state) {
   const bold = String(state ?? "").match(/\*\*(.+?)\*\*/);
-  let s = bold ? strip(bold[1]) : strip(state).split(/[;(]/)[0].trim();
-  s = s.replace(/^[\s:—–-]+/, "").trim();
+  const raw = bold ? strip(bold[1]) : strip(state).split(/[;(]/)[0].trim();
+  return raw.replace(/^[\s:—–-]+/, "").trim();
+}
+
+export function badgeOf(state) {
+  const s = leadOf(state);
   return s.length > 44 ? s.slice(0, 42).trimEnd() + "…" : s;
 }
 
-function detailOf(state, badge) {
+function detailOf(state) {
   let s = strip(state);
-  if (badge && s.toLowerCase().startsWith(badge.toLowerCase())) {
-    s = s.slice(badge.length).replace(/^[\s:—–-]+/, "");
+  const lead = leadOf(state);
+  if (lead && s.toLowerCase().startsWith(lead.toLowerCase())) {
+    s = s.slice(lead.length).replace(/^[\s:—–-]+/, "");
   }
   if (s.length > 190) s = s.slice(0, 188).trimEnd() + "…";
   return s;
@@ -142,20 +154,49 @@ function frontierGroups(section) {
   for (const g of groups) {
     for (const tb of tablesInLines(g.lines)) {
       const hdr = tb.header.map((h) => h.toLowerCase());
-      const ticketCol = hdr.findIndex((h) => h === "ticket");
-      const backlogCol = hdr.findIndex((h) => h === "backlog");
-      const blockedCol = hdr.findIndex((h) => /^blocked/.test(h));
+      const claimed = new Set();
+      const claim = (col) => {
+        if (col >= 0) claimed.add(col);
+        return col;
+      };
+      const ticketCol = claim(hdr.findIndex((h) => h === "ticket"));
+      const backlogCol = claim(hdr.findIndex((h) => h === "backlog"));
+      const blockedCol = claim(hdr.findIndex((h) => /^blocked/.test(h)));
       if (ticketCol < 0 && backlogCol < 0 && blockedCol < 0) continue;
+      const spare = () => {
+        for (let i = 0; i < tb.header.length; i++) {
+          if (!claimed.has(i)) {
+            claimed.add(i);
+            return i;
+          }
+        }
+        return -1;
+      };
+      const tIdx = ticketCol >= 0 ? ticketCol : spare();
+      const bIdx = backlogCol >= 0 ? backlogCol : spare();
+      const kIdx = blockedCol >= 0 ? blockedCol : spare();
+      const cell = (cells, idx) => (idx >= 0 ? strip(cells[idx] ?? "") : "");
       const label = g.label.replace(/\s*\([^)]*\)\s*$/, "").trim() || "Frontier";
       const rows = tb.rows.map((cells) => ({
-        ticket: strip(cells[ticketCol >= 0 ? ticketCol : 0] ?? ""),
-        backlog: strip(cells[backlogCol >= 0 ? backlogCol : 1] ?? ""),
-        blockedBy: strip(cells[blockedCol >= 0 ? blockedCol : 2] ?? ""),
+        ticket: cell(cells, tIdx),
+        backlog: cell(cells, bIdx),
+        blockedBy: cell(cells, kIdx),
       }));
       if (rows.length) out.push({ label, rows });
     }
   }
-  return out;
+  const merged = [];
+  const byLabel = new Map();
+  for (const g of out) {
+    const existing = byLabel.get(g.label);
+    if (existing) existing.rows.push(...g.rows);
+    else {
+      const fresh = { label: g.label, rows: [...g.rows] };
+      byLabel.set(g.label, fresh);
+      merged.push(fresh);
+    }
+  }
+  return merged;
 }
 
 export function parseBoard(text) {
@@ -211,7 +252,7 @@ export function parseBoard(text) {
         title: strip(titleCell),
         meta: strip(meta),
         badge,
-        detail: detailOf(state, badge),
+        detail: detailOf(state),
         kind: classify(badge),
         tickets: ticketsFrom(`${titleCell} ${worktreeCell} ${agentCell}`),
         agentTokens: agentTokensFrom(agentCell),
@@ -222,13 +263,26 @@ export function parseBoard(text) {
   }
 
   const nextSec = sections.find((s) => /^next action/i.test(s.heading));
-  const nextAction = nextSec ? nextSec.lines.join("\n").trim() : "";
+  const nextAction = nextSec
+    ? nextSec.lines
+        .join("\n")
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .trim()
+    : "";
 
   const frontierSec = sections.find((s) => /frontier/i.test(s.heading));
   const frontier = frontierSec ? frontierGroups(frontierSec) : [];
   const sectionDate = (tracksHeading.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
 
   return { title, updated, sectionDate, tracksHeading, rows, nextAction, frontier };
+}
+
+function branchHit(text, branch) {
+  const t = String(text ?? "").toLowerCase();
+  if (!t) return false;
+  if (t.includes(branch.toLowerCase())) return true;
+  const nb = norm(branch);
+  return nb.length >= 8 && norm(t).includes(nb);
 }
 
 export function matchLive(rows, liveAgents, terminals) {
@@ -251,7 +305,7 @@ export function matchLive(rows, liveAgents, terminals) {
         if (nt && r.tickets.includes(nt)) score = Math.max(score, 4);
         const nv = norm(v);
         if (nv && r.agentTokens.some((t) => norm(t) === nv)) score = Math.max(score, 4);
-        if (v && r.branches.some((b) => v.toLowerCase().includes(b.toLowerCase()))) score = Math.max(score, 4);
+        if (r.branches.some((b) => branchHit(v, b))) score = Math.max(score, 4);
         for (const mm of v.matchAll(/\bticket[\s:_#-]*0*(\d+)\b/gi)) {
           if (r.tickets.includes(String(Number(mm[1])))) score = Math.max(score, 4);
         }
@@ -285,7 +339,7 @@ export function matchLive(rows, liveAgents, terminals) {
       const cwd = String(term.cwd ?? "").toLowerCase();
       if (cwd) {
         for (const b of r.branches) {
-          if (cwd.includes(b.toLowerCase())) score = Math.max(score, 3);
+          if (branchHit(cwd, b)) score = Math.max(score, 3);
         }
       }
 

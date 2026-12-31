@@ -24,7 +24,7 @@ const BOARD = `# Orchestration board — test (updated 2026-01-02)
 
 ## Refreshed ticket frontier
 
-### Unblocked / ready
+### Unblocked / ready (file-disjoint where noted)
 | Ticket | Backlog | Blocked by |
 |---|---|---|
 | \`feature/issues/03-ready.md\` | ready thing | none |
@@ -38,6 +38,13 @@ const BOARD = `# Orchestration board — test (updated 2026-01-02)
 
 ## Next action
 Pick up ticket 05 and rerun the gate.
+
+<!-- board-sync:start -->
+## Live snapshot (generated 2026-01-03 00:00 UTC)
+
+**Worktrees (0)**
+- none
+<!-- board-sync:end -->
 `;
 
 test("parseBoard extracts title, dates, tracks, frontier and next action", () => {
@@ -93,6 +100,7 @@ test("small parsers: classify, badgeOf, refs", () => {
   assert.equal(classify("PR #2 PR-ready, awaiting merge"), "blocked");
   assert.equal(classify("worker in flight"), "working");
   assert.equal(classify("queued after 12"), "idle");
+  assert.equal(classify("**ready to push/PR (full loop)**"), "blocked");
   assert.equal(badgeOf("**MERGED PR #7** (done)"), "MERGED PR #7");
   assert.equal(badgeOf("worker in flight PR #11"), "worker in flight PR #11");
   assert.deepEqual(prsFrom("**MERGED PR #673** (done)"), ["673"]);
@@ -119,6 +127,103 @@ test("withTitleDate rewrites, appends and preserves line endings", () => {
   );
   assert.equal(withTitleDate(base, "not-a-date"), null);
   assert.equal(withTitleDate("no heading", "2026-01-02"), null);
+});
+
+test("parseBoard strips long bold leads from detail and truncates the badge", () => {
+  const board = `# B (updated 2026-01-03)
+
+## 2026-01-03 work
+
+| Track | Worktree | Agent | State |
+|---|---|---|---|
+| ticket 06 long lead | — | — | **PR #42 PR-ready with a very long parenthetical description that exceeds the badge limit** after text |
+`;
+  const b = parseBoard(board);
+  const row = b.rows[0];
+  assert.ok(row.badge.length <= 43 && row.badge.endsWith("…"));
+  assert.equal(row.detail, "after text");
+  assert.equal(row.kind, "blocked");
+});
+
+test("parseBoard fixes frontier fallback columns, duplicate labels and no-### groups", () => {
+  const board = `# B (updated 2026-01-03)
+
+## 2026-01-03 work
+
+| Track | State |
+|---|---|
+| ticket 01 | queued |
+
+## Refreshed ticket frontier
+
+### Two column
+| Ticket | Blocked by |
+|---|---|
+| feature/issues/01-a.md | ticket 01 |
+
+### Same
+| Ticket | Backlog | Blocked by |
+|---|---|---|
+| a | x | none |
+
+### Same (old)
+| Ticket | Backlog | Blocked by |
+|---|---|---|
+| b | y | none |
+`;
+  const b = parseBoard(board);
+  const two = b.frontier.find((g) => g.label === "Two column");
+  assert.deepEqual(two.rows, [
+    { ticket: "feature/issues/01-a.md", backlog: "", blockedBy: "ticket 01" },
+  ]);
+  const same = b.frontier.filter((g) => g.label === "Same");
+  assert.equal(same.length, 1);
+  assert.deepEqual(
+    same[0].rows.map((r) => r.ticket),
+    ["a", "b"],
+  );
+
+  const noGroups = parseBoard(`# B
+
+## Frontier
+| Ticket | Backlog | Blocked by |
+|---|---|---|
+| c | z | none |
+`);
+  assert.deepEqual(noGroups.frontier, [
+    { label: "Frontier", rows: [{ ticket: "c", backlog: "z", blockedBy: "none" }] },
+  ]);
+});
+
+test("parseBoard picks the last State section and ignores HTML comments in next action", () => {
+  const b = parseBoard(`# B (updated 2026-01-02)
+
+## 2026-01-01 old
+
+| Track | State |
+|---|---|
+| old row | queued |
+
+## 2026-01-02 latest
+
+| Track | State |
+|---|---|
+| new row | in flight |
+
+## Next action
+Do the thing.
+
+<!-- board-sync:start -->
+## Live snapshot (generated 2026-01-02 00:00 UTC)
+<!-- board-sync:end -->
+`);
+  assert.deepEqual(
+    b.rows.map((r) => r.title),
+    ["new row"],
+  );
+  assert.equal(b.tracksHeading, "2026-01-02 latest");
+  assert.equal(b.sectionDate, "2026-01-02");
+  assert.equal(b.nextAction, "Do the thing.");
 });
 
 const rows = parseBoard(BOARD).rows;
@@ -166,22 +271,36 @@ test("matchLive joins by label, name, tab, cwd and agent label", () => {
   );
   assert.equal(byAgentLabel.rowAgents[1].address, "t5");
   assert.equal(byAgentLabel.links.get("t5"), "ticket 04 done thing");
+
+  const bySlashBranch = matchLive(
+    rows,
+    [agent("t7")],
+    [{ address: "t7", labels: { branch: "feature/timer-cache" } }],
+  );
+  assert.equal(bySlashBranch.rowAgents[0].address, "t7");
 });
 
 test("matchLive ignores unrelated agents and prefers higher scores", () => {
   const none = matchLive(
     rows,
     [agent("t6", { tab_name: "scratch" })],
-    [{ address: "t6", labels: { where: "bench" } }],
+    [
+      {
+        address: "t6",
+        labels: { where: "03", "herdr.ticket": "03" },
+      },
+    ],
   );
   assert.deepEqual(none.rowAgents, [null, null]);
   assert.equal(none.links.size, 0);
 
+  // Higher score must win even when its status rank is lower than the
+  // lower-score candidate (label match score 4 beats tab match score 3).
   const both = matchLive(
     rows,
     [
-      agent("t_low", { tab_name: "ticket 03" }),
-      agent("t_high", { status: "blocked" }),
+      agent("t_low", { status: "blocked", tab_name: "ticket 03" }),
+      agent("t_high", { status: "working" }),
     ],
     [
       { address: "t_low", labels: {} },

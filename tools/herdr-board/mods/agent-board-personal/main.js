@@ -9,6 +9,7 @@ import { h_flex, v_flex } from "gpui-base";
 import {
   agents,
   checking,
+  nextCommand,
   panes,
   props,
   readTextFile,
@@ -59,6 +60,8 @@ export default class AgentBoardPersonal extends View {
     this.boardError = null;
     this.loading = false;
     this.watch = null;
+    this.closed = false;
+    this.observed = {};
     this.h = cx.focus_handle();
     if (checking()) return;
     this.refresh(cx);
@@ -75,14 +78,30 @@ export default class AgentBoardPersonal extends View {
           } catch (_e) {
             break;
           }
+          if (this.closed) break;
           if (!Array.isArray(paths)) break;
           this.refresh(cx);
         }
       });
     }
+    cx.spawn(async (cx) => {
+      for (;;) {
+        let c = null;
+        try {
+          c = await nextCommand();
+        } catch (_e) {
+          break;
+        }
+        if (c === "focus") {
+          this.h.focus();
+          cx.notify();
+        }
+      }
+    });
   }
 
   async close(_cx) {
+    this.closed = true;
     if (this.watch?.cancel) this.watch.cancel();
   }
 
@@ -145,6 +164,11 @@ export default class AgentBoardPersonal extends View {
     const m = e.modifiers || {};
     if (m.control || m.alt || m.platform) return;
     const k = String(e.key || "").toLowerCase();
+    if (k === "escape") {
+      run("pane.go", { direction: "left" });
+      cx.stop_propagation();
+      return;
+    }
     if (k === "s") {
       this.toggleSpace(cx);
     } else if (k === "1" || k === "2" || k === "3" || k === "4") {
@@ -229,8 +253,9 @@ export default class AgentBoardPersonal extends View {
     const blocked = a.status === "blocked";
     const title = this.cardTitle(a, term, row);
     const { ticket } = this.labelOf(term);
-    const since = Number.isFinite(a.since) && a.since ? a.since : Date.now();
-    const elapsed = `${ageOf(Date.now() - since)} observed`;
+    const since = Number.isFinite(a.since) && a.since ? a.since : null;
+    if (!since && !this.observed[a.address]) this.observed[a.address] = Date.now();
+    const elapsed = `${ageOf(Date.now() - (since || this.observed[a.address]))} observed`;
     const metaParts = [a.space_name];
     if (ticket && row) metaParts.push(ticket);
     else if (ticket) metaParts.push(ticket);
@@ -419,7 +444,7 @@ export default class AgentBoardPersonal extends View {
     const rowByAddress = new Map();
     rows.forEach((r, i) => {
       const a = join.rowAgents[i];
-      if (a) rowByAddress.set(a.address, r);
+      if (a && !rowByAddress.has(a.address)) rowByAddress.set(a.address, r);
     });
     const visible = spaceFilter === "active" ? list.filter((a) => a.space === active?.id) : list;
     const filterLabel = spaceFilter === "active" ? `This space${active?.name ? `: ${active.name}` : ""}` : "All spaces";
@@ -440,7 +465,16 @@ export default class AgentBoardPersonal extends View {
       .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Agent board"))
       .child(div().text_size(11).text_color(t.muted).child(summary))
       .when(Boolean(this.boardError), (e) =>
-        e.child(div().text_size(11).text_color(t.muted).child("board.md unreadable — labels only"))
+        e.child(
+          div()
+            .text_size(11)
+            .text_color(t.muted)
+            .child(
+              this.data
+                ? "board.md unreadable — showing last read"
+                : "board.md unreadable — labels only"
+            )
+        )
       )
       .child(div().flex_1())
       .child(

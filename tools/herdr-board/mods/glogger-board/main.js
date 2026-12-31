@@ -53,6 +53,13 @@ function frontierKind(blockedBy) {
   return "blocked";
 }
 
+function textSignature(text) {
+  let h = 5381;
+  const s = String(text ?? "");
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length}:${h.toString(16)}`;
+}
+
 function clockOf(ms) {
   const d = new Date(ms);
   const pad = (n) => String(n).padStart(2, "0");
@@ -127,8 +134,7 @@ export default class GloggerBoard extends View {
     this.prsBusy = false;
     this.filterInput = null;
     this.filterFocused = false;
-    this.prevAgents = null;
-    this.prevRows = null;
+    this.closed = false;
     this.title = null;
     this.watch = null;
     this.h = cx.focus_handle();
@@ -169,6 +175,7 @@ export default class GloggerBoard extends View {
           } catch (_e) {
             break;
           }
+          if (this.closed) break;
           if (!Array.isArray(paths)) break;
           if (window()?.visible === false) {
             if (this.text !== null) this.sawHidden = true;
@@ -199,6 +206,7 @@ export default class GloggerBoard extends View {
   }
 
   async close(_cx) {
+    this.closed = true;
     if (this.watch?.cancel) this.watch.cancel();
   }
 
@@ -270,13 +278,17 @@ export default class GloggerBoard extends View {
         this.text = text;
         this.data = parseBoard(text);
         this.mtime = Date.now();
-        this.mtimeChecked = Date.now();
+        this.mtimeChecked = 0;
         if (hadText && hiddenGap && !checking()) {
-          notify({
-            title: "Board updated",
-            body: `${this.data.rows.length} tracks · ${this.data.updated || "board.md"}`,
-            level: "info",
-          });
+          const sig = textSignature(text);
+          if (shared("gloggerBoard.hiddenNotify") !== sig) {
+            setShared("gloggerBoard.hiddenNotify", sig);
+            notify({
+              title: "Board updated",
+              body: `${this.data.rows.length} tracks · ${this.data.updated || "board.md"}`,
+              level: "info",
+            });
+          }
         }
       }
       cx.notify();
@@ -356,6 +368,7 @@ export default class GloggerBoard extends View {
   }
 
   updateTitle(d, live) {
+    if (this.file !== DEFAULT_FILE) return;
     const working = live.filter((a) => a.status === "working").length;
     const blockedAgents = live.filter((a) => a.status === "blocked").length;
     const need = d ? d.rows.filter((r) => r.kind === "blocked").length : 0;
@@ -372,13 +385,19 @@ export default class GloggerBoard extends View {
 
   checkFlips(d, live, join) {
     if (checking()) return;
+    const stored = shared("gloggerBoard.flips");
+    const prev =
+      stored && typeof stored === "object" && !Array.isArray(stored) ? stored : null;
+    const prevAgents =
+      prev && prev.agents && typeof prev.agents === "object" ? prev.agents : null;
+    const prevRows = prev && prev.rows && typeof prev.rows === "object" ? prev.rows : null;
     const pending = [];
     const agentMap = {};
     for (const a of live) agentMap[a.address] = a.status;
-    if (this.prevAgents) {
+    if (prevAgents) {
       for (const a of live) {
-        const prev = this.prevAgents[a.address];
-        if (prev && prev !== a.status && a.status === "blocked") {
+        const was = prevAgents[a.address];
+        if (was && was !== a.status && a.status === "blocked") {
           const track = join.links.get(a.address);
           pending.push({
             title: `Agent needs you: ${agentLabel(a)}`,
@@ -389,16 +408,14 @@ export default class GloggerBoard extends View {
         }
       }
     }
-    this.prevAgents = agentMap;
-
+    const rowMap = {};
     if (d) {
-      const rowMap = {};
       for (const r of d.rows) rowMap[r.title] = { badge: r.badge, kind: r.kind };
-      if (this.prevRows) {
+      if (prevRows) {
         for (const r of d.rows) {
           if (r.kind !== "blocked") continue;
-          const prev = this.prevRows[r.title];
-          if (prev === undefined || prev.kind !== "blocked") {
+          const was = prevRows[r.title];
+          if (was === undefined || was.kind !== "blocked") {
             pending.push({
               title: `Board: ${r.badge || "track needs you"}`,
               body: r.title,
@@ -407,8 +424,12 @@ export default class GloggerBoard extends View {
           }
         }
       }
-      this.prevRows = rowMap;
     }
+    const changed =
+      !prev ||
+      JSON.stringify(prev.agents) !== JSON.stringify(agentMap) ||
+      JSON.stringify(prev.rows) !== JSON.stringify(rowMap);
+    if (changed) setShared("gloggerBoard.flips", { agents: agentMap, rows: rowMap });
     for (const n of pending) notify(n);
   }
 
@@ -1064,7 +1085,7 @@ export default class GloggerBoard extends View {
           .child(this.toolBtn(t, "gb-copy", "Copy", "Copy board summary", "Copy track summary (y)", (cx) => this.copySummary(cx)))
           .child(this.toolBtn(t, "gb-refresh", "↻", "Refresh board", "Refresh now (r)", (cx) => this.refresh(cx)))
       )
-      .when(Boolean(dateText), (e) =>
+      .when(Boolean(dateText) || hasSaved, (e) =>
         e.child(
           h_flex()
             .w_full()
@@ -1072,12 +1093,14 @@ export default class GloggerBoard extends View {
             .pb(4)
             .gap(8)
             .items_center()
-            .child(
-              div()
-                .text_size(11)
-                .text_color(dateMismatch ? t.blocked : t.muted)
-                .tooltip(dateHint)
-                .child(dateText)
+            .when(Boolean(dateText), (x) =>
+              x.child(
+                div()
+                  .text_size(11)
+                  .text_color(dateMismatch ? t.blocked : t.muted)
+                  .tooltip(dateHint)
+                  .child(dateText)
+              )
             )
             .when(dateMismatch || hasSaved, (x) =>
               x
@@ -1200,6 +1223,15 @@ export default class GloggerBoard extends View {
       body = v_flex()
         .w_full()
         .p(12)
+        .gap(8)
+        .when(Boolean(this.error), (e) =>
+          e.child(
+            div()
+              .text_size(11)
+              .text_color(t.blocked)
+              .child(`Couldn't refresh — showing last read. ${this.error}`)
+          )
+        )
         .child(
           div()
             .w_full()
@@ -1210,6 +1242,15 @@ export default class GloggerBoard extends View {
       body = v_flex()
         .w_full()
         .p(12)
+        .gap(8)
+        .when(Boolean(this.error), (e) =>
+          e.child(
+            div()
+              .text_size(11)
+              .text_color(t.blocked)
+              .child(`Couldn't refresh — showing last read. ${this.error}`)
+          )
+        )
         .child(
           div()
             .w_full()
@@ -1239,6 +1280,10 @@ export default class GloggerBoard extends View {
         parts.push(
           div().text_size(11).text_color(t.blocked).child(`Couldn't refresh — showing last read. ${this.error}`)
         );
+      }
+      if (this.filterInput && !this.filterFocused) {
+        const want = String(prefs.frontierFilter || "");
+        if (this.filterInput.value() !== want) this.filterInput.set_value(want);
       }
       if (this.filterInput) {
         parts.push(

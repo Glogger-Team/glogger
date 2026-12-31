@@ -27,13 +27,19 @@ python tools/herdr-board/install.py --dry-run  # preview every write, including 
 python tools/herdr-board/install.py --check    # report drift, write nothing
 ```
 
-`--dry-run` previews every write and leaves layouts and keys untouched.
-`--check` exits 1 when mods drifted, a layout install is needed, or a key
-binding would be added; a differing existing layout without `--force-layout`
-is reported but not drift. `--force-layout` overwrites an existing
-`layouts/glogger.json` (the installer never touches an existing layout
-otherwise). `--keys` only adds bindings that are missing and keeps every other
-key in `keys.json`. After installing, run
+`--check` and `--dry-run` always inspect the six mod files; they also inspect
+layout/keys only when `--layout` (`--force-layout`) / `--keys` are passed
+(`--check --layout --keys` / `--dry-run --layout --keys` preview everything).
+`--check` exits 1 when mod files drifted, a requested layout install is
+needed, or a requested key binding would be added, and 0 when clean. A
+differing existing layout without `--force-layout` is reported but not drift;
+a conflicting existing key binding is kept and reported as conflict, not drift.
+`--dry-run` previews every requested change and leaves layouts and keys
+untouched. `--force-layout` overwrites an existing `layouts/glogger.json` (the
+installer never touches an existing layout otherwise). `--keys` only adds
+bindings that are missing and keeps every other key; when `keys.json` does not
+exist it is left alone with a note (open herdr-app once so it writes the
+default keymap, then re-run `--keys`). After installing, run
 `herdr-app check ~/.config/herdr-app/mods/glogger-board` and
 `herdr-app check ~/.config/herdr-app/mods/agent-board-personal`.
 

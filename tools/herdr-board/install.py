@@ -27,6 +27,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -38,6 +39,9 @@ SHARED_FILES = ("parse.js",)
 
 
 def default_config() -> Path:
+    env = os.environ.get("HERDR_APP_HOME")
+    if env:
+        return Path(env)
     return Path.home() / ".config" / "herdr-app"
 
 
@@ -129,15 +133,19 @@ def install_keys(
 ) -> tuple[list[str], bool]:
     fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
     target = config / "keys.json"
-    if target.is_file():
-        try:
-            existing = json.loads(target.read_text(encoding="utf-8"))
-        except ValueError as exc:
-            return [f"keys.json (unreadable: {exc})"], False
-        if not isinstance(existing, dict):
-            return ["keys.json (not a JSON object; skipped)"], False
-    else:
-        existing = {}
+    if not target.is_file():
+        return [
+            (
+                "keys.json (missing; open herdr-app once to create defaults, "
+                "then re-run --keys)"
+            )
+        ], False
+    try:
+        existing = json.loads(target.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return [f"keys.json (unreadable: {exc})"], False
+    if not isinstance(existing, dict):
+        return ["keys.json (not a JSON object; skipped)"], False
     merged, notes = merge_keys(existing, fragment)
     if not notes:
         return ["keys.json (already has the board binding)"], False
@@ -196,15 +204,29 @@ def self_test() -> int:
         notes, changed_flag = install_layout(config, force=False, check=False)
         check("existing layout is not overwritten", "skipped" in notes[0])
         check("skipped layout is not drift", not changed_flag)
+        check(
+            "skipped layout content untouched",
+            layouts.joinpath("glogger.json").read_text(encoding="utf-8") == "{}",
+        )
         notes, changed_flag = install_layout(config, force=True, check=False)
         check(
             "force layout overwrites",
             "(installed)" in notes[0] and changed_flag,
         )
+        check(
+            "forced layout matches source bytes",
+            layouts.joinpath("glogger.json").read_bytes()
+            == (ROOT / "layouts" / "glogger.json").read_bytes(),
+        )
 
         keys = config / "keys.json"
         keys.write_text(
-            json.dumps({"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}),
+            json.dumps(
+                {
+                    "global": {"ctrl-shift-b": "layout.toggle:sidebar"},
+                    "terminal": {"ctrl-b": "run"},
+                }
+            ),
             encoding="utf-8",
         )
         notes, changed_flag = install_keys(config, check=False)
@@ -215,6 +237,10 @@ def self_test() -> int:
         check(
             "keys merge keeps existing binding",
             saved["global"].get("ctrl-shift-b") == "layout.toggle:sidebar",
+        )
+        check(
+            "keys merge preserves unrelated sections",
+            saved.get("terminal") == {"ctrl-b": "run"},
         )
         check(
             "keys merge sets board binding",
@@ -230,11 +256,19 @@ def self_test() -> int:
         config = Path(tmp) / "herdr-app"
         config.mkdir(parents=True)
         keys = config / "keys.json"
+        notes, changed_flag = install_keys(config, check=False)
+        check(
+            "missing keys.json is left alone with a note",
+            any("missing" in n for n in notes)
+            and not changed_flag
+            and not keys.exists(),
+        )
         original_keys = json.dumps(
             {"global": {"ctrl-shift-b": "layout.toggle:sidebar"}}
         )
         keys.write_text(original_keys, encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
             rc = main(
                 [
                     "--config",
@@ -251,6 +285,10 @@ def self_test() -> int:
             and keys.read_text(encoding="utf-8") == original_keys,
         )
         check("CLI --dry-run writes no mods", not (config / "mods").exists())
+        check(
+            "CLI --dry-run summary says would change",
+            "would change" in out.getvalue() and " changed," not in out.getvalue(),
+        )
 
         sync_mods(config)
         keys.write_text(json.dumps({"global": {}}), encoding="utf-8")
@@ -274,6 +312,27 @@ def self_test() -> int:
             "conflicting binding is not reported as would change",
             "(would change)" not in out.getvalue(),
         )
+        notes, changed_flag = install_keys(config, check=True)
+        check(
+            "conflicting binding emits kept-existing note",
+            any("kept existing" in n for n in notes)
+            and not changed_flag
+            and all("(would change)" not in n for n in notes),
+        )
+
+        mod_path = target_path(config, MODS[0], "main.js")
+        original_mod = mod_path.read_bytes()
+        mod_path.write_text("drift", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config), "--check"])
+        check(
+            "--check exits 1 on mod drift",
+            rc == 1
+            and "drifted" in out.getvalue()
+            and mod_path.read_text(encoding="utf-8") == "drift",
+        )
+        mod_path.write_bytes(original_mod)
 
         keys.write_text("{not json", encoding="utf-8")
         notes, changed_flag = install_keys(config, check=False)
@@ -297,6 +356,30 @@ def self_test() -> int:
             "check of differing layout without force is not drift",
             "differs" in notes[0] and not changed_flag,
         )
+        layouts_dir.joinpath("glogger.json").unlink()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config), "--check", "--layout"])
+        check(
+            "--check --layout missing layout exits 1 without writing",
+            rc == 1
+            and not layouts_dir.joinpath("glogger.json").exists()
+            and "drifted" in out.getvalue(),
+        )
+
+    saved_env = os.environ.get("HERDR_APP_HOME")
+    try:
+        override = str(Path(tempfile.gettempdir()) / "herdr-home-test")
+        os.environ["HERDR_APP_HOME"] = override
+        check(
+            "HERDR_APP_HOME overrides default_config",
+            default_config() == Path(override),
+        )
+    finally:
+        if saved_env is None:
+            os.environ.pop("HERDR_APP_HOME", None)
+        else:
+            os.environ["HERDR_APP_HOME"] = saved_env
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
@@ -323,27 +406,35 @@ def main(argv: list[str] | None = None) -> int:
     config = Path(args.config) if args.config else default_config()
     changed, same = sync_mods(config, dry_run=args.dry_run, check=args.check)
     notes: list[str] = []
-    extra_changes = False
+    extra_changes = 0
     if args.layout or args.force_layout:
         layout_notes, layout_changed = install_layout(
             config, args.force_layout, args.check, args.dry_run
         )
         notes.extend(layout_notes)
-        extra_changes = extra_changes or layout_changed
+        extra_changes += 1 if layout_changed else 0
     if args.keys:
         key_notes, keys_changed = install_keys(config, args.check, args.dry_run)
         notes.extend(key_notes)
-        extra_changes = extra_changes or keys_changed
+        extra_changes += 1 if keys_changed else 0
     for label in changed:
         print(
             f"{'drift' if args.check else 'write' if not args.dry_run else 'would write'}: {label}"
         )
     for note in notes:
         print(note)
+    total_changes = len(changed) + extra_changes
+    if args.check:
+        verb = "drifted"
+    elif args.dry_run:
+        verb = "would change"
+    else:
+        verb = "changed"
     print(
-        f"herdr-board: {len(changed)} changed, {len(same)} up to date (config {config})"
+        f"herdr-board: {total_changes} {verb}, {len(same)} mod files up to date "
+        f"(config {config})"
     )
-    if args.check and (changed or extra_changes):
+    if args.check and total_changes:
         return 1
     return 0
 
