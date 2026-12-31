@@ -294,6 +294,36 @@ def _scope_commands(scope: str, base: str) -> list[list[str]]:
     return [list(cmd) for cmd in SCOPE_COMMANDS[scope]]
 
 
+def exempted_heavy_scopes(
+    filters: dict[str, list[str]],
+    files: list[str],
+    active_scopes: set[str],
+    comment_only: frozenset[str],
+) -> set[str]:
+    """Heavy scopes whose matching changed files are all comment-only.
+
+    `runall` is never exempted. Callers still fail closed when a remaining
+    heavy scope or an unmapped scope is active.
+    """
+    heavy = active_scopes & (set(FULL_FALLBACK_SCOPES) - {"runall"})
+    exempted: set[str] = set()
+    if not heavy or not comment_only:
+        return exempted
+    compiled = {
+        scope: [glob_to_regex(pattern) for pattern in filters.get(scope, [])]
+        for scope in heavy
+    }
+    for scope in sorted(heavy):
+        matching = [
+            path
+            for path in files
+            if any(regex.match(path) for regex in compiled[scope])
+        ]
+        if matching and all(path in comment_only for path in matching):
+            exempted.add(scope)
+    return exempted
+
+
 def build_plan(
     filters: dict[str, list[str]],
     files: list[str],
@@ -303,25 +333,8 @@ def build_plan(
 ) -> Plan:
     all_scopes = set(filters)
     active = compute_active_scopes(filters, files)
-    heavy = sorted(active & set(FULL_FALLBACK_SCOPES))
-    exempted: set[str] = set()
-    if heavy and comment_only:
-        compiled = {
-            scope: [glob_to_regex(pattern) for pattern in patterns]
-            for scope, patterns in filters.items()
-            if scope in set(heavy)
-        }
-        for scope in heavy:
-            if scope == "runall":
-                continue
-            matching = [
-                path
-                for path in files
-                if any(r.match(path) for r in compiled.get(scope, []))
-            ]
-            if matching and all(path in comment_only for path in matching):
-                exempted.add(scope)
-        heavy = [s for s in heavy if s not in exempted]
+    exempted = exempted_heavy_scopes(filters, files, active, comment_only)
+    heavy = sorted((active & set(FULL_FALLBACK_SCOPES)) - exempted)
     if heavy:
         return Plan(
             mode="full",
@@ -450,7 +463,7 @@ def parse_nul_paths(raw: bytes) -> list[str]:
 
 
 # --- comment-only diff classification ---------------------------------------
-# Compares base/HEAD blobs with comment tokens stripped. Conservative: any
+# Compares base/target blobs with comment tokens stripped. Conservative: any
 # ambiguity, unknown extension, binary, add/delete, or parse failure means
 # "not comment-only" (full fallback). runall is never exempted by callers.
 
@@ -1539,11 +1552,12 @@ def is_comment_only_file(
     path: str,
     base_sha: str,
     *,
+    head_rev: str = "HEAD",
     git_bytes=git_output_bytes,
 ) -> bool:
-    """True only when base/HEAD blobs differ by comments/doc comments only."""
+    """True only when base/head_rev blobs differ by comments/doc comments only."""
     base_blob = git_blob_bytes(base_sha, path, git_bytes=git_bytes)
-    head_blob = git_blob_bytes("HEAD", path, git_bytes=git_bytes)
+    head_blob = git_blob_bytes(head_rev, path, git_bytes=git_bytes)
     if base_blob is None or head_blob is None:
         return False
     if _is_binary_blob(base_blob) or _is_binary_blob(head_blob):
@@ -1566,14 +1580,15 @@ def comment_only_files(
     files: list[str],
     base_sha: str,
     *,
+    head_rev: str = "HEAD",
     git_bytes=git_output_bytes,
 ) -> frozenset[str]:
-    """Subset of files whose committed base/HEAD diff is comment-only."""
+    """Subset of files whose committed base/head_rev diff is comment-only."""
     if not base_sha or not files:
         return frozenset()
     out: set[str] = set()
     for path in files:
-        if is_comment_only_file(path, base_sha, git_bytes=git_bytes):
+        if is_comment_only_file(path, base_sha, head_rev=head_rev, git_bytes=git_bytes):
             out.add(path)
     return frozenset(out)
 
@@ -2185,6 +2200,32 @@ def self_test() -> int:
             ),
         )
         == frozenset(["src-tauri/src/foo.rs"]),
+    )
+    check(
+        "comment_only_files honours explicit head_rev",
+        comment_only_files(
+            ["src-tauri/src/foo.rs"],
+            "BASE",
+            head_rev="TARGET",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_base_blob,
+                    "TARGET:src-tauri/src/foo.rs": rs_head_blob,
+                }
+            ),
+        )
+        == frozenset(["src-tauri/src/foo.rs"])
+        and comment_only_files(
+            ["src-tauri/src/foo.rs"],
+            "BASE",
+            git_bytes=_blob_map(
+                {
+                    "BASE:src-tauri/src/foo.rs": rs_base_blob,
+                    "TARGET:src-tauri/src/foo.rs": rs_head_blob,
+                }
+            ),
+        )
+        == frozenset(),
     )
 
     ts_base_blob = b"export function f() {\n  // old\n  return 1;\n}\n"
