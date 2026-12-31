@@ -168,9 +168,9 @@ const limitations: KnownIssue[] = [
   {
     id: "no-item-mods",
     severity: "limitation",
-    title: "Item mods/augments not shown in live inventory",
+    title: "Item mods/augments need a Storage report",
     description:
-      "The Player.log doesn't include TSys mod or augment data for items. This information is only available through Export Storage as JSON in Settings → VIP. Report imports do include this data.",
+      "TSys mod and augment data comes from Storage report imports, not from chat or logs. Run Export Storage as JSON in Settings → VIP and import it on the Inventory screen to see mods and augments.",
   },
   {
     id: "no-equipment-details",
