@@ -363,6 +363,19 @@ def inspect(
             f"frontier row '{ticket}' is '{blocked}' inside the '{group}' group; "
             "move done rows out of the ready group (or drop them)"
         )
+    for ticket, blocked, prs in frontier_merge_claims(lines):
+        for number in prs:
+            if pr_lookup is None:
+                continue
+            result, error = pr_lookup(number)
+            if result is None:
+                warnings.append(f"frontier PR #{number}: gh unavailable: {error}")
+                continue
+            if result.state != "MERGED":
+                errors.append(
+                    f"frontier row '{ticket}' says '{blocked}' but "
+                    f"PR #{number} is {result.state}"
+                )
     if now_ms is not None:
         snap_age = live_snapshot_age_minutes(text, now_ms)
         if snap_age == "malformed":
@@ -428,19 +441,6 @@ def inspect(
         title_seen = True
     if not title_seen:
         warnings.append("newest state table has no rows")
-    for ticket, blocked, prs in frontier_merge_claims(lines):
-        for number in prs:
-            if pr_lookup is None:
-                continue
-            result, error = pr_lookup(number)
-            if result is None:
-                warnings.append(f"frontier PR #{number}: gh unavailable: {error}")
-                continue
-            if result.state != "MERGED":
-                errors.append(
-                    f"frontier row '{ticket}' says '{blocked}' but "
-                    f"PR #{number} is {result.state}"
-                )
     return errors, warnings
 
 
@@ -732,6 +732,16 @@ def self_test() -> int:
         "stale-mtime warning emitted on a state-less board",
         any("board.md edited" in w and "stale" in w for w in warnings)
         and any("no ## section carries a State/Status table" in w for w in warnings),
+    )
+    stateless_merged = stateless.replace(
+        "| feature/issues/04-w.md | w | done — report at retired/w.md |",
+        "| feature/issues/04-w.md | w | done — report at retired/w.md |\n"
+        "| feature/issues/05-b.md | b | merged (#11) |",
+    )
+    errors, _ = inspect(stateless_merged, now_ms=snap_ms, pr_lookup=lookup)
+    check(
+        "frontier merged claim checked on a state-less board",
+        any("05-b.md" in e and "PR #11 is OPEN" in e for e in errors),
     )
 
     non_frontier_merged = clean_board + (

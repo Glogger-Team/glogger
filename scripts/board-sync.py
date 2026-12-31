@@ -335,8 +335,8 @@ def self_test() -> int:
         if cmd[:2] == ["git", "worktree"]:
             return _Proc(1, "", "fatal: not a repo")
         if cmd[0] == "gh":
-            return _Proc(0, "[]", "")
-        return _Proc(0, '{"terminals": []}', "")
+            return _Proc(0, '[{"number": 7, "title": "x"}]', "")
+        return _Proc(0, '{"terminals": [{"address": "t1", "state": "live"}]}', "")
 
     wts_g, prs_g, terms_g, notes_g = collect(
         "Glogger-Team/glogger", runner=git_fail_runner
@@ -344,8 +344,8 @@ def self_test() -> int:
     check(
         "collect git non-zero records note, gh/hc proceed",
         wts_g == []
-        and prs_g == []
-        and terms_g == []
+        and [pr.get("number") for pr in prs_g] == [7]
+        and [term.get("address") for term in terms_g] == ["t1"]
         and any("fatal: not a repo" in n for n in notes_g)
         and not any("gh pr list failed" in n for n in notes_g),
     )
