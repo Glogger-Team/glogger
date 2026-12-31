@@ -284,6 +284,15 @@ export const useTimerStore = defineStore("user-timers", () => {
   const removedTimerSnapshots = new Map<string, UserTimer>();
   const tempIdAliasesByKey = new Map<string, Map<string, string>>();
   const pendingDeletesByKey = new Map<string, Set<string>>();
+  const forgottenEpochByKey = new Map<string, number>();
+
+  function keyEpoch(key: string): number {
+    return forgottenEpochByKey.get(key) ?? 0;
+  }
+
+  function isForgotten(key: string, epoch: number): boolean {
+    return keyEpoch(key) !== epoch;
+  }
 
   function setErrorForKey(key: string | null, message: string | null) {
     if (key) {
@@ -638,13 +647,17 @@ export const useTimerStore = defineStore("user-timers", () => {
     key: string,
     rows: BackendUserTimer[],
     identity: TimerIdentity,
-  ): Promise<BackendUserTimer[]> {
+    epoch: number,
+  ): Promise<{ rows: BackendUserTimer[]; hadFailures: boolean }> {
     const pending = pendingDeletesByKey.get(key);
-    if (!pending || pending.size === 0) return rows;
+    if (!pending || pending.size === 0) return { rows, hadFailures: false };
     const aliases = tempIdAliasesByKey.get(key);
     const kept: BackendUserTimer[] = [];
+    let hadFailures = false;
+    const failedRowTokens = new Set<string>();
 
     for (const row of rows) {
+      if (isForgotten(key, epoch)) return { rows: kept, hadFailures: true };
       const rowId = String(row.id);
       const clientId = row.client_id ?? undefined;
       const isPending =
@@ -664,9 +677,16 @@ export const useTimerStore = defineStore("user-timers", () => {
           serverName: identity.serverName,
           id: row.id,
         });
+        if (isForgotten(key, epoch)) return { rows: kept, hadFailures: true };
         clearPendingDelete(key, rowId);
         if (clientId) clearPendingDelete(key, clientId);
+        clearFailed(key, rowId);
+        if (clientId) clearFailed(key, clientId);
       } catch (err) {
+        if (isForgotten(key, epoch)) return { rows: kept, hadFailures: true };
+        hadFailures = true;
+        failedRowTokens.add(rowId);
+        if (clientId) failedRowTokens.add(clientId);
         setErrorForKey(key, String(err));
         console.warn("Failed to reconcile pending timer delete:", err);
         // Hide the row locally so it does not resurrect while the marker
@@ -674,6 +694,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       }
     }
 
+    if (isForgotten(key, epoch)) return { rows: kept, hadFailures: true };
     // Clear stale markers that no longer match any backend row.
     const keptIds = new Set(kept.map((r) => String(r.id)));
     const keptClientIds = new Set(
@@ -690,9 +711,20 @@ export const useTimerStore = defineStore("user-timers", () => {
       ) {
         continue;
       }
+      if (failedRowTokens.has(token) || failedRowTokens.has(resolved)) {
+        continue;
+      }
+      const matchesOriginalRow = rows.some((r) => {
+        const rid = String(r.id);
+        const cid = r.client_id ?? undefined;
+        return (
+          token === rid || token === cid || resolved === rid || resolved === cid
+        );
+      });
+      if (matchesOriginalRow) continue;
       clearPendingDelete(key, token);
     }
-    return kept;
+    return { rows: kept, hadFailures };
   }
 
   function importLegacyTimersForKey(key: string): UserTimer[] {
@@ -725,6 +757,7 @@ export const useTimerStore = defineStore("user-timers", () => {
       return;
     }
     const key = storageKeyFor(identity);
+    const epoch = keyEpoch(key);
     if (ownerKey !== key) {
       ownerKey = key;
       mergePersistedFailures(key);
@@ -740,15 +773,16 @@ export const useTimerStore = defineStore("user-timers", () => {
         characterName: identity.characterName,
         serverName: identity.serverName,
       });
-      if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
       if (
-        mutationVersion !== versionAtStart ||
-        pendingOps > 0 ||
-        hasFailed(key)
+        generation !== loadGeneration ||
+        !isCurrentIdentity(key) ||
+        isForgotten(key, epoch)
       ) {
+        return;
+      }
+      if (mutationVersion !== versionAtStart || pendingOps > 0) {
         // A local action raced the fetch: keep optimistic state and reload
-        // once queued persistence settles instead of clobbering it. A failure
-        // recorded during or before this load also blocks applying stale rows.
+        // once queued persistence settles instead of clobbering it.
         if (pendingOps > 0) {
           reloadAfterOps = true;
         } else if (!hasFailed(key)) {
@@ -757,14 +791,30 @@ export const useTimerStore = defineStore("user-timers", () => {
         return;
       }
 
-      rows = await reconcilePendingDeletes(key, rows, identity);
-      if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
+      // Prune crash-leaked failure tokens before gating so a stale token does
+      // not block reconciliation/pruning forever when no user action occurs.
+      pruneFailedTokens(key, loadTimers(key));
+
+      const reconciled = await reconcilePendingDeletes(
+        key,
+        rows,
+        identity,
+        epoch,
+      );
+      rows = reconciled.rows;
       if (
-        mutationVersion !== versionAtStart ||
-        pendingOps > 0 ||
-        hasFailed(key)
+        generation !== loadGeneration ||
+        !isCurrentIdentity(key) ||
+        isForgotten(key, epoch)
       ) {
+        return;
+      }
+      if (mutationVersion !== versionAtStart || pendingOps > 0) {
         if (pendingOps > 0) reloadAfterOps = true;
+        return;
+      }
+      if (hasFailed(key)) {
+        // A failure recorded before/while loading blocks applying stale rows.
         return;
       }
 
@@ -806,7 +856,7 @@ export const useTimerStore = defineStore("user-timers", () => {
             );
           }
           pruneFailedTokens(key, timers.value);
-          setErrorForKey(key, null);
+          if (!reconciled.hadFailures) setErrorForKey(key, null);
           return;
         }
       }
@@ -822,10 +872,16 @@ export const useTimerStore = defineStore("user-timers", () => {
       });
       saveTimers(key, timers.value);
       pruneFailedTokens(key, timers.value);
-      setErrorForKey(key, null);
+      if (!reconciled.hadFailures) setErrorForKey(key, null);
       syncTicking();
     } catch (err) {
-      if (generation !== loadGeneration || !isCurrentIdentity(key)) return;
+      if (
+        generation !== loadGeneration ||
+        !isCurrentIdentity(key) ||
+        isForgotten(key, epoch)
+      ) {
+        return;
+      }
       setErrorForKey(key, String(err));
       console.warn("Failed to load user timers:", err);
     }
@@ -848,7 +904,9 @@ export const useTimerStore = defineStore("user-timers", () => {
       endsAt: target.endsAt,
       pausedRemaining: target.pausedRemaining,
     };
+    const epoch = keyEpoch(key);
     enqueuePersistence(async () => {
+      if (isForgotten(key, epoch)) return;
       const resolveId = (id: string) => resolveAlias(key, id);
       const attemptToken = resolveId(originalId);
       const resolvedOriginalId = attemptToken;
@@ -898,6 +956,7 @@ export const useTimerStore = defineStore("user-timers", () => {
           serverName: identity.serverName,
           timer: input,
         });
+        if (isForgotten(key, epoch)) return;
         const removedNow = (id: string) =>
           removedTimerIds.has(id) || removedTimerIds.has(resolveAlias(key, id));
         const wasRemoved = removedNow(originalId) || removedNow(rawTarget.id);
@@ -915,15 +974,17 @@ export const useTimerStore = defineStore("user-timers", () => {
                 serverName: identity.serverName,
                 id: row.id,
               });
+              if (isForgotten(key, epoch)) return;
               clearFailed(key, attemptToken);
               clearPendingDelete(key, originalId);
               clearPendingDelete(key, rawTarget.id);
               clearPendingDelete(key, String(row.id));
               if (clientId) clearPendingDelete(key, clientId);
             } catch (err) {
+              if (isForgotten(key, epoch)) return;
               const mapped = fromBackendTimer(row, rawTarget.presetId);
               markFailed(key, attemptToken);
-              if (isCurrentIdentity(key)) setErrorForKey(key, String(err));
+              setErrorForKey(key, String(err));
               console.warn("Failed to clean up user timer:", err);
               recordAlias(key, originalId, mapped.id);
               recordAlias(key, rawTarget.id, mapped.id);
@@ -1018,12 +1079,13 @@ export const useTimerStore = defineStore("user-timers", () => {
         }
         clearFailed(key, attemptToken);
       } catch (err) {
+        if (isForgotten(key, epoch)) return;
         const resolvedAttemptToken = resolveId(attemptToken);
         if (resolvedAttemptToken !== attemptToken) {
           clearFailed(key, attemptToken);
         }
         markFailed(key, resolvedAttemptToken);
-        if (isCurrentIdentity(key)) setErrorForKey(key, String(err));
+        setErrorForKey(key, String(err));
         console.warn("Failed to save user timer:", err);
       }
     });
@@ -1115,27 +1177,31 @@ export const useTimerStore = defineStore("user-timers", () => {
     mutationVersion++;
     saveTimers(key, timers.value);
     syncTicking();
+    const epoch = keyEpoch(key);
     const numeric = numericId(id);
     if (numeric == null) {
-      // No backend row exists yet; a terminal queue task after any pending
-      // inserts clears the tombstone once queued saves have drained.
+      // No backend row exists yet; keep the durable pending-delete marker so a
+      // later load can reconcile a lost-IPC insert response. The in-memory
+      // tombstone is cleared once queued saves have drained.
       enqueuePersistence(async () => {
+        if (isForgotten(key, epoch)) return;
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
         removedTimerSnapshots.delete(id);
         clearFailed(key, id);
-        clearPendingDelete(key, id);
-        if (removed.clientId) clearPendingDelete(key, removed.clientId);
+        // Intentionally keep pending-delete marker for temp-id removals.
       });
       return;
     }
     enqueuePersistence(async () => {
+      if (isForgotten(key, epoch)) return;
       try {
         await invoke("delete_user_timer", {
           characterName: identity.characterName,
           serverName: identity.serverName,
           id: numeric,
         });
+        if (isForgotten(key, epoch)) return;
         removedTimerIds.delete(id);
         removedTimerIndex.delete(id);
         removedTimerSnapshots.delete(id);
@@ -1143,9 +1209,10 @@ export const useTimerStore = defineStore("user-timers", () => {
         clearPendingDelete(key, id);
         if (removed.clientId) clearPendingDelete(key, removed.clientId);
       } catch (err) {
+        if (isForgotten(key, epoch)) return;
         markFailed(key, id);
         console.warn("Failed to delete user timer:", err);
-        if (isCurrentIdentity(key)) setErrorForKey(key, String(err));
+        setErrorForKey(key, String(err));
         try {
           restoreTimerToOwner(key, removed, index);
           removedTimerIds.delete(id);
@@ -1173,6 +1240,8 @@ export const useTimerStore = defineStore("user-timers", () => {
 
   function forgetIdentity(characterName: string, serverName: string) {
     const key = storageKeyFor({ characterName, serverName });
+    forgottenEpochByKey.set(key, keyEpoch(key) + 1);
+    loadGeneration++;
     let clearError: unknown = null;
     try {
       localStorage.removeItem(key);

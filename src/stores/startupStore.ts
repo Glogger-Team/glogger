@@ -1240,6 +1240,7 @@ export const useStartupStore = defineStore("startup", () => {
         if (!isTransitionCurrent(generation))
           return supersededTransitionResult();
         if (identityTransition.value.warning) {
+          useTimerStore().forgetIdentity(request.character, request.server);
           return finalizeTransition(generation, {
             ok: false,
             committed: true,
@@ -1248,7 +1249,6 @@ export const useStartupStore = defineStore("startup", () => {
             message: identityTransition.value.warning.message,
           });
         }
-        useTimerStore().forgetIdentity(request.character, request.server);
       }
       tailStarted = true;
       useTimerStore().forgetIdentity(request.character, request.server);
@@ -1291,6 +1291,9 @@ export const useStartupStore = defineStore("startup", () => {
       });
     } catch (e) {
       const message = errorMessage(e);
+      if (committed) {
+        useTimerStore().forgetIdentity(request.character, request.server);
+      }
       if (isTransitionCurrent(generation)) {
         recordTransitionWarning(
           generation,

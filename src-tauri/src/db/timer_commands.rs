@@ -90,7 +90,7 @@ fn save_user_timer_db(
     if let Some(id) = timer.id {
         let changed = conn
             .execute(
-                "UPDATE user_timers SET label = ?1, duration_seconds = ?2, started_at = ?3, paused_at = ?4, area_key = ?5, source = ?6
+                "UPDATE user_timers SET label = ?1, duration_seconds = ?2, started_at = ?3, paused_at = ?4, area_key = ?5, source = ?6, client_id = COALESCE(client_id, ?10)
                  WHERE id = ?7 AND character_name = ?8 AND server_name = ?9",
                 rusqlite::params![
                     &timer.label,
@@ -102,6 +102,7 @@ fn save_user_timer_db(
                     id,
                     character_name,
                     server_name,
+                    &timer.client_id,
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -110,6 +111,13 @@ fn save_user_timer_db(
                 "user timer {id} not found for {character_name}@{server_name}"
             ));
         }
+        let stored_client_id: Option<String> = conn
+            .query_row(
+                "SELECT client_id FROM user_timers WHERE id = ?1 AND character_name = ?2 AND server_name = ?3",
+                rusqlite::params![id, character_name, server_name],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         Ok(UserTimer {
             id,
             character_name: character_name.to_string(),
@@ -120,7 +128,7 @@ fn save_user_timer_db(
             paused_at: timer.paused_at.clone(),
             area_key: timer.area_key.clone(),
             source: source.to_string(),
-            client_id: timer.client_id.clone(),
+            client_id: stored_client_id,
         })
     } else {
         if let Some(client_id) = timer.client_id.as_deref() {
@@ -387,6 +395,39 @@ mod tests {
             list_user_timers(&conn, "Alice", "Dreva").unwrap()[0].label,
             "After"
         );
+    }
+
+    #[test]
+    fn update_by_id_persists_and_returns_stored_client_id() {
+        let conn = setup();
+        let mut first = input(None, "Timer");
+        first.client_id = Some("temp-1".to_string());
+        let created = save_user_timer_db(&conn, "Alice", "Dreva", &first).unwrap();
+        assert_eq!(created.client_id.as_deref(), Some("temp-1"));
+
+        let mut update = input(Some(created.id), "Timer renamed");
+        update.client_id = Some("temp-2".to_string());
+        let updated = save_user_timer_db(&conn, "Alice", "Dreva", &update).unwrap();
+        assert_eq!(updated.id, created.id);
+        assert_eq!(updated.label, "Timer renamed");
+        assert_eq!(
+            updated.client_id.as_deref(),
+            Some("temp-1"),
+            "existing client_id must not be overwritten by a different supplied id"
+        );
+
+        let rows = list_user_timers(&conn, "Alice", "Dreva").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].client_id.as_deref(), Some("temp-1"));
+
+        // A row with no client_id can adopt one on update.
+        let no_client =
+            save_user_timer_db(&conn, "Alice", "Dreva", &input(None, "No client")).unwrap();
+        assert_eq!(no_client.client_id, None);
+        let mut adopt = input(Some(no_client.id), "No client");
+        adopt.client_id = Some("adopted".to_string());
+        let adopted = save_user_timer_db(&conn, "Alice", "Dreva", &adopt).unwrap();
+        assert_eq!(adopted.client_id.as_deref(), Some("adopted"));
     }
 
     #[test]
