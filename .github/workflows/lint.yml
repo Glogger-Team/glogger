@@ -23,7 +23,7 @@
 # src-tauri/** + Cargo manifests; audit on Cargo manifests + the gate
 # script; version-sync on manifests + sync script + release workflow;
 # prettier format rides the frontend scope, rustfmt rides the rust scope.
-# Local hooks (pre-commit lint:fast, pre-push lint) are untouched.
+# Local hooks (pre-commit lint:fast, pre-push lint:push) are untouched.
 # Path-scoped Stage A (`mise run lint:scoped`) reads this workflow's inline
 # `filters` block as the single source of scopes: script/docs-only diffs
 # run the always-run + matching fast slices and skip Rust tests, clippy,
@@ -33,8 +33,9 @@
 # linters. CI calls each `mise run lint:*` slice individually (the check
 # list and every tool version live in exactly one place (`mise.toml`));
 # local gates are four entrypoints: the pre-commit hook runs `lint:fast`
-# (commit set, seconds-scale), the pre-push hook runs `lint` (push set:
-# fast + markdown-push + parity-push + typecheck + clippy), scoped
+# (commit set, seconds-scale), the pre-push hook runs `lint:push` (diff-scoped:
+# fast + markdown-push + parity-push, plus typecheck + clippy for rust/frontend/runall
+# diffs; docs/.omp/script-only diffs skip both), scoped
 # Stage A runs `lint:scoped`, and the manual full gate is `mise run
 # lint:full` (push set + test + audit + constraints);
 # only the full vite bundle (`lint:build`) is CI-only — too slow even for

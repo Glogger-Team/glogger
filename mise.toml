@@ -100,8 +100,8 @@ description = "Watcher-forms gate: single-getter-array watch must be multi-sourc
 run = ["python scripts/check-watch-forms.py", "python scripts/check-watch-forms.py --self-test"]
 
 [tasks."lint:authoring"]
-description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/scratch self-tests (commit set)"
-run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
+description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/push/scratch self-tests (commit set)"
+run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/lint-push.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
 [tasks."lint:parity"]
 description = "Lint-parity drift guard: hook/docs refs resolve, TODO location contract, fast-set weight (commit-fast slice)"
 # Fails closed on drift between mise.toml (single source of truth),
@@ -148,14 +148,15 @@ description = "Commit stage: seconds-scale checks, no build/test; pinact perform
 depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:arbitre", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]
-description = "Push-weight gates (pre-push hook entrypoint; Stage A runs lint:scoped or lint:full, CI adds lint:build)"
-# Single entrypoint the pre-push hook calls: lint:fast slices plus the
-# push slices (markdown-push + parity-push + typecheck + clippy).
-# Full-weight slices (test/audit/constraints) live in `lint:full`
-# (full/fallback Stage A; CI runs every slice individually) — the full vite bundle
-# (lint:build) stays CI-only on top of lint:typecheck. Adding a check
-# means adding it to one slice task above; it lands everywhere with no
-# second list to update.
+description = "Full push-weight gates (lint:full/CI-parity entrypoint; the pre-push hook runs diff-scoped lint:push; Stage A runs lint:scoped or lint:full, CI adds lint:build)"
+# Full push set: lint:fast slices plus the push slices (markdown-push +
+# parity-push + typecheck + clippy). The pre-push hook calls diff-scoped
+# `lint:push` (scripts/lint-push.py) instead; keep its command list in
+# sync with this task. Full-weight slices (test/audit/constraints) live
+# in `lint:full` (full/fallback Stage A; CI runs every slice individually)
+# — the full vite bundle (lint:build) stays CI-only on top of
+# lint:typecheck. Adding a check means adding it to one slice task above;
+# it lands everywhere with no second list to update.
 # Sequential array (NOT depends): parallel depends would race src-tauri
 # builds against tree walks. lint:fast stays a parallel depends list
 # (pure reads, no tree mutation).
@@ -180,6 +181,10 @@ run = [
 [tasks."lint:scoped"]
 description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
 run = ["python scripts/lint-scoped.py"]
+
+[tasks."lint:push"]
+description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; rust/frontend/runall diffs (and empty/base-failure) run the full push set (typecheck + clippy); docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
+run = ["python scripts/lint-push.py"]
 
 [tasks.review-local]
 description = "Pre-push local review prep: fact rows + frozen diff stat for the local-review skill"

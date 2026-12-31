@@ -76,10 +76,6 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 - [ ] Replace wall-clock `std::thread::sleep(5-10ms)` timestamp-forcing in `db/backfill_cursors.rs` tests with an injectable clock/explicit mtime fixture to avoid coarse-resolution-filesystem flakes; low priority, fix when touching. **Effort: Low | Impact: Low** — Suspects: `src-tauri/src/db/backfill_cursors.rs`.
 - [ ] Document testing philosophy and runtime budget in `AGENTS.md` Testing & QA / `docs/agents/workflow-contract.md`: regression-driven + pure helper pins over component snapshots; no coverage-percentage target; full `cargo test --lib` currently ~451s (hot modules `chat_status_dispatch` 176s, `survey` 67s, `build_planner_commands` 30s, `db/migrations` 26s); temp-dir RAII and skip-cleanly ignored smoke conventions. **Effort: Low | Impact: Low** — Suspects: `AGENTS.md`, `docs/agents/workflow-contract.md`.
 
-## Inbox fold 2026-12-31
-
-- [ ] Scope the pre-push hook lint by changed diff: `.pre-commit-config.yaml` pre-push runs `mise run lint` unconditionally, so docs-only / `.omp/config.yml` / script pushes still run `lint:clippy` + `lint:typecheck` (full Rust build + vue-tsc; observed 90s docs push, 98s config push) and docs/config pushes bypass it with `--no-verify`; skip clippy/typecheck when their scopes are inactive (reuse `scripts/lint-scoped.py` scope detection or equivalent diff-scope helper, fail closed to full push set for rust/frontend/runall scopes). **Effort: Small-Medium | Impact: Medium** — Suspects: `.pre-commit-config.yaml`, `mise.toml` (`lint` task), `scripts/lint-scoped.py`.
-
 ## Dormant triggers (revisit only when the trigger fires)
 
 One-to-two lines each by design; full history is in git/PRs. All P3/Low unless noted.
