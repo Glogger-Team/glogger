@@ -30,6 +30,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import board_md
+
 REPO = "Glogger-Team/glogger"
 START = "<!-- board-sync:start -->"
 END = "<!-- board-sync:end -->"
@@ -59,60 +61,13 @@ def parse_worktrees(text: str) -> list[dict[str, str]]:
     return [wt for wt in out if wt.get("path") and wt.get("bare") != "yes"]
 
 
-def _indent_cols(line: str) -> int:
-    cols = 0
-    for ch in line:
-        if ch == " ":
-            cols += 1
-        elif ch == "\t":
-            cols += 4
-        else:
-            break
-    return cols
-
-
 def marker_offsets(text: str) -> tuple[int, int] | None:
     """Offsets of the single real START/END marker line pair, or None if absent.
 
-    Markers inside fenced code blocks are ignored. Raise ValueError for
-    duplicated, nested, misordered, or unbalanced markers, or an unclosed
-    code fence, in the real text.
+    Delegates to the shared fence-aware scanner in board_md (one scanner for
+    board-sync, board-hygiene and parse.js).
     """
-    starts: list[tuple[int, int]] = []
-    ends: list[tuple[int, int]] = []
-    offset = 0
-    fence = ""
-    for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        indent = _indent_cols(line)
-        if fence:
-            if indent <= 3:
-                run = len(stripped) - len(stripped.lstrip(fence[0]))
-                if run >= len(fence) and not stripped[run:].strip():
-                    fence = ""
-        elif indent <= 3 and stripped.startswith(("```", "~~~")):
-            ch = stripped[0]
-            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
-        elif indent <= 3 and stripped == START:
-            starts.append((offset, line.find(START)))
-        elif indent <= 3 and stripped == END:
-            ends.append((offset, line.find(END)))
-        offset += len(line)
-    if fence:
-        raise ValueError("unclosed code fence; close the fence by hand")
-    if not starts and not ends:
-        return None
-    if len(starts) != 1 or len(ends) != 1:
-        raise ValueError(
-            "board-sync markers are duplicated, nested, or unbalanced; fix them by hand"
-        )
-    start_at = starts[0][0] + starts[0][1]
-    end_at = ends[0][0] + ends[0][1]
-    if end_at <= start_at:
-        raise ValueError(
-            "board-sync end marker precedes start marker; fix them by hand"
-        )
-    return start_at, end_at
+    return board_md.marker_offsets(text, START, END)
 
 
 def upsert_block(text: str, block: str) -> str:

@@ -36,40 +36,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+import board_md
+import board_model
+
 REPO = "Glogger-Team/glogger"
-UPDATED_RE = re.compile(r"(\bupdated\s+)(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
-DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
-PR_RE = re.compile(r"\bPR\s*#\s*(\d+)\b", re.IGNORECASE)
-REF_RE = re.compile(r"#(\d+)\b")
-MERGED_CLAIM_RE = re.compile(r"^\s*merged\b", re.IGNORECASE)
-DONE_CLAIM_RE = re.compile(r"^\s*done\b", re.IGNORECASE)
 READY_GROUP_RE = re.compile(r"\b(?:unblocked|ready)\b", re.IGNORECASE)
-BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 SNAPSHOT_TS_RE = re.compile(
     r"Live snapshot \(generated (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\)"
 )
 SNAPSHOT_START = "<!-- board-sync:start -->"
 SNAPSHOT_END = "<!-- board-sync:end -->"
-SEP_ROW_RE = re.compile(r"^:?-{1,}:?$")
-
-
-class TitleFix(NamedTuple):
-    text: str | None
-    old: str | None
-
-
-def _strip(text: str) -> str:
-    return text.replace("**", "").replace("`", "").strip()
-
-
-def _lead_of(cell: str) -> str:
-    """Mirror parse.js leadOf: bold group, else the text before ';' or '('."""
-    bold = BOLD_RE.search(cell or "")
-    if bold:
-        raw = _strip(bold.group(1))
-    else:
-        raw = re.split(r"[;(]", _strip(cell), maxsplit=1)[0].strip()
-    return re.sub(r"^[\s:—–-]+", "", raw).strip()
 
 
 def read_board(path: Path) -> str:
@@ -77,247 +53,15 @@ def read_board(path: Path) -> str:
     return path.read_bytes().decode("utf-8-sig")
 
 
-def _split_cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
-
-
-def _is_sep_row(cells: list[str]) -> bool:
-    return bool(cells) and all(SEP_ROW_RE.match(cell) for cell in cells)
-
-
-def _table_models(lines: list[str]) -> list[tuple[list[str], list[dict[str, str]]]]:
-    """Parse markdown pipe tables into (headers, rows-as-dicts)."""
-    tables: list[tuple[list[str], list[dict[str, str]]]] = []
-    run: list[str] = []
-
-    def flush() -> None:
-        nonlocal run
-        if not run:
-            return
-        parsed = [_split_cells(line) for line in run]
-        clean = [cells for cells in parsed if not _is_sep_row(cells)]
-        run = []
-        if len(clean) < 2:
-            return
-        headers = [_strip(cell) for cell in clean[0]]
-        rows = []
-        for cells in clean[1:]:
-            row = {}
-            for index, header in enumerate(headers):
-                row[header] = cells[index] if index < len(cells) else ""
-            rows.append(row)
-        tables.append((headers, rows))
-
-    for line in lines:
-        if re.match(r"^\s*\|.*\|\s*$", line):
-            run.append(line)
-        else:
-            flush()
-    flush()
-    return tables
-
-
-def _sections(lines: list[str]) -> list[tuple[str, list[str]]]:
-    out: list[tuple[str, list[str]]] = []
-    heading = ""
-    body: list[str] = []
-    for line in lines:
-        if line.startswith("## "):
-            if heading or body:
-                out.append((heading, body))
-            heading = line[3:].strip()
-            body = []
-        else:
-            body.append(line)
-    if heading or body:
-        out.append((heading, body))
-    return out
-
-
-def _title_line(lines: list[str]) -> str | None:
-    for line in lines:
-        if line.startswith("# "):
-            return line
-    return None
-
-
-def with_title_date(text: str, date: str) -> TitleFix:
-    """Return text with the title date set to `date`, or None if unchanged."""
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-        return TitleFix(None, None)
-    eol = "\r\n" if "\r\n" in text else "\n"
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if not line.startswith("# "):
-            continue
-        old_match = UPDATED_RE.search(line)
-        old_date = old_match.group(2) if old_match else None
-        if old_match:
-            new_line = UPDATED_RE.sub(rf"\g<1>{date}", line, count=1)
-        else:
-            new_line = f"{line.rstrip()} (updated {date})"
-        if new_line == line:
-            return TitleFix(None, old_date)
-        lines[index] = new_line
-        trailing = eol if text.endswith(("\n", "\r\n")) else ""
-        return TitleFix(eol.join(lines) + trailing, old_date)
-    return TitleFix(None, None)
-
-
-def _strip_fenced_lines(lines: list[str]) -> list[str]:
-    """Blank out lines inside fenced code blocks (keeps overall line count)."""
-    out: list[str] = []
-    fence = ""
-    for line in lines:
-        stripped = line.strip()
-        indent = _indent_cols(line)
-        if fence:
-            if indent <= 3:
-                run = len(stripped) - len(stripped.lstrip(fence[0]))
-                if run >= len(fence) and not stripped[run:].strip():
-                    fence = ""
-            out.append("")
-            continue
-        if indent <= 3 and stripped.startswith(("```", "~~~")):
-            ch = stripped[0]
-            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
-            out.append("")
-            continue
-        out.append(line)
-    return out
-
-
-def newest_state_section(
-    lines: list[str],
-) -> tuple[str, list[str], list[dict[str, str]]] | None:
-    """Newest ## section whose table has a State/Status column."""
-    found = None
-    lines = _strip_fenced_lines(lines)
-    for heading, body in _sections(lines):
-        for headers, rows in _table_models(body):
-            if any(h.casefold() in ("state", "status") for h in headers):
-                found = (heading, headers, rows)
-    return found
-
-
-def frontier_merge_claims(
-    lines: list[str],
-) -> list[tuple[str, str, list[int]]]:
-    """(ticket, state cell, [PR numbers]) for frontier rows claiming merged."""
-    claims = []
-    lines = _strip_fenced_lines(lines)
-    for heading, body in _sections(lines):
-        if "frontier" not in heading.casefold():
-            continue
-        for headers, rows in _table_models(body):
-            blocked_col = next(
-                (h for h in headers if h.casefold() == "blocked by"), None
-            )
-            if blocked_col is None:
-                continue
-            for row in rows:
-                blocked = _strip(row.get(blocked_col, ""))
-                if not MERGED_CLAIM_RE.match(blocked):
-                    continue
-                claim = blocked.split(";", 1)[0]
-                close = claim.find(")")
-                if close != -1:
-                    claim = claim[: close + 1]
-                prs = [int(n) for n in REF_RE.findall(claim)]
-                if prs:
-                    ticket = _strip(next(iter(row.values()), ""))
-                    claims.append((ticket, blocked, prs))
-    return claims
-
-
-def frontier_done_in_ready(lines: list[str]) -> list[tuple[str, str, str]]:
-    """(group label, ticket, blocked cell) for done rows placed in ready groups."""
-    out: list[tuple[str, str, str]] = []
-    lines = _strip_fenced_lines(lines)
-    group = ""
-    in_frontier = False
-    run: list[str] = []
-
-    def flush() -> None:
-        nonlocal run
-        if not run:
-            return
-        tables = _table_models(run)
-        run = []
-        if not group or not READY_GROUP_RE.search(group):
-            return
-        for headers, rows in tables:
-            blocked_col = next(
-                (h for h in headers if h.casefold() == "blocked by"), None
-            )
-            if blocked_col is None:
-                continue
-            for row in rows:
-                blocked = _strip(row.get(blocked_col, ""))
-                if DONE_CLAIM_RE.match(blocked):
-                    ticket = _strip(next(iter(row.values()), ""))
-                    out.append((group, ticket, blocked))
-
-    for line in lines:
-        if line.startswith("## "):
-            flush()
-            in_frontier = "frontier" in line[3:].casefold()
-            group = ""
-        elif line.startswith("### "):
-            flush()
-            group = line[4:].strip()
-        elif re.match(r"^\s*\|.*\|\s*$", line):
-            if in_frontier:
-                run.append(line)
-        else:
-            flush()
-    flush()
-    return out
-
-
-def _indent_cols(line: str) -> int:
-    cols = 0
-    for ch in line:
-        if ch == " ":
-            cols += 1
-        elif ch == "\t":
-            cols += 4
-        else:
-            break
-    return cols
-
-
 def live_snapshot_age_minutes(text: str, now_ms: int) -> float | str | None:
-    """Minutes since the real (unfenced) block's stamp; "malformed"; None if absent."""
-    fence = ""
-    region: list[str] | None = None
-    for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        indent = _indent_cols(line)
-        if fence:
-            if indent <= 3:
-                run = len(stripped) - len(stripped.lstrip(fence[0]))
-                if run >= len(fence) and not stripped[run:].strip():
-                    fence = ""
-            if region is not None:
-                break
-            continue
-        if indent <= 3 and stripped.startswith(("```", "~~~")):
-            ch = stripped[0]
-            fence = ch * (len(stripped) - len(stripped.lstrip(ch)))
-            if region is not None:
-                break
-            continue
-        if indent <= 3 and stripped == SNAPSHOT_START and region is None:
-            region = [line]
-            continue
-        if region is not None:
-            region.append(line)
-            if indent <= 3 and stripped == SNAPSHOT_END:
-                break
-    if region is None:
+    """Minutes since the real (fence-aware) block's stamp; "malformed"; None absent."""
+    try:
+        block = board_md.snapshot_block_text(text, SNAPSHOT_START, SNAPSHOT_END)
+    except ValueError:
+        return "malformed"
+    if block is None:
         return None
-    match = SNAPSHOT_TS_RE.search("".join(region))
+    match = SNAPSHOT_TS_RE.search(block)
     if not match:
         return "malformed"
     try:
@@ -427,28 +171,44 @@ def inspect(
     now_ms: int | None = None,
     pr_lookup: Callable[[int], tuple[PrResult | None, str | None]] | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Return (errors, warnings) for the board text."""
+    """Return (errors, warnings) for the board text (model from parse.js)."""
     errors: list[str] = []
     warnings: list[str] = []
-    lines = text.splitlines()
-    for group, ticket, blocked in frontier_done_in_ready(lines):
-        errors.append(
-            f"frontier row '{ticket}' is '{blocked}' inside the '{group}' group; "
-            "move done rows out of the ready group (or drop them)"
-        )
-    for ticket, blocked, prs in frontier_merge_claims(lines):
-        for number in prs:
-            if pr_lookup is None:
-                continue
-            result, error = pr_lookup(number)
-            if result is None:
-                warnings.append(f"frontier PR #{number}: gh unavailable: {error}")
-                continue
-            if result.state != "MERGED":
+    try:
+        model = board_model.parse_model(text)
+    except board_model.BoardModelError as exc:
+        return [f"board parser failed: {exc}"], warnings
+
+    frontier = model.get("frontier") or []
+    for group in frontier:
+        label = str(group.get("label") or "")
+        if not READY_GROUP_RE.search(label):
+            continue
+        for row in group.get("rows") or []:
+            if row.get("kind") == "complete":
                 errors.append(
-                    f"frontier row '{ticket}' says '{blocked}' but "
-                    f"PR #{number} is {result.state}"
+                    f"frontier row '{row.get('ticket')}' is "
+                    f"'{row.get('blockedBy')}' inside the '{label}' group; move "
+                    "done rows out of the ready group (or drop them)"
                 )
+    for group in frontier:
+        for row in group.get("rows") or []:
+            if row.get("kind") != "merged":
+                continue
+            for raw_ref in row.get("claimRefs") or []:
+                number = int(raw_ref)
+                if pr_lookup is None:
+                    continue
+                result, error = pr_lookup(number)
+                if result is None:
+                    warnings.append(f"frontier PR #{number}: gh unavailable: {error}")
+                    continue
+                if result.state != "MERGED":
+                    errors.append(
+                        f"frontier row '{row.get('ticket')}' says "
+                        f"'{row.get('blockedBy')}' but PR #{number} is "
+                        f"{result.state}"
+                    )
     if now_ms is not None:
         snap_age = live_snapshot_age_minutes(text, now_ms)
         if snap_age == "malformed":
@@ -469,16 +229,12 @@ def inspect(
             warnings.append(
                 f"board.md edited {_format_age(age_ms)} ago (stale > {stale_minutes}m)"
             )
-    title = _title_line(lines)
-    title_match = UPDATED_RE.search(title) if title else None
-    title_date = title_match.group(2) if title_match else None
-    state = newest_state_section(lines)
-    if state is None:
+    tracks_heading = str(model.get("tracksHeading") or "")
+    if not tracks_heading:
         warnings.append("no ## section carries a State/Status table")
         return errors, warnings
-    heading, headers, rows = state
-    section_match = DATE_RE.search(heading)
-    section_date = section_match.group(1) if section_match else None
+    title_date = str(model.get("updated") or "") or None
+    section_date = str(model.get("sectionDate") or "") or None
     if title_date and section_date and title_date != section_date:
         errors.append(
             f"title date {title_date} != newest section date {section_date} "
@@ -490,28 +246,10 @@ def inspect(
         )
     elif title_date and not section_date:
         warnings.append("newest state section heading has no date")
-    state_col = next(h for h in headers if h.casefold() in ("state", "status"))
-    title_seen = False
+    rows = model.get("rows") or []
     for row in rows:
-        cell = row.get(state_col, "")
-        lead_cf = _lead_of(cell).casefold()
-        neg_merged = re.search(
-            r"\b(?:not|never|non|isn['’]?t|wasn['’]?t|hasn['’]?t|haven['’]?t"
-            r"|aren['’]?t|weren['’]?t|couldn['’]?t|won['’]?t|cannot|can['’]?t)"
-            r"(?:[- ]+(?:yet|been|be|fully|quite|actually|being|all|completely)){0,3}"
-            r"[- ]+merged\b",
-            lead_cf,
-        )
-        claims_merged = bool(re.search(r"\bmerged\b", lead_cf) and not neg_merged)
-        lead = _lead_of(cell)
-        if PR_RE.search(lead):
-            scope = lead
-        else:
-            base = cell.split(";", 1)[0]
-            first_pr = PR_RE.search(base)
-            paren = base.find("(", first_pr.end()) if first_pr else -1
-            scope = base[:paren] if paren != -1 else base
-        prs = sorted({int(n) for n in PR_RE.findall(scope)})
+        claims_merged = row.get("kind") == "done"
+        prs = sorted({int(n) for n in row.get("ownPrs") or []})
         for number in prs:
             if pr_lookup is None:
                 continue
@@ -529,8 +267,7 @@ def inspect(
                     f"track row is not merged but PR #{number} is MERGED "
                     f"(update the State cell?)"
                 )
-        title_seen = True
-    if not title_seen:
+    if not rows:
         warnings.append("newest state table has no rows")
     return errors, warnings
 
@@ -540,25 +277,6 @@ def self_test() -> int:
 
     def check(name: str, condition: bool) -> None:
         checks.append((name, condition))
-
-    base = "# Board (updated 2026-01-01)\n\n## 2026-01-02 work\n"
-    fixed = with_title_date(base, "2026-01-02")
-    check("replaces title date", fixed.text == base.replace("2026-01-01", "2026-01-02"))
-    check("reports old date", fixed.old == "2026-01-01")
-    check("idempotent", with_title_date(fixed.text, "2026-01-02").text is None)
-    added = with_title_date("# Board\n## 2026-01-02 work\n", "2026-01-02")
-    check(
-        "appends date",
-        added.text == "# Board (updated 2026-01-02)\n## 2026-01-02 work\n",
-    )
-    crlf = "# Board (updated 2026-01-01)\r\n## 2026-01-02 work\r\n"
-    check(
-        "keeps CRLF",
-        with_title_date(crlf, "2026-01-02").text
-        == crlf.replace("2026-01-01", "2026-01-02"),
-    )
-    check("bad date", with_title_date(base, "nope").text is None)
-    check("no heading", with_title_date("just text", "2026-01-02").text is None)
 
     clean_board = (
         "# Board (updated 2026-01-02)\n\n"
@@ -668,10 +386,10 @@ def self_test() -> int:
         crlf_path.write_bytes(b"# B (updated 2026-01-01)\r\n\r\n## 2026-01-02 work\r\n")
         crlf_text = read_board(crlf_path)
         check("read_board preserves CRLF", "\r\n" in crlf_text)
-        fixed = with_title_date(crlf_text, "2026-01-02")
+        fixed = board_model.fix_title(crlf_text, "2026-01-02")
         check(
             "fix-date style rewrite keeps CRLF",
-            fixed.text is not None
+            fixed is not None
             and fixed.text == crlf_text.replace("2026-01-01", "2026-01-02"),
         )
 
@@ -1101,26 +819,26 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError) as exc:
         print(f"board-hygiene: cannot read {path}: {exc}")
         return 1
+    try:
+        model = board_model.parse_model(text)
+    except board_model.BoardModelError as exc:
+        print(f"board-hygiene: {exc}")
+        return 1
     if args.fix_date:
         has_bom = False
         try:
             has_bom = path.read_bytes()[:3] == b"\xef\xbb\xbf"
         except OSError:
             pass
-        state = newest_state_section(text.splitlines())
-        section_date = (
-            DATE_RE.search(state[0]).group(1)
-            if state and DATE_RE.search(state[0])
-            else None
-        )
+        section_date = str(model.get("sectionDate") or "")
         if section_date:
-            fixed = with_title_date(text, section_date)
-            if fixed.text is not None:
+            fixed = board_model.fix_title(text, section_date)
+            if fixed is not None:
                 with open(path, "w", encoding="utf-8", newline="") as handle:
                     handle.write(("\ufeff" if has_bom else "") + fixed.text)
                 text = fixed.text
                 print(f"fixed title date: {fixed.old or '(none)'} -> {section_date}")
-            elif _title_line(text.splitlines()):
+            elif model.get("title"):
                 print(f"title date already {section_date}")
             else:
                 print("no '# ' title heading to add the date to")

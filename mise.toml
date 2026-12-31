@@ -18,6 +18,7 @@ shellcheck = "latest"
 prettier = "latest"
 arbitre = "latest"
 
+
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
 run = ["ruff check --extend-select EXE scripts/", "ruff format --check scripts/"]
@@ -127,12 +128,12 @@ run = ["test -f node_modules/.bin/vue-tsc || (echo 'node_modules missing in this
 [tasks."lint:clippy"]
 description = "Clippy deny-warnings on all targets (push slice)"
 dir = "src-tauri"
-run = ["cargo clippy --all-targets -- -D warnings"]
+run = ["python ../scripts/cargo-shared-target.py clippy --all-targets -- -D warnings"]
 
 [tasks."lint:test"]
 description = "Rust unit tests (full slice; mirrors lint.yml rust-tests job)"
 dir = "src-tauri"
-run = ["cargo test --lib"]
+run = ["python ../scripts/cargo-shared-target.py test --lib"]
 
 [tasks."lint:audit"]
 description = "Fail-closed cargo-audit gate (full slice; logic in scripts/cargo-audit-gate.py)"
@@ -172,6 +173,7 @@ run = [
   "mise run lint",
   "mise run lint:test",
   "mise run test:frontend-helpers",
+  "mise run test:board-tools",
   "mise run lint:audit",
   "mise run lint:constraints",
 ]
@@ -208,3 +210,14 @@ run = ["python scripts/new_worktree.py"]
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
 run = ["node --test src/composables"]
+
+[tasks."test:board-tools"]
+description = "Board tooling pins: parse.js node tests + board_md/board_model/board-hygiene/board-sync/install self-tests"
+run = [
+  "node --test tools/herdr-board/parse.test.mjs",
+  "python scripts/board_md.py --self-test",
+  "python scripts/board_model.py --self-test",
+  "python scripts/board-hygiene.py --self-test",
+  "python scripts/board-sync.py --self-test",
+  "python tools/herdr-board/install.py --self-test",
+]

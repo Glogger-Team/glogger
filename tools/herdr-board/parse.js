@@ -5,10 +5,13 @@ export function withTitleDate(text, date) {
   const d = String(date ?? "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
   const src = String(text ?? "");
-  const eol = src.includes("\r\n") ? "\r\n" : "\n";
-  const lines = src.split(/\r?\n/);
+  const bom = src.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = bom ? src.slice(1) : src;
+  const eol = body.includes("\r\n") ? "\r\n" : "\n";
+  const lines = body.split(/\r?\n/);
+  const mask = fenceMask(lines);
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith("# ")) continue;
+    if (mask[i] || !lines[i].startsWith("# ")) continue;
     const line = lines[i];
     let next;
     if (/(\bupdated\s+)\d{4}-\d{2}-\d{2}/i.test(line)) {
@@ -18,7 +21,7 @@ export function withTitleDate(text, date) {
     }
     if (next === line) return null;
     lines[i] = next;
-    return lines.join(eol);
+    return bom + lines.join(eol);
   }
   return null;
 }
@@ -97,7 +100,7 @@ function tablesInLines(lines) {
 
 function tablesIn(sec) {
   const lines = sec.mask
-    ? sec.lines.filter((_, i) => !sec.mask[i])
+    ? sec.lines.map((l, i) => (sec.mask[i] ? "" : l))
     : sec.lines;
   return tablesInLines(lines);
 }
@@ -154,6 +157,29 @@ export function prsFrom(text) {
   return [...out];
 }
 
+// Track-row PR refs that describe the row's own state: the lead group when it
+// carries a PR ref, else the pre-semicolon clause cut at a parenthetical after
+// the first PR ref (Cargo #12516 (PR #11 work in flight) still counts).
+export function ownPrsFrom(state) {
+  const lead = leadOf(state);
+  let scope;
+  if (/\bPR\s*#\s*\d+/i.test(lead)) {
+    scope = lead;
+  } else {
+    scope = strip(state).split(";")[0];
+    const first = /\bPR\s*#\s*\d+/i.exec(scope);
+    if (first) {
+      const paren = scope.indexOf("(", first.index + first[0].length);
+      if (paren !== -1) scope = scope.slice(0, paren);
+    }
+  }
+  const out = new Set();
+  for (const m of scope.matchAll(/\bPR\s*#\s*(\d+)\b/gi)) {
+    out.add(String(Number(m[1])));
+  }
+  return [...out];
+}
+
 export function agentTokensFrom(cell) {
   return strip(cell)
     .replace(/\s*\([^)]*\)(?=\s*(?:[+,/;|]|$))/g, "")
@@ -178,11 +204,29 @@ function normTicket(v) {
 
 const TITLE_STOP = new Set(["parent", "worker", "review", "merged"]);
 
+export function frontierKind(blockedBy) {
+  const s = strip(blockedBy).trim();
+  if (!s || /^none\b/i.test(s) || /^[—–-](\s|$)/.test(s)) return "ready";
+  if (/^merged\b/i.test(s)) return "merged";
+  if (/^done\b/i.test(s)) return "complete";
+  return "blocked";
+}
+
+export function frontierClaimRefs(blockedBy) {
+  if (frontierKind(blockedBy) !== "merged") return [];
+  let claim = strip(blockedBy).split(";")[0];
+  const close = claim.indexOf(")");
+  if (close !== -1) claim = claim.slice(0, close + 1);
+  const out = new Set();
+  for (const m of claim.matchAll(/#(\d+)\b/g)) out.add(String(Number(m[1])));
+  return [...out];
+}
+
 function frontierGroups(section) {
   let cur = { label: "Frontier", lines: [] };
   const groups = [cur];
   const srcLines = section.mask
-    ? section.lines.filter((_, i) => !section.mask[i])
+    ? section.lines.map((l, i) => (section.mask[i] ? "" : l))
     : section.lines;
   for (const l of srcLines) {
     if (l.startsWith("### ")) {
@@ -217,11 +261,16 @@ function frontierGroups(section) {
       const kIdx = blockedCol >= 0 ? blockedCol : spare();
       const cell = (cells, idx) => (idx >= 0 ? strip(cells[idx] ?? "") : "");
       const label = g.label.replace(/\s*\([^)]*\)\s*$/, "").trim() || "Frontier";
-      const rows = tb.rows.map((cells) => ({
-        ticket: cell(cells, tIdx),
-        backlog: cell(cells, bIdx),
-        blockedBy: cell(cells, kIdx),
-      }));
+      const rows = tb.rows.map((cells) => {
+        const blockedBy = cell(cells, kIdx);
+        return {
+          ticket: cell(cells, tIdx),
+          backlog: cell(cells, bIdx),
+          blockedBy,
+          kind: frontierKind(blockedBy),
+          claimRefs: frontierClaimRefs(blockedBy),
+        };
+      });
       if (rows.length) out.push({ label, rows });
     }
   }
@@ -305,6 +354,7 @@ export function parseBoard(text) {
         agentTokens: agentTokensFrom(agentCell),
         branches: branchesFrom(worktreeCell),
         prs: prsFrom(state),
+        ownPrs: ownPrsFrom(state),
       };
     });
   }

@@ -75,14 +75,24 @@ test("parseBoard extracts title, dates, tracks, frontier and next action", () =>
     ["Unblocked / ready", "Blocked by dependency or external gate"],
   );
   assert.deepEqual(b.frontier[0].rows, [
-    { ticket: "feature/issues/03-ready.md", backlog: "ready thing", blockedBy: "none" },
+    {
+      ticket: "feature/issues/03-ready.md",
+      backlog: "ready thing",
+      blockedBy: "none",
+      kind: "ready",
+      claimRefs: [],
+    },
     {
       ticket: "feature/issues/04-done.md",
       backlog: "done thing",
       blockedBy: "done — report at retired/report.md",
+      kind: "complete",
+      claimRefs: [],
     },
   ]);
   assert.equal(b.frontier[1].rows[1].blockedBy, "merged (#10)");
+  assert.equal(b.frontier[1].rows[1].kind, "merged");
+  assert.deepEqual(b.frontier[1].rows[1].claimRefs, ["10"]);
   assert.equal(b.nextAction, "Pick up ticket 05 and rerun the gate.");
 });
 
@@ -219,7 +229,13 @@ test("parseBoard fixes frontier fallback columns, duplicate labels and no-### gr
   const b = parseBoard(board);
   const two = b.frontier.find((g) => g.label === "Two column");
   assert.deepEqual(two.rows, [
-    { ticket: "feature/issues/01-a.md", backlog: "", blockedBy: "ticket 01" },
+    {
+      ticket: "feature/issues/01-a.md",
+      backlog: "",
+      blockedBy: "ticket 01",
+      kind: "blocked",
+      claimRefs: [],
+    },
   ]);
   const same = b.frontier.filter((g) => g.label === "Same");
   assert.equal(same.length, 1);
@@ -236,7 +252,18 @@ test("parseBoard fixes frontier fallback columns, duplicate labels and no-### gr
 | c | z | none |
 `);
   assert.deepEqual(noGroups.frontier, [
-    { label: "Frontier", rows: [{ ticket: "c", backlog: "z", blockedBy: "none" }] },
+    {
+      label: "Frontier",
+      rows: [
+        {
+          ticket: "c",
+          backlog: "z",
+          blockedBy: "none",
+          kind: "ready",
+          claimRefs: [],
+        },
+      ],
+    },
   ]);
 
   const leadAndGrouped = parseBoard(`# B
@@ -288,6 +315,42 @@ Do the thing.
   assert.equal(b.tracksHeading, "2026-01-02 latest");
   assert.equal(b.sectionDate, "2026-01-02");
   assert.equal(b.nextAction, "Do the thing.");
+});
+
+test("withTitleDate preserves BOM and skips a fenced title example", () => {
+  const bomBoard = "\uFEFF# Board (updated 2026-01-01)\n\n## 2026-01-02 work\n";
+  const fixed = withTitleDate(bomBoard, "2026-01-02");
+  assert.equal(
+    fixed,
+    "\uFEFF# Board (updated 2026-01-02)\n\n## 2026-01-02 work\n"
+  );
+  const fencedTitle = "```md\n# Example (updated 2020-01-01)\n```\n\n# Real (updated 2026-01-01)\n";
+  assert.equal(
+    withTitleDate(fencedTitle, "2026-01-02"),
+    "```md\n# Example (updated 2020-01-01)\n```\n\n# Real (updated 2026-01-02)\n"
+  );
+});
+
+test("parseBoard does not merge tables separated only by a fenced block", () => {
+  const board = `# B
+
+## 2026-01-02 work
+
+| Track | State |
+|---|---|
+| real | queued |
+\`\`\`md
+example
+\`\`\`
+| Track | State |
+|---|---|
+| second | **MERGED PR #10** |
+`;
+  const b = parseBoard(board);
+  assert.deepEqual(
+    b.rows.map((r) => [r.title, r.kind]),
+    [["second", "done"]]
+  );
 });
 
 test("parseBoard handles BOM and ignores fenced code examples", () => {

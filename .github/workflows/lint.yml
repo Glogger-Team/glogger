@@ -15,7 +15,9 @@
 # scopes: ruff on scripts/**; yamllint/zizmor/pinact/arbitre on .github/**
 # plus pre-commit config;
 # mise.toml and .pre-commit-config.yaml force every slice via `runall`;
-# markdown on **/*.md + its checker; frontend build on src/**, manifests
+# markdown on **/*.md + its checker; board tools on tools/herdr-board/** +
+# scripts/board*.py (parse tests + board_md/board_model/hygiene/sync/install
+# self-tests via `mise run test:board-tools`); frontend build on src/**, manifests
 # and tsconfigs; grids on src/**/*.vue, its checker and the census docs;
 # review-patterns on src-tauri/src/**/*.rs, src/**/*.{ts,vue} + both gate
 # scripts (whole-tree rules); sql-prepare on src-tauri/src/**/*.rs + its
@@ -83,6 +85,7 @@ jobs:
       migration_chain: ${{ steps.filter.outputs.migration_chain }}
       grids: ${{ steps.filter.outputs.grids }}
       version_sync: ${{ steps.filter.outputs.version_sync }}
+      board_tools: ${{ steps.filter.outputs.board_tools }}
       rust: ${{ steps.filter.outputs.rust }}
       audit: ${{ steps.filter.outputs.audit }}
       runall: ${{ steps.filter.outputs.runall }}
@@ -158,6 +161,9 @@ jobs:
             migration_chain:
               - 'src-tauri/src/db/migrations.rs'
               - 'scripts/check-migration-chain.py'
+            board_tools:
+              - 'tools/herdr-board/**'
+              - 'scripts/board*.py'
             rust:
               - 'src-tauri/**'
               - 'src-tauri/Cargo.toml'
@@ -185,6 +191,7 @@ jobs:
           FILTER_SQL: ${{ steps.filter.outputs.sql }}
           FILTER_VERSION_SYNC: ${{ steps.filter.outputs.version_sync }}
           FILTER_MIGRATION_CHAIN: ${{ steps.filter.outputs.migration_chain }}
+          FILTER_BOARD_TOOLS: ${{ steps.filter.outputs.board_tools }}
           FILTER_RUST: ${{ steps.filter.outputs.rust }}
           FILTER_AUDIT: ${{ steps.filter.outputs.audit }}
           FILTER_RUNALL: ${{ steps.filter.outputs.runall }}
@@ -201,6 +208,7 @@ jobs:
           echo "sql=$FILTER_SQL"
           echo "version_sync=$FILTER_VERSION_SYNC"
           echo "migration_chain=$FILTER_MIGRATION_CHAIN"
+          echo "board_tools=$FILTER_BOARD_TOOLS"
           echo "rust=$FILTER_RUST"
           echo "audit=$FILTER_AUDIT"
           echo "runall=$FILTER_RUNALL"
@@ -250,6 +258,46 @@ jobs:
             echo "ruff scope: ran"
           else
             echo "ruff scope: skipped (no scripts/** changed)"
+          fi
+
+  board-tools:
+    name: Board tooling tests
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check board tools scope
+        env:
+          BOARD_TOOLS_SCOPE: ${{ needs.changes.outputs.board_tools }}
+        run: echo "board_tools=$BOARD_TOOLS_SCOPE"
+
+      - name: Install mise and tools
+        if: needs.changes.outputs.board_tools == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          cache: false
+
+      - name: Board tooling tests
+        if: needs.changes.outputs.board_tools == 'true' || needs.changes.outputs.runall == 'true' || github.event_name == 'push'
+        run: mise run test:board-tools
+
+      - name: Board tools scope note
+        if: always()
+        env:
+          BOARD_TOOLS_SCOPE: ${{ needs.changes.outputs.board_tools }}
+          RUNALL: ${{ needs.changes.outputs.runall }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$BOARD_TOOLS_SCOPE" = "true" ] || [ "$RUNALL" = "true" ] || [ "$EVENT" = "push" ]; then
+            echo "board tools scope: ran"
+          else
+            echo "board tools scope: skipped (no board tooling paths changed)"
           fi
 
   commit-msg:
@@ -857,6 +905,15 @@ jobs:
     # #134: test + clippy share one scope (src-tauri + Cargo manifests);
     # checkout/cache/apt/mise setup stay unconditional, heavy steps gate.
     needs: [changes]
+    env:
+      # Keep rust-cache (workspaces: src-tauri -> src-tauri/target) aligned with
+      # cargo. mise.toml no longer sets a global CARGO_TARGET_DIR (ticket 15
+      # redesign); the shared cache now comes from scripts/cargo-shared-target.py
+      # (invoked by lint:clippy/lint:test), which defaults to a per-user target
+      # when CARGO_TARGET_DIR is unset. An explicit env wins, so pin CI to the
+      # workspace target to preserve restore/save. release.yml is unaffected
+      # (no mise cargo tasks).
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -11,7 +11,8 @@ re-run the installer instead of editing the config copies.
 |---|---|
 | `mods/glogger-board/` | Right-column board panel + 420×720 overlay (`Status`, `Frontier`, `Raw` views, live agent join, PR state, filter/collapse, `Fix` title date, `Look defaults`). |
 | `mods/agent-board-personal/` | Agent kanban tab (`Agents`): theme-aware columns, readable titles, blocked highlights, space filter, per-column collapse, 1100×640 overlay. |
-| `parse.js` | One canonical parser shared by both mods (board tables, frontier groups, title-date helper, live-agent matching). |
+| `parse.js` | One canonical parser shared by both mods and Python tooling (board tables, frontier groups with kind/claimRefs, own-PR refs, title-date helper, live-agent matching). |
+| `parse-cli.mjs` | JSON stdin/stdout bridge over `parse.js` consumed by `scripts/board_model.py` (Python tooling reuses the JS parser — no Python parser duplicate). |
 | `layouts/glogger.json` | The personal `glogger` layout (cloned from `main` with the board column). Opt-in install. |
 | `keys-fragment.json` | `ctrl-shift-g` → `layout.toggle:board` binding. Opt-in install. |
 | `install.py` | Copies mods + `parse.js` into herdr-app; optional layout/keys merge; `--check` drift report; `--self-test`. |
@@ -53,14 +54,23 @@ default keymap, then re-run `--keys`). After installing, run
   --name agent-board-personal` (palette "agent board").
 - Both mods read `.scratch/board.md` (override per copy with `props.file`).
 - Related repo scripts: `scripts/board-hygiene.py` (title date, staleness,
-  PR-state contradictions, done rows in ready groups, live snapshot age) and
-  `scripts/board-sync.py` (refresh the `<!-- board-sync -->` block).
+  PR-state contradictions, done rows in ready groups, live snapshot age),
+  `scripts/board-sync.py` (refresh the `<!-- board-sync -->` block),
+  `scripts/board_md.py` (shared fence-aware headings/markers scanner) and
+  `scripts/board_model.py` (bridge to `parse.js` for Python tooling).
 
 ## Tests
 
+CI gates these on the `board_tools` path filter (`tools/herdr-board/**`,
+`scripts/board*.py`); locally run the same slice:
+
 ```sh
-node --test tools/herdr-board/parse.test.mjs
-python tools/herdr-board/install.py --self-test
-python scripts/board-hygiene.py --self-test
-python scripts/board-sync.py --self-test
+mise run test:board-tools
 ```
+
+which runs `node --test tools/herdr-board/parse.test.mjs`,
+`python scripts/board_md.py --self-test`,
+`python scripts/board_model.py --self-test`,
+`python scripts/board-hygiene.py --self-test`,
+`python scripts/board-sync.py --self-test`, and
+`python tools/herdr-board/install.py --self-test`.

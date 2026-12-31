@@ -47,14 +47,7 @@ function tone(t, kind) {
   return t.muted;
 }
 
-// Frontier "Blocked by" cells use "merged …" / "done — …" / "none" / a dependency.
-function frontierKind(blockedBy) {
-  const s = String(blockedBy ?? "").trim();
-  if (!s || /^none\b/i.test(s) || /^[—–-](\s|$)/.test(s)) return "ready";
-  if (/^merged\b/i.test(s)) return "merged";
-  if (/^done\b/i.test(s)) return "complete";
-  return "blocked";
-}
+// Frontier row kind and claim refs come from parse.js (single parser).
 
 function textSignature(text) {
   let h = 5381;
@@ -965,7 +958,7 @@ export default class GloggerBoard extends View {
   }
 
   frontierCard(t, r, key) {
-    const kind = frontierKind(r.blockedBy);
+    const kind = r.kind || "blocked";
     const merged = kind === "merged";
     const complete = kind === "complete";
     const ready = kind === "ready";
