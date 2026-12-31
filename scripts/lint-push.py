@@ -13,12 +13,13 @@ skip the two heavy slices.
 Comment-only diffs reuse `scripts/lint-scoped.py`'s classifier: when every
 changed file matching an active `rust`/`frontend` heavy scope is
 comment-only (diff only comments/doc comments; no executable tokens,
-attributes, item signatures, or user-facing string literal changes), that
-scope's heavy push slice is exempted (`rust` -> `lint:clippy`, `frontend` ->
-`lint:typecheck`); any remaining heavy scope, `runall`, unknown scope,
-empty diff, unresolvable base/refs, or classifier error fails closed to the
-full push set. `--files` synthetic mode disables comment-only
-classification, so any active heavy scope runs the full push set.
+attributes, item signatures, or user-facing string literal changes), both
+heavy push slices are skipped together (`lint:typecheck` + `lint:clippy`);
+if any heavy file is not comment-only or `runall` is active, both heavy
+slices run. Unknown scope, empty diff, unresolvable base/refs, or
+classifier error fails closed to the full push set. `--files` synthetic
+mode disables comment-only classification, so any active heavy scope runs
+the full push set.
 
 In pre-push hook runs the range comes from pre-commit's
 `PRE_COMMIT_FROM_REF`/`PRE_COMMIT_TO_REF` (new-branch zero base falls back
