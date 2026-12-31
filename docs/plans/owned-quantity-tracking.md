@@ -193,8 +193,12 @@ remaining gap is aggregated item totals (ticket 04).
 - PK: `(timestamp, character_name, server_name, currency_key)`.
 - Writers: character report import (`snapshot_import`), live `GOLD` chat
   deltas (`chat_event`, via `accrue_currency_delta`), periodic
-  `game_state_currencies` snapshots every 30 minutes while live (`periodic`),
-  and live login/logout/live-mode/stop boundaries (`session_boundary`).
+  `game_state_currencies` snapshots every 30 minutes while live (`periodic`;
+  GOLD overlaid from the anchored `currency_estimate` so stale export gold
+  does not regress the series), and live login/logout/live-mode/stop
+  boundaries (`session_boundary`) gated on an active tail watcher. Successor
+  deltas are refreshed on insert/update so out-of-order imports and
+  same-second chat merges preserve the delta invariant.
   Commands: `insert_currency_quantity_history`,
   `get_currency_quantity_history` (range), `get_currency_quantity_at`
   (point-in-time). v114 backfills `character_snapshots` /

@@ -121,11 +121,50 @@ fn latest_amount_at_or_before(
     .map_err(|e| format!("Failed to read prior currency history: {e}"))
 }
 
+/// Recompute the immediately following row's `delta` after inserting or
+/// updating `amount` at `timestamp`. Out-of-order imports/backfills and
+/// same-second chat merges must not leave the successor's delta stale.
+fn refresh_successor_delta(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    currency_key: &str,
+    timestamp: &str,
+    amount: i64,
+) -> Result<(), String> {
+    let next: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT amount, rowid FROM currency_quantity_history
+             WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
+               AND timestamp > ?4
+             ORDER BY timestamp, rowid LIMIT 1",
+            rusqlite::params![
+                character_name.trim(),
+                server_name.trim(),
+                currency_key.trim(),
+                timestamp
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read successor currency history: {e}"))?;
+    if let Some((next_amount, rowid)) = next {
+        conn.execute(
+            "UPDATE currency_quantity_history SET delta = ?1 WHERE rowid = ?2",
+            rusqlite::params![next_amount - amount, rowid],
+        )
+        .map_err(|e| format!("Failed to refresh successor currency delta: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Record a batch of absolute currency values for one timestamp (report import,
 /// periodic snapshot, or session boundary). Each row's `delta` is measured
 /// against the latest strictly-earlier point for the same character/server/key
-/// (0 for the first point). Duplicate `(timestamp, identity, key)` rows are
-/// ignored so replaying a snapshot is idempotent.
+/// (0 for the first point), and any existing successor row's delta is
+/// refreshed so out-of-order imports preserve the delta invariant. Duplicate
+/// `(timestamp, identity, key)` rows are ignored so replaying a snapshot is
+/// idempotent.
 pub fn record_currency_snapshot_slice(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -157,6 +196,14 @@ pub fn record_currency_snapshot_slice(
             delta,
             source,
         )? {
+            refresh_successor_delta(
+                conn,
+                character_name,
+                server_name,
+                currency_key,
+                &timestamp,
+                *amount,
+            )?;
             inserted += 1;
         }
     }
@@ -167,6 +214,11 @@ pub fn record_currency_snapshot_slice(
 /// into `currency_quantity_history` (periodic / session-boundary recording).
 /// `game_state_currencies.amount` is REAL; currency balances are integers, so
 /// values are rounded to the same integer shape used by report imports.
+///
+/// GOLD is overlaid from the anchored `currency_estimate` when present because
+/// live council/coin chat accrual updates `currency_estimate.delta_since`, not
+/// `game_state_currencies` — otherwise periodic/boundary rows would regress the
+/// GOLD series to the stale export balance after live chat events.
 pub fn snapshot_game_state_currencies(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -195,6 +247,26 @@ pub fn snapshot_game_state_currencies(
         currencies.push((key, amount.round() as i64));
     }
     drop(stmt);
+
+    let anchored_gold: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT anchor_amount, delta_since FROM currency_estimate
+             WHERE character_name = ?1 AND server_name = ?2
+               AND currency_name = 'GOLD' AND anchor_at IS NOT NULL",
+            rusqlite::params![character_name.trim(), server_name.trim()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("Failed to read anchored currency estimate: {e}"))?;
+    if let Some((anchor_amount, delta_since)) = anchored_gold {
+        let live_amount = anchor_amount + delta_since;
+        if let Some((_, amount)) = currencies.iter_mut().find(|(key, _)| key == "GOLD") {
+            *amount = live_amount;
+        } else {
+            currencies.push(("GOLD".to_string(), live_amount));
+        }
+    }
+
     record_currency_snapshot_slice(
         conn,
         character_name,
@@ -210,8 +282,10 @@ pub fn snapshot_game_state_currencies(
 /// (`anchor_amount + delta_since`, updated by `accrue_currency_delta` before
 /// this call); pre-anchor/unanchored events fall back to the latest history
 /// point plus this delta. Same-second `chat_event` rows accumulate their
-/// deltas and take the newest absolute amount; a snapshot row at the same
-/// timestamp is never overwritten.
+/// deltas and take the newest absolute amount; if a snapshot row shares the
+/// timestamp, the chat row supersedes it (event delta + live estimate amount)
+/// so the chat delta is never silently dropped. Successor deltas are refreshed
+/// after insert/update.
 pub fn record_chat_currency_delta(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -258,27 +332,41 @@ pub fn record_chat_currency_delta(
         }
     };
 
-    conn.execute(
-        "INSERT INTO currency_quantity_history
-            (timestamp, character_name, server_name, currency_key, amount, delta, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(timestamp, character_name, server_name, currency_key) DO UPDATE SET
-            amount = excluded.amount,
-            delta = currency_quantity_history.delta + excluded.delta,
-            source = excluded.source
-         WHERE currency_quantity_history.source = 'chat_event'",
-        rusqlite::params![
-            timestamp,
-            character_name.trim(),
-            server_name.trim(),
-            currency_key.trim(),
+    let changed = conn
+        .execute(
+            "INSERT INTO currency_quantity_history
+                (timestamp, character_name, server_name, currency_key, amount, delta, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(timestamp, character_name, server_name, currency_key) DO UPDATE SET
+                amount = excluded.amount,
+                delta = CASE
+                    WHEN currency_quantity_history.source = 'chat_event'
+                        THEN currency_quantity_history.delta + excluded.delta
+                    ELSE excluded.delta
+                END,
+                source = excluded.source",
+            rusqlite::params![
+                timestamp,
+                character_name.trim(),
+                server_name.trim(),
+                currency_key.trim(),
+                amount,
+                delta,
+                SOURCE_CHAT_EVENT,
+            ],
+        )
+        .map_err(|e| format!("Failed to record chat currency history: {e}"))?;
+    if changed > 0 {
+        refresh_successor_delta(
+            conn,
+            character_name,
+            server_name,
+            currency_key,
+            &timestamp,
             amount,
-            delta,
-            SOURCE_CHAT_EVENT,
-        ],
-    )
-    .map(|n| n > 0)
-    .map_err(|e| format!("Failed to record chat currency history: {e}"))
+        )?;
+    }
+    Ok(changed > 0)
 }
 
 /// Tauri insert command: insert one absolute currency quantity history point.
@@ -768,6 +856,138 @@ mod tests {
         .unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!((rows[1].amount, rows[1].delta), (1040, -10));
+    }
+
+    #[test]
+    fn snapshot_uses_anchored_live_gold_estimate() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',50)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00','snapshot')",
+            [],
+        )
+        .unwrap();
+        record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 50)
+            .unwrap();
+        snapshot_game_state_currencies(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:30:00",
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        let periodic =
+            get_currency_quantity_at_for(&conn, "Zen", "Dreva", "GOLD", "2026-10-26 12:30:00")
+                .unwrap()
+                .unwrap();
+        assert_eq!(periodic.amount, 1050, "anchored live GOLD estimate wins");
+        assert_eq!(periodic.delta, 0, "no regression against chat_event level");
+        assert_eq!(periodic.source, SOURCE_PERIODIC);
+    }
+
+    #[test]
+    fn out_of_order_snapshot_refreshes_successor_delta() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 14:00:00",
+            &[("GOLD".to_string(), 130)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 13:00:00",
+            &[("GOLD".to_string(), 110)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 14:00:00",
+        )
+        .unwrap();
+        let deltas: Vec<i64> = rows.iter().map(|p| p.delta).collect();
+        assert_eq!(deltas, vec![0, 10, 20], "successor delta recomputed");
+    }
+
+    #[test]
+    fn chat_delta_same_second_snapshot_collision_supersedes_snapshot() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:01:00",
+            &[("GOLD".to_string(), 130)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 5,)
+                .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:01:00",
+        )
+        .unwrap();
+        assert_eq!(
+            (rows[0].amount, rows[0].delta, rows[0].source.as_str()),
+            (105, 5, SOURCE_CHAT_EVENT)
+        );
+        assert_eq!(
+            rows[1].delta, 25,
+            "successor delta updated after chat collision"
+        );
     }
 
     #[test]
