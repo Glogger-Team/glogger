@@ -72,6 +72,13 @@ default keymap, then re-run `--keys`). After installing, run
 `herdr-app check ~/.config/herdr-app/mods/glogger-board` and
 `herdr-app check ~/.config/herdr-app/mods/agent-board-personal`.
 
+Mod `parse.js` sources are pre-read before any target is touched, and every
+target (mods, layout, keys) is written to a temp file beside it and atomically
+replaced. A read/write `OSError` (blocked directory, locked or non-file target,
+etc.) is reported as `error: <path>: ...` plus a `N failed` summary and exits
+nonzero instead of raising a traceback; a staging failure aborts before any
+target is replaced, and leftover temp files are cleaned up.
+
 ## Usage
 
 - Board column: lives in the `glogger` layout; `ctrl-shift-g` toggles it.
@@ -81,6 +88,8 @@ default keymap, then re-run `--keys`). After installing, run
   agent-board-personal --focus false`; overlay via `herdr-app do mod.open
   --name agent-board-personal` (palette "agent board").
 - Both mods read `.scratch/board.md` (override per copy with `props.file`).
+- Both mods gate polling timers on `window()?.visible` and refresh on the next
+  visible tick; `agent-board-personal` drops its redundant 30s notify timer.
 - Related repo scripts: `scripts/board-hygiene.py` (title date, staleness,
   PR-state contradictions, done rows in ready groups, live snapshot age),
   `scripts/board-sync.py` (refresh the `<!-- board-sync -->` block),
@@ -101,4 +110,5 @@ which runs `node --test tools/herdr-board/parse.test.mjs`,
 `python scripts/board_model.py --self-test`,
 `python scripts/board-hygiene.py --self-test`,
 `python scripts/board-sync.py --self-test`, and
-`python tools/herdr-board/install.py --self-test`.
+`python tools/herdr-board/install.py --self-test` (including fault-injection
+checks for blocked directories and unwritable targets).
