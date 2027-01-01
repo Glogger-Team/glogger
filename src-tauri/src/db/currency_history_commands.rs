@@ -146,11 +146,13 @@ fn shift_and_recompute_deltas(
     target: Option<&mut SeriesRow>,
     after: &[SeriesRow],
     shift: i64,
+    shift_before: Option<&str>,
 ) -> Vec<SeriesRow> {
     let mut rows = after.to_vec();
     let mut absolute_observation_seen = false;
     for row in rows.iter_mut() {
-        if row.source == SOURCE_CHAT_EVENT && !absolute_observation_seen {
+        let before_limit = shift_before.is_none_or(|limit| row.timestamp.as_str() < limit);
+        if row.source == SOURCE_CHAT_EVENT && !absolute_observation_seen && before_limit {
             row.amount += shift;
         } else if row.source != SOURCE_CHAT_EVENT {
             absolute_observation_seen = true;
@@ -200,6 +202,9 @@ fn reduce_series_window(
                     Some(&mut target),
                     &window.after,
                     shift,
+                    anchor
+                        .filter(|anchor| timestamp < anchor.at.as_str())
+                        .map(|anchor| anchor.at.as_str()),
                 );
                 Ok(ReducedWindow {
                     target: Some(target),
@@ -210,8 +215,8 @@ fn reduce_series_window(
                 let base_amount = match &window.prev {
                     Some(prev) => prev.amount,
                     None => match anchor {
-                        Some(anchor) if timestamp > anchor.at.as_str() => anchor.amount,
-                        Some(_) => *amount,
+                        Some(anchor) if timestamp >= anchor.at.as_str() => anchor.amount,
+                        Some(_) => 0,
                         None => 0,
                     },
                 };
@@ -227,6 +232,9 @@ fn reduce_series_window(
                     Some(&mut target),
                     &window.after,
                     shift,
+                    anchor
+                        .filter(|anchor| timestamp < anchor.at.as_str())
+                        .map(|anchor| anchor.at.as_str()),
                 );
                 Ok(ReducedWindow {
                     target: Some(target),
@@ -262,6 +270,7 @@ fn reduce_series_window(
                     Some(&mut target),
                     &window.after,
                     shift,
+                    None,
                 );
                 return Ok(ReducedWindow {
                     target: Some(target),
@@ -303,6 +312,7 @@ fn reduce_series_window(
                 Some(&mut target),
                 &window.after,
                 shift,
+                None,
             );
             Ok(ReducedWindow {
                 target: Some(target),
@@ -1740,6 +1750,68 @@ mod tests {
             vec![
                 ("2026-10-26 12:03:00", 1000, 0, SOURCE_PERIODIC),
                 ("2026-10-26 12:05:00", 1050, 50, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn older_report_before_anchor_rebases_pre_anchor_chat_rows() {
+        let conn = setup();
+        // Unanchored live chat at 12:05 (+50) records fallback amount 50.
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 50)
+                .unwrap()
+        );
+        // Later report at 12:10 creates snapshot 1100 and anchor 1100@12:10.
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:10:00",
+                &[("GOLD".to_string(), 1100)],
+                SOURCE_SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1100,'2026-10-26 12:10:00',0)",
+            [],
+        )
+        .unwrap();
+        // Older report at 12:00 rebases the pre-anchor chat row to 1050.
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:00:00",
+                &[("GOLD".to_string(), 1000)],
+                SOURCE_SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 1000, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 1050, 50, SOURCE_CHAT_EVENT),
+                ("2026-10-26 12:10:00", 1100, 50, SOURCE_SNAPSHOT_IMPORT),
             ]
         );
     }
