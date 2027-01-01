@@ -192,24 +192,32 @@ remaining gap is aggregated item totals (ticket 04).
   `game_state_currencies` snapshots every 30 minutes while live (`periodic`),
   and live login/logout/live-mode/stop boundaries (`session_boundary`) gated on
   an active tail watcher. Every snapshot bounds each currency to the latest
-  history point at or before the snapshot timestamp: anchored GOLD uses that
-  point when it is after `anchor_at` or any later history exists (else
-  `anchor_amount` when no bounded point exists with later history, otherwise
-  `anchor_amount + delta_since`); unanchored GOLD and non-GOLD rows prefer the
-  bounded point when `last_confirmed_at` lies after the snapshot or that point
-  is at or after `last_confirmed_at` (or no confirmation exists and later
-  history exists), keep the confirmed row when it is at or before the snapshot
-  and newer, and drop the currency when no bounded point exists while
-  confirmation and later history are in the future. Chat events at exactly
-  `anchor_at`, or before it with no strictly-earlier history point, are skipped
-  as already covered by the export snapshot; stored deltas are derived from the
-  previous strictly-earlier point, out-of-order writes rebase later
-  `chat_event` rows up to the next absolute observation, and deltas are
-  re-derived for every reduced row so same-second chat merges and out-of-order
-  snapshots preserve the delta invariant. An unanchored same-second chat at the latest row still
-  supersedes/aggregates the confirmed snapshot row; a later report import
-  supersedes same-second chat and an out-of-order chat does not overwrite an
-  existing `snapshot_import`.
+  history point at or before the snapshot timestamp. Anchored GOLD uses that
+  point when it is after `anchor_at` or any later history exists; otherwise at
+  or after `anchor_at` it uses `anchor_amount` when no bounded point exists (or
+  `anchor_amount + delta_since` when no later history exists), and a snapshot
+  before `anchor_at` uses only a bounded earlier point or drops GOLD (never a
+  future anchor level). Unanchored GOLD and non-GOLD rows prefer the bounded
+  point when `last_confirmed_at` lies after the snapshot or that point is at or
+  after `last_confirmed_at` (or no confirmation exists and later history
+  exists), keep the confirmed row when it is at or before the snapshot and
+  newer, and drop the currency when no bounded point exists while confirmation
+  and later history are in the future. Rows carry `derived`: `chat_event` and
+  anchored-GOLD `periodic`/`session_boundary` overlay rows are derived (shift
+  with earlier point changes up to the next absolute observation);
+  `snapshot_import`, `manual`, non-GOLD `periodic`/`session_boundary`, and
+  unanchored GOLD snapshots are absolute observations (barriers). Chat events at
+  exactly `anchor_at`, or before it with no strictly-earlier history point, are
+  skipped as already covered by the export snapshot; stored deltas are derived
+  from the previous strictly-earlier point, out-of-order writes rebase later
+  derived rows up to the next absolute observation, and deltas are re-derived
+  for every reduced row so same-second chat merges and out-of-order snapshots
+  preserve the delta invariant. Provisional pre-anchor chat rows before the
+  first absolute observation are dropped when the first `snapshot_import`
+  arrives with no absolute observation before its timestamp. An unanchored
+  same-second chat at the latest row still supersedes/aggregates the confirmed
+  snapshot row; a later report import supersedes same-second chat and an
+  out-of-order chat does not overwrite any existing non-chat row.
   Commands: `insert_currency_quantity_history`,
   `get_currency_quantity_history` (range), `get_currency_quantity_at`
   (point-in-time). v115 backfills `character_snapshots` /

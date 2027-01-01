@@ -6262,6 +6262,7 @@ fn migration_v115_currency_quantity_history(conn: &Connection) -> Result<()> {
             amount INTEGER NOT NULL,
             delta INTEGER NOT NULL,
             source TEXT NOT NULL,
+            derived INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (timestamp, character_name, server_name, currency_key)
         );
         CREATE INDEX IF NOT EXISTS idx_currency_quantity_history_lookup

@@ -40,15 +40,23 @@ fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
 //   1. Timestamps are unique and normalized to space-format naive UTC.
 //   2. Every row stores an absolute `amount`.
 //   3. `delta(row_i) = row_i.amount - row_{i-1}.amount` (0 for the first row).
-//   4. `chat_event` rows are derived: their amount is the signed event delta
-//      applied to the preceding point. An out-of-order insert shifts only
-//      later `chat_event` rows, stopping at the next absolute observation.
-//   5. Every non-`chat_event` row is an absolute observation. `snapshot_import`
-//      is authoritative and replaces a same-timestamp row (an identical replay
-//      is a no-op); other observations fill vacant timestamps only and act as
-//      barriers that preserve their amount. An out-of-order chat event does
-//      not overwrite a same-timestamp `snapshot_import`; the latest-row
-//      same-second case is the explicit unanchored override handled below.
+//   4. Derived rows (`derived = 1`) are `chat_event` rows and anchored-GOLD
+//      `periodic`/`session_boundary` overlay rows: their amount is computed from
+//      preceding state, so an earlier point change shifts them. Shifts stop at
+//      the next absolute observation (`derived = 0`).
+//   5. Absolute observations (`derived = 0`: `snapshot_import`, `manual`,
+//      non-GOLD `periodic`/`session_boundary`, unanchored GOLD snapshots) keep
+//      authoritative amounts and act as barriers. `snapshot_import` is
+//      authoritative and replaces a same-timestamp row (an identical replay is
+//      a no-op); other observations fill vacant timestamps only.
+//   6. An out-of-order chat event does not overwrite any existing non-chat row
+//      at its timestamp (skip). A latest-row same-second chat event is the
+//      explicit unanchored/non-out-of-order override handled below.
+//   7. Provisional pre-anchor chat rows: `chat_event` rows before the first
+//      absolute observation are fallbacks from zero (no baseline existed).
+//      The first `snapshot_import` arriving with no absolute observation before
+//      its timestamp drops those derived rows before it, making chat-first and
+//      report-first arrival orders equivalent.
 //
 // Every writer loads the local window around its timestamp, runs
 // `reduce_series_window`, and persists the diff. No writer computes deltas or
@@ -60,18 +68,21 @@ struct SeriesRow {
     amount: i64,
     delta: i64,
     source: String,
+    derived: bool,
 }
 
 struct SeriesWindow {
     prev: Option<SeriesRow>,
     existing: Option<SeriesRow>,
     after: Vec<SeriesRow>,
+    has_absolute_before: bool,
 }
 
 struct ReducedWindow {
     target: Option<SeriesRow>,
     after: Vec<SeriesRow>,
     target_written: bool,
+    drop_derived_before: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,11 +147,12 @@ fn unchanged_window(window: &SeriesWindow) -> ReducedWindow {
         target: window.existing.clone(),
         after: window.after.clone(),
         target_written: false,
+        drop_derived_before: None,
     }
 }
 
-/// Apply `shift` to derived `chat_event` rows after the target until the next
-/// absolute observation, then recompute every delta in the reduced window.
+/// Apply `shift` to derived rows after the target until the next absolute
+/// observation, then recompute every delta in the reduced window.
 fn shift_and_recompute_deltas(
     prev: Option<&SeriesRow>,
     target: Option<&mut SeriesRow>,
@@ -152,9 +164,9 @@ fn shift_and_recompute_deltas(
     let mut absolute_observation_seen = false;
     for row in rows.iter_mut() {
         let before_limit = shift_before.is_none_or(|limit| row.timestamp.as_str() < limit);
-        if row.source == SOURCE_CHAT_EVENT && !absolute_observation_seen && before_limit {
+        if row.derived && !absolute_observation_seen && before_limit {
             row.amount += shift;
-        } else if row.source != SOURCE_CHAT_EVENT {
+        } else if !row.derived {
             absolute_observation_seen = true;
         }
     }
@@ -175,6 +187,7 @@ fn reduce_series_window(
     window: &SeriesWindow,
     write: &SeriesWrite<'_>,
     anchor: Option<&ChatAnchor>,
+    derived_write: bool,
 ) -> Result<ReducedWindow, String> {
     let timestamp = write.timestamp();
     match write {
@@ -186,19 +199,29 @@ fn reduce_series_window(
             let source = source.trim();
             if let Some(existing) = &window.existing {
                 if source != SOURCE_SNAPSHOT_IMPORT
-                    || (existing.amount == *amount && existing.source == source)
+                    || (existing.amount == *amount
+                        && existing.source == source
+                        && existing.derived == derived_write)
                 {
                     return Ok(unchanged_window(window));
                 }
+                let drop_provisional =
+                    source == SOURCE_SNAPSHOT_IMPORT && !window.has_absolute_before;
+                let prev_target = if drop_provisional {
+                    None
+                } else {
+                    window.prev.as_ref()
+                };
                 let shift = *amount - existing.amount;
                 let mut target = SeriesRow {
                     timestamp: timestamp.to_string(),
                     amount: *amount,
                     delta: 0,
                     source: source.to_string(),
+                    derived: derived_write,
                 };
                 let after = shift_and_recompute_deltas(
-                    window.prev.as_ref(),
+                    prev_target,
                     Some(&mut target),
                     &window.after,
                     shift,
@@ -210,25 +233,48 @@ fn reduce_series_window(
                     target: Some(target),
                     after,
                     target_written: true,
+                    drop_derived_before: if drop_provisional {
+                        Some(timestamp.to_string())
+                    } else {
+                        None
+                    },
                 })
             } else {
-                let base_amount = match &window.prev {
-                    Some(prev) => prev.amount,
-                    None => match anchor {
-                        Some(anchor) if timestamp >= anchor.at.as_str() => anchor.amount,
-                        Some(_) => 0,
-                        None => 0,
-                    },
+                let drop_provisional =
+                    source == SOURCE_SNAPSHOT_IMPORT && !window.has_absolute_before;
+                let prev_target = if drop_provisional {
+                    None
+                } else {
+                    window.prev.as_ref()
                 };
-                let shift = *amount - base_amount;
+                let base_amount = if drop_provisional {
+                    0
+                } else {
+                    match &window.prev {
+                        Some(prev) => prev.amount,
+                        None => match anchor {
+                            Some(anchor) if timestamp >= anchor.at.as_str() => anchor.amount,
+                            Some(_) => 0,
+                            None => 0,
+                        },
+                    }
+                };
+                // A derived observation reflects the already-current level at
+                // its timestamp; inserting it re-derives deltas only.
+                let shift = if derived_write {
+                    0
+                } else {
+                    *amount - base_amount
+                };
                 let mut target = SeriesRow {
                     timestamp: timestamp.to_string(),
                     amount: *amount,
                     delta: 0,
                     source: source.to_string(),
+                    derived: derived_write,
                 };
                 let after = shift_and_recompute_deltas(
-                    window.prev.as_ref(),
+                    prev_target,
                     Some(&mut target),
                     &window.after,
                     shift,
@@ -240,6 +286,11 @@ fn reduce_series_window(
                     target: Some(target),
                     after,
                     target_written: true,
+                    drop_derived_before: if drop_provisional {
+                        Some(timestamp.to_string())
+                    } else {
+                        None
+                    },
                 })
             }
         }
@@ -255,7 +306,7 @@ fn reduce_series_window(
             }
             let out_of_order = !window.after.is_empty();
             if let Some(existing) = &window.existing {
-                if out_of_order && existing.source == SOURCE_SNAPSHOT_IMPORT {
+                if out_of_order && existing.source != SOURCE_CHAT_EVENT {
                     return Ok(unchanged_window(window));
                 }
                 let shift = *delta;
@@ -264,6 +315,7 @@ fn reduce_series_window(
                     amount: existing.amount + delta,
                     delta: 0,
                     source: SOURCE_CHAT_EVENT.to_string(),
+                    derived: true,
                 };
                 let after = shift_and_recompute_deltas(
                     window.prev.as_ref(),
@@ -276,6 +328,7 @@ fn reduce_series_window(
                     target: Some(target),
                     after,
                     target_written: true,
+                    drop_derived_before: None,
                 });
             }
 
@@ -306,6 +359,7 @@ fn reduce_series_window(
                 amount,
                 delta: 0,
                 source: SOURCE_CHAT_EVENT.to_string(),
+                derived: true,
             };
             let after = shift_and_recompute_deltas(
                 window.prev.as_ref(),
@@ -318,6 +372,7 @@ fn reduce_series_window(
                 target: Some(target),
                 after,
                 target_written: true,
+                drop_derived_before: None,
             })
         }
     }
@@ -329,6 +384,7 @@ fn series_row_from_sql(row: &rusqlite::Row<'_>) -> rusqlite::Result<SeriesRow> {
         amount: row.get(1)?,
         delta: row.get(2)?,
         source: row.get(3)?,
+        derived: row.get::<_, i64>(4)? != 0,
     })
 }
 
@@ -343,7 +399,7 @@ fn load_series_window(
 ) -> Result<SeriesWindow, String> {
     let prev = conn
         .query_row(
-            "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+            "SELECT timestamp, amount, delta, source, derived FROM currency_quantity_history
              WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
                AND timestamp < ?4
              ORDER BY timestamp DESC LIMIT 1",
@@ -354,7 +410,7 @@ fn load_series_window(
         .map_err(|e| format!("Failed to read prior currency history: {e}"))?;
     let existing = conn
         .query_row(
-            "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+            "SELECT timestamp, amount, delta, source, derived FROM currency_quantity_history
              WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
                AND timestamp = ?4",
             rusqlite::params![character_name, server_name, currency_key, timestamp],
@@ -364,7 +420,7 @@ fn load_series_window(
         .map_err(|e| format!("Failed to read existing currency history: {e}"))?;
     let mut stmt = conn
         .prepare(
-            "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+            "SELECT timestamp, amount, delta, source, derived FROM currency_quantity_history
              WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
                AND timestamp > ?4
              ORDER BY timestamp",
@@ -385,16 +441,28 @@ fn load_series_window(
     {
         let row = series_row_from_sql(row)
             .map_err(|e| format!("Failed to read later currency history: {e}"))?;
-        let is_barrier = row.source != SOURCE_CHAT_EVENT;
+        let is_barrier = !row.derived;
         after.push(row);
         if is_barrier {
             break;
         }
     }
+    let has_absolute_before: bool = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM currency_quantity_history
+                WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
+                  AND timestamp < ?4 AND derived = 0
+             )",
+            rusqlite::params![character_name, server_name, currency_key, timestamp],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to read absolute currency history: {e}"))?;
     Ok(SeriesWindow {
         prev,
         existing,
         after,
+        has_absolute_before,
     })
 }
 
@@ -411,6 +479,16 @@ fn persist_series_window(
     let server_name = server_name.trim();
     let currency_key = currency_key.trim();
     let mut changed = false;
+    if let Some(before) = &new.drop_derived_before {
+        conn.execute(
+            "DELETE FROM currency_quantity_history
+             WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
+               AND timestamp < ?4 AND derived = 1",
+            rusqlite::params![character_name, server_name, currency_key, before],
+        )
+        .map_err(|e| format!("Failed to drop provisional currency history: {e}"))?;
+        changed = true;
+    }
     let written_target = if new.target != old.existing {
         new.target.as_ref()
     } else {
@@ -420,13 +498,14 @@ fn persist_series_window(
         if old.existing.is_some() {
             conn.execute(
                 "UPDATE currency_quantity_history
-                 SET amount = ?1, delta = ?2, source = ?3
-                 WHERE character_name = ?4 AND server_name = ?5
-                   AND currency_key = ?6 AND timestamp = ?7",
+                 SET amount = ?1, delta = ?2, source = ?3, derived = ?4
+                 WHERE character_name = ?5 AND server_name = ?6
+                   AND currency_key = ?7 AND timestamp = ?8",
                 rusqlite::params![
                     target.amount,
                     target.delta,
                     target.source,
+                    target.derived as i64,
                     character_name,
                     server_name,
                     currency_key,
@@ -437,8 +516,8 @@ fn persist_series_window(
         } else {
             conn.execute(
                 "INSERT INTO currency_quantity_history
-                    (timestamp, character_name, server_name, currency_key, amount, delta, source)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    (timestamp, character_name, server_name, currency_key, amount, delta, source, derived)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 rusqlite::params![
                     target.timestamp,
                     character_name,
@@ -446,7 +525,8 @@ fn persist_series_window(
                     currency_key,
                     target.amount,
                     target.delta,
-                    target.source
+                    target.source,
+                    target.derived as i64
                 ],
             )
             .map_err(|e| format!("Failed to insert currency history: {e}"))?;
@@ -457,13 +537,14 @@ fn persist_series_window(
         if old_row != new_row {
             conn.execute(
                 "UPDATE currency_quantity_history
-                 SET amount = ?1, delta = ?2, source = ?3
-                 WHERE character_name = ?4 AND server_name = ?5
-                   AND currency_key = ?6 AND timestamp = ?7",
+                 SET amount = ?1, delta = ?2, source = ?3, derived = ?4
+                 WHERE character_name = ?5 AND server_name = ?6
+                   AND currency_key = ?7 AND timestamp = ?8",
                 rusqlite::params![
                     new_row.amount,
                     new_row.delta,
                     new_row.source,
+                    new_row.derived as i64,
                     character_name,
                     server_name,
                     currency_key,
@@ -477,13 +558,37 @@ fn persist_series_window(
     Ok(changed)
 }
 
-/// Apply one history write through the reducer and persist the diff.
+/// Apply one history write through the reducer and persist the diff. Chat rows
+/// are always derived; observations default to absolute unless a writer passes
+/// an explicit derived kind via `apply_series_write_kind`.
 fn apply_series_write(
     conn: &rusqlite::Connection,
     character_name: &str,
     server_name: &str,
     currency_key: &str,
     write: &SeriesWrite<'_>,
+) -> Result<bool, String> {
+    let derived = match write {
+        SeriesWrite::Chat { .. } => true,
+        SeriesWrite::Observation { source, .. } => source.trim() == SOURCE_CHAT_EVENT,
+    };
+    apply_series_write_kind(
+        conn,
+        character_name,
+        server_name,
+        currency_key,
+        write,
+        derived,
+    )
+}
+
+fn apply_series_write_kind(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    currency_key: &str,
+    write: &SeriesWrite<'_>,
+    derived_write: bool,
 ) -> Result<bool, String> {
     require_non_empty("character_name", character_name)?;
     require_non_empty("server_name", server_name)?;
@@ -509,7 +614,8 @@ fn apply_series_write(
     let currency_key = currency_key.trim();
     let anchor = load_chat_anchor(conn, character_name, server_name, currency_key)?;
     let window = load_series_window(conn, character_name, server_name, currency_key, &timestamp)?;
-    let reduced = reduce_series_window(&window, &normalized, anchor.as_ref())?;
+    let derived_write = derived_write || matches!(write, SeriesWrite::Chat { .. });
+    let reduced = reduce_series_window(&window, &normalized, anchor.as_ref(), derived_write)?;
     persist_series_window(
         conn,
         character_name,
@@ -699,7 +805,7 @@ pub fn snapshot_game_state_currencies(
     drop(stmt);
 
     let snapshot_ts = normalize_contract_ts(timestamp);
-    let mut currencies = Vec::new();
+    let mut currencies: Vec<(String, i64, bool)> = Vec::new();
     let mut gold_state: Option<(i64, Option<String>)> = None;
     for (key, amount, last_confirmed) in raw_currencies {
         if key == "GOLD" {
@@ -715,7 +821,7 @@ pub fn snapshot_game_state_currencies(
             amount,
             last_confirmed.as_deref(),
         )? {
-            currencies.push((key, bounded));
+            currencies.push((key, bounded, false));
         }
     }
 
@@ -736,16 +842,34 @@ pub fn snapshot_game_state_currencies(
             latest_history_timestamp(conn, character_name, server_name, "GOLD")?.is_some_and(
                 |latest| normalize_contract_ts(&latest).as_str() > snapshot_ts.as_str(),
             );
-        let live_amount = match (&latest_before, later_history_exists) {
-            (Some((row_ts, row_amount)), _)
-                if row_ts.as_str() > anchor_at.as_str() || later_history_exists =>
-            {
-                *row_amount
+        // A snapshot before the anchor cannot use the future anchor level: if
+        // a bounded earlier point exists use it, otherwise drop GOLD entirely
+        // (matching non-GOLD bounded_snapshot_amount).
+        let live_amount: Option<i64> = match &latest_before {
+            Some((row_ts, row_amount)) => {
+                if row_ts.as_str() > anchor_at.as_str() || later_history_exists {
+                    Some(*row_amount)
+                } else if snapshot_ts.as_str() >= anchor_at.as_str() {
+                    Some(anchor_amount + delta_since)
+                } else {
+                    Some(*row_amount)
+                }
             }
-            (None, true) => anchor_amount,
-            _ => anchor_amount + delta_since,
+            None => {
+                if snapshot_ts.as_str() >= anchor_at.as_str() {
+                    if later_history_exists {
+                        Some(anchor_amount)
+                    } else {
+                        Some(anchor_amount + delta_since)
+                    }
+                } else {
+                    None
+                }
+            }
         };
-        currencies.push(("GOLD".to_string(), live_amount));
+        if let Some(live_amount) = live_amount {
+            currencies.push(("GOLD".to_string(), live_amount, true));
+        }
     } else if let Some((gold_amount, last_confirmed)) = gold_state {
         let bounded = bounded_snapshot_amount(
             conn,
@@ -757,19 +881,30 @@ pub fn snapshot_game_state_currencies(
             last_confirmed.as_deref(),
         )?;
         if let Some(bounded) = bounded {
-            currencies.push(("GOLD".to_string(), bounded));
+            currencies.push(("GOLD".to_string(), bounded, false));
         }
     }
     currencies.sort_by(|a, b| a.0.cmp(&b.0));
 
-    record_currency_snapshot_slice(
-        conn,
-        character_name,
-        server_name,
-        timestamp,
-        &currencies,
-        source,
-    )
+    let mut written = 0usize;
+    for (currency_key, amount, derived) in &currencies {
+        let write = SeriesWrite::Observation {
+            timestamp: timestamp.to_string(),
+            amount: *amount,
+            source,
+        };
+        if apply_series_write_kind(
+            conn,
+            character_name,
+            server_name,
+            currency_key,
+            &write,
+            *derived,
+        )? {
+            written += 1;
+        }
+    }
+    Ok(written)
 }
 
 /// Transactional wrapper for live periodic/session-boundary snapshots: opens
@@ -1755,14 +1890,32 @@ mod tests {
     }
 
     #[test]
-    fn older_report_before_anchor_rebases_pre_anchor_chat_rows() {
+    fn pre_anchor_fallback_chat_dropped_when_anchor_report_arrives() {
         let conn = setup();
         // Unanchored live chat at 12:05 (+50) records fallback amount 50.
         assert!(
             record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 50)
                 .unwrap()
         );
-        // Later report at 12:10 creates snapshot 1100 and anchor 1100@12:10.
+        let fallback = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:05:00",
+        )
+        .unwrap();
+        assert_eq!(
+            fallback
+                .iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta))
+                .collect::<Vec<_>>(),
+            vec![("2026-10-26 12:05:00", 50, 0)]
+        );
+        // Later report at 12:10 (anchor 1100@12:10) arrives with no absolute
+        // observation before it: the provisional fallback row is dropped,
+        // matching report-first arrival where the pre-anchor chat is skipped.
         assert_eq!(
             record_currency_snapshot_slice(
                 &conn,
@@ -1782,7 +1935,24 @@ mod tests {
             [],
         )
         .unwrap();
-        // Older report at 12:00 rebases the pre-anchor chat row to 1050.
+        let after_report = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            after_report
+                .iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("2026-10-26 12:10:00", 1100, 0, SOURCE_SNAPSHOT_IMPORT)]
+        );
+        // Older report at 12:00 inserts an absolute point; no fabricated chat
+        // row reappears.
         assert_eq!(
             record_currency_snapshot_slice(
                 &conn,
@@ -1810,8 +1980,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 ("2026-10-26 12:00:00", 1000, 0, SOURCE_SNAPSHOT_IMPORT),
-                ("2026-10-26 12:05:00", 1050, 50, SOURCE_CHAT_EVENT),
-                ("2026-10-26 12:10:00", 1100, 50, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:10:00", 1100, 100, SOURCE_SNAPSHOT_IMPORT),
             ]
         );
     }
@@ -2440,6 +2609,184 @@ mod tests {
                 ("2026-10-26 12:05:30", 25, 20),
                 ("2026-10-26 12:06:00", 28, 3),
             ]
+        );
+    }
+
+    #[test]
+    fn out_of_order_chat_does_not_overwrite_absolute_observation() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:10:00",
+            &[("GOLD".to_string(), 120)],
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        assert!(
+            !record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 5)
+                .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 100, 0, SOURCE_PERIODIC),
+                ("2026-10-26 12:10:00", 120, 20, SOURCE_PERIODIC),
+            ]
+        );
+    }
+
+    #[test]
+    fn out_of_order_chat_shifts_derived_anchored_gold_overlay_rows() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',10)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','GOLD',1010,'2026-10-26T12:10:00Z','snapshot')",
+            [],
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:10:00", "GOLD", 10)
+                .unwrap()
+        );
+        snapshot_game_state_currencies(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:30:00",
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 20)
+                .unwrap()
+        );
+        conn.execute(
+            "UPDATE currency_estimate SET delta_since = 35
+             WHERE character_name='Zen' AND server_name='Dreva' AND currency_name='GOLD'",
+            [],
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:40:00", "GOLD", 5)
+                .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:40:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 1000, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 1020, 20, SOURCE_CHAT_EVENT),
+                ("2026-10-26 12:10:00", 1030, 10, SOURCE_CHAT_EVENT),
+                ("2026-10-26 12:30:00", 1030, 0, SOURCE_PERIODIC),
+                ("2026-10-26 12:40:00", 1035, 5, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn anchored_gold_snapshot_before_anchor_is_dropped() {
+        let conn = setup();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:07:00", "GOLD", 50)
+                .unwrap()
+        );
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:10:00",
+            &[("GOLD".to_string(), 1100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1100,'2026-10-26 12:10:00',0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','GOLD',1100,'2026-10-26T12:10:00Z','snapshot')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            snapshot_game_state_currencies(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:05:00",
+                SOURCE_PERIODIC,
+            )
+            .unwrap(),
+            0
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("2026-10-26 12:10:00", 1100, 0, SOURCE_SNAPSHOT_IMPORT)]
         );
     }
 
