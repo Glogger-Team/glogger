@@ -123,10 +123,11 @@ the client, any automation of gameplay.
 
 Runs in the full gate, in CI lint, and on every release, so skipping one cannot ship a violation:
 
-- **Manual stage A** (`mise run lint:full`) and **CI lint** — the constraints
-  slice runs in both; the pre-push hook (`mise run lint:push`) no longer includes
-  it (push set is fast slices + markdown/parity push, plus typecheck + clippy
-  for rust/frontend/runall diffs). Hooks are opt-in per
+- **Manual stage A** (`mise run lint:full` / `mise run lint:scoped`) and
+  **CI lint** — the constraints slice runs in both; the pre-push hook
+  (`mise run lint:push`) no longer includes it (push set is fast slices +
+  markdown/parity push, plus typecheck + clippy for rust/frontend/runall
+  diffs). Hooks are opt-in per
   clone via `python scripts/setup-hooks.py` (pre-commit) — check them after a fresh
   clone.
 - **Every release**: the `validate` job of `.github/workflows/release.yml`

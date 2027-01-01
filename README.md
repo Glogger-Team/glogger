@@ -160,7 +160,7 @@ Run the repo gates rather than individual tools (the check list lives in `mise.t
 
 ```bash
 mise run lint:fast     # commit gate: seconds-scale slices
-mise run lint:scoped   # path-scoped Stage A: script/docs-only + comment-only .rs/.ts/.vue diffs (heavy slices exempted, fast slices kept)
+mise run lint:scoped   # path-scoped Stage A: clean committed tree; script/docs-only + comment-only .rs/.ts/.vue diffs (heavy slices exempted, fast slices kept)
 mise run lint:full     # full gate: push set + tests + audit + constraints (CI-only bundle: npm run build)
 ```
 

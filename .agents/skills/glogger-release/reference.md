@@ -98,8 +98,9 @@ whose per-platform `.sig` is missing (dispatch publishes additionally require
 the tag to exist on `origin`). The hard-line scanner
 (`scripts/check-glogger-constraints.py`, `python3` — TOS prose lives in
 `docs/research/glogger-game-interaction-limits.md`) runs in manual
-`mise run lint:full`, CI lint, and the release `validate` job (not in the
-pre-push hook), so a TOS/CoC violation fails the release.
+`mise run lint:full` / `mise run lint:scoped`, CI lint, and the release
+`validate` job (not in the pre-push hook), so a TOS/CoC violation fails the
+release.
 
 ### When a release fails
 
