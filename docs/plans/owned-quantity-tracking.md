@@ -209,7 +209,10 @@ remaining gap is aggregated item totals (ticket 04).
   (non-GOLD or unanchored GOLD) are derived (shift with earlier point changes
   up to the next absolute observation); `snapshot_import`, `manual`, and
   periodic/session rows recording a fresh confirmed game-state balance are
-  absolute observations (barriers). Chat events at
+  absolute observations (barriers). A latest-row same-second chat override
+  preserves the overridden row's `derived` flag, so overriding an unanchored
+  absolute row leaves an absolute barrier with `source = 'chat_event'`. Chat
+  events at
   exactly `anchor_at`, or before it with no strictly-earlier history point, are
   skipped as already covered by the export snapshot; stored deltas are derived
   from the previous strictly-earlier point, out-of-order writes rebase later
