@@ -287,7 +287,7 @@ import {
   evaluateQuestEligibility,
   eligibilityLabel,
   eligibilityClasses,
-} from "../../composables/useQuestRequirements";
+} from "../../composables/questRequirementsLogic";
 import {
   getQuestDisplayName,
   getQuestLevel,

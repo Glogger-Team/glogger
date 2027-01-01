@@ -98,8 +98,8 @@ import { computed, onMounted, h, type FunctionalComponent } from "vue";
 import {
   useStatehelmTracker,
   MAX_GIFTS_PER_WEEK,
-  type StatehelmGiftTarget,
 } from "../../../composables/useStatehelmTracker";
+import type { StatehelmGiftTarget } from "../../../composables/statehelmTrackerLogic";
 import NpcInline from "../../Shared/NPC/NpcInline.vue";
 import SkeletonLoader from "../../Shared/SkeletonLoader.vue";
 

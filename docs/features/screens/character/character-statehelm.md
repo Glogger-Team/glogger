@@ -31,7 +31,8 @@ Statehelm NPCs in future CDN updates appear automatically.
 ## Weekly Reset
 
 The week boundary is Monday 00:00 America/New_York, computed by
-`useStatehelmTracker.getCurrentWeekStart` (frontend; backend week helpers were
+`currentWeekStart` in `statehelmTrackerLogic.ts` (mirrored by the module-private
+`weekStart` computed in `useStatehelmTracker.ts`; backend week helpers were
 removed with the Player.log pipeline). Visible weekly counts merge the latest
 character export's `GiftsThisWeek` baseline with post-export
 `game_state_gift_log` rows (`gifted_at >= weekStart`; prior-week snapshots are
@@ -80,5 +81,6 @@ Each card displays:
 - Database migration: `src-tauri/src/db/migrations.rs` (v17)
 - Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`)
 - Frontend composable: `src/composables/useStatehelmTracker.ts`
+- Pure tracking logic (week boundaries, gift merging, target selection): `src/composables/statehelmTrackerLogic.ts`
 - UI: `src/components/Character/StatehelmView.vue`
 - Historical design record: [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md) (retired with the Player.log pipeline)

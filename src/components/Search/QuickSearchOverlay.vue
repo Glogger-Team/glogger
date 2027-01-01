@@ -199,10 +199,8 @@ import QuestInline from "../Shared/Quest/QuestInline.vue";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
 import AreaInline from "../Shared/Area/AreaInline.vue";
 import EnemyInline from "../Shared/Enemy/EnemyInline.vue";
-import {
-  useUnifiedSearch,
-  type SearchResult,
-} from "../../composables/useUnifiedSearch";
+import { useUnifiedSearch } from "../../composables/useUnifiedSearch";
+import type { SearchResult } from "../../composables/unifiedSearchLogic";
 
 const props = defineProps<{
   show: boolean;

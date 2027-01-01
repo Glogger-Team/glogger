@@ -510,8 +510,8 @@ import type {
   IntermediateCraft,
   MaterialNeed,
 } from "../../types/crafting";
-import type { PriceCalculation } from "../../composables/usePriceCalculator";
-import { formatGold } from "../../composables/useRecipeCost";
+import type { PriceCalculation } from "../../composables/priceCalculatorLogic";
+import { formatGold } from "../../composables/recipeCostLogic";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import EmptyState from "../Shared/EmptyState.vue";
 import AccordionSection from "../Shared/AccordionSection.vue";

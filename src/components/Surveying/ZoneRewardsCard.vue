@@ -74,7 +74,7 @@ import { computed } from "vue";
 import type { ItemSummary } from "../../stores/surveyTrackerStore";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 
 const props = defineProps<{
   mapDisplayName: string;
