@@ -7218,7 +7218,7 @@ mod tests {
                  130.0, 130, 'Deradon bought Ruined Metal Flask at a cost of 130 per 1 = 130', 4, 0);",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7324,7 +7324,7 @@ mod tests {
                  '2026-06-28 22:18:46');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7461,7 +7461,7 @@ mod tests {
                  '2026-04-20 22:01:11');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke v90 directly against the seeded dupes.
         migration_v90_collapse_stall_same_batch_dupes(&c).unwrap();
         let n: i64 = c
