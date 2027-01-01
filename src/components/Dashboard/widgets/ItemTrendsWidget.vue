@@ -105,6 +105,7 @@ const { prefs } = useViewPrefs<ItemTrendsPrefs>(
 
 const pinnedItem = computed(() => prefs.value.itemName.trim());
 const history = ref<ItemQuantityPoint[] | null>(null);
+const openingPoint = ref<ItemQuantityPoint | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const loadedIdentity = ref<{ character: string; server: string } | null>(null);
@@ -125,7 +126,9 @@ function identityOf() {
 const points = computed(() =>
   history.value ? downsampleItemPoints(history.value, 120) : [],
 );
-const summary = computed(() => summarizeItemHistory(history.value ?? []));
+const summary = computed(() =>
+  summarizeItemHistory(history.value ?? [], openingPoint.value),
+);
 const signedNet = computed(() => {
   const net = summary.value.netTotal;
   return `${net >= 0 ? "+" : ""}${net.toLocaleString()}`;
@@ -216,6 +219,7 @@ async function reload() {
   const seq = ++reloadSeq;
   if (!id || !item) {
     history.value = null;
+    openingPoint.value = null;
     loading.value = false;
     error.value = null;
     return;
@@ -224,16 +228,21 @@ async function reload() {
   error.value = null;
   try {
     const range = itemTrendRangeDays(30);
-    const rows = await invoke<ItemQuantityPoint[]>(
-      "get_item_quantity_history",
-      {
+    const [rows, opening] = await Promise.all([
+      invoke<ItemQuantityPoint[]>("get_item_quantity_history", {
         characterName: id.character,
         serverName: id.server,
         itemName: item,
         startTs: range.start,
         endTs: range.end,
-      },
-    );
+      }),
+      invoke<ItemQuantityPoint | null>("get_item_quantity_at", {
+        characterName: id.character,
+        serverName: id.server,
+        itemName: item,
+        timestamp: range.start,
+      }),
+    ]);
     if (seq !== reloadSeq) return;
     const now = identityOf();
     if (pinnedItem.value !== item) return;
@@ -241,8 +250,10 @@ async function reload() {
       return;
     loadedIdentity.value = id;
     history.value = rows;
+    openingPoint.value = opening;
   } catch (e: unknown) {
     if (seq !== reloadSeq) return;
+    openingPoint.value = null;
     error.value = String(e);
   } finally {
     if (seq === reloadSeq) loading.value = false;
@@ -253,6 +264,7 @@ watch(
   [pinnedItem, () => identityOf()?.character, () => identityOf()?.server],
   () => {
     history.value = null;
+    openingPoint.value = null;
     void reload();
   },
 );

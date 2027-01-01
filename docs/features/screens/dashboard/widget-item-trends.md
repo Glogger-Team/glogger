@@ -3,7 +3,7 @@
 **ID:** `item-trends` | **Default size:** Medium | **Component:** `widgets/ItemTrendsWidget.vue`
 
 Tracks one pinned item's quantity over the last 30 days using
-`item_quantity_history` (v114).
+`item_quantity_history` (v116).
 
 - **No item pinned**: compact empty state pointing to the widget settings.
 - **Pinned item**: `ItemInline` label, latest total count, inventory/storage

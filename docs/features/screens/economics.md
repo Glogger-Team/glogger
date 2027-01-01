@@ -64,7 +64,7 @@ EconomicsView.vue                   — tab container
 - **`farming_session_items`** — net item quantities per session
 - **`farming_session_favors`** — NPC favor deltas per session
 - **`survey_types`** — CDN reference table for survey costs, XP, and recipes
-- **`item_quantity_history`** (v114) — absolute item quantity snapshots by `(timestamp, character_name, server_name, item_name)` with inventory/storage/total counts and snapshot type
+- **`item_quantity_history`** (v116) — absolute item quantity snapshots by `(timestamp, character_name, server_name, item_name)` with inventory/storage/total counts and snapshot type
 
 ## Key Design Decisions
 

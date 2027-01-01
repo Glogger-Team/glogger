@@ -231,7 +231,7 @@ currencies and item totals; the remaining gap is multi-currency trend UI.
   `character_currencies` in chronological order; lifecycle is `SCOPED_TABLES`,
   never `PURGE_TABLES`.
 
-**`item_quantity_history`** (implemented, v114)
+**`item_quantity_history`** (implemented, v116)
 
 - Columns: `timestamp`, `character_name`, `server_name`, `item_name`,
   `item_type_id`, `inventory_count`, `storage_count`, `total_count`,
@@ -247,7 +247,7 @@ currencies and item totals; the remaining gap is multi-currency trend UI.
   `game_state_storage` snapshots every 30 minutes while live and tailing
   (`periodic`), and historical `*_items_*.json` Reports-directory backfill
   (`backfill_item_quantity_history`, `import`, history-only so old files never
-  clobber current state). v114 backfills existing `character_item_snapshots` /
+  clobber current state). v116 backfills existing `character_item_snapshots` /
   `character_snapshot_items`. Commands: `get_item_quantity_history`,
   `get_item_quantity_at`, `get_item_quantity_items`. Lifecycle: `SCOPED_TABLES`,
   never `PURGE_TABLES`.
@@ -277,7 +277,7 @@ tailing becomes common. A split report/entries model is still not justified.
 Event-driven alone is insufficient because only council changes are detected
 from chat today; other currencies have no chat events.
 
-#### Items (implemented, v114)
+#### Items (implemented, v116)
 
 Periodic reports of `game_state_inventory` + `game_state_storage` aggregated by
 `item_name` every 30 minutes while live (`periodic`), plus report-based writes
@@ -323,7 +323,7 @@ see `LootDonutChart.vue`). Lives in Economics.
 
 - **Multi-currency trends view (planned):** currency picker using
   `CURRENCY_DISPLAY_ORDER`, date range selector, line chart.
-- **Item trends view (implemented, v114):** `ItemTrendsView.vue` in Economics —
+- **Item trends view (implemented, v116):** `ItemTrendsView.vue` in Economics —
   searchable item picker (`get_item_quantity_items`), `TimeRangeSelector` date
   range, three-series line chart (total / inventory / storage), summary stats,
   and "Backfill reports" action (`backfill_item_quantity_history`).

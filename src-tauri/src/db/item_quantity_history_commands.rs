@@ -477,6 +477,12 @@ pub fn snapshot_current_item_quantities(
         }
     }
 
+    if grouped.is_empty() {
+        // No game-state inventory/storage rows were ever observed for this
+        // identity (or they were cleared): do not write an authoritative empty
+        // snapshot that would zero-fill backfilled/historical quantities.
+        return Ok(0);
+    }
     let slice: Vec<(String, Option<i64>, i64, i64)> = grouped
         .into_iter()
         .map(|(name, (type_id, inventory, storage))| (name, type_id, inventory, storage))
@@ -1295,6 +1301,43 @@ mod tests {
             0
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn snapshot_current_item_quantities_skips_empty_game_state() {
+        let conn = setup();
+        record_item_report_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("Sword".to_string(), Some(9), 5, 0)],
+            SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert_eq!(
+            snapshot_current_item_quantities_atomic(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:30:00",
+                SNAPSHOT_PERIODIC,
+            )
+            .unwrap(),
+            0
+        );
+        let rows = get_item_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "Sword",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:30:00",
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].timestamp, "2026-10-26 12:00:00");
+        assert_eq!(rows[0].total_count, 5);
     }
 
     #[test]

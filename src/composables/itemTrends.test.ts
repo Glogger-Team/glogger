@@ -61,6 +61,17 @@ describe("itemTrends helpers", () => {
     assert.equal(summary.netTotal, 1);
     assert.equal(summary.minTotal, 5);
     assert.equal(summary.maxTotal, 9);
+    const anchored = summarizeItemHistory(
+      [point("2026-10-26 12:00:00", 4, 0)],
+      point("2026-10-20 12:00:00", 10, 0),
+    );
+    assert.equal(anchored.opening?.total_count, 4);
+    assert.equal(anchored.latest?.total_count, 4);
+    assert.equal(
+      anchored.netTotal,
+      -6,
+      "net uses the opening point at/before window start",
+    );
   });
 
   it("formats timestamps and day ranges as space-format UTC", () => {

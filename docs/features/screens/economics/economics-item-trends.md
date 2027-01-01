@@ -1,6 +1,6 @@
 # Economics: Item Trends
 
-Item quantity trends over time, backed by `item_quantity_history` (v114).
+Item quantity trends over time, backed by `item_quantity_history` (v116).
 
 ## UI
 
@@ -33,5 +33,5 @@ Item quantity trends over time, backed by `item_quantity_history` (v114).
    - Periodic coordinator snapshots every 30 minutes while live and tailing
      (`periodic`) aggregate `game_state_inventory` + `game_state_storage`.
    - Historical report-file backfill (`import`, history-only).
-   - v114 migration backfills existing `character_item_snapshots` /
+   - v116 migration backfills existing `character_item_snapshots` /
      `character_snapshot_items`.

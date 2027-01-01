@@ -179,6 +179,7 @@ const items = ref<ItemQuantityItemSummary[]>([]);
 const itemsError = ref<string | null>(null);
 const selectedItem = ref<string | null>(null);
 const history = ref<ItemQuantityPoint[] | null>(null);
+const openingPoint = ref<ItemQuantityPoint | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const loadedRange = ref<TimeRange | null>(null);
@@ -215,7 +216,9 @@ const points = computed(() =>
 const isBucketed = computed(
   () => !!history.value && history.value.length > points.value.length,
 );
-const summary = computed(() => summarizeItemHistory(history.value ?? []));
+const summary = computed(() =>
+  summarizeItemHistory(history.value ?? [], openingPoint.value),
+);
 const signedNet = computed(() => {
   const net = summary.value.netTotal;
   return `${net >= 0 ? "+" : ""}${net.toLocaleString()}`;
@@ -373,6 +376,7 @@ async function reload() {
   const seq = ++reloadSeq;
   if (!id || !range || !range.start || !range.end || !item) {
     history.value = null;
+    openingPoint.value = null;
     loading.value = false;
     error.value = null;
     return;
@@ -380,16 +384,21 @@ async function reload() {
   loading.value = true;
   error.value = null;
   try {
-    const rows = await invoke<ItemQuantityPoint[]>(
-      "get_item_quantity_history",
-      {
+    const [rows, opening] = await Promise.all([
+      invoke<ItemQuantityPoint[]>("get_item_quantity_history", {
         characterName: id.character,
         serverName: id.server,
         itemName: item,
         startTs: range.start,
         endTs: range.end,
-      },
-    );
+      }),
+      invoke<ItemQuantityPoint | null>("get_item_quantity_at", {
+        characterName: id.character,
+        serverName: id.server,
+        itemName: item,
+        timestamp: range.start,
+      }),
+    ]);
     if (seq !== reloadSeq) return;
     const now = identityOf();
     if (loadedRange.value !== range) return;
@@ -398,6 +407,7 @@ async function reload() {
       return;
     loadedIdentity.value = id;
     history.value = rows;
+    openingPoint.value = opening;
   } catch (e: unknown) {
     if (seq !== reloadSeq) return;
     const now = identityOf();
@@ -405,6 +415,7 @@ async function reload() {
     if (selectedItem.value !== item) return;
     if (!now || now.character !== id.character || now.server !== id.server)
       return;
+    openingPoint.value = null;
     error.value = String(e);
   } finally {
     if (seq === reloadSeq) loading.value = false;
@@ -456,6 +467,7 @@ async function backfillFromReports() {
 
 watch(selectedItem, () => {
   history.value = null;
+  openingPoint.value = null;
   error.value = null;
   reloadSeq++;
   loading.value = false;
@@ -472,6 +484,7 @@ watch(
     items.value = [];
     selectedItem.value = null;
     history.value = null;
+    openingPoint.value = null;
     itemsError.value = null;
     error.value = null;
     backfillMessage.value = "";

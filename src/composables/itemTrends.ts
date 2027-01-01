@@ -39,6 +39,7 @@ export function downsampleItemPoints<T extends ItemTrendPointLike>(
 
 export function summarizeItemHistory(
   points: readonly ItemTrendPointLike[],
+  openingPoint: ItemTrendPointLike | null = null,
 ): ItemTrendSummary {
   if (points.length === 0) {
     return {
@@ -57,12 +58,13 @@ export function summarizeItemHistory(
   }
   const opening = points[0];
   const latest = points[points.length - 1];
+  const baseline = openingPoint ?? opening;
   return {
     opening,
     latest,
     minTotal,
     maxTotal,
-    netTotal: latest.total_count - opening.total_count,
+    netTotal: latest.total_count - baseline.total_count,
   };
 }
 
