@@ -711,9 +711,10 @@ pub fn record_currency_snapshot_slice(
 }
 
 /// Bound a game-state currency balance to the snapshot timestamp: returns the
-/// amount to record, or `None` when the row must be dropped because no history
-/// point exists at/before the snapshot while the confirmation and later
-/// history lie in the future.
+/// amount to record plus whether it is a derived history bound (true) or the
+/// fresh confirmed game-state value (false), or `None` when the row must be
+/// dropped because no history point exists at/before the snapshot while the
+/// confirmation and later history lie in the future.
 fn bounded_snapshot_amount(
     conn: &rusqlite::Connection,
     character_name: &str,
@@ -722,7 +723,7 @@ fn bounded_snapshot_amount(
     snapshot_ts: &str,
     game_amount: i64,
     last_confirmed: Option<&str>,
-) -> Result<Option<i64>, String> {
+) -> Result<Option<(i64, bool)>, String> {
     let latest_before =
         latest_row_at_or_before(conn, character_name, server_name, currency_key, snapshot_ts)?;
     let later_history_exists =
@@ -740,13 +741,17 @@ fn bounded_snapshot_amount(
                     Some(lc) => hist_norm.as_str() >= lc.as_str(),
                     None => later_history_exists,
                 };
-            Ok(Some(if use_hist { hist_amount } else { game_amount }))
+            Ok(Some(if use_hist {
+                (hist_amount, true)
+            } else {
+                (game_amount, false)
+            }))
         }
         None => {
             if confirmed_after_snapshot && later_history_exists {
                 Ok(None)
             } else {
-                Ok(Some(game_amount))
+                Ok(Some((game_amount, false)))
             }
         }
     }
@@ -808,7 +813,7 @@ pub fn snapshot_game_state_currencies(
             gold_state = Some((amount, last_confirmed));
             continue;
         }
-        if let Some(bounded) = bounded_snapshot_amount(
+        if let Some((bounded, derived)) = bounded_snapshot_amount(
             conn,
             character_name,
             server_name,
@@ -817,7 +822,7 @@ pub fn snapshot_game_state_currencies(
             amount,
             last_confirmed.as_deref(),
         )? {
-            currencies.push((key, bounded, false));
+            currencies.push((key, bounded, derived));
         }
     }
 
@@ -876,8 +881,8 @@ pub fn snapshot_game_state_currencies(
             gold_amount,
             last_confirmed.as_deref(),
         )?;
-        if let Some(bounded) = bounded {
-            currencies.push(("GOLD".to_string(), bounded, false));
+        if let Some((bounded, derived)) = bounded {
+            currencies.push(("GOLD".to_string(), bounded, derived));
         }
     }
     currencies.sort_by(|a, b| a.0.cmp(&b.0));
@@ -2826,6 +2831,63 @@ mod tests {
                 .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
                 .collect::<Vec<_>>(),
             vec![("2026-10-26 12:10:00", 1100, 0, SOURCE_SNAPSHOT_IMPORT)]
+        );
+    }
+
+    #[test]
+    fn out_of_order_report_rebases_bounded_non_gold_snapshot() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("FAEENERGY".to_string(), 5)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','FAEENERGY',5,'2026-10-26T12:00:00Z','snapshot')",
+            [],
+        )
+        .unwrap();
+        snapshot_game_state_currencies(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:05:00",
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:02:00",
+            &[("FAEENERGY".to_string(), 7)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "FAEENERGY",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:05:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 5, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:02:00", 7, 2, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 7, 0, SOURCE_PERIODIC),
+            ]
         );
     }
 

@@ -184,7 +184,8 @@ remaining gap is aggregated item totals (ticket 04).
 
 - Columns: `timestamp`, `character_name`, `server_name`, `currency_key`,
   `amount` (absolute), `delta`, `source`
-  (`snapshot_import` / `chat_event` / `periodic` / `session_boundary`).
+  (`snapshot_import` / `chat_event` / `periodic` / `session_boundary` /
+  `manual`), `derived` (1 = shiftable derived row, 0 = absolute barrier).
 - Index: `(character_name, server_name, currency_key, timestamp)`.
 - PK: `(timestamp, character_name, server_name, currency_key)`.
 - Writers: character report import (`snapshot_import`), live `GOLD` chat
@@ -202,11 +203,13 @@ remaining gap is aggregated item totals (ticket 04).
   after `last_confirmed_at` (or no confirmation exists and later history
   exists), keep the confirmed row when it is at or before the snapshot and
   newer, and drop the currency when no bounded point exists while confirmation
-  and later history are in the future. Rows carry `derived`: `chat_event` and
-  anchored-GOLD `periodic`/`session_boundary` overlay rows are derived (shift
-  with earlier point changes up to the next absolute observation);
-  `snapshot_import`, `manual`, non-GOLD `periodic`/`session_boundary`, and
-  unanchored GOLD snapshots are absolute observations (barriers). Chat events at
+  and later history are in the future. Rows carry `derived`: `chat_event`,
+  anchored-GOLD `periodic`/`session_boundary` overlays, and any
+  `periodic`/`session_boundary` row bounded from an existing history point
+  (non-GOLD or unanchored GOLD) are derived (shift with earlier point changes
+  up to the next absolute observation); `snapshot_import`, `manual`, and
+  periodic/session rows recording a fresh confirmed game-state balance are
+  absolute observations (barriers). Chat events at
   exactly `anchor_at`, or before it with no strictly-earlier history point, are
   skipped as already covered by the export snapshot; stored deltas are derived
   from the previous strictly-earlier point, out-of-order writes rebase later
