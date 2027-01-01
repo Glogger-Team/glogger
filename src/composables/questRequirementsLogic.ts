@@ -3,12 +3,12 @@ import {
   skillTotalLevel,
   type GameStateSkill,
   type GameStateFavor,
-} from "../types/gameState";
-import { isTierAtOrAbove, tierDisplayName } from "./useFavorTiers";
+} from "../types/gameState.ts";
+import { isTierAtOrAbove, tierDisplayName } from "./useFavorTiers.ts";
 import {
   extractNpcKeyFromFavorPath,
   extractNpcDisplayFromFavorPath,
-} from "../utils/questDisplay";
+} from "../utils/questDisplay.ts";
 
 export type RequirementStatus = "met" | "unmet" | "unknown";
 

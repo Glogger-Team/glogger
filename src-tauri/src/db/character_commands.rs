@@ -1152,19 +1152,47 @@ mod tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds. Bind it before the pool/app/settings so
+    /// it drops last.
+    struct TempDirGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
     /// Unique temp dir per call: `SystemTime` nanos repeat when parallel tests
     /// start in the same tick, so a bare-nanos dir let two helpers share one
-    /// path — files from one test leaked into another's scan.
-    fn unique_temp_dir(prefix: &str) -> std::path::PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        // Nanos kept for human-sortable names; pid + counter carry uniqueness.
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
-        dir
+    /// path — files from one test leaked into another's scan. `create_dir`
+    /// refuses stale PID-recycled reuse; nanos keep retries distinct.
+    fn unique_temp_dir(prefix: &str) -> TempDirGuard {
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            // Nanos kept for human-sortable names; pid + counter carry uniqueness.
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// Migrated in-memory DB wrapped in the app's pool type. Shared-cache
@@ -1449,13 +1477,8 @@ mod tests {
         assert_no_duplicate_emit(handle, &rx);
     }
 
-    fn account_report_dir() -> std::path::PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-account-import-{}-{}",
-            std::process::id(),
-            n
-        ));
+    fn account_report_dir() -> TempDirGuard {
+        let dir = unique_temp_dir("glogger-account-import");
         std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
         std::fs::copy(
             Path::new(concat!(
@@ -1468,7 +1491,7 @@ mod tests {
         dir
     }
 
-    fn padded_report_dir() -> std::path::PathBuf {
+    fn padded_report_dir() -> TempDirGuard {
         let dir = account_report_dir();
         let path = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
         let contents = std::fs::read_to_string(&path).expect("fixture read");
@@ -1526,7 +1549,6 @@ mod tests {
             )
             .expect("padded snapshot count");
         assert_eq!(padded, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1573,7 +1595,6 @@ mod tests {
             )
             .expect("padded snapshot count");
         assert_eq!(padded, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1619,7 +1640,7 @@ mod tests {
         assert_no_duplicate_emit(handle, &rx);
     }
 
-    fn multi_report_dir() -> std::path::PathBuf {
+    fn multi_report_dir() -> TempDirGuard {
         let dir = account_report_dir();
         let path = dir.join("Reports").join("Character_TestPlayer_Dreva.json");
         let contents = std::fs::read_to_string(&path).expect("fixture read");
@@ -1682,9 +1703,7 @@ mod tests {
                 .is_err(),
             "poll helper must propagate read errors"
         );
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let no_reports =
-            std::env::temp_dir().join(format!("glogger-no-reports-dir-{}-{n}", std::process::id()));
+        let no_reports = unique_temp_dir("glogger-no-reports-dir");
         let no_reports_settings =
             Arc::new(SettingsManager::new(no_reports.join("settings")).expect("settings"));
         let mut current = no_reports_settings.get();
@@ -1705,8 +1724,7 @@ mod tests {
 
         // A valid header reaches the per-file Err arm when the full report
         // cannot deserialize (missing Skills).
-        let broken =
-            std::env::temp_dir().join(format!("glogger-broken-report-{}-{n}", std::process::id()));
+        let broken = unique_temp_dir("glogger-broken-report");
         std::fs::create_dir_all(broken.join("Reports")).expect("reports dir");
         std::fs::write(
             broken.join("Reports").join("Character_Broken_Dreva.json"),
@@ -2085,7 +2103,6 @@ mod tests {
             assert_eq!(notes.as_deref(), Some("sells cheap cheese"));
             assert_eq!(gifts, Some(5));
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -2127,7 +2144,6 @@ mod tests {
             )
             .expect("padded snapshot count");
         assert_eq!(padded_snapshot, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -2173,7 +2189,6 @@ mod tests {
             })
             .expect("count");
         assert_eq!(count, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Live-export regression: the real 10/21 TwinkleofToes report parses with
@@ -2185,17 +2200,23 @@ mod tests {
     fn live_export_vip_fields_import_end_to_end() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../Reports/Character_TwinkleofToes_Dreva.json");
-        if !path.exists() {
-            let home = std::env::var("USERPROFILE").unwrap_or_default();
-            let alt = std::path::Path::new(&home).join(
-                "AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TwinkleofToes_Dreva.json",
-            );
-            if !alt.exists() {
-                panic!("live export not found at {path:?} or {alt:?}");
-            }
-            live_export_assert(&alt);
+        if path.exists() {
+            live_export_assert(&path);
+            return;
         }
-        live_export_assert(&path);
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_default();
+        let alt = std::path::Path::new(&home).join(
+            "AppData/LocalLow/Elder Game/Project Gorgon/Reports/Character_TwinkleofToes_Dreva.json",
+        );
+        if !alt.exists() {
+            eprintln!(
+                "smoke skipped: no live export at {path:?} or {alt:?} (set USERPROFILE to the game profile dir)"
+            );
+            return;
+        }
+        live_export_assert(&alt);
     }
 
     #[cfg(test)]

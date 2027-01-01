@@ -1982,12 +1982,12 @@ fn dispatch_json_event(
                         eprintln!("[chat_status_dispatch] favor touch-up failed, rolled back: {e}");
                         return;
                     }
-                    // capped-area counts are manual-only (the Statehelm +/- UI;
-                    // the user reads the game's cap note): no report field feeds
-                    // game_state_gift_log, so there is no report reconcile to
-                    // restore — only the chat path (uncapped) and manual gifts
-                    // write this table. Quest-payout noise for uncapped NPCs is
-                    // accepted and documented — JSON carries no is_gift flag.
+                    // capped-area weekly counts come from the Character-report
+                    // snapshot baseline (gifts_this_week), not this table, so
+                    // there is no report reconcile to restore — only the chat
+                    // path (uncapped) and UI-unwired manual gift-row helpers
+                    // write game_state_gift_log. Quest-payout noise for uncapped
+                    // NPCs is accepted and documented — JSON carries no is_gift flag.
                     // Favor losses are never gifts, whatever the NPC's tastes.
                     if giftable
                         && *delta > 0.0
@@ -2753,6 +2753,7 @@ mod tests {
             "glogger_dispatch_test_{}_{nanos}_{n}.db",
             std::process::id()
         ));
+        crate::db::test_db::write_file(&path).expect("write template db");
         let pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
         (TempDb { path }, pool)
     }
@@ -2988,6 +2989,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(delta2, 10);
+        drop(conn);
         // Re-scan inserts nothing new.
         for m in &msgs {
             let mut st = state(&mut arena, &mut dmg);
@@ -2995,6 +2997,7 @@ mod tests {
         }
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &poop, ts, &mut st);
+        let conn = pool.get_write().unwrap();
         let loot2: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions WHERE source = 'chat_status'",
@@ -8060,8 +8063,8 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM game_state_favor", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n_favor, 2);
-        // No gift rows: capped counts are manual-only (Statehelm +/- UI), and
-        // tasteless NPCs cannot receive gifts.
+        // No gift rows: capped-area counts come from the report snapshot
+        // baseline, and tasteless NPCs cannot receive gifts.
         let n_gifts: i64 = conn
             .query_row("SELECT COUNT(*) FROM game_state_gift_log", [], |r| r.get(0))
             .unwrap();

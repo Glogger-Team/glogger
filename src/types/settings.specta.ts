@@ -145,15 +145,15 @@ export type AppSettings = {
 	auto_detect_paths_on_startup?: boolean,
 	/**
 	 *  When true (default), archive the rotated Player-prev.log copy under
-	 *  `<app data>/player-logs` whenever the game rotates it (poems backfill
-	 *  and the Statehelm gift tracker read that archive). Loot ingestion is
-	 *  frozen — the 10/21 game client stopped writing loot lines.
+	 *  `<app data>/player-logs` whenever the game rotates it (the poems
+	 *  backfill reads that archive). Loot ingestion is frozen — the 10/21
+	 *  game client stopped writing loot lines.
 	 */
 	auto_ingest_player_prev?: boolean,
 	/**
 	 *  Rotated `Player.log` archive: keep copies for at most this many days.
-	 *  (Same watcher as `auto_ingest_player_prev`; the archive lets the weekly
-	 *  Statehelm gift tracker re-read the game's own gift counts.)
+	 *  (Same watcher as `auto_ingest_player_prev`; the archive feeds the poems
+	 *  backfill.)
 	 */
 	player_log_archive_retention_days?: number,
 	/**  Rotated `Player.log` archive: keep at most this many copies. */

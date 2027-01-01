@@ -42,7 +42,7 @@ T+0.070s  Loading phase: runStartupTasks() — BLOCKS until all complete
           │   ├── Seed game state (skills, favor, recipes, currencies, storage)
           │   └── Load character reports
           └── Task 4: Load full game state from DB .............. ~0.1s
-              ├── loadAll() — all 11 game state domains
+              ├── loadAll() — all 12 game state domains
               ├── Load storage vault CDN metadata
               └── Load market values
 
@@ -137,7 +137,7 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 - Starts chat log tailing if `autoTailChat` enabled
 - Runs one synchronous `poll_watchers` call that **blocks until all historical log content is parsed**
   - This resolves the active character from log history
-  - Seeds game state tables from log events (inventory, skills, equipment, etc.)
+  - Seeds log-driven game state from parsed chat/log history (chat-status domains such as skills, currencies, and favor); inventory comes from storage report imports, and equipment has no production writer (neither is seeded by log catch-up)
   - On resume from saved position, the watcher is seeded with the last-known character name from `log_file_positions`
 - Starts periodic polling (1500ms interval) for live updates
 - Reloads settings from backend (catch-up may have updated active character/server)
@@ -156,8 +156,8 @@ Shows `StartupProgress` with a 4-task checklist. Each task must complete before 
 
 ### Task 4: Preparing game state
 
-- Calls `gameStateStore.loadAll()` — loads all 11 game state domains from the database:
-  - skills, attributes, active_skills, world, inventory, recipes, equipment, favor, currencies, effects, storage
+- Calls `gameStateStore.loadAll()` — loads all 12 game state domains from the database:
+  - skills, attributes, active_skills, world, inventory, recipes, equipment, favor, currencies, effects, storage, vendor
 - Loads storage vault CDN metadata (`gameStateStore.loadStorageVaults()`)
 - Loads market values (`marketStore.loadAll()`)
 - This pulls in everything seeded by Tasks 2 and 3 plus any data already in the DB from prior sessions

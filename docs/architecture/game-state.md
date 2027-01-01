@@ -129,6 +129,8 @@ On `CharacterLogin`, `set_active_character()`:
 - Resets favor session baseline: V91 zeroes the cumulative_delta integral; session_delta is now summed from favor_events via session_favor_sums (fresh session baseline)
 - Does NOT clear storage (storage persists across sessions)
 
+On the frontend, the live `character-login` handler resets session-scoped state before reloading (`clearSessionForCharacter()`: session skills, activity feeds via `clearActivityFeeds()`, retained live inventory, combat/farming/resuscitate/death session state), then reloads all game-state domains and reinitializes character data.
+
 ## Frontend Store (`gameStateStore`)
 
 Pinia composition API store. All game state flows through here.

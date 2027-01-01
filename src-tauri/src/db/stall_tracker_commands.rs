@@ -1999,8 +1999,8 @@ pub fn seed_stall_events_dev(
 /// them is a row-count no-op.
 ///
 /// `async` + `spawn_blocking`: the sweep stats + reads every book file, which
-/// can stall the main thread on a cold disk (statehelm `backfill_statehelm_gifts`
-/// precedent). Returns `(files_scanned, new_events)`.
+/// can stall the main thread on a cold disk. Returns
+/// `(files_scanned, new_events)`.
 #[tauri::command]
 pub async fn rescan_stall_books(app: AppHandle) -> Result<(usize, usize), String> {
     let settings = app

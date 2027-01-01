@@ -612,8 +612,13 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
     }
 
     if current_version < 114 {
-        migration_v114_currency_quantity_history(conn)?;
+        migration_v114_user_timer_client_id(conn)?;
         super::record_migration(conn, 114)?;
+    }
+
+    if current_version < 115 {
+        migration_v115_currency_quantity_history(conn)?;
+        super::record_migration(conn, 115)?;
     }
 
     tx.commit()?;
@@ -2244,6 +2249,35 @@ fn migration_v113_quest_completion_ledger(conn: &Connection) -> Result<()> {
             COALESCE(source_line_id, ''));
         CREATE INDEX IF NOT EXISTS idx_quest_completions_char_ts
             ON quest_completions(character_name, server_name, completed_at);",
+    )?;
+    Ok(())
+}
+
+/// Migration V114: stable client id for idempotent user timer inserts.
+///
+/// A lost IPC response after a committed `save_user_timer` insert used to
+/// leave the frontend with no adopted row id; the next retry sent `id = null`
+/// again and inserted a duplicate. `client_id` is a frontend-generated stable
+/// key (persisted in the identity-scoped cache) so inserts upsert by
+/// (character, server, client_id) instead of blindly inserting.
+fn migration_v114_user_timer_client_id(conn: &Connection) -> Result<()> {
+    // Minimal-fixture guard: skip when user_timers is absent (some tests
+    // construct partial schemas and run migrations forward from a checkpoint).
+    let has_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_timers')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE user_timers ADD COLUMN client_id TEXT;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_user_timers_client_id
+            ON user_timers(character_name, server_name, client_id)
+            WHERE client_id IS NOT NULL;",
     )?;
     Ok(())
 }
@@ -6207,7 +6241,7 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
     super::character_identity::canonicalize_planner_identities(conn)
 }
 
-/// Migration V114: absolute currency quantity history (`currency_quantity_history`).
+/// Migration V115: absolute currency quantity history (`currency_quantity_history`).
 ///
 /// Creates the point-in-time series for all currencies (plan
 /// `docs/plans/owned-quantity-tracking.md`, Phases 1–2) and backfills
@@ -6218,7 +6252,7 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
 /// report import, live chat events, periodic snapshots, and session
 /// boundaries (see `db::currency_history_commands`). Lifecycle:
 /// `SCOPED_TABLES` (delete + rename coverage), never `PURGE_TABLES`.
-fn migration_v114_currency_quantity_history(conn: &Connection) -> Result<()> {
+fn migration_v115_currency_quantity_history(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS currency_quantity_history (
             timestamp TEXT NOT NULL,
@@ -6312,8 +6346,7 @@ mod tests {
     fn survey_use_id_guard_tolerates_malformed_details() {
         // Migrated schema: V112's inline rebuild installed the guarded
         // column, so malformed rows insert instead of aborting.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO item_transactions
                 (timestamp, character_name, server_name, item_name, quantity,
@@ -6786,8 +6819,7 @@ mod tests {
 
     #[test]
     fn v79_collapses_tz_twins_keeping_file_offset_rows() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         // Same line twice: backfill stamp (file offset) + scan stamp
         // (settings at UTC default, 5h early). Plus a genuine distinct milking.
         c.execute_batch(
@@ -6827,24 +6859,24 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            114,
+            115,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 115);
     }
 
     #[test]
-    fn migration_v114_backfills_currency_quantity_history_from_snapshots() {
+    fn migration_v115_backfills_currency_quantity_history_from_snapshots() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
              );
-             INSERT INTO schema_migrations (version) VALUES (113);
+             INSERT INTO schema_migrations (version) VALUES (114);
              CREATE TABLE character_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 character_name TEXT NOT NULL,
@@ -6868,7 +6900,7 @@ mod tests {
         )
         .unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
         let rows: Vec<(String, String, i64, i64, String)> = c
             .prepare(
                 "SELECT timestamp, currency_key, amount, delta, source
@@ -6917,7 +6949,7 @@ mod tests {
             ]
         );
         // Re-running the migration function is idempotent over existing rows.
-        migration_v114_currency_quantity_history(&c).unwrap();
+        migration_v115_currency_quantity_history(&c).unwrap();
         let count: i64 = c
             .query_row("SELECT COUNT(*) FROM currency_quantity_history", [], |r| {
                 r.get(0)
@@ -6928,8 +6960,7 @@ mod tests {
 
     #[test]
     fn v80_normalizes_t_shaped_currency_anchors() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         // Legacy writer shape: ISO with `Z` stripped, `T` intact. A same-day
         // post-export event must accrue (space ' ' < 'T' before the fix meant
         // the guard dropped it).
@@ -7057,7 +7088,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 114) plus the purge itself on the three aggregate source tables.
+        // 115) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -7065,7 +7096,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 114, "migration chain head");
+        assert_eq!(head, 115, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -7117,7 +7148,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 114. The dispatch
+        // Chain wiring: full run_migrations head must be 115. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -7128,7 +7159,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 114, "migration chain head");
+        assert_eq!(head, 115, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -7175,8 +7206,7 @@ mod tests {
         // v1 baseline created the table, nothing ever wrote to or read from
         // it — v85 drops it and its two indices. Idempotent on DBs where it
         // is already gone.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         for name in [
             "vendor_prices",
             "idx_vendor_prices_item",
@@ -7198,8 +7228,7 @@ mod tests {
         // v68 created the table for the OCR capture surface, batch-1 stripped
         // every writer/reader — v86 drops it and its three indices.
         // Idempotent on DBs where it is already gone.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         for name in [
             "stall_price_observations",
             "idx_spo_item",
@@ -7222,8 +7251,7 @@ mod tests {
         // NULL `price_total`; the UNIQUE key excludes `action`, so rescan
         // never fixes them. v87 backfills all three columns from
         // `raw_message`; re-run is a no-op.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7278,8 +7306,7 @@ mod tests {
         // the wrong label (or none) in owner-scoped queries. v88 stamps
         // `owner = player` (you can only hire your own stall); non-hire
         // NULL-owner rows stay untouched; re-run is a no-op.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7352,8 +7379,7 @@ mod tests {
         // the earlier fuller batch wholesale — quantities identical either
         // way, only provenance differs); same-batch genuine repeats stay.
         // Re-run deletes nothing (every group holds one batch).
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7383,7 +7409,7 @@ mod tests {
                  130.0, 130, 'Deradon bought Ruined Metal Flask at a cost of 130 per 1 = 130', 4, 0);",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7443,8 +7469,7 @@ mod tests {
         // (idx 5+6), the overlapping second import holds one (idx 7) — the
         // keeper must keep 2 (newest ids: 6+7), not the latest call alone.
         // The Bone Meal pair shares one import and stays.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7490,7 +7515,7 @@ mod tests {
                  '2026-06-28 22:18:46');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7548,8 +7573,7 @@ mod tests {
         // Owner scoping: the same buyer line in two alts' stalls is two real
         // sales, not a re-ingest. The witness partition includes the owner,
         // so each alt keeps its own row (NULL-safe via COALESCE).
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7582,8 +7606,7 @@ mod tests {
         // (`created_at`): the `added` pair below spans two calls, the
         // same-call `removed` pair (one `created_at`, distinct indexes —
         // the live 4x-Pumpkin-Turret shape) is a genuine repeat and stays.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7629,7 +7652,7 @@ mod tests {
                  '2026-04-20 22:01:11');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke v90 directly against the seeded dupes.
         migration_v90_collapse_stall_same_batch_dupes(&c).unwrap();
         let n: i64 = c
@@ -7690,8 +7713,7 @@ mod tests {
     #[test]
     fn migration_v84_creates_baseline_table() {
         // Shape: one row per (owner, item), upsert key + owner index.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute(
             "INSERT INTO stall_inventory_baseline (owner, item, quantity, price_unit, note)
              VALUES ('Deradon', 'Quality Reins', 5, 4500.0, 'counted')",
@@ -7719,10 +7741,9 @@ mod tests {
     fn migration_v82_clears_placeholder_children_before_parents() {
         // Guards the ordering fix: the parent rows live only in the
         // dedicated block, so the child ids resolve before the parents go.
-        // FKs are OFF on this fixture (plain open_in_memory), so an
+        // FKs are OFF on this in-memory fixture (no PRAGMA foreign_keys=ON), so an
         // early parent delete would orphan the children — no CASCADE rescue.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO character_snapshots (character_name, server_name, snapshot_timestamp, race, raw_json) VALUES
                 ('???', 'Dreva', '2026-10-22T12:00:00Z', 'error', '{}'),
@@ -9178,10 +9199,110 @@ mod tests {
     }
 
     #[test]
+    fn migration_v114_preserves_user_timers_and_adds_partial_client_id_index() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (113);
+             CREATE TABLE user_timers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                label TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL,
+                started_at TEXT NOT NULL,
+                paused_at TEXT,
+                area_key TEXT,
+                source TEXT NOT NULL DEFAULT 'manual'
+             );
+             CREATE INDEX idx_user_timers_char_server
+                ON user_timers(character_name, server_name);
+             INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, paused_at, area_key, source)
+             VALUES
+                ('Alice', 'Dreva', 'Old running', 60, '2026-12-30 10:00:00',
+                 NULL, NULL, 'manual'),
+                ('Alice', 'Dreva', 'Old paused', 120, '2026-12-30 10:05:00',
+                 '2026-12-30 10:06:00', 'zone', 'manual');",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
+
+        let rows: Vec<(i64, String, Option<String>)> = {
+            let mut stmt = c
+                .prepare("SELECT id, label, client_id FROM user_timers ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        assert_eq!(rows.len(), 2, "existing rows preserved");
+        assert_eq!(rows[0], (1, "Old running".to_string(), None));
+        assert_eq!(rows[1], (2, "Old paused".to_string(), None));
+
+        let index_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_user_timers_client_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let upper = index_sql.to_uppercase();
+        assert!(upper.contains("UNIQUE"), "{index_sql}");
+        assert!(upper.contains("WHERE CLIENT_ID IS NOT NULL"), "{index_sql}");
+
+        // NULL client_id rows may repeat (partial index); non-NULL duplicates
+        // within one character/server are rejected; other identities may reuse.
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source)
+             VALUES ('Alice', 'Dreva', 'Legacy null', 30,
+                     '2026-12-30 10:10:00', 'manual')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Alice', 'Dreva', 'New A', 30,
+                     '2026-12-30 10:11:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Alice', 'Dreva', 'New B', 30,
+                     '2026-12-30 10:12:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap_err();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Bob', 'Dreva', 'New C', 30,
+                     '2026-12-30 10:13:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -9246,7 +9367,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()
@@ -9317,8 +9438,7 @@ mod tests {
 
     #[test]
     fn migration_v111_normalizer_merges_remembered_conflicts_and_keeps_fallback() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO user_characters (character_name,server_name,source) VALUES
                 ('Alice','Dreva','manual'),
@@ -9404,8 +9524,7 @@ mod tests {
 
     #[test]
     fn migration_v111_normalizer_canonicalizes_every_raw_planner_key() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO user_characters (character_name,server_name,source)
              VALUES ('Alice',' Dreva ','manual');
@@ -9478,9 +9597,7 @@ mod v112_twin_repair_tests {
     const TS: &str = "26-11-17 08:50:27";
 
     fn migrated() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
-        c
+        crate::db::test_db::connection()
     }
 
     fn insert(

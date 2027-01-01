@@ -19,10 +19,11 @@ hc run --bg --name <slug> --cwd <worktree-win-path> omp "@<brief-abs-path>"
 
 - Always `--bg` (foreground streams the whole screen into your output).
 - Always `--name` + exact scope in the brief; put the first task in `run` (a `send` to a booting agent can be dropped).
+- Label the worker for the glogger board join as soon as `run` returns its address: `hc label <t> ticket=<NN>` (also accepts `agent=<AgentName>` or `branch=<branch>`). The `glogger-board` herdr-app panel joins live agents to `.scratch/board.md` rows by label, `--name`, renamed tab (`ticket NN`), or cwd inside the row's worktree branch; labels keep the join working after the worktree column is `cleaned`.
 - The brief here is argv in a plain launch, so `first_message.sent` does not apply — `hc --skill` documents that field for template/task launches only; verify uptake with `hc read`.
 - Never one-shot print mode (`-p`): agents must stay watchable and steerable.
 
-Brief contract (self-contained): goal + TODO origin, touch-ONLY file list, sibling files as explicit non-goals, never edit `TODO.md` at capture/implementation time (the ticket's docs-only closeout fold is the sanctioned exception, per the workflow contract; report backlog captures as inbox bullets in the handoff instead), gates (Stage A gate per `docs/agents/workflow-contract.md`: `mise run lint:scoped` for script/docs-only diffs, `mise run lint:full` otherwise, + pre-commit self-review checklist), commit own hunks only via the commit tool (one small commit, `fix:`/`impv:` prefix), end with a HANDOFF summary then idle.
+Brief contract (self-contained): goal + TODO origin, touch-ONLY file list, sibling files as explicit non-goals, never edit `TODO.md` at capture/implementation time (the ticket's docs-only closeout fold is the sanctioned exception, per the workflow contract, and only after `python scripts/todo-fold.py --check-closeout` shows no other open PR touches `TODO.md` — otherwise defer that hunk per the contract's single-owner rule; report backlog captures as inbox bullets in the handoff instead), gates (Stage A gate per `docs/agents/workflow-contract.md`: `mise run lint:scoped` for script/docs-only diffs and comment-only `.rs`/`.ts`/`.vue` diffs — heavy slices exempted, fast slices still run; `mise run lint:full` otherwise, + pre-commit self-review checklist), commit own hunks only via the commit tool (one small commit, `fix:`/`impv:` prefix), end with a HANDOFF summary then idle.
 
 ## Monitor, steer, collect
 

@@ -18,6 +18,7 @@ shellcheck = "latest"
 prettier = "latest"
 arbitre = "latest"
 
+
 [tasks."lint:ruff"]
 description = "Ruff check + format on scripts/ (commit-fast slice; EXE rules: exec bit implies shebang)"
 run = ["ruff check --extend-select EXE scripts/", "ruff format --check scripts/"]
@@ -99,8 +100,8 @@ description = "Watcher-forms gate: single-getter-array watch must be multi-sourc
 run = ["python scripts/check-watch-forms.py", "python scripts/check-watch-forms.py --self-test"]
 
 [tasks."lint:authoring"]
-description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/scratch self-tests (commit set)"
-run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
+description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/push/scratch self-tests (commit set)"
+run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/lint-push.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
 [tasks."lint:parity"]
 description = "Lint-parity drift guard: hook/docs refs resolve, TODO location contract, fast-set weight (commit-fast slice)"
 # Fails closed on drift between mise.toml (single source of truth),
@@ -127,12 +128,12 @@ run = ["test -f node_modules/.bin/vue-tsc || (echo 'node_modules missing in this
 [tasks."lint:clippy"]
 description = "Clippy deny-warnings on all targets (push slice)"
 dir = "src-tauri"
-run = ["cargo clippy --all-targets -- -D warnings"]
+run = ["python ../scripts/cargo-shared-target.py clippy --all-targets -- -D warnings"]
 
 [tasks."lint:test"]
 description = "Rust unit tests (full slice; mirrors lint.yml rust-tests job)"
 dir = "src-tauri"
-run = ["cargo test --lib"]
+run = ["python ../scripts/cargo-shared-target.py test --lib"]
 
 [tasks."lint:audit"]
 description = "Fail-closed cargo-audit gate (full slice; logic in scripts/cargo-audit-gate.py)"
@@ -147,14 +148,15 @@ description = "Commit stage: seconds-scale checks, no build/test; pinact perform
 depends = ["lint:authoring", "lint:ruff", "lint:format", "lint:fmt", "lint:commit", "lint:yaml", "lint:arbitre", "lint:workflow", "lint:markdown", "lint:grids", "lint:review", "lint:watchers", "lint:parity", "lint:parity-ipc", "lint:version-sync", "lint:migrations", "lint:sql"]
 
 [tasks.lint]
-description = "Push-weight gates (pre-push hook entrypoint; Stage A runs lint:scoped or lint:full, CI adds lint:build)"
-# Single entrypoint the pre-push hook calls: lint:fast slices plus the
-# push slices (markdown-push + parity-push + typecheck + clippy).
-# Full-weight slices (test/audit/constraints) live in `lint:full`
-# (full/fallback Stage A; CI runs every slice individually) — the full vite bundle
-# (lint:build) stays CI-only on top of lint:typecheck. Adding a check
-# means adding it to one slice task above; it lands everywhere with no
-# second list to update.
+description = "Full push-weight gates (lint:full/CI-parity entrypoint; the pre-push hook runs diff-scoped lint:push; Stage A runs lint:scoped or lint:full, CI adds lint:build)"
+# Full push set: lint:fast slices plus the push slices (markdown-push +
+# parity-push + typecheck + clippy). The pre-push hook calls diff-scoped
+# `lint:push` (scripts/lint-push.py) instead; keep its command list in
+# sync with this task. Full-weight slices (test/audit/constraints) live
+# in `lint:full` (full/fallback Stage A; CI runs every slice individually)
+# — the full vite bundle (lint:build) stays CI-only on top of
+# lint:typecheck. Adding a check means adding it to one slice task above;
+# it lands everywhere with no second list to update.
 # Sequential array (NOT depends): parallel depends would race src-tauri
 # builds against tree walks. lint:fast stays a parallel depends list
 # (pure reads, no tree mutation).
@@ -167,18 +169,23 @@ run = [
 ]
 
 [tasks."lint:full"]
-description = "Full gate: push set plus Rust tests, frontend helper tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
+description = "Full gate: push set plus Rust tests, frontend helper tests, board tooling tests, audit/constraints (full/fallback Stage A; CI runs slices individually + CI-only lint:build)"
 run = [
   "mise run lint",
   "mise run lint:test",
   "mise run test:frontend-helpers",
+  "mise run test:board-tools",
   "mise run lint:audit",
   "mise run lint:constraints",
 ]
 
 [tasks."lint:scoped"]
-description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
+description = "Path-scoped Stage A gate: CI path-filter scopes from lint.yml drive slices; comment-only .rs/.ts/.vue diffs (risk-class paths included) exempt heavy slices while fast slices still run; remaining rust/frontend/runall scopes (incl. manifests) fall back to lint:full"
 run = ["python scripts/lint-scoped.py"]
+
+[tasks."lint:push"]
+description = "Diff-scoped pre-push gate: lint:fast + markdown-push + parity-push; comment-only rust/frontend diffs skip typecheck + clippy (same classifier/fail-closed rules as lint:scoped); any remaining rust/frontend/runall scope, unknown scope, empty diff, or base/classifier failure runs the full push set, and --files synthetic mode disables comment-only classification (any active heavy scope runs the full push set); docs/.omp/config/script-only diffs skip both (scripts/lint-push.py)"
+run = ["python scripts/lint-push.py"]
 
 [tasks.review-local]
 description = "Pre-push local review prep: fact rows + frozen diff stat for the local-review skill"
@@ -207,4 +214,15 @@ run = ["python scripts/new_worktree.py"]
 
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
-run = ["node --test src/composables"]
+run = ["node --test src/composables src/utils"]
+
+[tasks."test:board-tools"]
+description = "Board tooling pins: parse.js node tests + board_md/board_model/board-hygiene/board-sync/install self-tests"
+run = [
+  "node --test tools/herdr-board/parse.test.mjs",
+  "python scripts/board_md.py --self-test",
+  "python scripts/board_model.py --self-test",
+  "python scripts/board-hygiene.py --self-test",
+  "python scripts/board-sync.py --self-test",
+  "python tools/herdr-board/install.py --self-test",
+]

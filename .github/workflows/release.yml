@@ -8,9 +8,10 @@ name: Release
 # stable while the asset behind it is replaced on every release).
 #
 # The validate job also runs the game-interaction hard-line scanner
-# (scripts/check-glogger-constraints.py, the same gate as the local pre-push
-# hook — see docs/research/glogger-game-interaction-limits.md), so a skipped or
-# uninstalled local hook cannot let a TOS/CoC violation reach a release.
+# (scripts/check-glogger-constraints.py — also run by `mise run lint:full`,
+# `mise run lint:scoped`, and the CI lint workflow, never by the local
+# pre-push hook — see docs/research/glogger-game-interaction-limits.md), so a
+# TOS/CoC violation cannot reach a release.
 #
 # The build job generates the release notes from the commits since the last
 # published release (scripts/generate-changelog.py, based via

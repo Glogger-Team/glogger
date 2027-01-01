@@ -12,6 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _explicit_cargo_target_dir() -> str | None:
+    explicit = os.environ.get("CARGO_TARGET_DIR")
+    if not explicit:
+        return None
+    p = Path(explicit)
+    if not p.is_absolute():
+        # Cargo runs from src-tauri; resolve relative paths to that cwd.
+        p = (ROOT / "src-tauri" / p).resolve()
+    return str(p)
+
+
 def main(argv: list[str]) -> int:
     configs = ["--config", "src-tauri/tauri.release.conf.json"]
     if not os.environ.get("TAURI_SIGNING_PRIVATE_KEY", ""):
@@ -20,8 +31,18 @@ def main(argv: list[str]) -> int:
             "building without updater artifacts (local install only)"
         )
         configs += ["--config", '{"bundle":{"createUpdaterArtifacts":false}}']
+    target_dir = _explicit_cargo_target_dir()
+    env = os.environ.copy()
+    if target_dir:
+        env["CARGO_TARGET_DIR"] = target_dir
+        print(f"note: CARGO_TARGET_DIR={target_dir}")
+    else:
+        # Per-worktree default (src-tauri/target) — keep release builds isolated.
+        print(
+            f"note: CARGO_TARGET_DIR={ROOT / 'src-tauri' / 'target'} (per-worktree default)"
+        )
     cmd = ["node", "node_modules/@tauri-apps/cli/tauri.js", "build", *configs, *argv]
-    proc = subprocess.run(cmd, check=False, cwd=ROOT)
+    proc = subprocess.run(cmd, check=False, cwd=ROOT, env=env)
     return proc.returncode
 
 

@@ -798,15 +798,12 @@ fn row_to_use(row: &rusqlite::Row<'_>) -> rusqlite::Result<SurveyUse> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::migrations::run_migrations;
     use rusqlite::Connection;
 
-    /// Spin up an in-memory SQLite DB with the full migration history applied.
-    /// Verifies v26 actually creates the tables this layer queries.
+    /// Fresh in-memory SQLite DB from the shared migrated-schema template,
+    /// so the schema and `schema_migrations` state match a full migration run.
     fn fresh_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        run_migrations(&conn, None).expect("run migrations");
-        conn
+        crate::db::test_db::connection()
     }
 
     #[test]

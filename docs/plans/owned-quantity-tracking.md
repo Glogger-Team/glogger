@@ -56,7 +56,7 @@ Start with currencies, then expand to item quantities.
 - Aggregated item-total point-in-time history is still missing: no
   `item_quantity_history` table or periodic report of current owned item totals
   (`inventory_count`, `storage_count`, `total_count`) over time. Currency
-  absolute history now ships via `currency_quantity_history` (v114) with
+  absolute history now ships via `currency_quantity_history` (v115) with
   import/live/periodic/boundary writers and range/point-in-time commands; no
   trend UI exists yet for multi-currency or item quantities beyond the council
   wealth view (`CouncilWealthView.vue` via `get_council_history`).
@@ -174,13 +174,13 @@ not age-purged, same as `favor_events` / `chat_xp_awards`).
 
 ## Currency & item quantity history
 
-`council_events` covers council deltas. `currency_quantity_history` (v114)
+`council_events` covers council deltas. `currency_quantity_history` (v115)
 now provides the point-in-time absolute series across all currencies; the
 remaining gap is aggregated item totals (ticket 04).
 
 ### Data model
 
-**`currency_quantity_history`** (implemented, v114)
+**`currency_quantity_history`** (implemented, v115)
 
 - Columns: `timestamp`, `character_name`, `server_name`, `currency_key`,
   `amount` (absolute), `delta`, `source`
@@ -200,7 +200,7 @@ remaining gap is aggregated item totals (ticket 04).
   and same-second chat merges preserve the delta invariant.
   Commands: `insert_currency_quantity_history`,
   `get_currency_quantity_history` (range), `get_currency_quantity_at`
-  (point-in-time). v114 backfills `character_snapshots` /
+  (point-in-time). v115 backfills `character_snapshots` /
   `character_currencies` in chronological order; lifecycle is `SCOPED_TABLES`,
   never `PURGE_TABLES`.
 
@@ -218,7 +218,7 @@ single-table shape is preferred over a split report/entries model.
 
 ### Recording strategy (hybrid)
 
-#### Currencies (implemented, v114)
+#### Currencies (implemented, v115)
 
 1. Event-driven: persist council/coin chat deltas to history (council delta
    ledger exists; extend coverage to the absolute series). Live `GOLD` deltas
@@ -245,7 +245,7 @@ point-in-time totals.
 - **Items:** scan historical `*_items_*.json` files (PG does not overwrite them)
   and mine existing `character_snapshots` / `character_snapshot_items` already in
   the DB.
-- **Currencies (implemented, v114):** mine `character_snapshots` /
+- **Currencies (implemented, v115):** mine `character_snapshots` /
   `character_currencies` already in the DB in chronological order (timestamp
   normalized to space-format UTC; delta vs previous point; source
   `snapshot_import`). Historical file backfill is limited because character
@@ -280,12 +280,12 @@ see `LootDonutChart.vue`). Lives in Economics.
 
 ## Phases
 
-1. **Currency history infrastructure** — **implemented (v114)**: `currency_quantity_history` migration,
+1. **Currency history infrastructure** — **implemented (v115)**: `currency_quantity_history` migration,
    Tauri insert/query commands (`insert_currency_quantity_history`,
    `get_currency_quantity_history`, `get_currency_quantity_at`), write on
    character report import, backfill from existing `character_snapshots` /
    `character_currencies`.
-2. **Live currency persistence** — **implemented (v114)**: persist council/coin
+2. **Live currency persistence** — **implemented (v115)**: persist council/coin
    chat events to the absolute currency history and record periodic
    `game_state_currencies` snapshots (every 30 minutes while active) + session
    boundaries (live login/logout, live-mode entry, player-tail stop).
@@ -302,7 +302,7 @@ see `LootDonutChart.vue`). Lives in Economics.
    from chat today. Are there chat/log messages for other currency changes? If
    not, non-council currencies rely on report/periodic snapshots between
    exports.
-2. **Session boundary detection (resolved v114):** live chat `CharacterLogin` /
+2. **Session boundary detection (resolved v115):** live chat `CharacterLogin` /
    `CharacterLogout`, live-mode entry, and explicit player-tail stop write
    `session_boundary` snapshots; catch-up/replay logins are suppressed because
    current `game_state_currencies` values are not historical at replay

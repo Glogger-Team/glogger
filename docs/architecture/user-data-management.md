@@ -95,8 +95,9 @@ The frontend resets session state and reloads all game state data on character l
 
 `delete_character` command in `src-tauri/src/setup_commands.rs` cascade-deletes across all character-scoped tables:
 
-- All 12 `game_state_*` tables
-- `character_snapshots` + child tables (`character_snapshot_skills`, `character_snapshot_recipes`)
+- All 21 `game_state_*` tables (the `GAME_STATE_TABLES` list in `setup_commands.rs`)
+- Other character-scoped tables (the `SCOPED_TABLES` list: deaths, timers, survey data, tracked skills, etc.)
+- `character_snapshots` + child tables (`character_skill_levels`, `character_npc_favor`, `character_recipe_completions`, `character_stats`, `character_currencies`, `character_active_quests`, `snapshot_skill_abilities`)
 - `inventory_snapshots` + child tables (`inventory_snapshot_items`)
 - `user_characters`
 
@@ -106,7 +107,7 @@ Uses a transaction. Clears active character from settings if the deleted charact
 
 ## Game State Tables — Server Isolation
 
-All `game_state_*` tables include `server_name` in their primary key to prevent data collision when the same character name exists on different servers.
+Most character-scoped `game_state_*` tables include `server_name` in a composite primary key to prevent data collision when the same character name exists on different servers. Exceptions: `game_state_gift_log` uses an autoincrement `id` primary key (character/server indexed), `game_state_books` uses a surrogate `id` primary key with a `UNIQUE(character_name, server_name, book_type, title)` constraint, and `game_state_session` is a singleton row (`id` primary key with `CHECK (id = 1)`).
 
 Example composite PKs:
 
@@ -120,7 +121,7 @@ Example composite PKs:
 | `game_state_active_skills` | `(character_name, server_name)` |
 | `game_state_attributes` | `(character_name, server_name, attribute_name)` |
 | `game_state_recipes` | `(character_name, server_name, recipe_id)` |
-| `game_state_favor` | `(character_name, server_name, npc_name)` |
+| `game_state_favor` | `(character_name, server_name, npc_key)` |
 | `game_state_currencies` | `(character_name, server_name, currency_name)` |
 | `game_state_effects` | `(character_name, server_name, effect_instance_id)` |
 
