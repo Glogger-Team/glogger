@@ -61,7 +61,6 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 ## Inbox fold 2026-12-30
 
 - [ ] Refresh remaining `docs/CDN-full-examples` fixtures from CDN v465 to current (v494): only `areas.json` was refreshed for trip-routing/01; `version.txt` still says 465, and pinned npcs/strings_all names lag the new `areas.json` names (`AreaTomb1` "Underneath Serbule", `AreaMyconianCave`). **Effort: Medium | Impact: Low** — Suspects: `docs/CDN-full-examples/`, `docs/plans/interactive-maps.md`.
-- [ ] Extract and test high-complexity untested frontend logic: `useStorageConsolidation.ts` (1103 lines), `useStatehelmTracker.ts` (661), `useRecipeCost.ts` (294), `useQuickSearch.ts` (279), `useUnifiedSearch.ts` (399), `useStatehelmPlanner.ts` (260), `useQuestRequirements.ts` (215), `usePriceCalculator.ts` (117), `useFavorTiers.ts` (95); stores with no tests: `craftingStore.ts` (1871), `surveyTrackerStore.ts` (637), `breweryStore.ts` (550), `gourmandStore.ts` (471), `cooksHelperStore.ts` (377). Follow `statehelmPlannerLogic.ts` + `statehelmPlannerLogic.test.ts`: extract pure math/matching helpers and pin with `node --test`; add targeted store-level tests only for data-mutation paths (timerStore precedent), not component snapshots. **Effort: Medium | Impact: Medium** — Suspects: listed composables/stores.
 
 ## Dormant triggers (revisit only when the trigger fires)
 
