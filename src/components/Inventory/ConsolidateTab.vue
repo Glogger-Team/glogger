@@ -411,10 +411,8 @@
 import { ref, computed, onMounted, defineComponent, h } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useGameStateStore } from "../../stores/gameStateStore";
-import {
-  useStorageConsolidation,
-  type PlannedMove,
-} from "../../composables/useStorageConsolidation";
+import { useStorageConsolidation } from "../../composables/useStorageConsolidation";
+import type { PlannedMove } from "../../composables/storageConsolidationLogic";
 import EmptyState from "../Shared/EmptyState.vue";
 import ItemInline from "../Shared/Item/ItemInline.vue";
 import RouteStepsPanel from "../Shared/RouteStepsPanel.vue";

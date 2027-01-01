@@ -153,7 +153,8 @@ import type {
   RecipeIngredient,
   RecipeResultItem,
 } from "../../../types/gameData/recipes";
-import { useRecipeCost, formatGold } from "../../../composables/useRecipeCost";
+import { useRecipeCost } from "../../../composables/useRecipeCost";
+import { formatGold } from "../../../composables/recipeCostLogic";
 import { formatRecipeCost } from "../../../utils/recipeCurrency";
 
 const props = defineProps<{

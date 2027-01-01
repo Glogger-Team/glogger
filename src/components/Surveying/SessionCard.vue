@@ -68,7 +68,7 @@ import {
   formatDateTimeShort,
   formatDuration,
 } from "../../composables/useTimestamp";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 import {
   liveEnrichedRows,
   liveRevenue,

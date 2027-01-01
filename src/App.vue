@@ -243,7 +243,7 @@ import CdnUpdateModal from "./components/Shared/CdnUpdateModal.vue";
 import { useToast } from "./composables/useToast";
 import { useViewPrefs } from "./composables/useViewPrefs";
 import { useSettingsStore } from "./stores/settingsStore";
-import type { SearchResult } from "./composables/useUnifiedSearch";
+import type { SearchResult } from "./composables/unifiedSearchLogic";
 
 const toast = useToast();
 const settingsStore = useSettingsStore();

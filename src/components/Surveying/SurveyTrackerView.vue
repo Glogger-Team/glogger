@@ -463,7 +463,7 @@ import {
   type SurveySessionDetail,
 } from "../../stores/surveyTrackerStore";
 import { useViewPrefs } from "../../composables/useViewPrefs";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 import {
   liveEnrichedRows,
   liveRevenue,

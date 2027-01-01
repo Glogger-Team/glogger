@@ -96,7 +96,7 @@ import type {
   SurveyUseStatus,
 } from "../../stores/surveyTrackerStore";
 import { formatTimeFull, formatDuration } from "../../composables/useTimestamp";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 import {
   liveEnrichedRows,
   liveRevenue,
