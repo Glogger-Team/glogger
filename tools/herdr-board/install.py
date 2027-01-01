@@ -217,7 +217,11 @@ def merge_keys(
 def install_keys(
     config: Path, check: bool, dry_run: bool = False
 ) -> tuple[list[str], bool, list[str]]:
-    fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
+    try:
+        fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        msg = f"keys.json: fragment read failed ({exc})"
+        return [f"keys.json (fragment read failed: {exc})"], False, [msg]
     target = config / "keys.json"
     if not target.exists():
         return (

@@ -72,12 +72,14 @@ default keymap, then re-run `--keys`). After installing, run
 `herdr-app check ~/.config/herdr-app/mods/glogger-board` and
 `herdr-app check ~/.config/herdr-app/mods/agent-board-personal`.
 
-Mod `parse.js` sources are pre-read before any target is touched, and every
-target (mods, layout, keys) is written to a temp file beside it and atomically
-replaced. A read/write `OSError` (blocked directory, locked or non-file target,
-etc.) is reported as `error: <path>: ...` plus a `N failed` summary and exits
-nonzero instead of raising a traceback; a staging failure aborts before any
-target is replaced, and leftover temp files are cleaned up.
+Mod and `parse.js` sources are pre-read before any target is touched, and every
+target write (mods, layout, keys) goes to a temp file beside the target and is
+atomically replaced. A mod/layout read or write `OSError` and a keys write
+`OSError` (blocked directory, locked or non-file target, etc.) is reported as
+`error: <path>: ...` plus a `N failed` summary and exits nonzero instead of
+raising a traceback; a staging failure aborts before any target is replaced,
+and leftover temp files are cleaned up. An unreadable or non-object
+`keys.json` remains a reported note (unchanged, not drift), as before.
 
 ## Usage
 
