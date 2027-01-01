@@ -247,17 +247,13 @@ fn reduce_series_window(
                 } else {
                     window.prev.as_ref()
                 };
-                let base_amount = if drop_provisional {
-                    0
-                } else {
-                    match &window.prev {
-                        Some(prev) => prev.amount,
-                        None => match anchor {
-                            Some(anchor) if timestamp >= anchor.at.as_str() => anchor.amount,
-                            Some(_) => 0,
-                            None => 0,
-                        },
-                    }
+                let base_amount = match &window.prev {
+                    Some(prev) => prev.amount,
+                    None => match anchor {
+                        Some(anchor) if timestamp >= anchor.at.as_str() => anchor.amount,
+                        Some(_) => 0,
+                        None => 0,
+                    },
                 };
                 // A derived observation reflects the already-current level at
                 // its timestamp; inserting it re-derives deltas only.
@@ -1885,6 +1881,49 @@ mod tests {
             vec![
                 ("2026-10-26 12:03:00", 1000, 0, SOURCE_PERIODIC),
                 ("2026-10-26 12:05:00", 1050, 50, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn provisional_drop_keeps_deleted_row_level_as_shift_base() {
+        let conn = setup();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 50)
+                .unwrap()
+        );
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 30)
+                .unwrap()
+        );
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:03:00",
+                &[("GOLD".to_string(), 1100)],
+                SOURCE_SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:05:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:03:00", 1100, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 1130, 30, SOURCE_CHAT_EVENT),
             ]
         );
     }
