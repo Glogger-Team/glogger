@@ -44,12 +44,14 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "lint.yml"
 DEFAULT_BASE = "origin/main"
 
-# Heavy slices skipped on a script/docs-only diff. Any rust/frontend/runall
-# scope takes the full fallback instead, so these never run standalone.
+# Heavy slices skipped on script/docs-only diffs and on comment-only
+# .rs/.ts/.vue diffs (fast slices for an exempted scope still run). Any
+# remaining rust/frontend/runall scope takes the full fallback instead.
 HEAVY_SLICES = ("lint:test", "lint:clippy", "test:frontend-helpers")
 
-# CI scopes that force the full gate locally (Cargo/npm manifests are
-# matched by these scopes' own filter patterns).
+# CI scopes that force the full gate locally when any matching heavy file is
+# not comment-only (Cargo/npm manifests are matched by these scopes' own
+# filter patterns).
 FULL_FALLBACK_SCOPES = ("rust", "frontend", "runall")
 
 # Fast slices that still run when a heavy scope is comment-only exempted.

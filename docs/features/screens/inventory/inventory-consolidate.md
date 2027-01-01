@@ -18,6 +18,7 @@ When items of the same type exist in multiple storage vaults, each additional st
 The tool scans `game_state_storage` and groups items by name across all vaults. Items appearing in 2+ vaults become consolidation candidates. For each, the vault with the largest quantity is chosen as the target — all other stacks should move there.
 
 Moves are classified into three types:
+
 - **Pick Up to Carry**: items you'll take from a vault and transport to another zone
 - **Drop Off (from travel)**: items you're carrying from a previous zone to deposit here
 - **Rearrange Locally**: items moving between vaults in the same zone (no travel needed)
@@ -25,6 +26,7 @@ Moves are classified into three types:
 ### Zone Ordering
 
 Zones are ordered to ensure logical flow:
+
 1. **Pure source zones** (pickups only) — visit first to load up
 2. **Swap zones** (both pickups and dropoffs) — pick up new items and deposit carried ones
 3. **Pure destination zones** (dropoffs only) — visit last to deposit everything
@@ -39,6 +41,7 @@ Vaults with area `"*"` (Saddlebag, Council Storage, Boxes of Space, Home Vault, 
 ### Plan Mode (default)
 
 Shows the full consolidation plan:
+
 - **Summary bar**: slots saveable, items to move, zones involved
 - **Zone cards**: responsive grid showing each zone's actions grouped by type
 - **Plan Route button**: calls the trip router for optimal zone visit order
@@ -47,6 +50,7 @@ Shows the full consolidation plan:
 ### Wizard Mode
 
 Activated via "Start Wizard" button:
+
 - **Current zone panel**: gold-highlighted section showing what to do at your current location
 - **Progress bar**: tracks completion across all zones
 - **Remaining zones**: shown below in the grid, current zone excluded (it's highlighted above)
@@ -59,7 +63,8 @@ Uses the existing [trip_router](../../../src-tauri/src/trip_router.rs) — same 
 ## Key Files
 
 - [ConsolidateTab.vue](../../../src/components/Inventory/ConsolidateTab.vue) — UI component
-- [useStorageConsolidation.ts](../../../src/composables/useStorageConsolidation.ts) — plan generation composable
+- [useStorageConsolidation.ts](../../../src/composables/useStorageConsolidation.ts) — consolidation state composable
+- [storageConsolidationLogic.ts](../../../src/composables/storageConsolidationLogic.ts) — pure plan generation (`planConsolidation`)
 - [InventoryWrapper.vue](../../../src/components/Inventory/InventoryWrapper.vue) — tab container
 - [gameStateStore.ts](../../../src/stores/gameStateStore.ts) — storage data source
 

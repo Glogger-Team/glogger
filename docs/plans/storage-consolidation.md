@@ -12,14 +12,18 @@ An inventory optimization tool that helps players consolidate scattered items, u
 ## Two Modes
 
 ### Plan Mode (overview)
+
 Shows the full consolidation plan for review before starting:
+
 - **Summary stats**: total slots saveable, items to move, zones to visit
 - **Per-zone breakdown**: collapsible sections showing each zone's pickups and dropoffs
 - **Optimization suggestions**: type-specific vault opportunities highlighted
 - "Start" button enters Wizard Mode
 
 ### Wizard Mode (execution)
+
 Step-by-step zone checklist driven by the player's current location:
+
 - **Current zone panel**: shows what to pick up and drop off HERE, based on `current_area` from game state
 - **Auto-detection**: as items enter/leave inventory (via ProcessAddItem/ProcessDeleteItem events), checklist items auto-check
 - **Next zone indicator**: shows where to go next and what's waiting there
@@ -28,22 +32,26 @@ Step-by-step zone checklist driven by the player's current location:
 ## Data Sources
 
 ### Consolidation Candidates
+
 - `gameState.storage` — all items across all vaults
 - `gameState.storageVaultsByKey` — vault metadata including `area`, `required_item_keywords`, slot counts
 - Items in 2+ locations → consolidation candidate
 - Items in generic vault when type-specific vault exists and has room → optimization candidate
 
 ### Type-Specific Vault Matching
+
 - `StorageVaultDetail.required_item_keywords` — what items a vault accepts
 - Cross-reference item keywords against vault restrictions
 - Example: vault requires `["AlchemyRelated", "Potion", "BottledItem"]` — any matching items in generic storage could move there
 
 ### Player Location
+
 - `gameState.world.area` — current zone for wizard mode
 - `game-state-updated` events with domain `"area"` — react to zone changes
 
 ### Auto-Detection (Wizard Mode)
-- Listen for `game-state-updated` with domain `"inventory"` or `"storage"` 
+
+- Listen for `game-state-updated` with domain `"inventory"` or `"storage"`
 - Compare inventory/storage state changes against the plan's expected pickups/dropoffs
 - Auto-check items as they move
 
@@ -59,7 +67,8 @@ Step-by-step zone checklist driven by the player's current location:
 ## UI Layout
 
 ### Plan Mode Layout
-```
+
+```text
 ┌─────────────────────────────────────────────────────┐
 │ [Summary bar: 47 slots saveable | 89 items | 12 zones | Start Wizard] │
 ├─────────────────────────────────────────────────────┤
@@ -78,7 +87,8 @@ Step-by-step zone checklist driven by the player's current location:
 ```
 
 ### Wizard Mode Layout
-```
+
+```text
 ┌─────────────────────────────────────────────────────┐
 │ [Progress: ████████░░ 8/12 zones | 67 items moved]  │
 ├──────────────────────┬──────────────────────────────┤
@@ -99,23 +109,27 @@ Step-by-step zone checklist driven by the player's current location:
 ## Phases
 
 ### Phase 1: Smart Plan Generation
+
 - Composable: duplicate detection + type-specific vault matching + move list generation
 - Slot savings calculation
 - Per-zone grouping with route ordering
 
 ### Phase 2: Plan Mode UI
+
 - Summary stats bar
 - Zone-by-zone collapsible sections with pickup/dropoff checklists
 - Manual checkbox toggling
 - Route planning integration
 
 ### Phase 3: Wizard Mode
+
 - Current-zone detection from game state
 - Active zone panel with pickup/dropoff checklist
 - Next zone indicator + remaining zones list
 - Progress tracking
 
 ### Phase 4: Auto-Detection
+
 - Listen for inventory/storage change events
 - Match against plan expectations
 - Auto-check completed moves
@@ -157,6 +171,7 @@ which backfills each character's Storage report and returns items tagged with th
   `resolveItemsBatch` pass (`itemMetaByName`).
 
 ### Phase 5: Polish
+
 - Type-specific vault suggestions highlighted with special styling
 - "Similar items" grouping suggestions
 - Persist plan across navigation (useViewPrefs)
@@ -174,7 +189,8 @@ which backfills each character's Storage report and returns items tagged with th
 
 ## Key Files
 
-- [useStorageConsolidation.ts](../../src/composables/useStorageConsolidation.ts) — composable (needs major expansion)
+- [storageConsolidationLogic.ts](../../src/composables/storageConsolidationLogic.ts) — pure consolidation planner (`planConsolidation`)
+- [useStorageConsolidation.ts](../../src/composables/useStorageConsolidation.ts) — composable wiring store state to the planner
 - [ConsolidateTab.vue](../../src/components/Inventory/ConsolidateTab.vue) — UI component
 - [gameStateStore.ts](../../src/stores/gameStateStore.ts) — storage data, vault metadata, current area
 - [trip_router.rs](../../src-tauri/src/trip_router.rs) — route planning

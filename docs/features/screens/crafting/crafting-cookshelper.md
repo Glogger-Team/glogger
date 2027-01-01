@@ -27,7 +27,7 @@ When materials are checked, recipes where the only missing ingredients are vendo
 
 - **Filter behavior** — recipes with only vendor-purchasable shortfalls appear under "Can Craft", not "Missing Materials"
 - **Status indicator** — gold dot (●) distinguishes "need to buy from vendor" from green checkmark (✓, all materials on hand) and yellow dot (●, truly missing materials)
-- **Vendor price** — uses NPC vendor buy price (`value × 1.5`) only; player-set market prices do not affect vendor-purchasable classification
+- **Vendor price** — uses the vendor fallback estimate (`value × 2`, `getEstimatedPrice`) only; player-set market prices do not affect vendor-purchasable classification
 
 ## UI
 

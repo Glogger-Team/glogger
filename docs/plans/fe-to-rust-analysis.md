@@ -35,7 +35,7 @@ Named candidates (current line counts):
 | `src/stores/craftingStore.ts` | 1871 | Crafting projects, recursive ingredient resolution, material/stock checks, project-needs index |
 | `src/stores/buildPlannerStore.ts` | 2580 | Build preset session state, identity resolution, write sequencing, validation/computed derivations |
 | `src/stores/gameStateStore.ts` | 1825 | Live game-state cache, event routing/accumulation, thin fetch wrappers |
-| `src/composables/useStorageConsolidation.ts` | 1103 | Storage consolidation planning algorithm over loaded vault data |
+| `src/composables/useStorageConsolidation.ts` | 625 | Storage consolidation composable over loaded vault data (planner in `storageConsolidationLogic.ts`, 567 lines) |
 
 Rust commands/data already used by these areas (non-exhaustive): crafting project CRUD +
 `check_material_availability` (`src-tauri/src/db/crafting_commands.rs`,
@@ -144,7 +144,7 @@ registered at `lib.rs:863-864`, and `get_recipes_for_item` at `lib.rs:886`), bui
 
 **Effort**: Small-Medium for selective extractions; Large/poor ROI for orchestration moves.
 
-### 4. `useStorageConsolidation.ts` — optional single Rust planning command
+### 4. `storageConsolidationLogic.ts` — optional single Rust planning command
 
 #### What moves
 
@@ -154,7 +154,7 @@ registered at `lib.rs:863-864`, and `get_recipes_for_item` at `lib.rs:886`), bui
 
 #### Why
 
-- The planner is deterministic and algorithmic (`plan` computed, `:425-712`, 288 lines):
+- The planner is deterministic and algorithmic (`planConsolidation` in `storageConsolidationLogic.ts`, `:210-567`, 358 lines):
   grouping/duplicate detection, capacity-aware move selection, zone
   pickup/dropoff/local classification, and stats. It is a good fit for a Rust unit-tested
   pure function/command.

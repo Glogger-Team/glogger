@@ -228,7 +228,7 @@ export function matchesQuery(searchableText: string, q: ParsedQuery): boolean {
 
 /**
  * Build a searchable string from multiple fields.
- * Joins non-empty values with spaces and lowercases.
+ * Joins non-empty values with spaces.
  */
 export function combineFields(
   ...fields: (string | undefined | null)[]

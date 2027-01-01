@@ -86,7 +86,7 @@ def main() -> int:
         "TODO closeout guard: before adding a TODO.md hunk run "
         "`python scripts/todo-fold.py --check-closeout`; if another open PR "
         "touches TODO.md, defer the hunk (single-owner rule in "
-        "docs/agents/workflow-contract.md § Fold)."
+        "docs/agents/workflow-contract.md § Ticket and backlog workflow)."
     )
     print(f"Ready: {path} on {args.branch} (node_modules installed).")
     return 0

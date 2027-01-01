@@ -114,7 +114,7 @@ export function useStatehelmPlanner() {
    * Greedy assignment over the backend-ordered matches (Love first, higher
    * pref first): each (vault, item) stack goes to the highest-benefit NPC
    * that still has weekly gifts remaining. Never exceeds the remaining
-   * weekly counts from the tracker (manual entries included).
+   * weekly counts from the tracker (snapshot baseline + live gift rows).
    */
   const assignments = computed<GiftAssignment[]>(() => {
     const claimed = assignGifts(
