@@ -379,15 +379,84 @@ mod tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
-    fn unique_temp_path(prefix: &str, ext: &str) -> PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let mut path = std::env::temp_dir();
-        path.push(format!("{prefix}_{}_{nanos}_{n}.{ext}", std::process::id()));
-        path
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds. Bind it before the pool so it drops last.
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(prefix: &str) -> TempDirGuard {
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
+
+    /// Panic-safe temp DB path: reserves a fresh file with `create_new` so a
+    /// stale PID-recycled path is never reused, and `Drop` removes the DB plus
+    /// its SQLite sidecars. Bind before the pool so the pool drops first.
+    struct TempDbGuard {
+        path: PathBuf,
+    }
+
+    impl TempDbGuard {
+        fn new(prefix: &str) -> Self {
+            loop {
+                let n = SEQ.fetch_add(1, Ordering::Relaxed);
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos();
+                let path = std::env::temp_dir()
+                    .join(format!("{prefix}_{}_{nanos}_{n}.db", std::process::id()));
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(_) => break TempDbGuard { path },
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("temp db {}: {e}", path.display()),
+                }
+            }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDbGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
+            }
+        }
     }
 
     fn poem_line(ts: &str, author: &str, title: &str, body: &str) -> String {
@@ -421,12 +490,7 @@ mod tests {
 
     #[test]
     fn backfill_covers_prev_log_and_dedups() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_poem_dir_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("glogger_poem_dir");
         let (sm, _app_dir) = settings_with_logs(&dir);
 
         // Same poem in Player-prev.log and Player.log: one row.
@@ -441,8 +505,8 @@ mod tests {
         )
         .unwrap();
 
-        let pool = crate::db::init_pool(unique_temp_path("glogger_poem_test", "db"), Some(0))
-            .expect("init pool");
+        let db = TempDbGuard::new("glogger_poem_test");
+        let pool = crate::db::init_pool(db.path().to_path_buf(), Some(0)).expect("init pool");
         let inserted = backfill_from_player_logs(&sm, &pool).expect("backfill");
         assert_eq!(
             inserted, 2,
@@ -461,12 +525,7 @@ mod tests {
 
     #[test]
     fn backfill_covers_archived_copies() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_poem_dir_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("glogger_poem_dir");
         let (sm, app_dir) = settings_with_logs(&dir);
 
         // A session that only survives in the archive: Player-prev.log has
@@ -482,23 +541,18 @@ mod tests {
         std::fs::write(dir.join("Player-prev.log"), "nothing here\n").unwrap();
         std::fs::write(dir.join("Player.log"), "nothing here either\n").unwrap();
 
-        let pool = crate::db::init_pool(unique_temp_path("glogger_poem_test", "db"), Some(0))
-            .expect("init pool");
+        let db = TempDbGuard::new("glogger_poem_test");
+        let pool = crate::db::init_pool(db.path().to_path_buf(), Some(0)).expect("init pool");
         assert_eq!(backfill_from_player_logs(&sm, &pool).expect("backfill"), 1);
         assert_eq!(count_poems(&pool), 1);
     }
 
     #[test]
     fn backfill_needs_no_logs() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_poem_dir_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("glogger_poem_dir");
         let (sm, _app_dir) = settings_with_logs(&dir);
-        let pool = crate::db::init_pool(unique_temp_path("glogger_poem_test", "db"), Some(0))
-            .expect("init pool");
+        let db = TempDbGuard::new("glogger_poem_test");
+        let pool = crate::db::init_pool(db.path().to_path_buf(), Some(0)).expect("init pool");
         assert_eq!(backfill_from_player_logs(&sm, &pool).expect("backfill"), 0);
     }
 }

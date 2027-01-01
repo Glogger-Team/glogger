@@ -284,8 +284,60 @@ pub fn read_window(path: &Path, saved: &Cursor) -> Result<Option<(Vec<u8>, u64, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread;
-    use std::time::Duration;
+
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds.
+    struct TempDirGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn tmpdir(tag: &str) -> TempDirGuard {
+        // Fresh per invocation: pid+counter alone is reused after PID recycle,
+        // so a prior run whose best-effort Drop cleanup failed can leave a
+        // same-named directory with stale fixtures. `create_dir` refuses to
+        // reuse an existing directory; nanos keep the retried name distinct.
+        loop {
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{tag}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
+
+    /// Explicit mtime fixture so identity-change tests never rely on
+    /// wall-clock sleeps (coarse filesystem timestamps / mtime fallback).
+    fn set_mtime(path: &Path, secs: u64) {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .expect("open temp log for mtime");
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .expect("set temp log mtime");
+    }
 
     /// Log larger than `LOOKBACK_BYTES + saved.position`, with a distinct
     /// first line and numbered lines after it.
@@ -304,11 +356,7 @@ mod tests {
 
     #[test]
     fn cursor_skips_unchanged_restarts_on_shrink_and_rotation() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-cursor-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("glogger-backfill-cursor-test");
         let path = dir.join("Chat-26-12-06.log");
         std::fs::write(&path, "a\nb\n").unwrap();
         let (bytes, pos, identity) = read_window(
@@ -328,8 +376,8 @@ mod tests {
         };
         assert!(read_window(&path, &cursor).unwrap().is_none());
 
-        thread::sleep(Duration::from_millis(5));
         std::fs::write(&path, "c\n").unwrap();
+        set_mtime(&path, 1_600_000_000);
         let (bytes, pos, identity2) = read_window(&path, &cursor).unwrap().unwrap();
         assert_eq!(bytes, b"c\n");
         assert_eq!(pos, 2);
@@ -338,11 +386,11 @@ mod tests {
         // deep inside a file larger than lookback + position. With a periodic
         // or short replacement, resuming at the saved position still looks
         // like a valid restart, so only a unique first line detects it.
-        thread::sleep(Duration::from_millis(10));
         let replacement_header = "ROTATED_FILE_HEADER";
         let replacement = large_log(replacement_header, 8192);
         std::fs::remove_file(&path).unwrap();
         std::fs::write(&path, &replacement).unwrap();
+        set_mtime(&path, 1_700_000_000);
         let rotated = Cursor {
             position: LOOKBACK_BYTES + 4096,
             identity: Some(identity2.clone()),
@@ -353,17 +401,11 @@ mod tests {
             "rotation must restart at byte 0 of the replacement file"
         );
         assert_ne!(new_identity, identity2);
-
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn lookback_window_is_line_aligned_and_advances_only_the_new_bytes() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-lookback-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("glogger-backfill-lookback-test");
         let path = dir.join("Chat-26-12-06.log");
 
         // `large_log` uses a 22-byte header followed by 20-byte numbered
@@ -420,16 +462,11 @@ mod tests {
             "a mid-write fragment must never be emitted"
         );
         assert_eq!(new_position, complete_end);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn lookback_skips_the_partial_line_at_the_read_boundary() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-partial-line-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("glogger-backfill-partial-line-test");
         let path = dir.join("Chat-26-12-06.log");
 
         // The first line spans `read_from` and the saved position, so the
@@ -462,16 +499,11 @@ mod tests {
             "the line fragment before the first newline must be skipped"
         );
         assert_eq!(new_position, content.len() as u64);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn append_to_short_file_keeps_the_cursor() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-append-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("glogger-backfill-append-test");
         let path = dir.join("Chat-26-12-06.log");
         let initial = format!("{}\n", "a".repeat(200));
         std::fs::write(&path, initial.as_bytes()).unwrap();
@@ -487,10 +519,10 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        if !created_supported {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         std::fs::write(&path, format!("{initial}b\n")).unwrap();
+        // Explicit mtime bump: on filesystems without creation time the
+        // modified-time fallback must see a distinct stamp on append.
+        set_mtime(&path, 1_600_000_000);
         let (bytes, new_position, next_identity) = read_window(
             &path,
             &Cursor {
@@ -510,7 +542,6 @@ mod tests {
                 "modified-time fallback rotates identity on append"
             );
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -523,11 +554,7 @@ mod tests {
 
     #[test]
     fn missing_identity_forces_full_rescan() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-backfill-noidentity-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("glogger-backfill-noidentity-test");
         let path = dir.join("Chat-26-12-06.log");
         let header = "IDENTITY_RESCAN_HEADER";
         let content = large_log(header, 8192);
@@ -548,7 +575,6 @@ mod tests {
         );
         assert_eq!(position, content.len() as u64);
         assert!(!identity.is_empty());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
