@@ -1404,9 +1404,14 @@ describe("timerStore SQLite persistence", () => {
       },
     });
     const warnings: unknown[][] = [];
+    const restoreWarningFailed: Array<string | undefined> = [];
     const originalWarn = console.warn;
+    const failedKey = `${cacheKeyFor()}:failed`;
     console.warn = (...args: unknown[]) => {
       warnings.push(args);
+      if (/Failed to restore user timer/.test(String(args[0]))) {
+        restoreWarningFailed.push(storage.get(failedKey));
+      }
     };
     const originalSetItem = localStorage.setItem;
     let failCacheWrite = false;
@@ -1441,6 +1446,17 @@ describe("timerStore SQLite persistence", () => {
         warnings.some((w) => /Failed to restore user timer/.test(String(w[0]))),
         "restore failure is logged",
       );
+      assert.ok(
+        restoreWarningFailed.length >= 1,
+        "restore cache-write failure reached the warning",
+      );
+      for (const raw of restoreWarningFailed) {
+        assert.equal(
+          raw === undefined || raw === "[]",
+          true,
+          "failed token cleared before the restore-failure warning",
+        );
+      }
 
       localStorage.setItem = originalSetItem;
       await store.loadUserTimers();
@@ -1448,6 +1464,79 @@ describe("timerStore SQLite persistence", () => {
       assert.equal(store.timers.length, 1);
       assert.equal(store.timers[0].id, "1");
       assert.equal(store.timers[0].label, "Restore");
+      assert.equal(store.error, null);
+    } finally {
+      localStorage.setItem = originalSetItem;
+      console.warn = originalWarn;
+    }
+  });
+
+  it("clears failed token when failed-delete restore cache write throws so next load reconciles", async () => {
+    const rows = new Map<number, Record<string, unknown>>();
+    rows.set(
+      1,
+      backendRow({
+        id: 1,
+        label: "Durable",
+        duration_seconds: 60,
+        started_at: "2026-12-30 10:00:00",
+        paused_at: null,
+      }),
+    );
+    const deleteGate = Promise.withResolvers<never>();
+    installBackend({
+      get_user_timers: () => [...rows.values()],
+      delete_user_timer: () => deleteGate.promise,
+    });
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    const originalSetItem = localStorage.setItem;
+    let failCacheWrite = false;
+    localStorage.setItem = (key: string, value: string) => {
+      if (failCacheWrite && key === cacheKeyFor()) {
+        failCacheWrite = false;
+        throw new Error("quota restore");
+      }
+      originalSetItem(key, value);
+    };
+    try {
+      settingsWith("Alice", "Dreva");
+      const store = remember(useTimerStore());
+      await flush();
+      assert.equal(store.timers.length, 1);
+
+      store.removeTimer("1");
+      await flush();
+      assert.equal(store.timers.length, 0);
+      failCacheWrite = true;
+      deleteGate.reject(new Error("delete offline"));
+      await flush();
+
+      const failedRaw = storage.get(`${cacheKeyFor()}:failed`);
+      assert.equal(
+        failedRaw === undefined || failedRaw === "[]",
+        true,
+        "restore cache-write failure clears the failed token",
+      );
+      assert.ok(
+        warnings.some((w) =>
+          /Failed to restore user timer after delete failure/.test(
+            String(w[0]),
+          ),
+        ),
+        "restore failure is logged",
+      );
+      assert.match(store.error ?? "", /delete offline/);
+
+      localStorage.setItem = originalSetItem;
+      await store.loadUserTimers();
+      await flush();
+      assert.equal(store.timers.length, 1);
+      assert.equal(store.timers[0].id, "1");
+      assert.equal(store.timers[0].label, "Durable");
       assert.equal(store.error, null);
     } finally {
       localStorage.setItem = originalSetItem;
@@ -2310,6 +2399,7 @@ describe("timerStore SQLite persistence", () => {
     storage.set(key + ":aliases", JSON.stringify({ tempB: "42" }));
     storage.set(key + ":pendingDeletes", JSON.stringify(["tempB"]));
     let deleteCalls = 0;
+    let nextId = 43;
     installBackend({
       get_user_timers: (args) =>
         args.characterName === "Bob"
@@ -2326,6 +2416,22 @@ describe("timerStore SQLite persistence", () => {
               }),
             ]
           : [],
+      save_user_timer: (args) => {
+        const input = args.timer as Record<string, unknown>;
+        const id = (input.id as number | null) ?? nextId++;
+        return backendRow({
+          id,
+          label: input.label,
+          duration_seconds: input.duration_seconds,
+          started_at: input.started_at,
+          paused_at: input.paused_at ?? null,
+          area_key: input.area_key ?? null,
+          source: input.source ?? "manual",
+          character_name: args.characterName,
+          server_name: args.serverName,
+          client_id: (input.client_id as string | null) ?? null,
+        });
+      },
       delete_user_timer: () => {
         deleteCalls++;
         throw new Error("delete busy");
@@ -2369,6 +2475,30 @@ describe("timerStore SQLite persistence", () => {
       assert.equal(storage.get(key + ":failed"), undefined);
       assert.equal(storage.get(key + ":aliases"), undefined);
       assert.equal(storage.get(key + ":pendingDeletes"), undefined);
+
+      // A save for the same identity after forget exposes leaked in-memory
+      // maps: stale alias or failed entries would be re-persisted here.
+      store.addTimer("After forget", 60);
+      await flush();
+      assert.ok(store.timers.some((t) => t.id === "43"));
+      const aliasMap = JSON.parse(
+        storage.get(key + ":aliases") ?? "{}",
+      ) as Record<string, string>;
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(aliasMap, "tempB"),
+        false,
+        "tempIdAliasesByKey was dropped by forgetIdentity",
+      );
+      assert.ok(
+        Object.values(aliasMap).includes("43"),
+        "post-forget save wrote its own alias",
+      );
+      const failedAfterSave = storage.get(key + ":failed");
+      assert.equal(
+        failedAfterSave === undefined || failedAfterSave === "[]",
+        true,
+        "failedTimersByKey was dropped by forgetIdentity",
+      );
 
       await store.loadUserTimers();
       await flush();
