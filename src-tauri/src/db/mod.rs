@@ -14,6 +14,7 @@ pub mod character_identity;
 pub mod chat_commands;
 pub mod combat_wisdom_commands;
 pub mod crafting_commands;
+pub mod currency_history_commands;
 pub mod death_commands;
 pub mod farming_commands;
 pub mod game_state_commands;

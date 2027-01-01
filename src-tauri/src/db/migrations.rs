@@ -616,6 +616,11 @@ pub fn run_migrations(conn: &Connection, tz_offset_seconds: Option<i32>) -> Resu
         super::record_migration(conn, 114)?;
     }
 
+    if current_version < 115 {
+        migration_v115_currency_quantity_history(conn)?;
+        super::record_migration(conn, 115)?;
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -6236,6 +6241,103 @@ fn normalize_planner_character_identity(conn: &Connection) -> Result<()> {
     super::character_identity::canonicalize_planner_identities(conn)
 }
 
+/// Migration V115: absolute currency quantity history (`currency_quantity_history`).
+///
+/// Creates the point-in-time series for all currencies (plan
+/// `docs/plans/owned-quantity-tracking.md`, Phases 1–2) and backfills
+/// existing `character_snapshots` / `character_currencies` rows in
+/// chronological order. Timestamps normalize to space-format naive UTC; each
+/// row's delta is measured against the previous point for that
+/// character/server/currency (0 for the first point). Future writes come from
+/// report import, live chat events, periodic snapshots, and session
+/// boundaries (see `db::currency_history_commands`). Lifecycle:
+/// `SCOPED_TABLES` (delete + rename coverage), never `PURGE_TABLES`.
+fn migration_v115_currency_quantity_history(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS currency_quantity_history (
+            timestamp TEXT NOT NULL,
+            character_name TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            currency_key TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            delta INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            derived INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (timestamp, character_name, server_name, currency_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_currency_quantity_history_lookup
+            ON currency_quantity_history(character_name, server_name, currency_key, timestamp);",
+    )?;
+
+    // Partial/minimal upgrade fixtures may not carry the snapshot tables
+    // (v107/v110/v111 upgrade tests create only the tables their path reads).
+    // No source rows exist there, so skip the backfill instead of failing.
+    let has_backfill_source: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_snapshots')
+            AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'character_currencies')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_backfill_source {
+        return Ok(());
+    }
+
+    let mut rows: Vec<(String, String, String, String, i64, i64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT cs.character_name, cs.server_name, cs.snapshot_timestamp,
+                    cc.currency_key, cc.amount, cs.id
+             FROM character_currencies cc
+             JOIN character_snapshots cs ON cs.id = cc.snapshot_id
+             ORDER BY cs.character_name, cs.server_name, cc.currency_key,
+                      cs.snapshot_timestamp, cs.id",
+        )?;
+        let mapped = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })?;
+        let collected = mapped.collect::<Result<Vec<_>, _>>()?;
+        collected
+            .into_iter()
+            .map(|(character, server, raw_ts, key, amount, id)| {
+                (
+                    character.trim().to_string(),
+                    server.trim().to_string(),
+                    super::game_state_commands::normalize_contract_ts(&raw_ts),
+                    key.trim().to_string(),
+                    amount,
+                    id,
+                )
+            })
+            .collect()
+    };
+    rows.sort_by(|a, b| (&a.0, &a.1, &a.3, &a.2, a.5).cmp(&(&b.0, &b.1, &b.3, &b.2, b.5)));
+    let mut previous: std::collections::HashMap<(String, String, String), i64> =
+        std::collections::HashMap::new();
+    for (character, server, timestamp, key, amount, _id) in rows {
+        if character.is_empty() || server.is_empty() || key.is_empty() {
+            continue;
+        }
+        let prev_key = (character.clone(), server.clone(), key.clone());
+        let delta = previous.get(&prev_key).map_or(0, |prev| amount - prev);
+        let inserted = conn.execute(
+            "INSERT OR IGNORE INTO currency_quantity_history
+                (timestamp, character_name, server_name, currency_key, amount, delta, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'snapshot_import')",
+            rusqlite::params![timestamp, character, server, key, amount, delta],
+        )?;
+        if inserted > 0 {
+            previous.insert(prev_key, amount);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6758,13 +6860,103 @@ mod tests {
         run_migrations(&conn, None).unwrap();
         assert_eq!(
             crate::db::get_schema_version(&conn).unwrap(),
-            114,
+            115,
             "fresh DB migrates to the head version"
         );
         // run had left the version table unadvanced (or partially advanced),
         // the non-idempotent ALTER/CREATE blocks would re-run and error here.
         run_migrations(&conn, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&conn).unwrap(), 115);
+    }
+
+    #[test]
+    fn migration_v115_backfills_currency_quantity_history_from_snapshots() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (114);
+             CREATE TABLE character_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                snapshot_timestamp TIMESTAMP NOT NULL
+             );
+             CREATE TABLE character_currencies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_id INTEGER NOT NULL,
+                currency_key TEXT NOT NULL,
+                amount INTEGER NOT NULL
+             );
+             INSERT INTO character_snapshots (id, character_name, server_name, snapshot_timestamp) VALUES
+                (1, 'Zen', 'Dreva', '2026-10-26T12:00:00Z'),
+                (2, 'Zen', 'Dreva', '2026-10-26 13:00:00');
+             INSERT INTO character_currencies (snapshot_id, currency_key, amount) VALUES
+                (1, 'GOLD', 1000),
+                (1, 'FAEENERGY', 5),
+                (2, 'GOLD', 1050),
+                (2, 'FAEENERGY', 8);",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
+        let rows: Vec<(String, String, i64, i64, String)> = c
+            .prepare(
+                "SELECT timestamp, currency_key, amount, delta, source
+                 FROM currency_quantity_history
+                 WHERE character_name = 'Zen' AND server_name = 'Dreva'
+                 ORDER BY currency_key, timestamp",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    "FAEENERGY".to_string(),
+                    5,
+                    0,
+                    "snapshot_import".to_string()
+                ),
+                (
+                    "2026-10-26 13:00:00".to_string(),
+                    "FAEENERGY".to_string(),
+                    8,
+                    3,
+                    "snapshot_import".to_string()
+                ),
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    "GOLD".to_string(),
+                    1000,
+                    0,
+                    "snapshot_import".to_string()
+                ),
+                (
+                    "2026-10-26 13:00:00".to_string(),
+                    "GOLD".to_string(),
+                    1050,
+                    50,
+                    "snapshot_import".to_string()
+                ),
+            ]
+        );
+        // Re-running the migration function is idempotent over existing rows.
+        migration_v115_currency_quantity_history(&c).unwrap();
+        let count: i64 = c
+            .query_row("SELECT COUNT(*) FROM currency_quantity_history", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 4);
     }
 
     #[test]
@@ -6897,7 +7089,7 @@ mod tests {
     #[test]
     fn migration_v82_purges_placeholder_rows() {
         // Proves the v82 chain wiring (full run_migrations, head must be
-        // 114) plus the purge itself on the three aggregate source tables.
+        // 115) plus the purge itself on the three aggregate source tables.
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
         let head: i64 = c
@@ -6905,7 +7097,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 114, "migration chain head");
+        assert_eq!(head, 115, "migration chain head");
         c.execute_batch(
             "INSERT INTO game_state_currencies (character_name, server_name, currency_name, amount, last_confirmed_at) VALUES
                 ('???', 'Dreva', 'Councils', 100, '2026-10-22'),
@@ -6957,7 +7149,7 @@ mod tests {
 
     #[test]
     fn migration_v83_chain_head_and_divergent_clear() {
-        // Chain wiring: full run_migrations head must be 114. The dispatch
+        // Chain wiring: full run_migrations head must be 115. The dispatch
         // above is the authority; keep this assertion in sync with it.
         // Repair: a divergent group (file 2 vs stored 1) gets its details NULLed
         // while an aligned group keeps its values.
@@ -6968,7 +7160,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(head, 114, "migration chain head");
+        assert_eq!(head, 115, "migration chain head");
         c.execute_batch(
             "INSERT INTO character_item_snapshots (character_name, server_name, snapshot_timestamp, raw_json)
             VALUES ('T','Dreva','2026-01-01 00:00:00','{\"Items\":[
@@ -9040,7 +9232,7 @@ mod tests {
         )
         .unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
 
         let rows: Vec<(i64, String, Option<String>)> = {
             let mut stmt = c
@@ -9111,7 +9303,7 @@ mod tests {
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
         let empty_fp = c
             .execute(
                 "INSERT INTO build_remembered_gear
@@ -9176,7 +9368,7 @@ mod tests {
             .unwrap();
         }
         run_migrations(&c, None).unwrap();
-        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 115);
         let presets: Vec<(String, String)> = c
             .prepare("SELECT character_id, name FROM build_presets ORDER BY name")
             .unwrap()
