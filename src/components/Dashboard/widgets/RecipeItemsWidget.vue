@@ -30,8 +30,10 @@
     >
       <span>{{ vaultLabelError }}</span>
       <button
+        ref="vaultLabelRetryButton"
         type="button"
-        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60"
+        class="underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/60 disabled:opacity-40"
+        :disabled="vaultLabelLoading"
         @click="loadVaultLabels()"
       >
         Retry
@@ -210,6 +212,7 @@ import {
 } from "../../../composables/recipeHiddenOps";
 import {
   buildRecipeStorageFingerprint,
+  buildRecipeVaultLabels,
   formatRecipeItemLocations,
 } from "../../../composables/recipeItemsLocation";
 import EmptyState from "../../Shared/EmptyState.vue";
@@ -273,6 +276,8 @@ const gameState = useGameStateStore();
 const gameData = useGameDataStore();
 const vaultLabels = ref(new Map<string, string>());
 const vaultLabelError = ref("");
+const vaultLabelLoading = ref(false);
+const vaultLabelRetryButton = ref<HTMLButtonElement | null>(null);
 const recipeItems = ref<RecipeItemMatch[]>([]);
 const hiddenItemIds = ref<number[]>([]);
 const loading = ref(false);
@@ -631,19 +636,20 @@ async function load(showLoading = true) {
 }
 
 async function loadVaultLabels() {
-  vaultLabelError.value = "";
+  vaultLabelLoading.value = true;
   try {
     const zones = await gameData.getStorageVaultZones();
-    const labels = new Map<string, string>();
-    for (const zone of zones) {
-      if (zone.npc_friendly_name) {
-        labels.set(zone.vault_key, zone.npc_friendly_name);
-      }
-    }
-    vaultLabels.value = labels;
+    vaultLabels.value = buildRecipeVaultLabels(zones);
+    vaultLabelError.value = "";
   } catch (e) {
     vaultLabelError.value = `Could not load storage vault names; showing raw vault keys: ${e instanceof Error ? e.message : String(e)}`;
     console.warn("[RecipeItemsWidget] Failed to load vault names:", e);
+  } finally {
+    vaultLabelLoading.value = false;
+  }
+  if (vaultLabelError.value) {
+    await nextTick();
+    focusControl(vaultLabelRetryButton.value);
   }
 }
 

@@ -14,6 +14,28 @@ export interface StorageRowLike {
   stack_size: number;
 }
 
+export interface StorageVaultZoneLike {
+  vault_key: string;
+  npc_friendly_name: string | null;
+}
+
+/**
+ * Build the vault_key -> friendly label map from storage vault zones.
+ * Null/empty friendly names are skipped so resolveRecipeItemLocationLabel
+ * applies the Account Storage fallback instead of a raw key.
+ */
+export function buildRecipeVaultLabels(
+  zones: readonly StorageVaultZoneLike[],
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const zone of zones) {
+    if (zone.npc_friendly_name) {
+      labels.set(zone.vault_key, zone.npc_friendly_name);
+    }
+  }
+  return labels;
+}
+
 /**
  * Resolve a storage location key to a player-facing label.
  * Friendly vault names win only when a real name is known; otherwise
