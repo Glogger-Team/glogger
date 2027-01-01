@@ -214,7 +214,7 @@ run = ["python scripts/new_worktree.py"]
 
 [tasks."test:frontend-helpers"]
 description = "Pure frontend helper pins (node --test, no runner dependency)"
-run = ["node --test src/composables"]
+run = ["node --test src/composables src/utils"]
 
 [tasks."test:board-tools"]
 description = "Board tooling pins: parse.js node tests + board_md/board_model/board-hygiene/board-sync/install self-tests"
