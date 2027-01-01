@@ -406,6 +406,48 @@ pub fn record_currency_snapshot_slice(
     Ok(inserted)
 }
 
+/// Bound a game-state currency balance to the snapshot timestamp: returns the
+/// amount to record, or `None` when the row must be dropped because no history
+/// point exists at/before the snapshot while the confirmation and later
+/// history lie in the future.
+fn bounded_snapshot_amount(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    currency_key: &str,
+    snapshot_ts: &str,
+    game_amount: i64,
+    last_confirmed: Option<&str>,
+) -> Result<Option<i64>, String> {
+    let latest_before =
+        latest_row_at_or_before(conn, character_name, server_name, currency_key, snapshot_ts)?;
+    let later_history_exists =
+        latest_history_timestamp(conn, character_name, server_name, currency_key)?
+            .is_some_and(|latest| normalize_contract_ts(&latest).as_str() > snapshot_ts);
+    let last_confirmed_norm = last_confirmed.map(normalize_contract_ts);
+    let confirmed_after_snapshot = last_confirmed_norm
+        .as_deref()
+        .is_some_and(|lc| lc > snapshot_ts);
+    match latest_before {
+        Some((hist_ts, hist_amount)) => {
+            let hist_norm = normalize_contract_ts(&hist_ts);
+            let use_hist = confirmed_after_snapshot
+                || match &last_confirmed_norm {
+                    Some(lc) => hist_norm.as_str() >= lc.as_str(),
+                    None => later_history_exists,
+                };
+            Ok(Some(if use_hist { hist_amount } else { game_amount }))
+        }
+        None => {
+            if confirmed_after_snapshot && later_history_exists {
+                Ok(None)
+            } else {
+                Ok(Some(game_amount))
+            }
+        }
+    }
+}
+
 /// Snapshot the current `game_state_currencies` rows for one character/server
 /// into `currency_quantity_history` (periodic / session-boundary recording).
 /// `game_state_currencies.amount` is REAL; currency balances are integers, so
@@ -429,7 +471,7 @@ pub fn snapshot_game_state_currencies(
     require_non_empty("server_name", server_name)?;
     let mut stmt = conn
         .prepare(
-            "SELECT currency_name, amount FROM game_state_currencies
+            "SELECT currency_name, amount, last_confirmed_at FROM game_state_currencies
              WHERE character_name = ?1 AND server_name = ?2
              ORDER BY currency_name",
         )
@@ -437,21 +479,44 @@ pub fn snapshot_game_state_currencies(
     let rows = stmt
         .query_map(
             rusqlite::params![character_name.trim(), server_name.trim()],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, f64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
         )
         .map_err(|e| format!("Failed to read game state currencies: {e}"))?;
-    let mut currencies = Vec::new();
+    let mut raw_currencies = Vec::new();
     for row in rows {
-        let (key, amount) = row.map_err(|e| format!("Failed to read game state currency: {e}"))?;
-        currencies.push((key, amount.round() as i64));
+        let (key, amount, last_confirmed) =
+            row.map_err(|e| format!("Failed to read game state currency: {e}"))?;
+        raw_currencies.push((key, amount.round() as i64, last_confirmed));
     }
     drop(stmt);
 
     let snapshot_ts = normalize_contract_ts(timestamp);
-    let latest_before =
-        latest_row_at_or_before(conn, character_name, server_name, "GOLD", &snapshot_ts)?;
-    let later_history_exists = latest_history_timestamp(conn, character_name, server_name, "GOLD")?
-        .is_some_and(|latest| normalize_contract_ts(&latest).as_str() > snapshot_ts.as_str());
+    let mut currencies = Vec::new();
+    let mut gold_state: Option<(i64, Option<String>)> = None;
+    for (key, amount, last_confirmed) in raw_currencies {
+        if key == "GOLD" {
+            gold_state = Some((amount, last_confirmed));
+            continue;
+        }
+        if let Some(bounded) = bounded_snapshot_amount(
+            conn,
+            character_name,
+            server_name,
+            &key,
+            &snapshot_ts,
+            amount,
+            last_confirmed.as_deref(),
+        )? {
+            currencies.push((key, bounded));
+        }
+    }
+
     let anchored_gold: Option<(i64, String, i64)> = conn
         .query_row(
             "SELECT anchor_amount, anchor_at, delta_since FROM currency_estimate
@@ -462,8 +527,13 @@ pub fn snapshot_game_state_currencies(
         )
         .optional()
         .map_err(|e| format!("Failed to read anchored currency estimate: {e}"))?;
-    let mut drop_gold_snapshot = false;
     if let Some((anchor_amount, anchor_at, delta_since)) = anchored_gold {
+        let latest_before =
+            latest_row_at_or_before(conn, character_name, server_name, "GOLD", &snapshot_ts)?;
+        let later_history_exists =
+            latest_history_timestamp(conn, character_name, server_name, "GOLD")?.is_some_and(
+                |latest| normalize_contract_ts(&latest).as_str() > snapshot_ts.as_str(),
+            );
         let live_amount = match (&latest_before, later_history_exists) {
             (Some((row_ts, row_amount)), _)
                 if row_ts.as_str() > anchor_at.as_str() || later_history_exists =>
@@ -473,49 +543,22 @@ pub fn snapshot_game_state_currencies(
             (None, true) => anchor_amount,
             _ => anchor_amount + delta_since,
         };
-        if let Some((_, amount)) = currencies.iter_mut().find(|(key, _)| key == "GOLD") {
-            *amount = live_amount;
-        } else {
-            currencies.push(("GOLD".to_string(), live_amount));
-        }
-    } else if let Some((_, gold_amount)) = currencies.iter_mut().find(|(key, _)| key == "GOLD") {
-        let last_confirmed: Option<String> = conn
-            .query_row(
-                "SELECT last_confirmed_at FROM game_state_currencies
-                 WHERE character_name = ?1 AND server_name = ?2
-                   AND currency_name = 'GOLD'",
-                rusqlite::params![character_name.trim(), server_name.trim()],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("Failed to read GOLD confirmation time: {e}"))?
-            .flatten();
-        let last_confirmed_norm = last_confirmed.map(|ts| normalize_contract_ts(&ts));
-        let confirmed_after_snapshot = last_confirmed_norm
-            .as_deref()
-            .is_some_and(|lc| lc > snapshot_ts.as_str());
-        match &latest_before {
-            Some((hist_ts, hist_amount)) => {
-                let hist_norm = normalize_contract_ts(hist_ts);
-                let use_hist = confirmed_after_snapshot
-                    || match &last_confirmed_norm {
-                        Some(lc) => hist_norm.as_str() >= lc.as_str(),
-                        None => later_history_exists,
-                    };
-                if use_hist {
-                    *gold_amount = *hist_amount;
-                }
-            }
-            None => {
-                if confirmed_after_snapshot && later_history_exists {
-                    drop_gold_snapshot = true;
-                }
-            }
+        currencies.push(("GOLD".to_string(), live_amount));
+    } else if let Some((gold_amount, last_confirmed)) = gold_state {
+        let bounded = bounded_snapshot_amount(
+            conn,
+            character_name,
+            server_name,
+            "GOLD",
+            &snapshot_ts,
+            gold_amount,
+            last_confirmed.as_deref(),
+        )?;
+        if let Some(bounded) = bounded {
+            currencies.push(("GOLD".to_string(), bounded));
         }
     }
-    if drop_gold_snapshot {
-        currencies.retain(|(key, _)| key != "GOLD");
-    }
+    currencies.sort_by(|a, b| a.0.cmp(&b.0));
 
     record_currency_snapshot_slice(
         conn,
@@ -719,7 +762,6 @@ fn insert_currency_quantity_history_with_rebase(
     timestamp: &str,
     currency_key: &str,
     amount: i64,
-    delta: i64,
     source: &str,
 ) -> Result<bool, String> {
     let normalized_ts = normalize_contract_ts(timestamp);
@@ -730,6 +772,7 @@ fn insert_currency_quantity_history_with_rebase(
         currency_key,
         &normalized_ts,
     )?;
+    let stored_delta = previous.map_or(0, |prev| amount - prev);
     let inserted = insert_currency_quantity_history_row(
         conn,
         character_name,
@@ -737,7 +780,7 @@ fn insert_currency_quantity_history_with_rebase(
         &normalized_ts,
         currency_key,
         amount,
-        delta,
+        stored_delta,
         source,
     )?;
     if inserted {
@@ -766,7 +809,6 @@ pub fn insert_currency_quantity_history(
     timestamp: String,
     currency_key: String,
     amount: i64,
-    delta: i64,
     source: String,
 ) -> Result<bool, String> {
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
@@ -779,7 +821,6 @@ pub fn insert_currency_quantity_history(
         &timestamp,
         &currency_key,
         amount,
-        delta,
         &source,
     )?;
     tx.commit().map_err(|e| format!("Database error: {e}"))?;
@@ -1594,6 +1635,63 @@ mod tests {
     }
 
     #[test]
+    fn out_of_order_periodic_snapshot_bounds_non_gold_rows() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("FAEENERGY".to_string(), 5)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:10:00",
+            &[("FAEENERGY".to_string(), 8)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_state_currencies
+                (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+             VALUES ('Zen','Dreva','FAEENERGY',8,'2026-10-26T12:10:00Z','snapshot')",
+            [],
+        )
+        .unwrap();
+        snapshot_game_state_currencies(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:05:00",
+            SOURCE_PERIODIC,
+        )
+        .unwrap();
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "FAEENERGY",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 5, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 5, 0, SOURCE_PERIODIC),
+                ("2026-10-26 12:10:00", 8, 3, SOURCE_SNAPSHOT_IMPORT),
+            ]
+        );
+    }
+
+    #[test]
     fn pre_anchor_chat_without_earlier_history_point_is_skipped() {
         let conn = setup();
         record_currency_snapshot_slice(
@@ -2022,7 +2120,6 @@ mod tests {
                 "2026-10-26 12:02:00",
                 "GOLD",
                 120,
-                20,
                 "manual",
             )
             .unwrap()
