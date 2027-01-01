@@ -50,8 +50,8 @@ DEFAULT_BASE = "origin/main"
 HEAVY_SLICES = ("lint:test", "lint:clippy", "test:frontend-helpers")
 
 # CI scopes that force the full gate locally when any matching heavy file is
-# not comment-only (Cargo/npm manifests are matched by these scopes' own
-# filter patterns).
+# not comment-only; `runall` is never exempted (Cargo/npm manifests are
+# matched by these scopes' own filter patterns).
 FULL_FALLBACK_SCOPES = ("rust", "frontend", "runall")
 
 # Fast slices that still run when a heavy scope is comment-only exempted.

@@ -58,15 +58,15 @@ Activated via "Start Wizard" button:
 
 ## Route Planning
 
-Uses the existing [trip_router](../../../src-tauri/src/trip_router.rs) — same engine as the Trip Planner widget. Reads travel config (bind pads, mushroom circles, TP machine) from the trip planner's localStorage settings.
+Uses the existing [trip_router](../../../../src-tauri/src/trip_router.rs) — same engine as the Trip Planner widget. Reads travel config (bind pads, mushroom circles, TP machine) from the trip planner's localStorage settings.
 
 ## Key Files
 
-- [ConsolidateTab.vue](../../../src/components/Inventory/ConsolidateTab.vue) — UI component
-- [useStorageConsolidation.ts](../../../src/composables/useStorageConsolidation.ts) — consolidation state composable
-- [storageConsolidationLogic.ts](../../../src/composables/storageConsolidationLogic.ts) — pure plan generation (`planConsolidation`)
-- [InventoryWrapper.vue](../../../src/components/Inventory/InventoryWrapper.vue) — tab container
-- [gameStateStore.ts](../../../src/stores/gameStateStore.ts) — storage data source
+- [ConsolidateTab.vue](../../../../src/components/Inventory/ConsolidateTab.vue) — UI component
+- [useStorageConsolidation.ts](../../../../src/composables/useStorageConsolidation.ts) — consolidation state composable
+- [storageConsolidationLogic.ts](../../../../src/composables/storageConsolidationLogic.ts) — pure plan generation (`planConsolidation`)
+- [InventoryWrapper.vue](../../../../src/components/Inventory/InventoryWrapper.vue) — tab container
+- [gameStateStore.ts](../../../../src/stores/gameStateStore.ts) — storage data source
 
 ## Limitations
 

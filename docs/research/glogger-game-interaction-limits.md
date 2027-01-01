@@ -145,9 +145,9 @@ In full-compliance mode the scanner checks:
 - **wire-protocol knowledge** across the whole repo (framing encodings,
   client/network class names, protocol reader identifiers).
 
-Verified: green on the compliant repo, red on probe violations. Skippable
-only with `git push --no-verify` (the hook never runs silently — CI
-re-checks anyway).
+Verified: green on the compliant repo, red on probe violations. Enforced by
+`mise run lint:full`, `mise run lint:scoped`, CI lint, and release `validate`
+— not by a local hook.
 `Cargo.lock` is excluded from the wire-pattern scan (an unrelated
 font-decoding crate shares a name fragment); the checker script excludes
 itself (it must name the patterns it greps for). Raw log fixtures in
