@@ -123,10 +123,11 @@ the client, any automation of gameplay.
 
 Runs in the full gate, in CI lint, and on every release, so skipping one cannot ship a violation:
 
-- **Manual stage A** (`mise run lint:full`) and **CI lint** — the constraints
-  slice runs in both; the pre-push hook (`mise run lint:push`) no longer includes
-  it (push set is fast slices + markdown/parity push, plus typecheck + clippy
-  for rust/frontend/runall diffs). Hooks are opt-in per
+- **Manual stage A** (`mise run lint:full` / `mise run lint:scoped`) and
+  **CI lint** — the constraints slice runs in both; the pre-push hook
+  (`mise run lint:push`) no longer includes it (push set is fast slices +
+  markdown/parity push, plus typecheck + clippy for rust/frontend/runall
+  diffs). Hooks are opt-in per
   clone via `python scripts/setup-hooks.py` (pre-commit) — check them after a fresh
   clone.
 - **Every release**: the `validate` job of `.github/workflows/release.yml`
@@ -144,9 +145,9 @@ In full-compliance mode the scanner checks:
 - **wire-protocol knowledge** across the whole repo (framing encodings,
   client/network class names, protocol reader identifiers).
 
-Verified: green on the compliant repo, red on probe violations. Skippable
-only with `git push --no-verify` (the hook never runs silently — CI
-re-checks anyway).
+Verified: green on the compliant repo, red on probe violations. Enforced by
+`mise run lint:full`, `mise run lint:scoped`, CI lint, and release `validate`
+— not by a local hook.
 `Cargo.lock` is excluded from the wire-pattern scan (an unrelated
 font-decoding crate shares a name fragment); the checker script excludes
 itself (it must name the patterns it greps for). Raw log fixtures in

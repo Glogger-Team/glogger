@@ -135,7 +135,7 @@ and the problem-tied checklist above.
   asserted here. [Attempted primary source, unavailable — not cited.]
 - **A literal "Can make" label in code:** grep for `can\s?make` across `src/`
   found no UI label; the only match is a comment at
-  `src/composables/useStorageConsolidation.ts:389`. It is treated as
+  `src/composables/storageConsolidationLogic.ts:315`. It is treated as
   user-reported wording, not a verified code label; the rule is cited to WCAG
   2.4.6 and NN/g #2/#9, not to a file location.
 - **Aesthetic-default warnings from the Anthropic frontend-design skill:**

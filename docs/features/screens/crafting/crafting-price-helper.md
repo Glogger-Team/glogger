@@ -53,7 +53,7 @@ The pricing feature is integrated into existing Projects files:
 
 ## Material Price Resolution
 
-When pricing mode is active, material prices are resolved after the standard material resolution completes. Prices use the same priority as `useRecipeCost`: market price > vendor fallback (value x 1.5). Dynamic/keyword ingredients show as unpriced.
+When pricing mode is active, material prices are resolved after the standard material resolution completes. Prices use the same priority as `useRecipeCost`: market price > vendor fallback (value x 2). Dynamic/keyword ingredients show as unpriced.
 
 ## Design Decision: Integration vs Standalone
 

@@ -406,7 +406,7 @@ def check_todo_closeout(
             "TODO.md closeout edits are single-owner: defer your TODO.md hunk to a "
             "post-merge docs commit/PR after that PR lands, or wait for it to merge "
             "and rebase (keeping main's deletions + your bullet's removal) before "
-            "push — see docs/agents/workflow-contract.md § Fold."
+            "push — see docs/agents/workflow-contract.md § Ticket and backlog workflow."
         )
         return 1
     try:

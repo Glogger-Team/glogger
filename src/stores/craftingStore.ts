@@ -539,7 +539,7 @@ export const useCraftingStore = defineStore("crafting", () => {
       });
     }
 
-    // Estimate cost: sum of market prices (falling back to vendor price * 1.5)
+    // Estimate cost: sum of market prices (falling back to vendor price * 2)
     const itemIds = ingredients
       .filter((i) => i.item_id !== null && i.children.length === 0)
       .map((i) => i.item_id!);
@@ -1200,7 +1200,7 @@ export const useCraftingStore = defineStore("crafting", () => {
 
   /**
    * Estimate the total ingredient cost for one craft of a recipe,
-   * using app-wide pricing (market → vendor × 1.5 fallback).
+   * using app-wide pricing (market → vendor × 2 fallback).
    */
   async function estimateRecipeCost(recipe: RecipeInfo): Promise<number> {
     const itemIds = recipe.ingredients
