@@ -148,6 +148,7 @@ describe("gourmandStore eaten-food mutations", () => {
 
 describe("gourmandStore UI state and sorting", () => {
   it("sets manual level and meal/snack selections and combines effects", () => {
+    installBackend({});
     const store = freshStore();
     store.setManualLevel(42);
     assert.equal(store.manualGourmandLevel, 42);
@@ -164,6 +165,7 @@ describe("gourmandStore UI state and sorting", () => {
   });
 
   it("sortedFoods orders by level, food-level, alpha, and source", () => {
+    installBackend({});
     const store = freshStore();
     const foods = [
       food("Alpha", {
@@ -276,6 +278,7 @@ describe("gourmandStore export", () => {
   });
 
   it("exportableUneatenFoods applies source and attainable filters", () => {
+    installBackend({});
     const store = freshStore();
     store.allFoods = [
       food("Crafted", { source_kinds: ["crafted"] }),

@@ -456,7 +456,7 @@ describe("craftingStore pure tree helpers", () => {
 
 describe("craftingStore recipe resolver", () => {
   it("computes craft counts, chance buffer, prices, currency, XP, and caches until cleared or keyed differently", async () => {
-    const backend = installBackend({
+    installBackend({
       resolve_item: (args) => {
         const id = Number(args.reference);
         return id === 10
@@ -521,29 +521,26 @@ describe("craftingStore recipe resolver", () => {
       { currency: "CombatWisdom", per_craft: 5, total: 15 },
     ]);
 
-    // Cache hit: same inputs return the exact same result object without
-    // another ingredient item lookup.
-    const itemLookupsBefore = backend.calls.filter(
-      (c) => c.cmd === "resolve_item",
-    ).length;
+    // Cache hit: same inputs return the exact same result object, so market
+    // changes are not seen until the cache is invalidated.
+    market.values = [marketValue(10, "Coal", 99)];
     const cached = await store.resolveRecipeIngredients(steel, 5);
     assert.equal(cached, resolvedRecipe);
-    assert.equal(
-      backend.calls.filter((c) => c.cmd === "resolve_item").length,
-      itemLookupsBefore,
-    );
+    assert.equal(cached.estimated_cost, 69);
 
     // Buffer change invalidates the key and re-buffers chance-consumed lines.
     store.consumeBufferPct = 0;
     const unbuffered = await store.resolveRecipeIngredients(steel, 5);
     assert.notEqual(unbuffered, resolvedRecipe);
     assert.equal(unbuffered.ingredients[1].expected_quantity, 3); // 6 * .5
+    assert.equal(unbuffered.estimated_cost, 909); // 9*99 + 3*6
 
-    // Explicit cache clear forces a fresh resolution.
+    // Explicit cache clear forces a fresh resolution with the new prices.
     store.clearCaches();
     const fresh = await store.resolveRecipeIngredients(steel, 5);
     assert.notEqual(fresh, unbuffered);
     assert.equal(fresh.ingredients[1].expected_quantity, 3);
+    assert.equal(fresh.estimated_cost, 909);
 
     // Item-count quantity 2 and craft-count quantity 2 share the same number
     // but must not collide in the cache: item-count 2 is 1 craft.
@@ -1048,7 +1045,7 @@ describe("craftingStore material availability and dynamic prefs", () => {
       [1, 2],
     );
 
-    // Disabling a previously enabled item removes it from the stored list.
+    // Re-enabling a previously disabled item removes it from the stored list.
     const backend3 = installBackend({
       save_settings_patch: () =>
         makeBackendSettings({

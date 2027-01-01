@@ -181,9 +181,9 @@ pub fn parse(json: &str) -> Result<HashMap<String, NpcInfo>, String> {
 /// authoritative weekly count arrives in the note, so an `is_gift` delta for one
 /// would record a gift the player never spent.
 ///
-/// Twin of the area test in `statehelmNpcs`
-/// (`src/composables/statehelmTrackerLogic.ts`); a newly capped region must be
-/// added in both places.
+/// Twin of `isStatehelmGiftArea` in `src/composables/statehelmTrackerLogic.ts`
+/// (called from `statehelmNpcs`); a newly capped region must be added in both
+/// places.
 pub const GIFT_CAPPED_AREAS: &[&str] = &["areastatehelm", "areastatehelmcaves"];
 
 /// True when an NPC's `AreaName` is one the game caps weekly gifts in

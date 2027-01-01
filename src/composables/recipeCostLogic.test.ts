@@ -178,11 +178,19 @@ describe("summarizeRecipeBreakdown", () => {
 });
 
 describe("formatGold", () => {
+  // Format through the host default locale so the pins stay stable on
+  // non-comma locales while still pinning the rounded integer.
+  function localizedGold(rounded: number): string {
+    return rounded >= 0
+      ? rounded.toLocaleString() + "g"
+      : "-" + Math.abs(rounded).toLocaleString() + "g";
+  }
+
   it("rounds and suffixes positive amounts, sign-first for negatives", () => {
-    assert.equal(formatGold(1234.6), "1,235g");
-    assert.equal(formatGold(1234.4), "1,234g");
-    assert.equal(formatGold(0), "0g");
-    assert.equal(formatGold(-1234.4), "-1,234g");
-    assert.equal(formatGold(-1234.6), "-1,235g");
+    assert.equal(formatGold(1234.6), localizedGold(1235));
+    assert.equal(formatGold(1234.4), localizedGold(1234));
+    assert.equal(formatGold(0), localizedGold(0));
+    assert.equal(formatGold(-1234.4), localizedGold(-1234));
+    assert.equal(formatGold(-1234.6), localizedGold(-1235));
   });
 });

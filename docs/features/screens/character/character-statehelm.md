@@ -31,9 +31,9 @@ Statehelm NPCs in future CDN updates appear automatically.
 ## Weekly Reset
 
 The week boundary is Monday 00:00 America/New_York, computed by
-`currentWeekStart` in `statehelmTrackerLogic.ts` (exposed as `weekStart` on
-`useStatehelmTracker`; backend week helpers were removed with the Player.log
-pipeline). Visible weekly counts merge the latest
+`currentWeekStart` in `statehelmTrackerLogic.ts` (mirrored by the module-private
+`weekStart` computed in `useStatehelmTracker.ts`; backend week helpers were
+removed with the Player.log pipeline). Visible weekly counts merge the latest
 character export's `GiftsThisWeek` baseline with post-export
 `game_state_gift_log` rows (`gifted_at >= weekStart`; prior-week snapshots are
 ignored — see `docs/architecture/reconciliation-contract.md`). No data is

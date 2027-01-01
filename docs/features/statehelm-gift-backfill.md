@@ -75,8 +75,8 @@ count to the game's number.
   game's cap note says "The week resets on Monday EDT.", so the week starts at
   Monday 00:00 **America/New_York** — 04:00 UTC in DST, 05:00 UTC in EST — in
   `game_state::current_week_start_utc` and in
-  `currentWeekStart` (`statehelmTrackerLogic.ts`, exposed as `weekStart` on
-  `useStatehelmTracker`). Rust derives the offset from the US
+  `currentWeekStart` (`statehelmTrackerLogic.ts`; mirrored by the module-private
+  `weekStart` computed in `useStatehelmTracker.ts`). Rust derives the offset from the US
   DST dates (second Sunday in March / first Sunday in November, no tz database
   dependency); the frontend reads the offset from `Intl` (`America/New_York`).
   Both are pinned to the same seven-case table (two of them DST edges) in
@@ -179,7 +179,7 @@ Why these three, and why in that shape:
 
 ## Frontend
 
-- `statehelmTrackerLogic`'s week boundary (`weekStartDbStamp`, exposed as `weekStartDb` on `useStatehelmTracker`) is the DB format
+- `statehelmTrackerLogic`'s week boundary (`weekStartDbStamp`, mirrored by the module-private `weekStartDb` computed in `useStatehelmTracker.ts`) is the DB format
   (`YYYY-MM-DD HH:MM:SS`, `weekStartDb`), not `toISOString()`: an ISO cutoff
   reads `…T04:00:00.000Z`, whose index 10 is `'T'` (0x54) against a row's `' '`
   (0x20), so it sorts *after* every same-date row — the pre-fix
