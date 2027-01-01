@@ -121,6 +121,31 @@ fn latest_amount_at_or_before(
     .map_err(|e| format!("Failed to read prior currency history: {e}"))
 }
 
+/// Latest recorded timestamp and amount at/before `timestamp`.
+fn latest_row_at_or_before(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    currency_key: &str,
+    timestamp: &str,
+) -> Result<Option<(String, i64)>, String> {
+    conn.query_row(
+        "SELECT timestamp, amount FROM currency_quantity_history
+         WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
+           AND timestamp <= ?4
+         ORDER BY timestamp DESC, rowid DESC LIMIT 1",
+        rusqlite::params![
+            character_name.trim(),
+            server_name.trim(),
+            currency_key.trim(),
+            timestamp
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(|e| format!("Failed to read prior currency history: {e}"))
+}
+
 /// Latest recorded timestamp for one identity/currency, if any.
 fn latest_history_timestamp(
     conn: &rusqlite::Connection,
@@ -143,16 +168,16 @@ fn latest_history_timestamp(
     .map_err(|e| format!("Failed to read latest currency history: {e}"))
 }
 
-/// Exact row amount at `timestamp` for one identity/currency, if present.
-fn history_amount_at(
+/// Exact row `(amount, delta, source)` at `timestamp` for one identity/currency.
+fn history_row_at(
     conn: &rusqlite::Connection,
     character_name: &str,
     server_name: &str,
     currency_key: &str,
     timestamp: &str,
-) -> Result<Option<i64>, String> {
+) -> Result<Option<(i64, i64, String)>, String> {
     conn.query_row(
-        "SELECT amount FROM currency_quantity_history
+        "SELECT amount, delta, source FROM currency_quantity_history
          WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
            AND timestamp = ?4",
         rusqlite::params![
@@ -161,7 +186,7 @@ fn history_amount_at(
             currency_key.trim(),
             timestamp
         ],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )
     .optional()
     .map_err(|e| format!("Failed to read existing currency history: {e}"))
@@ -314,19 +339,19 @@ pub fn record_currency_snapshot_slice(
         let currency_key = currency_key.trim();
         let previous = latest_amount_before(conn, character, server, currency_key, &timestamp)?;
         let delta = previous.map_or(0, |prev| amount - prev);
-        let wrote = if source == SOURCE_SNAPSHOT_IMPORT {
-            let existing: Option<(i64, i64, String)> = conn
-                .query_row(
-                    "SELECT amount, delta, source FROM currency_quantity_history
-                     WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
-                       AND timestamp = ?4",
-                    rusqlite::params![character, server, currency_key, timestamp],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()
-                .map_err(|e| format!("Failed to read existing currency history: {e}"))?;
-            match existing {
-                None => insert_currency_quantity_history_row(
+        let existing: Option<(i64, i64, String)> = conn
+            .query_row(
+                "SELECT amount, delta, source FROM currency_quantity_history
+                 WHERE character_name = ?1 AND server_name = ?2 AND currency_key = ?3
+                   AND timestamp = ?4",
+                rusqlite::params![character, server, currency_key, timestamp],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| format!("Failed to read existing currency history: {e}"))?;
+        let (wrote, prior_value) = match &existing {
+            None => {
+                let wrote = insert_currency_quantity_history_row(
                     conn,
                     character,
                     server,
@@ -335,45 +360,46 @@ pub fn record_currency_snapshot_slice(
                     *amount,
                     delta,
                     source,
-                )?,
-                Some((old_amount, old_delta, old_source)) => {
-                    if old_amount == *amount && old_delta == delta && old_source == source {
-                        false
-                    } else {
-                        conn.execute(
-                            "UPDATE currency_quantity_history
-                             SET amount = ?1, delta = ?2, source = ?3
-                             WHERE character_name = ?4 AND server_name = ?5
-                               AND currency_key = ?6 AND timestamp = ?7",
-                            rusqlite::params![
-                                *amount,
-                                delta,
-                                source,
-                                character,
-                                server,
-                                currency_key,
-                                timestamp
-                            ],
-                        )
-                        .map_err(|e| format!("Failed to update currency history: {e}"))?;
-                        true
-                    }
+                )?;
+                (wrote, previous.unwrap_or(0))
+            }
+            Some((old_amount, old_delta, old_source)) => {
+                if source == SOURCE_SNAPSHOT_IMPORT
+                    && (*old_amount != *amount || *old_delta != delta || old_source != source)
+                {
+                    conn.execute(
+                        "UPDATE currency_quantity_history
+                         SET amount = ?1, delta = ?2, source = ?3
+                         WHERE character_name = ?4 AND server_name = ?5
+                           AND currency_key = ?6 AND timestamp = ?7",
+                        rusqlite::params![
+                            *amount,
+                            delta,
+                            source,
+                            character,
+                            server,
+                            currency_key,
+                            timestamp
+                        ],
+                    )
+                    .map_err(|e| format!("Failed to update currency history: {e}"))?;
+                    (true, *old_amount)
+                } else {
+                    (false, *old_amount)
                 }
             }
-        } else {
-            insert_currency_quantity_history_row(
+        };
+        if wrote {
+            let shift = amount - prior_value;
+            rebase_later_history_rows(
                 conn,
                 character,
                 server,
-                &timestamp,
                 currency_key,
+                &timestamp,
                 *amount,
-                delta,
-                source,
-            )?
-        };
-        if wrote {
-            refresh_successor_delta(conn, character, server, currency_key, &timestamp, *amount)?;
+                shift,
+            )?;
             inserted += 1;
         }
     }
@@ -544,17 +570,28 @@ pub fn record_chat_currency_delta(
         return Ok(false);
     }
 
+    let existing_row = history_row_at(conn, character_name, server_name, currency, &timestamp)?;
     let latest_timestamp = latest_history_timestamp(conn, character_name, server_name, currency)?;
     let out_of_order = latest_timestamp
         .as_deref()
         .is_some_and(|latest| timestamp.as_str() < latest);
+    if out_of_order
+        && existing_row
+            .as_ref()
+            .is_some_and(|(_, _, src)| src == SOURCE_SNAPSHOT_IMPORT)
+    {
+        // An out-of-order chat event must not overwrite an authoritative export
+        // snapshot at the same timestamp (nor rebase later rows off a changed
+        // level). The latest-row same-second case is handled by the anchor /
+        // unanchored same-second override rules above.
+        return Ok(false);
+    }
     let previous_strict =
         latest_amount_before(conn, character_name, server_name, currency, &timestamp)?;
 
     let amount = if out_of_order {
-        let base = match history_amount_at(conn, character_name, server_name, currency, &timestamp)?
-        {
-            Some(existing) => existing,
+        let base = match existing_row.as_ref() {
+            Some((existing, _, _)) => *existing,
             None => match previous_strict {
                 Some(prev) => prev,
                 None => match &anchored {
@@ -573,7 +610,18 @@ pub fn record_chat_currency_delta(
             Some((anchor_amount, Some(anchor_at), delta_since))
                 if timestamp.as_str() > anchor_at.as_str() =>
             {
-                anchor_amount + delta_since
+                match latest_row_at_or_before(
+                    conn,
+                    character_name,
+                    server_name,
+                    currency,
+                    &timestamp,
+                )? {
+                    Some((row_ts, row_amount)) if row_ts.as_str() > anchor_at.as_str() => {
+                        row_amount + delta
+                    }
+                    _ => anchor_amount + delta_since,
+                }
             }
             _ => {
                 let previous = latest_amount_at_or_before(
@@ -634,6 +682,51 @@ pub fn record_chat_currency_delta(
     Ok(changed > 0)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn insert_currency_quantity_history_with_rebase(
+    conn: &rusqlite::Connection,
+    character_name: &str,
+    server_name: &str,
+    timestamp: &str,
+    currency_key: &str,
+    amount: i64,
+    delta: i64,
+    source: &str,
+) -> Result<bool, String> {
+    let normalized_ts = normalize_contract_ts(timestamp);
+    let previous = latest_amount_before(
+        conn,
+        character_name,
+        server_name,
+        currency_key,
+        &normalized_ts,
+    )?;
+    let inserted = insert_currency_quantity_history_row(
+        conn,
+        character_name,
+        server_name,
+        &normalized_ts,
+        currency_key,
+        amount,
+        delta,
+        source,
+    )?;
+    if inserted {
+        let prior_value = previous.unwrap_or(0);
+        let shift = amount - prior_value;
+        rebase_later_history_rows(
+            conn,
+            character_name,
+            server_name,
+            currency_key,
+            &normalized_ts,
+            amount,
+            shift,
+        )?;
+    }
+    Ok(inserted)
+}
+
 /// Tauri insert command: insert one absolute currency quantity history point.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -650,7 +743,7 @@ pub fn insert_currency_quantity_history(
     let conn = db.get_write().map_err(|e| format!("Database error: {e}"))?;
     let tx = rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Database error: {e}"))?;
-    let inserted = insert_currency_quantity_history_row(
+    let inserted = insert_currency_quantity_history_with_rebase(
         &tx,
         &character_name,
         &server_name,
@@ -660,17 +753,6 @@ pub fn insert_currency_quantity_history(
         delta,
         &source,
     )?;
-    if inserted {
-        let normalized_ts = normalize_contract_ts(&timestamp);
-        refresh_successor_delta(
-            &tx,
-            &character_name,
-            &server_name,
-            &currency_key,
-            &normalized_ts,
-            amount,
-        )?;
-    }
     tx.commit().map_err(|e| format!("Database error: {e}"))?;
     Ok(inserted)
 }
@@ -1253,7 +1335,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_delta_same_second_snapshot_collision_supersedes_snapshot() {
+    fn chat_delta_same_second_snapshot_import_is_ignored() {
         let conn = setup();
         record_currency_snapshot_slice(
             &conn,
@@ -1283,7 +1365,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:01:00", "GOLD", 5)
+            !record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:01:00", "GOLD", 5)
                 .unwrap()
         );
         let rows = get_currency_quantity_history_for(
@@ -1297,12 +1379,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             (rows[1].amount, rows[1].delta, rows[1].source.as_str()),
-            (135, 35, SOURCE_CHAT_EVENT),
-            "snapshot delta + event delta preserved against previous strict amount"
+            (130, 30, SOURCE_SNAPSHOT_IMPORT),
+            "authoritative snapshot import row is not overwritten by same-second chat"
         );
         assert_eq!(
-            rows[2].delta, 5,
-            "successor delta updated after chat collision"
+            rows[2].delta, 10,
+            "later rows are not rebased when the snapshot import is authoritative"
         );
     }
 
@@ -1484,6 +1566,229 @@ mod tests {
             )
             .unwrap(),
             0
+        );
+    }
+
+    #[test]
+    fn out_of_order_snapshot_import_rebases_later_non_snapshot_rows_and_anchored_chain() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',10)",
+            [],
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 10)
+                .unwrap()
+        );
+        // Delayed/historical report export at 12:02 supersedes the anchor
+        // baseline and shifts the later chat row by the level change.
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:02:00",
+                &[("GOLD".to_string(), 1100)],
+                SOURCE_SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        // Report import re-anchors currency_estimate to 1100 @ 12:02.
+        conn.execute(
+            "UPDATE currency_estimate SET anchor_amount = 1100,
+                anchor_at = '2026-10-26 12:02:00', delta_since = 0
+             WHERE character_name='Zen' AND server_name='Dreva' AND currency_name='GOLD'",
+            [],
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:10:00", "GOLD", 5)
+                .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 1000, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:02:00", 1100, 100, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:05:00", 1110, 10, SOURCE_CHAT_EVENT),
+                ("2026-10-26 12:10:00", 1115, 5, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn snapshot_import_supersede_rebases_later_chat_rows() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:01:00", "GOLD", 5)
+                .unwrap()
+        );
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:02:00", "GOLD", 10)
+                .unwrap()
+        );
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:01:00",
+                &[("GOLD".to_string(), 130)],
+                SOURCE_SNAPSHOT_IMPORT,
+            )
+            .unwrap(),
+            1
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:02:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 100, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:01:00", 130, 30, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:02:00", 140, 10, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn out_of_order_periodic_snapshot_rebases_later_non_snapshot_rows() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 10)
+                .unwrap()
+        );
+        assert_eq!(
+            record_currency_snapshot_slice(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:02:00",
+                &[("GOLD".to_string(), 120)],
+                SOURCE_PERIODIC,
+            )
+            .unwrap(),
+            1
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:05:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 100, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:02:00", 120, 20, SOURCE_PERIODIC),
+                ("2026-10-26 12:05:00", 130, 10, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn manual_insert_out_of_order_rebases_later_non_snapshot_rows() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 100)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:05:00", "GOLD", 10)
+                .unwrap()
+        );
+        assert!(
+            insert_currency_quantity_history_with_rebase(
+                &conn,
+                "Zen",
+                "Dreva",
+                "2026-10-26 12:02:00",
+                "GOLD",
+                120,
+                20,
+                "manual",
+            )
+            .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:05:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 12:00:00", 100, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:02:00", 120, 20, "manual"),
+                ("2026-10-26 12:05:00", 130, 10, SOURCE_CHAT_EVENT),
+            ]
         );
     }
 
