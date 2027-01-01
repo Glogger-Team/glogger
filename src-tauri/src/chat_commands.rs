@@ -1395,6 +1395,88 @@ pub async fn get_watch_rule_messages(
 mod tests {
     use super::*;
 
+    static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds.
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(prefix: &str) -> TempDirGuard {
+        loop {
+            let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
+
+    /// Panic-safe temp DB path: reserves a fresh file with `create_new` so a
+    /// stale PID-recycled path is never reused, and `Drop` removes the DB plus
+    /// its SQLite sidecars. Bind before the pool so the pool drops first.
+    struct TempDbGuard {
+        path: PathBuf,
+    }
+
+    impl TempDbGuard {
+        fn new(prefix: &str) -> Self {
+            loop {
+                let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos();
+                let path = std::env::temp_dir()
+                    .join(format!("{prefix}_{}_{nanos}_{n}.db", std::process::id()));
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(_) => break TempDbGuard { path },
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("temp db {}: {e}", path.display()),
+                }
+            }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDbGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
+            }
+        }
+    }
+
     #[test]
     fn delete_all_chat_messages_rolls_back_on_partial_failure() {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -1546,11 +1628,8 @@ mod tests {
 
     #[test]
     fn ability_lines_in_file_prefilters_without_losing_matches() {
-        let path = std::env::temp_dir().join(format!(
-            "glogger-ability-lines-{}-{}.log",
-            std::process::id(),
-            "prefilter"
-        ));
+        let dir = temp_dir("glogger-ability-lines");
+        let path = dir.join("prefilter.log");
         std::fs::write(
             &path,
             concat!(
@@ -1572,7 +1651,6 @@ mod tests {
             ],
         )
         .unwrap();
-        let _ = std::fs::remove_file(&path);
 
         // The file's own offset travels with its lines — that, not today's
         // setting, is what makes a re-run reprocess the same instant.
@@ -1592,11 +1670,8 @@ mod tests {
 
     #[test]
     fn ability_lines_in_file_without_a_login_line_reports_no_offset() {
-        let path = std::env::temp_dir().join(format!(
-            "glogger-ability-lines-{}-{}.log",
-            std::process::id(),
-            "no-header"
-        ));
+        let dir = temp_dir("glogger-ability-lines");
+        let path = dir.join("no-header.log");
         std::fs::write(
             &path,
             "26-10-12 20:27:35\t[Combat] TwinkleofToes: Poop on TwinkleofToes!\r\n",
@@ -1604,7 +1679,6 @@ mod tests {
         .unwrap();
 
         let (messages, file_offset) = ability_lines_in_file(&path, &[POOP_LINE_MARKER]).unwrap();
-        let _ = std::fs::remove_file(&path);
 
         // Caller falls back to the settings offset for such files.
         assert_eq!(file_offset, None);
@@ -1622,12 +1696,37 @@ mod tests {
         let dir = match std::env::var("GLOGGER_CHAT_LOGS_DIR") {
             Ok(d) => PathBuf::from(d),
             Err(_) => {
-                let home = std::env::var("USERPROFILE")
+                let Some(home) = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
-                    .expect("no USERPROFILE/HOME");
+                    .ok()
+                else {
+                    eprintln!("smoke skipped: GLOGGER_CHAT_LOGS_DIR unset and no USERPROFILE/HOME");
+                    return;
+                };
                 PathBuf::from(home).join("AppData/LocalLow/Elder Game/Project Gorgon/ChatLogs")
             }
         };
+        if !dir.is_dir() {
+            eprintln!(
+                "smoke skipped: no chat logs dir at {} (set GLOGGER_CHAT_LOGS_DIR)",
+                dir.display()
+            );
+            return;
+        }
+        let files = match chat_parser::get_chat_log_files(&dir) {
+            Ok(files) => files,
+            Err(e) => {
+                eprintln!(
+                    "smoke skipped: cannot list chat logs in {}: {e}",
+                    dir.display()
+                );
+                return;
+            }
+        };
+        if files.is_empty() {
+            eprintln!("smoke skipped: no Chat-*.log files in {}", dir.display());
+            return;
+        }
         let character = std::env::var("GLOGGER_POOP_SMOKE_CHAR")
             .unwrap_or_else(|_| "TwinkleofToes".to_string());
         // Fallback only: every real archive file carries its own login line, so the
@@ -1636,13 +1735,6 @@ mod tests {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-
-        let files = chat_parser::get_chat_log_files(&dir).unwrap();
-        assert!(
-            !files.is_empty(),
-            "no Chat-*.log files in {}",
-            dir.display()
-        );
 
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::run_migrations(&conn, None).unwrap();
@@ -1807,20 +1899,12 @@ mod tests {
         // commands build them, dispatched through `run_scan_dispatch`.
         // Genuine duplicates yield two ledger rows; re-running the same
         // window with the same ids stays stable (rescan-safe).
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "glogger_scan_dup_test_{}_{n}.db",
-            std::process::id()
-        ));
-        let db_pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
-        let settings_dir = std::env::temp_dir().join(format!(
-            "glogger_scan_dup_settings_{}_{n}.db",
-            std::process::id()
-        ));
+        let db_guard = TempDbGuard::new("glogger_scan_dup_test");
+        let settings_dir = temp_dir("glogger_scan_dup_settings");
+        let db_pool =
+            crate::db::init_pool(db_guard.path().to_path_buf(), Some(0)).expect("init pool");
         let settings =
-            crate::settings::SettingsManager::new(settings_dir.clone()).expect("settings");
+            crate::settings::SettingsManager::new(settings_dir.to_path_buf()).expect("settings");
         let game_data: GameDataState = std::sync::Arc::new(tauri::async_runtime::RwLock::new(
             crate::game_data::GameData::empty(),
         ));
@@ -1880,11 +1964,6 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 2, "re-scanning the same window stays stable");
-        let _ = std::fs::remove_file(&path);
-        for suffix in ["-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", path.to_string_lossy()));
-        }
-        let _ = std::fs::remove_dir_all(&settings_dir);
     }
 }
 

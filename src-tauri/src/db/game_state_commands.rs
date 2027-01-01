@@ -2735,6 +2735,51 @@ mod tests {
         conn
     }
 
+    /// Panic-safe temp DB path: reserves a fresh file with `create_new` so a
+    /// stale PID-recycled path is never reused, and `Drop` removes the DB plus
+    /// its SQLite sidecars. Bind before the pool so the pool drops first.
+    struct TempDbGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl TempDbGuard {
+        fn new(prefix: &str) -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            loop {
+                let n = SEQ.fetch_add(1, Ordering::Relaxed);
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos();
+                let path = std::env::temp_dir()
+                    .join(format!("{prefix}_{}_{nanos}_{n}.db", std::process::id()));
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(_) => break TempDbGuard { path },
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("temp db {}: {e}", path.display()),
+                }
+            }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDbGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
+            }
+        }
+    }
+
     #[test]
     fn poop_stats_dedup_per_char_and_read_skill() {
         let conn = setup();
@@ -2871,15 +2916,10 @@ mod tests {
     fn collect_milk_arm_records_named_cow_and_leaves_other_cows_alone() {
         // The Collect Milk arm takes &DbPool, so this drives the dispatch
         // path with a temp-file pool instead of the in-memory `setup()`
-        // conn. Unique path per call: parallel tests share the temp dir.
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "glogger_cow_milk_test_{}_{n}.db",
-            std::process::id()
-        ));
-        let pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
+        // conn. The guard reserves a unique path and removes the DB after the
+        // pool drops.
+        let db_guard = TempDbGuard::new("glogger_cow_milk_test");
+        let pool = crate::db::init_pool(db_guard.path().to_path_buf(), Some(0)).expect("init pool");
 
         // A second cow with an approximated (unknown-cooldown) bound: milking
         // Daisy must not touch Bessie's row.
@@ -2983,10 +3023,6 @@ mod tests {
                 "Serbule".to_string()
             )
         );
-
-        // Drop the pool first: Windows won't delete a file with an open handle.
-        drop(pool);
-        let _ = std::fs::remove_file(&path);
     }
     #[test]
     fn record_cow_milk_keeps_unknown_flag_on_older_milk() {
