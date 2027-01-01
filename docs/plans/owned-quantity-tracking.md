@@ -190,14 +190,17 @@ remaining gap is aggregated item totals (ticket 04).
 - Writers: character report import (`snapshot_import`), live `GOLD` chat
   deltas (`chat_event`, via `accrue_currency_delta`), periodic
   `game_state_currencies` snapshots every 30 minutes while live (`periodic`;
-  GOLD overlaid from the anchored `currency_estimate`, or from a newer
-  unanchored chat-history point when no anchor exists, so stale export gold
-  does not regress the series), and live login/logout/live-mode/stop
-  boundaries (`session_boundary`) gated on an active tail watcher. Chat events
-  at exactly `anchor_at` are skipped as already covered by the export
-  snapshot; stored deltas are derived from the previous strictly-earlier point
-  and successor deltas are refreshed on insert/update so out-of-order imports
-  and same-second chat merges preserve the delta invariant.
+  GOLD overlaid from the anchored `currency_estimate`, or from the latest
+  at-or-before history point when it lies after `anchor_at` or when no anchor
+  exists and the history point is newer than the confirmed balance, so stale
+  export gold and out-of-order snapshots do not regress the series), and live
+  login/logout/live-mode/stop boundaries (`session_boundary`) gated on an
+  active tail watcher. Chat events at exactly `anchor_at`, or before it with
+  no strictly-earlier history point, are skipped as already covered by the
+  export snapshot; stored deltas are derived from the previous strictly-earlier
+  point, out-of-order writes rebase later non-snapshot rows, and successor
+  deltas are refreshed on insert/update so same-second chat merges and
+  out-of-order snapshots preserve the delta invariant.
   Commands: `insert_currency_quantity_history`,
   `get_currency_quantity_history` (range), `get_currency_quantity_at`
   (point-in-time). v115 backfills `character_snapshots` /
